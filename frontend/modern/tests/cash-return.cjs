@@ -403,11 +403,20 @@ module.exports=async function cashReturn(page,{db},session){
         assert.deepEqual((await preview({})).review,priced);
         console.log('PASS role, source version, replacement price and stock changes');
         if(process.argv.includes('--exchange-launcher')){
+            const mode=process.argv.includes('--exchange-cheaper')?'refund':process.argv.includes('--exchange-even')?'even':'collect';
+            const price={refund:30,even:40,collect:60}[mode];
+            const layout={refund:'grid',even:'modern',collect:'keyboard'}[mode];
+            assert.deepEqual(await snapshot(),beforeReview);
+            if(price!==60)await products.updateOne(product,{$set:{selling_price:price}});
+            const beforeLaunch=await snapshot();
             const url=new URL(page.url());
             url.searchParams.set('exchangeReview','1');
             if(process.argv.includes('--exchange-ui'))process.env.POSNIC_DEMO_CASH_EXCHANGE='1';
             await page.goto(url.href);
             await wait('#find-return');
+            await page.select('.layout-choice',layout);
+            await wait('#find-return:enabled');
+            assert.equal(await page.$eval('.layout-choice',el=>el.value),layout);
             await page.focus('#find-return');
             await key('Enter');
             await wait('#refund-number:focus');
@@ -430,11 +439,13 @@ module.exports=async function cashReturn(page,{db},session){
             await wait('#exchange .difference');
             const text=await page.$eval('#exchange .summary',el=>el.innerText);
             assert.match(text,/Cinnamon Roll/);
-            assert.match(text,/₹20.00/);
+            assert.ok(text.includes('₹'+Math.abs(price-40).toFixed(2)));
             if(process.argv.includes('--exchange-ui')){
+                assert.ok(text.includes({refund:'Give cash back',even:'Even exchange',collect:'Collect cash'}[mode]));
+                console.log('STATE exchange confirmation',layout,mode,price);
                 assert.equal(await page.$eval('#exchange .primary',b=>b.hidden),false);
                 assert.equal(await page.$eval('#exchange-heading',el=>document.activeElement===el),true);
-                assert.deepEqual(await snapshot(),beforeReview);
+                assert.deepEqual(await snapshot(),beforeLaunch);
                 await capture('confirm');
                 const requests=[];
                 page.on('request',r=>{
@@ -521,6 +532,7 @@ module.exports=async function cashReturn(page,{db},session){
                     await key('Escape');
                     await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
                     if(process.argv.includes('--exchange-unrelated')){
+                        if(layout!=='keyboard')await page.select('.layout-choice','keyboard');
                         const original=await sales.distinct('sales_id');
                         await page.focus('#product-query');
                         await page.keyboard.type('Cro');
@@ -559,7 +571,53 @@ module.exports=async function cashReturn(page,{db},session){
                             await page.waitForFunction(()=>!document.querySelector('#refund[open]'));
                         }
                         await page.evaluate(([key,value])=>localStorage.setItem(key,value),stored[0]);
+                        // Leave the exchange unresolved while an independent cash refund also loses its reply.
+                        await page.focus('#receipt-picker .return-items');
+                        await key('Enter');
+                        await wait('#refund .refund-line input:focus');
+                        await key('ArrowUp');
+                        await key('Enter');
+                        await wait('#refund footer button[type=button]:focus');
+                        await key('Tab');
+                        await wait('#refund .primary:focus');
+                        const posts=[];
+                        const watch=req=>{
+                            if(new URL(req.url()).pathname==='/sales/keyboard-return')posts.push(JSON.parse(req.postData()));
+                        };
+                        page.on('request',watch);
+                        await page.evaluate(()=>{
+                            const post=window.PosnicPro.post;
+                            window.PosnicPro.post=function(params,done,fail){
+                                if(params.url!=='sales/keyboard-return')return post.call(this,params,done,fail);
+                                window.PosnicPro.post=post;
+                                return post.call(this,params,()=>fail({status:0}),fail);
+                            };
+                        });
+                        await key('Enter');
+                        await page.waitForFunction(()=>document.querySelector('#refund .primary').textContent==='Check refund history',{timeout:10000});
+                        await capture('two-pending');
+                        const refundKeys=()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('posnic.till.return.v1.')));
+                        assert.equal((await refundKeys()).length,1);
+                        assert.deepEqual(await marker(),stored);
+                        await page.focus('#refund .primary');
+                        await key('Enter');
+                        await page.waitForFunction(()=>document.querySelector('#refund').innerText.includes('Refund recorded.'),{timeout:10000});
+                        await capture('other-recorded');
+                        page.off('request',watch);
+                        assert.equal(posts.length,1);
+                        assert.equal(posts[0].pendingExchangeSource,String(sale._id));
+                        const other=await sales.findOne({sales_id:otherReceipt});
+                        assert.equal(posts[0].id,String(other._id));
+                        assert.equal(other.return_refund_transactions.length,1);
+                        const [entry]=other.return_refund_transactions;
+                        assert.equal(entry.till_request_id,posts[0].requestId);
+                        assert.equal(entry.amount,40);
+                        assert.ok(await page.$eval('#refund section',(el,id)=>el.textContent.includes(id),entry.return_id));
                         await key('Escape');
+                        await page.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('posnic.till.return.v1.')),{timeout:5000});
+                        assert.deepEqual(await marker(),stored);
+                        console.log('PASS lost independent refund recovered once and preserved pending exchange');
+                        if(await page.$('#receipt-picker[open]'))await key('Escape');
                         await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
                         assert.equal(requests.length,1);
                         console.log('PASS unrelated receipt and three damaged references');
@@ -605,7 +663,7 @@ module.exports=async function cashReturn(page,{db},session){
                             const lines=[{key:old.lines[0].key,quantity:1}];
                             const stale={...scope,id:linkedCheck.id,count:0,revision:old.revision,lines};
                             const priced=await readReplacement(stale);
-                            assert.equal(priced.confirm,60);
+                            assert.equal(priced.confirm,price);
                             const blocked=await page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
                                 url:'sales/keyboard-return',data:JSON.stringify(data),quietStatuses:[409]
                             },()=>resolve('posted'),xhr=>resolve(xhr.responseJSON?.code||JSON.parse(xhr.responseText).code))),{
@@ -639,7 +697,14 @@ module.exports=async function cashReturn(page,{db},session){
                 await capture('done');
                 assert.equal(await page.$$eval('#exchange .bill-number',nodes=>nodes.length===2&&
                     nodes.every(el=>el.clientHeight<32)),true);
-                assert.match(await page.$eval('#exchange .difference',el=>el.innerText),/Net cash in/);
+                const difference=await page.$eval('#exchange .difference',el=>el.innerText);
+                assert.ok(difference.includes({refund:'Net cash out',even:'Even exchange',collect:'Net cash in'}[mode]));
+                assert.ok(difference.includes('₹'+Math.abs(price-40).toFixed(2)));
+                if(lost){
+                    const caution=await page.$eval('#exchange [role=alert]',el=>el.innerText);
+                    assert.equal(caution,mode==='even'?'No cash change':
+                        'Already recorded. Check cash handed over before moving any money.');
+                }
                 assert.deepEqual(await marker(),[]);
                 const deniedLookup=lost&&process.argv.includes('--exchange-revoked');
                 assert.deepEqual(requests.map(r=>r.confirmation.action),deniedLookup?
@@ -664,12 +729,20 @@ module.exports=async function cashReturn(page,{db},session){
                     ['Original receipt','#'+sale.sales_id,true],
                     ['Replacement receipt','#'+replacement.sales_id,true]
                 ]);
-                assert.equal(after[1].length,beforeReview[1].length+2+extra);
-                assert.equal(after[2][0].register_sales.reduce((sum,row)=>sum+row.register_amount,0),140+40*extra);
-                assert.equal(await stock(),before-2-extra);
+                assert.equal(after[1].length,beforeReview[1].length+2+2*extra);
+                const drawer=after[2][0];
+                const {tally}=require('../../../api/src/helpers/register-tally');
+                const cash=tally(drawer,{currencyDigits:session.digits}).get('cash');
+                console.log('STATE reconciled exchange drawer',cash,drawer.refund_postings?.length);
+                assert.equal(cash,(100+120-40+price)*100);
+                assert.equal(drawer.refund_postings.length,1+extra);
+                assert.equal(replacement.sales_total,price);
+                assert.equal(drawer.register_sales.reduce((sum,row)=>sum+row.register_amount,0),80+price);
+                assert.deepEqual(drawer.refund_locks,[]);
+                assert.equal(await stock(),before-2);
                 assert.equal((await products.findOne({_id:roll._id})).available_quantity,roll.available_quantity-1);
                 assert.equal(await db.collection('sale_exchange_commands').countDocuments({state:'done'}),1);
-                assert.equal(await db.collection('audit_log').countDocuments({event:'sale_refund'}),1);
+                assert.equal(await db.collection('audit_log').countDocuments({event:'sale_refund'}),1+extra);
                 if(process.argv.includes('--exchange-close-away')){
                     const previous=await changeTill('userid','000000000000000000999999');
                     await wait('#exchange .receipt-context button:focus');
@@ -712,7 +785,7 @@ module.exports=async function cashReturn(page,{db},session){
                     await key('Escape');
                     console.log('PASS linked replacement available after recovery');
                 }
-                console.log('PASS cashier exchange keyboard, lost reply',lost,'one refund, net 140, one audit');
+                console.log('PASS cashier exchange keyboard, lost reply',lost,layout,mode,'net',80+price,'refunds and audits',1+extra);
                 return;
             }
             assert.match(text,/Proposed amounts only/);

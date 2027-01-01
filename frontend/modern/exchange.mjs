@@ -472,7 +472,9 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
                 alert.textContent=terminalWarning;
             }else if(check||client.readPendingExchange){
                 get('.difference bdi').textContent=recordedLabel[result.direction];
-                if(check)alert.textContent=t('lang_exchange_verify_cash','Already recorded. Check cash handed over before moving any money.');
+                if(check)alert.textContent=result.direction==='even'&&command.difference===0?
+                    t('lang_exchange_cash_even','No cash change'):
+                    t('lang_exchange_verify_cash','Already recorded. Check cash handed over before moving any money.');
             }
             next.hidden=true;
             back.textContent=close;
