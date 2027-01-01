@@ -44,15 +44,13 @@ function write(doc, text) {
     // outline keeps the embedded subset legible on paper.
     const outline = /NotoSans(SC|TC|JP|KR)\.ttf$/.test(part.font);
     if (outline) doc.lineWidth(0.2).strokeColor('#17233a');
-    doc
-      .font(part.font)
-      .text(part.text, {
-        continued: i + 1 < parts.length,
-        baseline: -9.5,
-        lineGap: 3,
-        stroke: outline,
-        fill: true,
-      });
+    doc.font(part.font).text(part.text, {
+      continued: i + 1 < parts.length,
+      baseline: -9.5,
+      lineGap: 3,
+      stroke: outline,
+      fill: true,
+    });
   }
   doc.font(latin);
 }
