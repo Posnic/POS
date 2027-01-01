@@ -1304,7 +1304,7 @@ async function searchCustomers(req) {
 }
 // The journal retains the original purchase. The scoped till bill retains only
 // units still held by the buyer, including after an exchange or a damaged return.
-function receiptLines(row, allowedToReturn) {
+function receiptLines(row, allowedToReturn, fixed3) {
   const remaining = new Map();
   const items = quickLine.identify(row._id, row.remainingItems || []);
   const lines = row.lines || row.sale.cart.lines;
@@ -1316,8 +1316,12 @@ function receiptLines(row, allowedToReturn) {
   return lines.map((line, index) => {
     const key = keys[index];
     const balance = remaining.get(key);
+    const weighed = fixed3 && line.itemId && line.quantityScale === 1000;
     const quantity =
-      Number.isSafeInteger(balance) && balance > 0 && balance <= line.quantity ? balance : 0;
+      require('./mobile-amounts').validReturnQuantity(balance, weighed ? 1000 : 1) &&
+      balance <= line.quantity
+        ? balance
+        : 0;
     return {
       name: line.name,
       quantity: line.quantity,
@@ -1326,6 +1330,7 @@ function receiptLines(row, allowedToReturn) {
       ...(line.details?.receiptNote ? { receiptNote: line.details.receiptNote } : {}),
       ...(line.savings ? { itemSavings: line.savings.item, saleSavings: line.savings.sale } : {}),
       ...(!line.itemId ? { quickSale: true } : {}),
+      ...(weighed && allowedToReturn ? { quantityScale: 1000 } : {}),
       ...(allowedToReturn
         ? { returnableQuantity: quantity, ...(quantity ? { returnKey: key } : {}) }
         : {}),
@@ -1692,7 +1697,9 @@ async function receipts(req) {
       canReturn(row) &&
       require('./mobile-returns').eligible(req.user, c.branch)
         ? {
-            canExchange: true,
+            canExchange: (row.remainingItems || []).some(
+              (line) => Number.isSafeInteger(line.item_quantity) && line.item_quantity > 0
+            ),
             canMarkDamaged: require('./mobile-returns').mayMarkDamaged(req.user),
             returnJournal: row._id,
             returnIds: (row.returnIds || []).map(String),
@@ -1734,7 +1741,8 @@ async function receipts(req) {
         row,
         !pending.has(row._id) &&
           canReturn(row) &&
-          require('./mobile-returns').eligible(req.user, c.branch)
+          require('./mobile-returns').eligible(req.user, c.branch),
+        req.query?.quantity === 'fixed3' && row.sale.payment.method === 'cash'
       ),
     })),
     next:
