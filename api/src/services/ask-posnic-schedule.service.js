@@ -2720,6 +2720,7 @@ module.exports = {
   statementSchedule: require('./ai-assist-profit-statement').scheduleRequest,
   reviseClock,
   clockReply,
+  declineReply,
   budgetReply,
   save,
   pause,

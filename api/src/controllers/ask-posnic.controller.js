@@ -1515,6 +1515,11 @@ class AskPosnicController {
             )) &&
           !schedules.managementRequest(question) &&
           schedules.setupFromQuestion(question);
+        const declineEdit =
+          !requested &&
+          !req.body.cart_review &&
+          req.body.conversation_id &&
+          schedules.declineReply(question);
         const budgetEdit =
           !requested && req.body.conversation_id && schedules.budgetReply(question);
         const watchEdit =
@@ -1523,11 +1528,16 @@ class AskPosnicController {
           require('../services/ai-assist-product-watch').thresholdReply(question);
         const previous =
           req.body.conversation_id &&
-          (watchEdit || (!requested && (budgetEdit || schedules.clockReply(question))))
+          (watchEdit ||
+            declineEdit ||
+            (!requested && (budgetEdit || schedules.clockReply(question))))
             ? await platform.previousAnswer(req, req.body.conversation_id, {
                 requireLastMessage: true,
               })
             : null;
+        const salesDecline =
+          requested?.report === 'sales_drop' ||
+          (!requested && previous?.schedule_help === 'sales_drop');
         const namedWatch = !!requested?.stock_target || previous?.schedule_help === 'product_watch';
         if (
           requested?.stock_guide === 'low' ||
@@ -1535,7 +1545,8 @@ class AskPosnicController {
           (recurringPurchases && requested?.clarification) ||
           (watchEdit && namedWatch) ||
           (budgetEdit && previous?.schedule_help === 'replenishment') ||
-          (!watchEdit && !budgetEdit && previous?.schedule_help)
+          (declineEdit && salesDecline) ||
+          (!watchEdit && !budgetEdit && !declineEdit && previous?.schedule_help)
         ) {
           const purchaseHelp =
             recurringPurchases ||
@@ -1556,7 +1567,13 @@ class AskPosnicController {
           });
           await platform.saveMessage(req, data.conversation_id, 'assistant', {
             ...data,
-            schedule_help: namedWatch ? 'product_watch' : purchaseHelp ? 'replenishment' : true,
+            schedule_help: namedWatch
+              ? 'product_watch'
+              : purchaseHelp
+                ? 'replenishment'
+                : salesDecline
+                  ? 'sales_drop'
+                  : true,
           });
           return res.json({ type: 'success', data });
         }

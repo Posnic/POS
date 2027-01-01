@@ -92951,6 +92951,23 @@ test('report preview clock ignores unrelated commands, multiple clocks and autom
   assert.equal(await service.reviseClock('at noon',async()=>watch,{}),null);
 });
 
+test('Community decline alert edits explain the limit only in the same alert conversation',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('Warn me if sales drop by fifteen percent');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const limit=/Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent./;
+ for(const reply of [start,await follow('make that 12% at 8:30 am'),await follow('at noon'),await follow('twenty percent instead')]){
+   assert.match(reply.answer,limit);
+   assert.ok(!reply.schedule_setup&&!reply.schedule_request_id&&!reply.proposal&&!reply.action);
+ }
+ assert.match((await follow('how to find low stock ?')).answer,/Open Low Stock/);
+ assert.doesNotMatch((await follow('make that 12% at 8:30 am')).answer,limit);
+ const summary=await ask("Every morning, send me yesterday's business summary.");
+ const unrelated=await post('ask',{question:'make that 12%',conversation_id:summary.conversation_id});
+ assert.doesNotMatch(unrelated.answer,limit);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+
 test('report preview clock explains Community limits without proposing a delivery',async()=>{
   cloud=false;subscriptionState='community';
   const first=await ask("Every morning, send me yesterday's business summary.");
