@@ -1491,6 +1491,12 @@ async function receipts(req) {
               payment_correction_pending: 1,
               refund_reconciliation_pending: 1,
               return_refund_lock: 1,
+              'return_refund_transactions.return_id': 1,
+              'return_refund_transactions.return_obj_id': 1,
+              'return_refund_transactions.amount': 1,
+              'items_return.returnArray.returnId': 1,
+              'items_return.returnArray.returnObjId': 1,
+              'items_return.returnArray.itemsTotalAmount': 1,
               mobileReviews: '$return_refund_transactions.mobile_review_id',
               remainingItems: {
                 $map: {

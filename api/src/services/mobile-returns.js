@@ -166,7 +166,8 @@ async function preview(req) {
     !version ||
     !Number.isSafeInteger(minor) ||
     minor <= 0 ||
-    minor > entry.sale.total
+    minor > entry.sale.total ||
+    !require('./mobile-cash-recovery').consistentCashSource(entry, sale, minor)
   )
     fail('Review amount at the till.', 409);
   const transfer = await digital.plan(req, entry, sale, minor);
@@ -366,9 +367,26 @@ async function confirm(req, deps = {}) {
         billing_transaction_id: 'mobile:' + row.journal,
         payment_status: 'Paid',
       },
-      { projection: { payment_mode: 1, paid_amount: 1, sales_total: 1, multi_payment: 1 } }
+      {
+        projection: {
+          payment_mode: 1,
+          paid_amount: 1,
+          sales_total: 1,
+          multi_payment: 1,
+          'return_refund_transactions.return_id': 1,
+          'return_refund_transactions.return_obj_id': 1,
+          'return_refund_transactions.amount': 1,
+          'items_return.returnArray.returnId': 1,
+          'items_return.returnArray.returnObjId': 1,
+          'items_return.returnArray.itemsTotalAmount': 1,
+        },
+      }
     );
-    return require('./mobile-cash-recovery').consistentCashSource(entry, bill);
+    return require('./mobile-cash-recovery').consistentCashSource(
+      entry,
+      bill,
+      Math.round(row.amount * 100)
+    );
   };
   if (!(await sourceAvailable())) fail('Check the payment at the original till.', 409);
   if (row.replacement) {

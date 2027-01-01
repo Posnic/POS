@@ -143,10 +143,8 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
     _id: receivingId,
     ...(await purchaseScope({ licenseId: license, branchId: currentBranch })),
   };
-  const receipt = await collection.findOne(receiptFilter, {
-    projection: { ...reviewProjection, items_return: 1 },
-    ...options,
-  });
+  // The tax snapshot size guard needs the full original receipt.
+  const receipt = await collection.findOne(receiptFilter, options);
   if (!receipt) throw new Error('Choose a purchase receipt in the current outlet.');
   if (reviewedRevision && reviewRevision(receipt) !== reviewedRevision)
     throw new Error(
@@ -287,7 +285,8 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
       return_quantity: Number(item.return_quantity),
     })),
   };
-  const snapshot = [...Object.keys(reviewProjection), 'items_return']
+  const originalTax = require('../services/tax-reporting/snapshot').originalTaxSnapshot(receipt);
+  const snapshot = [...Object.keys(reviewProjection), 'items_return', 'original_tax_snapshot']
     .filter((field) => field !== 'stock_movement_pending')
     .map((field) => ({ [field]: receipt[field] ?? null }));
   const claimed = await collection.updateOne(
@@ -462,6 +461,7 @@ async function applyReturn(data, options, reviewedRevision, actionId, progress) 
   // together, including when the database has no transaction support.
   const history = [...(receipt.items_return || []), itemsReturnData];
   const update = {
+    ...(originalTax && { original_tax_snapshot: { $literal: originalTax } }),
     items: { $literal: projected },
     receiving_status: projected.some((line) => Number(line.item_quantity) > 0)
       ? 'PartialReturn'

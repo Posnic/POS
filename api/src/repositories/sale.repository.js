@@ -6129,6 +6129,9 @@ class SalesRepository {
         ));
       let drawerTotals;
       let fullLoyaltyReturn = false;
+      const originalTax = require('../services/tax-reporting/snapshot').originalTaxSnapshot(
+        saleDocument
+      );
       const pushReturnResult = await salesCollection
         .updateOne(
           {
@@ -6142,6 +6145,7 @@ class SalesRepository {
             saleDocument,
             {
               $set: {
+                ...(originalTax ? { original_tax_snapshot: originalTax } : {}),
                 ...(saleDocument.salesperson_credit &&
                 !saleDocument.salesperson_origin &&
                 !saleDocument.items_return?.length

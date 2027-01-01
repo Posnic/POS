@@ -48,6 +48,21 @@
                                 </button>
                             </div>
                         </div>
+                        <section aria-labelledby="tax-pack-title" class="mb-4">
+                            <h5 id="tax-pack-title"><lang class="lang_tax_report">Tax Report</lang></h5>
+                            <label hidden id="tax-pack-outlets"><input type="checkbox" id="tax-registration-wide"> <lang class="lang_report_all">All</lang> <lang class="lang_branches">branches</lang> · <lang class="lang_gstin">GSTIN</lang></label>
+                            <div id="tax-pack-status" role="status" class="mb-2"></div>
+                            <div id="tax-pack" hidden>
+                                <div class="d-flex flex-wrap mb-2">
+                                    <button type="button" class="btn btn-outline-primary mr-2 mb-2" id="tax-pack-review"><lang class="lang_review_title">Review</lang></button>
+                                    <button type="button" class="btn btn-primary mr-2 mb-2" data-tax-pack="xlsx"><lang class="lang_download_excel">Download Excel</lang></button>
+                                    <button type="button" class="btn btn-outline-primary mb-2" data-tax-pack="pdf"><lang class="lang_download_pdf">Download PDF</lang></button>
+                                </div>
+                                <div id="tax-pack-progress" role="status"></div>
+                                <div id="tax-pack-tables"></div>
+                            </div>
+                        </section>
+                        <h5><lang class="lang_sales_summary">Sales Summary</lang></h5>
                         <div class="table-responsive">
                             <table class="table table-borderless m-sticky-first" cellspacing="0" width="100%">
                                 <thead>
