@@ -650,20 +650,18 @@ async function manualAmountWarning(req, question, change) {
   const amount = change ? change.amount : capReply(question)?.text;
   if (!amount) return;
   const { branchId, licenseId } = req.tenantContext;
-  const outlet = await req.db
-    .collection('branches')
-    .findOne(
-      { _id: branchId, license: licenseId },
-      {
-        projection: {
-          currency: 1,
-          currencyCode: 1,
-          currency_code: 1,
-          currency_text: 1,
-          currency_type: 1,
-        },
-      }
-    );
+  const outlet = await req.db.collection('branches').findOne(
+    { _id: branchId, license: licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currency_text: 1,
+        currency_type: 1,
+      },
+    }
+  );
   const currency = policy(outlet || {});
   return parse(amount, currency).error;
 }
