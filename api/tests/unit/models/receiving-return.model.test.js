@@ -590,6 +590,25 @@ function returnEvent(cols) {
   return concat[1][0].returnArray.$literal;
 }
 describe('returnReceivingOrder - receipt changes', () => {
+  test('keeps original tax amounts as literal evidence in the final return write', async () => {
+    const cols = setupCollections({
+      receivings: makeReceivingsColl({ receiving_id: '$original', total_amount: 1680 }),
+    });
+    await returnReceivingOrder(makeData());
+    const fields = finalFields(cols);
+    const original = fields.original_tax_snapshot.$literal;
+    expect(original.receiving_id).toBe('$original');
+    expect(original.total_amount).toBe(1680);
+    expect(original.items[0]).toMatchObject({ item_quantity: 8, total_amount: 840, tax: 5 });
+    expect(cols.receivings.updateOne.mock.calls[0][1].$set.original_tax_snapshot).toBeUndefined();
+  });
+  test('does not replace earlier tax evidence on a subsequent return', async () => {
+    const cols = setupCollections({
+      receivings: makeReceivingsColl({ original_tax_snapshot: { total_amount: 2100 } }),
+    });
+    await returnReceivingOrder(makeData());
+    expect(finalFields(cols).original_tax_snapshot).toBeUndefined();
+  });
   test('keeps remaining quantities and allocates receipt tax to retained units', async () => {
     const cols = setupCollections({ receivings: makeReceivingsColl(null, {}, { igst_tax: 40 }) });
     await returnReceivingOrder(makeData());

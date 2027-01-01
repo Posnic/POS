@@ -487,6 +487,9 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    registrationId: String,
+    tax_currency: String,
+    tax_timezone: String,
     payment_status: {
       type: String,
       default: PAYMENT_STATUS.COMPLETED,
