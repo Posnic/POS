@@ -6696,6 +6696,19 @@ test('counter creation checks cost access before showing a combined review, in h
 });
 
 
+test('Community priced order lines give short checkout steps without a catalog write or signup pitch',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const q of ['add two Coke @40 + tax','add two Coke 40rs plus tax','add Coke to my bill @40 + tax','please add 2xCoke @ Rs.40','add Coke x2 @40 + GST']){
+   const reply=await ask(q);
+   assert.match(reply.answer,/^Open New Sale.*quantity.*\n.*price.*tax.*No sale was saved/i,q+' '+reply.answer);
+   assert.ok(!reply.cloud_offer&&!reply.proposal&&!reply.cash_review,q);
+ }
+ const catalog=await ask('add Coke to the items price 40rs plus tax');
+ assert.match(catalog.answer,/Nothing was added.*Coke.*40/i);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog shorthand never creates products from order quantities or active bill lines',async()=>{
  const {items}=await taxCorrectionFixture();
  const id=await item('DRINK-40',{name:'Coke',selling_price:40,unit:'bottle'});

@@ -1874,6 +1874,29 @@ function basketQuestion(question) {
     return 'items';
 }
 
+function pricedOrderLine(question) {
+  const line = question
+    .trim()
+    .replace(/^(?:(?:please|can you|could you|would you)\s+)*add\s+/i, '');
+  if (
+    line === question.trim() ||
+    /\b(?:catalog(?:ue)?|products?|items?|cost|purchase|supplier|stock|inventory|customer|expense|payment|refund|discount|coupon)\b/i.test(
+      line
+    )
+  )
+    return false;
+  const amount =
+    /\s+(?:@\s*(?:(?:rs\.?|inr|[₹$€£])\s*)?\d|(?:rs\.?|inr|[₹$€£])\s*\d|\d+(?:\.\d+)?\s*(?:rs\.?|inr|rupees?)\b)/i.exec(
+      line
+    );
+  if (!amount) return false;
+  const product = line.slice(0, amount.index).trim();
+  return (
+    /\b(?:to|into) (?:the |my |this |our )?(?:cart|basket|bill)$/i.test(product) ||
+    (!/^an?\s/i.test(product) && !!require('./ai-assist-order-lines').countedItem(product))
+  );
+}
+
 async function cartPresence(req, question) {
   const subject = cartSubject(question);
   const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body || {};
@@ -1888,9 +1911,13 @@ async function cartPresence(req, question) {
     ) &&
     (/\s@\s*(?:(?:rs\.?|inr|[₹$€£])\s*)?\d/i.test(question) ||
       (require('./ai-assist-catalog').parse(question)?.kind === 'create' && /\d/.test(question)));
-  if (!subject && !summary && !ambiguousPrice) return null;
+  const manualLine =
+    !cart && !draft && req.assistAccess.state === 'community' && pricedOrderLine(question);
+  if (!subject && !summary && !ambiguousPrice && !manualLine) return null;
   let context;
-  let answer = 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
+  let answer = manualLine
+    ? 'Open New Sale, select the item and enter the quantity.\nCheck the price and tax before payment. No sale was saved.'
+    : 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
   if (cart || draft) {
     if (cart && draft) fail('Choose one current bill.', 409);
     await authorize(req, !!cart || !!summary);
