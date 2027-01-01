@@ -305,14 +305,12 @@ async function preview(req, res) {
           counts.create +
           (counts.create === 1 ? ' new product' : ' new products') +
           ' at zero stock? Record the delivery separately in Receiving.'
-        : 'Validated ' +
-          rows.length +
-          ' rows. Create ' +
-          counts.create +
-          (counts.create === 1 ? ' item and update ' : ' items and update ') +
-          counts.update +
-          (counts.update === 1 ? ' existing item.' : ' existing items.') +
-          ' Import applies prices and stock quantities at this outlet.';
+        : [
+            counts.create && 'Create ' + counts.create + (counts.create === 1 ? ' item' : ' items'),
+            counts.update && 'Update ' + counts.update + (counts.update === 1 ? ' item' : ' items'),
+          ]
+            .filter(Boolean)
+            .join(' · ') + '.\nCheck prices, taxes and stock at this outlet before approving.';
     }
   } else if (extension === 'png') {
     await catalog.authorize(req, 'file');

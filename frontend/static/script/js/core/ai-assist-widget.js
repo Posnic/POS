@@ -7322,12 +7322,23 @@ $(function () {
             body.empty();
             for(const item of changes.slice(page*10,page*10+10)){
                 const row=$('<tr>').appendTo(body);
-                const change=(before,after)=>item.action==='create'?after:(before??'Unknown')+' → '+after;
+                const change=(before,after)=>item.action==='create'||before===after?after:(before??'Unknown')+' → '+after;
                 const values=prices?
                     [item.before===item.after?'No change':saved?'Reviewed':'Update',item.before??'Unknown',item.after]:
                     [item.action==='create'?(saved?'Created':'Create'):(saved?'Updated':'Update'),change(item.priceBefore,item.priceAfter),change(item.stockBefore,item.stockAfter)];
                 for(const value of [item.row,[item.name,item.sku].filter(Boolean).join(' · '),...values]){
                     $('<td>').attr('data-field',head[0].cells[row[0].cells.length].textContent).text(value).appendTo(row);
+                }
+                if(!prices&&item.taxAfter){
+                    const taxLabel=tax=>{
+                        if(tax?.rate==null)return i18n.t('lang_unknown','Unknown');
+                        const basis=tax.type==='inclusive'?i18n.t('lang_inclusive','Inclusive'):
+                            tax.type==='exclusive'?i18n.t('lang_exclusive','Exclusive'):i18n.t('lang_unknown','Unknown');
+                        return tax.rate+'% '+basis;
+                    };
+                    const before=taxLabel(item.taxBefore),after=taxLabel(item.taxAfter);
+                    const tax=item.action==='create'||before===after?after:before+' → '+after;
+                    $('<div>').text(i18n.t('lang_tax','Tax')+' · '+tax).appendTo(row[0].cells[1]);
                 }
                 if(!prices&&item.locationsAfter?.length){
                     const before=item.locationsBefore?.join(' · ')||'—';

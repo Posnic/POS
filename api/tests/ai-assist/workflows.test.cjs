@@ -10839,6 +10839,57 @@ test('supplier spreadsheet headings map reordered prices and full item rows with
   assert.deepEqual(saved.stock_locations,['Rack 5 / Shelf 2']);
 });
 
+test('catalog import shows the tax basis and rejects a tax edit between preview and approval',async t=>{
+  const source=fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),'utf8');
+  const [header,phone]=source.trim().split(/\r?\n/);
+  const first=await upload([header,phone].join('\n'));
+  assert.equal(first.changes[0].taxBefore,null);
+  assert.deepEqual(first.changes[0].taxAfter,{rate:18,type:'exclusive'});
+  await confirm(first.review);
+  const items=db.collection('items'),query={...scope,itemid:'V23-128'};
+  const csv=[header,phone.replace('"gst18%",18,"exclusive"','"gst5%",5,"inclusive"')].join('\n');
+  const dir=process.env.EXCEL_REVIEW_DIR;
+  if(dir){
+    const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+    t.after(()=>browser.close());
+    const file=path.join(dir,'supplier-tax.csv');
+    fs.writeFileSync(file,csv.replace('itemid','SKU').replace('selling_price','Selling Price'));
+    for(const before of [18,12]){
+      const page=await browser.newPage();page.setDefaultTimeout(12000);
+      const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:1280,height:850},
+        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+      const panel=await page.$('#ai-assist-chat');
+      await (await panel.$('input[type=file]')).uploadFile(file);
+      await (await panel.waitForSelector('button::-p-text(Review 18 item import columns)',{visible:true})).click();
+      const approve=await panel.waitForSelector('[data-pending-file]',{visible:true});
+      await page.waitForFunction(rate=>document.querySelector('.assist-catalog-changes')?.innerText.includes(rate+'% Exclusive → 5% Inclusive'),{},before);
+      assert.equal((await items.findOne(query)).tax,before);
+      assert.match(await panel.evaluate(el=>el.innerText),/Update 1 item[.]\s+Check prices, taxes and stock/);
+      await panel.screenshot({path:path.join(dir,'tax-'+before+'.png')});
+      if(before===18)await items.updateOne(query,{$set:{tax:12}});
+      const pending=page.waitForResponse(r=>r.url().endsWith('/confirm'));
+      await approve.click();
+      assert.equal((await pending).status(),before===18?400:200);
+      if(before===18)assert.equal((await items.findOne(query)).tax,12);
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  }else{
+    const review=await upload(csv);
+    assert.match(review.answer,/^Update 1 item[.]\nCheck prices, taxes and stock/);
+    assert.deepEqual(review.changes[0].taxBefore,{rate:18,type:'exclusive'});
+    assert.deepEqual(review.changes[0].taxAfter,{rate:5,type:'inclusive'});
+    await items.updateOne(query,{$set:{tax:12}});
+    await confirm(review.review,{status:400});
+    assert.equal((await items.findOne(query)).tax,12);
+    const current=await upload(csv);
+    assert.deepEqual(current.changes[0].taxBefore,{rate:12,type:'exclusive'});
+    await confirm(current.review);
+  }
+  const saved=await items.findOne(query);
+  assert.equal(saved.tax,5);assert.equal(saved.tax_type,'inclusive');
+});
+
 test('Excel stock location changes require review and preserve intervening shelf edits',async()=>{
   const book=new (require('exceljs').Workbook)();
   const sheet=await book.csv.readFile(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),{map:v=>v});

@@ -7563,6 +7563,9 @@ class ItemRepository extends BaseModel {
             record.updated_date ?? null,
             record.selling_price ?? null,
             record.available_quantity ?? null,
+            ...(context.includeImportPreview || context.expectedCatalog
+              ? [record.tax ?? null, record.tax_type ?? null]
+              : []),
             ...(record.stock_locations?.length ? [record.stock_locations] : []),
           ]
         : null;
@@ -8052,6 +8055,10 @@ class ItemRepository extends BaseModel {
                     action: previous ? 'update' : 'create',
                     priceBefore: previous?.selling_price ?? null,
                     priceAfter: Number(item.selling_price),
+                    taxBefore: previous
+                      ? { rate: previous.tax ?? null, type: previous.tax_type ?? null }
+                      : null,
+                    taxAfter: { rate: Number(item.tax || 0), type: item.tax_type || 'exclusive' },
                     stockBefore: previous?.available_quantity ?? null,
                     stockAfter: Number(item.available_quantity),
                     ...(item.stock_locations && {
@@ -8866,6 +8873,8 @@ class ItemRepository extends BaseModel {
                 name: matched.name,
                 available_quantity: matched.available_quantity ?? null,
                 selling_price: matched.selling_price ?? null,
+                tax: matched.tax ?? null,
+                tax_type: matched.tax_type ?? null,
                 updated_date: matched.updated_date ?? null,
                 ...(items.stock_locations && { stock_locations: matched.stock_locations ?? null }),
                 $and: [
