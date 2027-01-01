@@ -727,7 +727,12 @@ function parse(question) {
     const marker = itemText.indexOf('@');
     const subject = itemText.slice(0, marker).trim();
     const amount = itemText.slice(marker + 1).trim();
+    const product = subject.replace(
+      /^(?:add|create)\s+(?:(?:a new|a|an|the|new)\s+)?(?:(?:item|product)\s+)?/i,
+      ''
+    );
     if (
+      require('./ai-assist-order-lines').countedItem(product) ||
       !/^(?:(?:rs\.?|inr|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?)|\/-)?[.!]?$/i.test(
         amount
       ) ||
@@ -872,6 +877,12 @@ function parse(question) {
   if (kind === 'create' && local && !currency && /^\d+\s/.test(name))
     return { kind: 'create', setup: true, missingPrice: true };
   if (kind === 'create') {
+    if (
+      /^add /i.test(itemText) &&
+      !/\b(?:items?|products?|catalog(?:ue)?)\b/i.test(pricedText) &&
+      require('./ai-assist-order-lines').countedItem(name)
+    )
+      return null;
     // Do not turn a document, price comparison or stock count into a product.
     if (
       /^(?:(?:a|an|the|new) )*(?:bill|receipt|invoice|sale|discount|coupon|voucher|payment|credit|refund|order|quotation|purchase|expense|tax|gst|offer|promotion|cart|basket|ticket|table|kot)$/i.test(

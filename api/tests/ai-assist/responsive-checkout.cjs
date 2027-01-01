@@ -85,6 +85,18 @@ async function widget(browser,target,options,body,event) {
       (event.buttons ||= []).push({label,bounds});
       if(viewport.hasTouch) await button.asElement().tap(); else await button.asElement().click();
     }
+    if(device==='1440-900-full'){
+      await page.type('textarea[aria-label="Message AI Assist"]','add Lemonade @40 + tax');
+      const pending=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+      await page.keyboard.press('Enter');
+      const {data}=await (await pending).json();
+      rawAssert.equal(data.intent,'receipt_help',data.answer);
+      rawAssert.equal(data.checkout_draft_active,true);
+      await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+      rawAssert.match(await panel.evaluate(el=>el.innerText),/Nothing was added.*bill/);
+      rawAssert.equal(await db.collection('items').countDocuments({...scope,name:/lemonade/i}),0);
+      await panel.screenshot({path:file('open-bill.png')});
+    }
     await click('Review cash payment');
     await page.waitForSelector('.assist-cash-choices button[data-pending-change]');
     event.followup='Apply a 10% discount and complete the sale.';

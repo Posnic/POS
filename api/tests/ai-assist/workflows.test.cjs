@@ -6696,6 +6696,49 @@ test('counter creation checks cost access before showing a combined review, in h
 });
 
 
+test('catalog shorthand never creates products from order quantities or active bill lines',async()=>{
+ const {items}=await taxCorrectionFixture();
+ const id=await item('DRINK-40',{name:'Coke',selling_price:40,unit:'bottle'});
+ const before=await items.countDocuments(scope);
+ for(const question of ['add two Coke @40 + tax','add two Coke 40rs plus tax','add Coke x2 @40 + GST','add three bottles of Coke @40 + tax','add Coke ×2 @40 + GST','add 2xCoke @40 + tax','add Coke x 2 @40 + tax','add Coke 2pcs @40 + tax','add Coke and Lime @40 + tax','add Coke to my bill @40 + tax']){
+   const result=await ask(question);
+   assert.ok(!['catalog_created','catalog_review'].includes(result.intent),question+' '+result.answer);
+   assert.equal(await items.countDocuments(scope),before,question);
+ }
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const first=await ask('Create a bill for 2 Coke.');
+ assert.equal(first.intent,'sale_checkout_action',first.answer);
+ const checkout_draft={branch_id:String(branch),lines_text:'2 x '+id};
+ const follow=question=>post('ask',{question,checkout_draft,conversation_id:first.conversation_id});
+ const result=await follow('add Lemonade @40 + tax');
+ assert.equal(result.intent,'receipt_help',result.answer);
+ assert.equal(result.checkout_draft_active,true);
+ assert.match(result.answer,/Nothing was added.*bill/i);
+ assert.ok(!result.proposal&&!result.cash_review);
+ const spoken=await follow('add Lemonade 40rs plus tax');
+ assert.equal(spoken.intent,'receipt_help',spoken.answer);
+ assert.equal(spoken.checkout_draft_active,true);
+ assert.ok(!spoken.proposal&&!spoken.cash_review);
+ const after=await follow('How many Coke are on this bill?');
+ assert.match(after.answer,/2 × Coke/);
+ const review=await follow('Apply a 10% discount and complete the sale.');
+ assert.ok(review.cash_review,review.answer);
+ const cart_review=review.cash_review+':'+(review.revision||0);
+ const pending=question=>post('ask',{question,cart_review,conversation_id:first.conversation_id});
+ const held=await pending('add Lemonade @40 + tax');
+ assert.equal(held.intent,'receipt_help',held.answer);
+ assert.match(held.answer,/Nothing was added.*bill/i);
+ assert.match((await pending('How many Coke are on this bill?')).answer,/2 × Coke/);
+ const explicit=await pending('add Coke to the items price 40rs plus tax');
+ assert.equal(explicit.intent,'catalog_existing',explicit.answer);
+
+ assert.equal(await items.countDocuments(scope),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('counter shorthand keeps @ prices separate from cart lines, quantities and purchase costs',async()=>{
  const {items,standard}=await taxCorrectionFixture();
  const {parse}=require('../../src/services/ai-assist-catalog');

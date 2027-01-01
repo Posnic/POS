@@ -1878,7 +1878,17 @@ async function cartPresence(req, question) {
   const subject = cartSubject(question);
   const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body || {};
   const summary = (cart || draft) && basketQuestion(question);
-  if (!subject && !summary) return null;
+  // On an open bill, "add" with a price may describe a line rather than a
+  // new product. Keep the basket unless the user explicitly names the catalog.
+  const ambiguousPrice =
+    (cart || draft) &&
+    /^(?:(?:please|can you|could you|would you)\s+)*add\s+/i.test(question.trim()) &&
+    !/\b(?:to|into)\s+(?:(?:my|the|our)\s+)?(?:items?|products?|catalog(?:ue)?)\b/i.test(
+      question
+    ) &&
+    (/\s@\s*(?:(?:rs\.?|inr|[₹$€£])\s*)?\d/i.test(question) ||
+      (require('./ai-assist-catalog').parse(question)?.kind === 'create' && /\d/.test(question)));
+  if (!subject && !summary && !ambiguousPrice) return null;
   let context;
   let answer = 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
   if (cart || draft) {
@@ -1945,7 +1955,10 @@ async function cartPresence(req, question) {
         }));
       }
     }
-    if (summary) {
+    if (ambiguousPrice) {
+      answer =
+        'Nothing was added. For this bill, give the quantity and item name.\nFor a new product, say “Create item” with its name and price.';
+    } else if (summary) {
       const digits = bill.currencyDigits ?? 2;
       const total =
         'Total ' +
