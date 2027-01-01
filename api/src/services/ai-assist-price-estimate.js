@@ -4370,7 +4370,9 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     const guide =
       readPrice &&
       !simulation &&
-      (fragment?.savedPrice || currentPrice
+      (fragment?.savedPrice ||
+      currentPrice ||
+      (reviewPriceQuestion && /\b(?:current|now)\b/i.test(question))
         ? 'Open Inventory → Items and search by name or SKU.\nCheck the selling price and tax. Nothing was changed here.'
         : fragment?.qty
           ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)

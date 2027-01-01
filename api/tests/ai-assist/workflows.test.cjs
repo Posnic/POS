@@ -99357,3 +99357,17 @@ test('Current price questions quote the saved item during a pending price or tax
  await chat('how to find low stock ?');
  assert.doesNotMatch((await chat('what is the price now?')).answer,/52\.50|coke/i);
 });
+
+test('Community current price questions after manual tax edits point to the saved item without quoting a price',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('set tax to 5% for coke');
+ assert.match(start.answer,/Nothing changed.*Items/s);
+ for(const question of ['what is its price now?','what is the current price?','what is the price now?']){
+  const reply=await post('ask',{question,conversation_id:start.conversation_id});
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/Inventory.*Items.*selling price and tax/s);
+  assert.doesNotMatch(reply.answer,/INR|Which POS task|awaiting confirmation/);
+  assert.ok(!reply.proposal&&!reply.action);
+ }
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+});
