@@ -99480,3 +99480,32 @@ test('Recurring item quantity requests keep the weekday out of product search',a
  }
  assert.equal(await schedules.countDocuments({}),before);
 });
+
+test('Pending counter item survives duplicate and final price questions until explicit approval',async()=>{
+ const {items,read,standard}=await taxCorrectionFixture();
+ await setMode('ask');
+ const sales=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
+ const draft=await chat('add coke to the items price 40rs plus tax');
+ assert.match(draft.answer,/40 plus Default tax \(18%\)/);
+ for(const question of ['is there a duplicate?','already have this item?','check for duplicates']){
+  const result=await chat(question);
+  assert.equal(result.intent,'item_availability');
+  assert.match(result.answer,/no exact match.*coke.*\n.*awaiting approval/i);
+  assert.ok(!result.proposal);
+ }
+ for(const question of ["what's the final rate?","what's the rate incl tax?",'how much after adding tax?','how much should i collect?','how much do i charge the customer?','customer pays how much?']){
+  const reply=await chat(question);
+  assert.equal(reply.intent,'price_estimate',question);
+  assert.match(reply.answer,/coke.*47\.20.*7\.20 tax \(18%\).*\n.*awaiting approval/i);
+  assert.ok(!reply.proposal);
+ }
+ assert.equal(await items.countDocuments(scope),0);
+ await post('reviews/'+draft.proposal+'/confirm');
+ assert.equal(await items.countDocuments(scope),1);
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[40,18,'exclusive',String(standard)]);
+ const {payableFollowUp}=require('../../src/services/ai-assist-product-price-question');
+ for(const question of ['how much should I collect from Arun?','how much did we collect yesterday?','charge the customer','how much should I charge for Tea?','customer pays how much for invoice 7?'])
+  assert.equal(payableFollowUp(question),false,question);
+});

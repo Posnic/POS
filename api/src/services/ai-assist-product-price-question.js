@@ -175,6 +175,19 @@ function taxFollowUp(text) {
 function payableFollowUp(text) {
   // Only unqualified questions about the displayed amount. Named accounts,
   // payment instructions and historic sales belong to other workflows.
+  const amount = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:and|so) /i, '')
+    .replace(/[?.!]+$/, '')
+    .replace(/ (?:please|pls)$/i, '');
+  if (
+    /^(?:the |a )?customer pays? how much$/i.test(amount) ||
+    /^how much (?:do|should|will|would) (?:i|we) (?:collect|charge)(?: (?:from )?(?:the |a )?customer)?$/i.test(
+      amount
+    )
+  )
+    return true;
   return /^(?:how much|what) (?:(?:will|would|does|should) )?(?:the |a )?customer (?:pays?|has to pay|needs to pay)(?: (?:after|including|with) (?:tax|gst|vat))?(?: right now| now| please| pls)?[?.!]*$/i.test(
     customerPayOrder(
       text

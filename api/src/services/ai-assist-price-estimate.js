@@ -4107,7 +4107,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     (productPrice.payableFollowUp(text) ||
       productPrice.contextualTax(text) ||
       productPrice.taxFollowUp(text) ||
-      /^(?:what(?:['’]s| is) (?:the |its )?(?:price|total)|how much)(?: (?:including|with|after) (?:tax|gst|vat))$/i.test(
+      /^(?:(?:what(?:['’]s| is) )?(?:the |its )?(?:final (?:rate|price|total)|(?:price|rate|total) (?:incl\.?|including|with|after(?: adding)?) (?:tax|gst|vat))|how much (?:incl\.?|including|with|after(?: adding)?) (?:tax|gst|vat))(?: please| pls)?$/i.test(
         text
       ))
   ) {
@@ -4320,6 +4320,19 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   const subject =
     conversation?.subject || (!selected && !req.body.cart_review && basketSubject(text));
   if (!check && !subject && !selected && !req.body.cart_review) {
+    // A duplicate check without a name applies only to a live item proposal.
+    if (
+      readPrice &&
+      req.assistAccess.cloud &&
+      req.body.conversation_id &&
+      /^(?:is (?:there|it|this|that) a duplicate|(?:any|check for) duplicates?)$/i.test(text)
+    ) {
+      const last = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      if (await require('./ai-assist-catalog').pendingCreationName(req, last, prefs))
+        return catalogPresence(req, 'it', prefs, question);
+    }
     const inquiry = productQuestion(text, question);
     if (inquiry && (inquiry.catalog || !req.assistAccess.cloud)) {
       const presence = await catalogPresence(req, inquiry.name, prefs, question, inquiry.counted);
