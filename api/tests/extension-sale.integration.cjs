@@ -102,13 +102,12 @@ test('real core sale records payment and retains movement without deducting adju
   });
   assert.equal(duplicate.status, true, JSON.stringify(duplicate));
   assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
-  const edited = await service.processSale(
-    structuredClone(payload),
-    String(sale._id),
-    'Edit',
-    context
+  const edited = await require('../src/utils/request-context').runWithRequestContext(
+    { license: scope.license, currentBranch: scope.branchId, loggedUser: scope.actorId },
+    () => service.processSale(structuredClone(payload), String(sale._id), 'Edit', context)
   );
   assert.equal(edited.status, false);
+  assert.match(edited.message, /normal return process for an allocated sale/);
   assert.equal((await db.collection('items').findOne({ _id: item._id })).available_quantity, 0);
   const forged = await service.processSale(structuredClone(payload), '', 'Add', context, {
     stockGrant: {},

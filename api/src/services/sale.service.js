@@ -244,6 +244,17 @@ const processSale = async (
         extension_stock_operation: extensionStock.stockOperationId,
       };
       extensionSubmission = structuredClone(data);
+    } else if (
+      id === '' &&
+      typeof data?.idempotencyKey === 'string' &&
+      /^extension-sale:[0-9a-f]{24}$/.test(data.idempotencyKey)
+    ) {
+      // A restored payment may have reserved stock before its sale was written.
+      // Only the allocation coordinator can settle that request, even on retry.
+      return {
+        status: false,
+        message: 'Review the original payment in Extensions before continuing. Do not collect payment again.',
+      };
     }
     if (
       beforeCommit !== undefined &&

@@ -545,6 +545,8 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   const target = client.db('recovery_target_' + new ObjectId());
   const payment = await db.collection('extension_payments').findOne({ _id: input.paymentId });
   await source.collection('branches').insertOne(await db.collection('branches').findOne({ _id: scope.branchId }));
+  await source.collection('items').insertOne(await db.collection('items').findOne({ _id: f.item._id }));
+  await source.collection('users').insertOne(await db.collection('users').findOne({ license: scope.license }));
   await source.collection('extension_installations').insertOne({
     ...key, enabled: true, version: '1.1.0', packageDigest: 'e'.repeat(64),
   });
@@ -613,6 +615,42 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
       await page.screenshot({ fullPage: true, path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,
         'restored-hold-' + lang + '.png') });
   }
+  // The restored sale belongs to the allocation coordinator. Ordinary checkout
+  // can sell remaining inventory but must never consume its request identity.
+  const { runWithTenant, enableMultiTenant, isMultiTenant } = require('../src/db/tenant-context');
+  const connection = mongoose.connection.useDb(target.databaseName);
+  const checkout = async idempotencyKey => {
+    const previousMode = isMultiTenant();
+    enableMultiTenant(true);
+    try {
+      return await runWithTenant({ db: target, connection }, () =>
+        require('../src/services/sale.service').processSale({
+          idempotencyKey, payment_mode: 'Cash', multi_payment: { Cash: 1 }, sales_total: 1,
+          items: [{ item_id: String(f.item._id), item_name: 'Candle', item_quantity: 1,
+            item_price_total: 1, sale_inline_item_price: 1, tax: 0 }],
+        }, '', 'Add', { branchId: scope.branchId, licenseId: scope.license, userId: f.context.actorId,
+          userName: 'Manager', branchSettings: { currency: 'GBP' } }));
+    } finally {
+      enableMultiTenant(previousMode);
+    }
+  };
+  const remaining = async () => (await target.collection('items').findOne({ _id: f.item._id })).available_quantity;
+  assert.equal(await remaining(), 2);
+  const held = await checkout('extension-sale:' + payment.saleId);
+  assert.equal(held.status, false, held.message);
+  assert.match(held.message, /Do not collect payment again/);
+  assert.equal(await target.collection('sales').countDocuments(), 0);
+  assert.equal(await remaining(), 2);
+  const ordinary = await checkout('ordinary-after-restore');
+  assert.equal(ordinary.status, true, ordinary.message);
+  assert.equal(await target.collection('sales').countDocuments(), 1);
+  const retry = await checkout('ordinary-after-restore');
+  assert.equal(retry.data.duplicate, true);
+  assert.equal(String(retry.data._id), String(ordinary.data._id));
+  assert.notEqual(String(ordinary.data._id), String(payment.saleId));
+  assert.equal(await remaining(), 1);
+  assert.equal(await f.stock(), 2);
+  assert.equal(await target.collection('sales').countDocuments({ payment_status: 'Paid', sales_total: 1 }), 1);
   const payments = target.collection('extension_payments');
   assert.deepEqual(await payments.findOne({ _id: input.paymentId }), payment);
   await payments.insertOne({ ...key, saleId: { toHexString: 'invalid' }, status: 'pending' });
@@ -681,7 +719,7 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   await nextPage('manager', 409);
   await payments.updateMany(key, { $set: { status: 'cancelled' } });
   assert.deepEqual((await request(id)).items, []);
-  assert.equal(await target.collection('sales').countDocuments(), 0);
+  assert.equal(await target.collection('sales').countDocuments(), 1);
   assert.deepEqual(calls, originalCalls);
 });
 
