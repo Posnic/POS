@@ -144,6 +144,7 @@ async function reconcile(req, c, review, expected) {
   const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
+    (Object.hasOwn(row, 'outcome') && !isDeepStrictEqual(row.outcome, outcome)) ||
     (expected &&
       (expected.journal !== row.journal ||
         expected.amount !== amount ||
@@ -162,8 +163,13 @@ async function reconcile(req, c, review, expected) {
   };
   if (row.state !== 'complete')
     await reviews.updateOne(
-      { ...exact, state: 'processing' },
-      { $set: { state: 'complete', outcome } }
+      {
+        ...exact,
+        state: 'processing',
+        // A concurrent result must survive even if the review still says processing.
+        outcome: Object.hasOwn(row, 'outcome') ? { $eq: row.outcome } : { $exists: false },
+      },
+      { $set: Object.hasOwn(row, 'outcome') ? { state: 'complete' } : { state: 'complete', outcome } }
     );
   const persisted = await reviews.findOne({ ...exact, state: 'complete' });
   if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
@@ -350,6 +356,11 @@ async function offerRecovery(req, c, page, pending) {
     }
     if (!claim || !withinLimit(req, claim.amount / 100)) continue;
     const proof = recordedRefund(bill, c, claim.review, claim.amount, row.cashSelection);
+    if (Object.hasOwn(row, 'cashOutcome') && (!proof || !isDeepStrictEqual(row.cashOutcome, proof))) {
+      row.refundReviewRequired = true;
+      pending.delete(row._id);
+      continue;
+    }
     if (!proof) continue;
     const ids = bill.items_return.map((r) => r?.returnArray?.returnId);
     if (ids.every(Boolean)) {
