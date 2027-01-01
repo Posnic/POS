@@ -7338,7 +7338,7 @@ $(function () {
                     };
                     const before=taxLabel(item.taxBefore),after=taxLabel(item.taxAfter);
                     const tax=item.action==='create'||before===after?after:before+' → '+after;
-                    $('<div>').text(i18n.t('lang_tax','Tax')+' · '+tax).appendTo(row[0].cells[1]);
+                    $('<div>').text(i18n.t('lang_module_tax','Tax')+' · '+tax).appendTo(row[0].cells[1]);
                 }
                 if(!prices&&item.locationsAfter?.length){
                     const before=item.locationsBefore?.join(' · ')||'—';
