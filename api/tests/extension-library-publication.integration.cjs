@@ -87,3 +87,30 @@ test('wrong runtime binding and tampered source fail before any artifact is publ
   assert.equal(await f.db.collection('library_releases').countDocuments(), 0);
   assert.deepEqual(await fs.readdir(f.root), []);
 });
+
+test('an interrupted upload remains invisible and an acknowledged retry cannot revive a withdrawal', async t => {
+  const f = await fixture(t);
+  const { readExtensionArchive } = require('../src/services/extension-archive');
+  const runtime = await readExtensionArchive(f.input.package, options);
+  const input = { ...f.input, source: zip(sourceEntries(runtime.packageDigest)) };
+  let writes = 0;
+  const storage = { async put(bytes) {
+    if (++writes === 2) throw Error('interrupted source upload');
+    return f.storage.put(bytes);
+  } };
+  await assert.rejects(f.publish(input, f.actor, { storage }), /interrupted source upload/);
+  const releases = f.db.collection('library_releases');
+  assert.equal(await releases.countDocuments(), 0);
+  const published = await f.publish(input);
+  assert.equal(await releases.countDocuments(), 1);
+  const before = await releases.findOne({ _id: published.releaseId });
+  assert.deepEqual(await f.storage.read(before.artifacts.source.sha256), input.source);
+  const interruptedRetry = { async put(bytes) {
+    const result = await f.storage.put(bytes);
+    await releases.updateOne({ _id: published.releaseId }, { $set: { status: 'withdrawn' } });
+    return result;
+  } };
+  await assert.rejects(f.publish(input, f.actor, { storage: interruptedRetry }), /conflict/);
+  assert.deepEqual(await releases.findOne({ _id: published.releaseId }), { ...before, status: 'withdrawn' });
+  assert.equal(await releases.countDocuments(), 1);
+});

@@ -63,7 +63,13 @@ test('registry HTTP boundary authenticates tickets and never caches private pack
   const express = require('express'), app = express();
   const { createLibraryRouter } = require('../src/routes/extension-library.routes');
   assert.throws(() => createLibraryRouter({ db, readBlob: f.read }), /dependencies_required/);
-  app.use('/library', createLibraryRouter({ db, readBlob: f.read, authenticate: (req, res, next) => {
+  let withdrawDuringRead = false;
+  const readBlob = async () => {
+    if (withdrawDuringRead)
+      await db.collection('library_releases').updateOne({ _id: 'release-one' }, { $set: { status: 'withdrawn' } });
+    return f.bytes;
+  };
+  app.use('/library', createLibraryRouter({ db, readBlob, authenticate: (req, res, next) => {
     if (req.headers.authorization !== 'Bearer synthetic-account') return res.sendStatus(401);
     req.libraryActor = f.actor; next();
   } }));
@@ -81,6 +87,16 @@ test('registry HTTP boundary authenticates tickets and never caches private pack
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), f.bytes);
+    withdrawDuringRead = true;
+    const blocked = await fetch(origin + '/downloads', {
+      method: 'POST', headers, body: JSON.stringify({ token: ticket.token }),
+    });
+    assert.equal(blocked.status, 404);
+    assert.equal(blocked.headers.get('cache-control'), 'private, no-store');
+    assert.equal(blocked.headers.get('content-disposition'), null);
+    assert.deepEqual(await blocked.json(), { error: 'Extension library is unavailable.' });
+    withdrawDuringRead = false;
+    await db.collection('library_releases').updateOne({ _id: 'release-one' }, { $set: { status: 'approved' } });
     await db.collection('library_memberships').updateOne({ userId: f.actor.id }, { $set: { status: 'revoked' } });
     assert.equal((await fetch(origin + '/downloads', { method: 'POST', headers, body: JSON.stringify({ token: ticket.token }) })).status, 404);
   } finally { await new Promise(resolve => server.close(resolve)); }
@@ -95,4 +111,35 @@ test('release lookup rejects operator objects and arrays before issuing tickets'
     );
   }
   assert.equal(await db.collection('library_download_tickets').countDocuments({}), 0);
+});
+
+for (const change of ['membership', 'grant', 'source', 'withdrawal', 'audience', 'artifact', 'ticket', 'reassigned ticket', 'expiry']) {
+  test('private download stops when storage outlasts ' + change, async () => {
+    const f = await fixture();
+    const now = new Date();
+    const ticket = await library.issueDownload(db, f.actor, f.org, 'release-one', 'source', { now });
+    let reads = 0;
+    await assert.rejects(library.download(db, f.actor, ticket.token, async () => {
+      reads++;
+      const update = (name, filter, fields) => db.collection('library_' + name).updateOne(filter, { $set: fields });
+      if (change === 'membership') await update('memberships', { userId: f.actor.id }, { status: 'revoked' });
+      if (change === 'grant') await update('entitlements', {}, { releaseIds: [] });
+      if (change === 'source') await update('entitlements', {}, { sourceAccess: false });
+      if (change === 'withdrawal') await update('releases', {}, { status: 'withdrawn' });
+      if (change === 'audience') await update('releases', {}, { organizations: ['other'] });
+      if (change === 'artifact') await update('releases', {}, { 'artifacts.source.sha256': 'b'.repeat(64) });
+      if (change === 'ticket') await db.collection('library_download_tickets').deleteOne({});
+      if (change === 'reassigned ticket') await update('download_tickets', {}, { kind: 'package' });
+      if (change === 'expiry') now.setTime(ticket.expiresAt.getTime());
+      return f.bytes;
+    }, { now }), /extension_library_unavailable/);
+    assert.equal(reads, 1);
+  });
+}
+
+test('a malformed release grant never matches a partial release identifier', async () => {
+  const f = await fixture();
+  await db.collection('library_entitlements').updateOne({}, { $set: { releaseIds: 'release-one-more' } });
+  await assert.rejects(library.issueDownload(db, f.actor, f.org, 'release-one', 'package'), /unavailable/);
+  assert.deepEqual(await library.listReleases(db, f.actor, f.org), []);
 });

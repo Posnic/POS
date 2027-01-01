@@ -27,6 +27,14 @@ async function membership(db, actor, organizationId) {
   });
   if (!member) fail();
 }
+function inAudience(release, organizationId) {
+  return release?.visibility === 'public' ||
+    (release?.visibility === 'private' && Array.isArray(release.organizations) &&
+      release.organizations.includes(organizationId));
+}
+function granted(entitlement, releaseId) {
+  return Array.isArray(entitlement?.releaseIds) && entitlement.releaseIds.includes(releaseId);
+}
 async function releaseAccess(db, actor, organizationId, releaseId, kind) {
   await membership(db, actor, organizationId);
   if (typeof releaseId !== 'string' || !valid(releaseId) || !['package', 'source'].includes(kind))
@@ -34,12 +42,7 @@ async function releaseAccess(db, actor, organizationId, releaseId, kind) {
   const release = await db
     .collection('library_releases')
     .findOne({ _id: String(releaseId), status: 'approved' });
-  if (
-    !release ||
-    (release.visibility !== 'public' &&
-      !(release.visibility === 'private' && release.organizations?.includes(organizationId)))
-  )
-    fail();
+  if (!inAudience(release, organizationId)) fail();
   const entitlement = await db.collection('library_entitlements').findOne({
     organizationId,
     extensionId: release.extensionId,
@@ -48,13 +51,13 @@ async function releaseAccess(db, actor, organizationId, releaseId, kind) {
   // Exact release grants avoid interpreting a maintenance expiry as expiry of
   // a version already purchased. New-release eligibility is handled at grant.
   if (
-    !entitlement?.releaseIds?.includes(releaseId) ||
+    !granted(entitlement, releaseId) ||
     (kind === 'source' && entitlement.sourceAccess !== true)
   )
     fail();
   const artifact = release.artifacts?.[kind];
   if (
-    !artifact ||
+    !artifact || typeof artifact.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(artifact.sha256 || '') ||
     !Number.isSafeInteger(artifact.bytes) ||
     artifact.bytes < 1 ||
@@ -70,7 +73,7 @@ async function listReleases(db, actor, organizationId) {
     .find({ organizationId, status: 'active' })
     .limit(500)
     .toArray();
-  const ids = [...new Set(entitlements.flatMap((row) => row.releaseIds || []))]
+  const ids = [...new Set(entitlements.flatMap((row) => Array.isArray(row.releaseIds) ? row.releaseIds : []))]
     .filter(valid)
     .slice(0, 1000);
   const releases = await db
@@ -84,9 +87,9 @@ async function listReleases(db, actor, organizationId) {
     .limit(1000)
     .toArray();
   return releases
-    .filter((row) =>
+    .filter((row) => inAudience(row, organizationId) &&
       entitlements.some(
-        (grant) => grant.extensionId === row.extensionId && grant.releaseIds.includes(row._id)
+        (grant) => grant.extensionId === row.extensionId && granted(grant, row._id)
       )
     )
     .map((row) => ({
@@ -100,7 +103,7 @@ async function listReleases(db, actor, organizationId) {
           (grant) =>
             grant.extensionId === row.extensionId &&
             grant.sourceAccess === true &&
-            grant.releaseIds.includes(row._id)
+            granted(grant, row._id)
         ),
     }));
 }
@@ -128,35 +131,35 @@ async function issueDownload(
   });
   return { token, expiresAt };
 }
-async function download(db, actor, token, readBlob, { now = new Date() } = {}) {
-  if (!valid(actor?.id) || !/^[A-Za-z0-9_-]{43}$/.test(token || '')) fail();
-  const ticket = await db.collection('library_download_tickets').findOne({
-    _id: digest(token),
-    userId: actor.id,
-    expiresAt: { $gt: now },
-  });
-  if (!ticket) fail();
-  // Recheck membership, entitlement and release approval at EVERY download.
-  // A valid ticket is not authority after revocation or package withdrawal.
-  const { artifact } = await releaseAccess(
-    db,
-    actor,
-    ticket.organizationId,
-    ticket.releaseId,
-    ticket.kind
-  );
-  if (artifact.sha256 !== ticket.sha256 || artifact.bytes !== ticket.bytes) fail();
-  const bytes = await readBlob(artifact.sha256);
-  if (
-    !Buffer.isBuffer(bytes) ||
-    bytes.length !== artifact.bytes ||
-    digest(bytes) !== artifact.sha256
-  )
-    fail();
+async function download(db, actor, token, readBlob, { now } = {}) {
+  if (!valid(actor?.id) || typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) fail();
+  const userId = actor.id;
+  const tickets = db.collection('library_download_tickets');
+  const selector = { _id: digest(token), userId };
+  const ticket = await tickets.findOne({ ...selector, expiresAt: { $gt: now ?? new Date() } });
+  if (!ticket || !(ticket.expiresAt instanceof Date)) fail();
+  const { organizationId, releaseId, kind, sha256, bytes: size, expiresAt } = ticket;
+  async function authorize() {
+    if (actor.id !== userId) fail();
+    const { artifact } = await releaseAccess(db, actor, organizationId, releaseId, kind);
+    if (artifact.sha256 !== sha256 || artifact.bytes !== size) fail();
+  }
+  await authorize();
+  const stored = await readBlob(sha256);
+  if (!Buffer.isBuffer(stored) || stored.length !== size) fail();
+  const bytes = Buffer.from(stored);
+  if (digest(bytes) !== sha256) fail();
+  // A slow object read can outlive approval, source access or the ticket.
+  // Check the original ticket and its exact scope again before returning bytes.
+  await authorize();
+  const current = await tickets.findOne({
+    ...selector, organizationId, releaseId, kind, sha256, bytes: size, expiresAt,
+  }, { projection: { _id: 1 } });
+  if (!current || actor.id !== userId || !(expiresAt > (now ?? new Date()))) fail();
   // The HTTP layer must authenticate before resolution and send no-store.
   return {
     bytes,
-    sha256: artifact.sha256,
+    sha256,
     contentType: 'application/zip',
     filename: ticket.releaseId + '-' + ticket.kind + '.zip',
     cacheControl: 'private, no-store',
