@@ -679,6 +679,32 @@ async function runJourney(t, paired = false) {
       const previous = path.join(root, id, 'previous');
       const journal = path.join(root, id, 'activation.pending.json');
       assert.equal(fs.existsSync(previous), false);
+      // Cancel while the locked release selection is being checked.
+      const originalCheck = github.checkSelection;
+      const requestFile = path.join(root, '.activation-request.json');
+      const requeue = () => fs.writeFileSync(requestFile, JSON.stringify(upgrade), { flag: 'wx' });
+      for (const replace of [false, true]) {
+        const cancellation = t.mock.method(github, 'checkSelection', async (...args) => {
+          const checked = await originalCheck(...args);
+          if (typeof checked === 'function') {
+            queue.cancel({ root, scope: { license, branchId } });
+            if (replace) requeue();
+          }
+          return checked;
+        });
+        try {
+          await assert.rejects(queue.apply({ ...config, db }), { code: 'extension_install_queue_changed' });
+        } finally {
+          cancellation.mock.restore();
+        }
+        assert.deepEqual(queue.read(root), replace ? upgrade : null);
+        assert.equal(fs.existsSync(journal), false);
+        assert.equal(fs.readFileSync(current, 'utf8').trim(), parsed[0].version);
+        assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
+        assert.deepEqual((await namespaces.findOne(key)).data, data);
+        if (!replace) requeue();
+      }
+      t.diagnostic('Cancellation and identical requeue during review preserved the installed version and data.');
       const interrupt = () => assert.rejects(require('../api/src/services/extension-activation').activateStagedVersion({
         ...config, db, id, version: upgrade.version, requestedByShop: true, reviewedSource: true,
         enableScopes: [{ license: String(license), branchId: String(branchId) }],

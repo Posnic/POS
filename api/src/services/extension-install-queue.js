@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs');
+const { isDeepStrictEqual } = require('node:util');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readExtensionFile } = require('../../../src/extension-file');
@@ -403,6 +404,17 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
   const request = read(root);
   if (!request) return null;
   validate(request);
+  // A cancelled request can be queued again with identical fields.
+  const initial = fs.statSync(file(root), { bigint: true });
+  function stillQueued() {
+    if (!isDeepStrictEqual(read(root), request)) return false;
+    const current = fs.statSync(file(root), { bigint: true });
+    return (
+      current.dev === initial.dev &&
+      current.ino === initial.ino &&
+      current.birthtimeNs === initial.birthtimeNs
+    );
+  }
   const verified = loadVerifiedDirectory(
     path.join(root, request.id, 'versions', request.version),
     publicKey
@@ -418,6 +430,12 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     await require('./extension-device-policy').assertPinned(db, request, request);
   await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
+    assertQueued() {
+      if (!stillQueued()) {
+        const code = 'extension_install_queue_changed';
+        throw Object.assign(new Error(code), { code, status: 409 });
+      }
+    },
     desktopPolicy,
     root,
     publicKey,
@@ -442,8 +460,11 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     if (hold) startupHolds.set(root, hold);
     throw error;
   });
-  fs.unlinkSync(file(root));
-  startupHolds.delete(root);
+  // Releasing the runtime lock is asynchronous. Preserve any later request.
+  if (stillQueued()) {
+    fs.unlinkSync(file(root));
+    startupHolds.delete(root);
+  }
   return result;
 }
 module.exports = {

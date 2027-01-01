@@ -291,6 +291,7 @@ async function activateStagedVersion({
   enableScopes = [],
   capabilities = runtime.capabilities,
   afterPointer,
+  assertQueued,
   desktopPolicy,
   requestedByShop = false,
   legacySource = false,
@@ -654,7 +655,10 @@ async function activateStagedVersion({
         review.checkReceipt(root, targetDescriptor, { sha256: privateUpdate, status: 'approved' });
       review.assertApprovedPackage(root, targetDescriptor);
       removeInterruptedWrites(directory);
-      if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
+      if (!resuming) {
+        assertQueued?.();
+        atomicWrite(journalFile, JSON.stringify(journal));
+      }
     }
     // Approval and source checks have succeeded. A lost acknowledgement
     // here leaves the activation journal available for a safe restart.
