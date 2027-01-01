@@ -356,6 +356,9 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         { $pull: { jobs: reservation }, $inc: { revision: 1 } }
       );
       async function confirmDispatch() {
+        // The export grant can take time to resolve after reservation. A
+        // provider-side correction is invisible to the local event feed.
+        if (sandbox && saleId) await checkBalance();
         await verifyTill();
         // Access and till reads can both wait. Verify the original settlement
         // and earlier credits again before checking the exact live reservation.

@@ -790,7 +790,8 @@ async function delayedTransport(database) {
     shop, company, realmId: '5678',
     authorization: () => ({ environment: 'sandbox', realmId: '5678', shop, company,
       expiresAt: Date.now() + 60000, accessToken: 'synthetic-only' }),
-    readEvent: async id => id === source.eventId ? { ...source, settled: !f.corrected } : credit,
+    readEvent: async id => id === source.eventId ? { ...source, settled: !f.corrected } :
+      id === credit.eventId ? credit : f.extraEvent,
     checkAccess: async () => {
       if (f.pause && f.row.jobs.length) {
         const pause = f.pause;
@@ -810,7 +811,11 @@ async function delayedTransport(database) {
       }
       const query = new URL(url).searchParams.get('query');
       const [, entity, number] = /FROM (\w+) WHERE DocNumber = '([^']+)'/.exec(query);
-      if (f.beforeRefund && f.row.jobs.length === 2) f.pause = f.beforeRefund;
+      if (f.beforeRefund && f.row.jobs.length === 2) {
+        // Inject the correction once, even when dispatch rechecks the provider.
+        f.pause = f.beforeRefund;
+        delete f.beforeRefund;
+      }
       const row = f.visible && f.receipts.get(number);
       if (row && f.onReceipt) await f.onReceipt(entity);
       return Response.json({ QueryResponse: row ? { [entity]: [row] } : {} });
@@ -859,6 +864,70 @@ test('accepted sale and refund timeouts survive delayed visibility and outbox re
   assert.equal(JSON.stringify(f.row).includes('synthetic-only'), false);
 });
 
+test('a changed earlier refund blocks the second till after a lost local acknowledgement', async () => {
+  const f = await delayedTransport();
+  const first = event => f.open().replay(f.till, event.eventId);
+  assert.equal(await first(source), 'uncertain');
+  assert.equal(await first(source), 'posted');
+  assert.equal(await first(credit), 'uncertain');
+  const acknowledge = f.till.acknowledge;
+  f.till.acknowledge = async () => { throw Error('lost local acknowledgement'); };
+  await assert.rejects(first(credit), /lost local acknowledgement/);
+  f.till.acknowledge = acknowledge;
+  assert.equal(f.row.jobs[1].posted, true);
+  assert.deepEqual(f.acknowledgements, ['101']);
+
+  const balance = { ...credit, eventId: 'demo-balance', amountMinor: source.amountMinor - credit.amountMinor };
+  const entry = { jobId: company + ':' + balance.eventId, status: 'queued',
+    document: { ...refund.document, amountMinor: balance.amountMinor } };
+  f.extraEvent = balance;
+  const state = { company: (await f.till.read()).state.company, jobs: [entry], receipts: [] };
+  const other = {
+    async read() { return { revision: 1 + state.receipts.length, state: structuredClone(state) }; },
+    async acknowledge(id, eventId, revision, receiptId) {
+      assert.deepEqual([id, eventId, revision, receiptId], [company, balance.eventId, 1, '103']);
+      entry.status = 'posted';
+      state.receipts.push({ jobId: entry.jobId, document: entry.document, receiptId });
+      return { posted: true };
+    },
+  };
+  const next = () => f.open().replay(other, balance.eventId);
+  const prior = structuredClone(f.row.jobs);
+  // The first refund already consumes a cent even though its till did not
+  // receive the acknowledgement. The other till cannot refund the full sale.
+  balance.amountMinor++;
+  entry.document.amountMinor++;
+  await assert.rejects(next(), /Refund exceeds the shared balance/);
+  assert.deepEqual(f.row.jobs, prior);
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  balance.amountMinor--;
+  entry.document.amountMinor--;
+  const earlier = f.receipts.get(reversal.body.DocNumber);
+  let changed = false;
+  f.onReceipt = entity => {
+    if (entity === 'RefundReceipt' && f.row.jobs.length === 3 && !changed) {
+      f.pause = () => { earlier.TotalAmt = 0; changed = true; };
+    }
+  };
+  await assert.rejects(next(), /Sandbox authorization required/);
+  assert.equal(changed, true);
+  assert.deepEqual(f.row.jobs, prior);
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(state.receipts, []);
+  assert.equal((await f.open().reconcile(other))[1].status, 'conflict');
+
+  earlier.TotalAmt = credit.amountMinor / 100;
+  delete f.onReceipt;
+  assert.equal(await next(), 'uncertain');
+  assert.equal(await next(), 'posted');
+  assert.equal(await first(credit), 'posted');
+  assert.equal(await next(), 'posted');
+  assert.deepEqual(f.acknowledgements, ['101', '102']);
+  assert.equal(state.receipts.length, 1);
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId, prepare(shop, company, entry, balance).requestId]);
+  assert.deepEqual((await f.open().reconcile(other)).map(row => row.status), ['matched', 'matched', 'matched']);
+});
+
 test('correction to the original settlement during refund access check prevents the credit', async () => {
   const f = await delayedTransport();
   assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
@@ -870,7 +939,7 @@ test('correction to the original settlement during refund access check prevents 
   assert.deepEqual(f.writes, [request.requestId]);
   assert.deepEqual(f.row.jobs, [sale]);
   assert.deepEqual(f.acknowledgements, ['101']);
-  delete f.beforeRefund;
+  assert.equal(f.pause, undefined);
   f.corrected = false;
   assert.equal(await f.open().replay(f.till, credit.eventId), 'uncertain');
   assert.equal(await f.open().replay(f.till, credit.eventId), 'posted');
