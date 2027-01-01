@@ -571,7 +571,9 @@ async function buildReport(schedule, at, db) {
           const data = await insights.read(model, bounds, schedule.report);
           const report = insights.answer(data, schedule.report, period);
           return {
-            ...report,
+            // The table already contains every product. Omit the chat metric list.
+            answer: report.answer,
+            source: report.source,
             branch,
             range,
             monitorTitle: monitor.label,

@@ -66838,6 +66838,7 @@ test('inventory reviews reserve pack demand and separate monthly dead stock from
     await col.updateOne({_id:id},{$set:{next_run_at:at}});
     const captures=[];
     const args={db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(row,data)=>{
+      if(report==='slow_items')assert.equal(data.metrics,undefined,'Do not print each ranked product again below the table');
       const pdf=await docs.prepare(row,data);
       if(process.env.CLEAR_PROOF)fs.writeFileSync(process.env.CLEAR_PROOF+'-'+report+'.pdf',pdf.buffer);
       captures.push({answer:data.answer,range:data.range,table:data.tables[0]});
