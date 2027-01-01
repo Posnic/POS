@@ -9397,11 +9397,22 @@ class SalesRepository {
       const totalTax = round(saleItems.reduce((s, i) => s + i.tax_amount, 0));
       // Only an authenticated checkout may supply a manual discount. Public
       // coupon codes are priced independently against the shop's own offers.
-      const discountAmt = trustedCheckout === true ? round(Number(kiosk_discount_amount) || 0) : 0;
+      const manual = trustedCheckout === true ? (kiosk_discount_amount ?? 0) : 0;
+      const amount =
+        typeof manual === 'string' || typeof manual === 'number' ? Number(manual) : NaN;
+      const orderTotal = round(saleItems.reduce((s, i) => s + i.total, 0));
+      if (!Number.isFinite(amount) || amount < 0 || amount > orderTotal) {
+        return {
+          status: false,
+          data: { state: 'invalid_discount' },
+          message: 'Enter a discount between zero and the order total.',
+        };
+      }
+      const discountAmt = round(amount);
       const itemDiscountTotal = round(
         saleItems.reduce((s, i) => s + Number(i.item_discount || 0), 0)
       );
-      const foodTotal = round(saleItems.reduce((s, i) => s + i.total, 0) - discountAmt);
+      const foodTotal = round(orderTotal - discountAmt);
 
       /*
        * What this order owes on top of the food.
