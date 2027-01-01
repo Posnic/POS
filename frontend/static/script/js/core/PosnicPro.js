@@ -1654,8 +1654,8 @@ PosnicPro = {
                 { when: '#user-status-tab-line', table: '#view_userstatusreport', per: '#view_userstatusreport_per_page', load: 'userstatusreport.userstatusreportTable' }
             ] },
         { root: '#gstr_one', title: 'GSTR1 Report', titleKey: 'lang_gstr1_report', range: '#gst_form_one_daterange_one', file: 'gstr1' },
-        { root: '#gstr_two', title: 'GSTR2 Report', titleKey: 'lang_gstr2_report', range: '#gst_form_two_daterange_one', file: 'gstr2' },
-        { root: '#gstr_twob', title: 'GSTR2B Report', titleKey: 'lang_gstr2b_report', range: '#gst_form_twob_daterange_one', file: 'gstr2b' },
+        { root: '#gstr_two', title: 'Purchase register', titleKey: 'lang_purchase_register', range: '.period', file: 'purchase-register' },
+        { root: '#gstr_twob', title: 'Purchase register', titleKey: 'lang_purchase_register', range: '.period', file: 'purchase-register' },
         { root: '#gstr_three', title: 'GSTR3B Report', titleKey: 'lang_gstr3b_report', range: '#gst_form_three_daterange_one', file: 'gstr3b' },
         { root: '#gstrNine', title: 'GSTR9 Report', titleKey: 'lang_gstr9_report', range: '#gst_form_nine_daterange_one', file: 'gstr9' },
     ],

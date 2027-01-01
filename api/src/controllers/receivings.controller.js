@@ -1791,8 +1791,8 @@ class ReceivingsController extends BaseController {
         return this.error(res, 'Starting date and ending date are required', 400);
       }
 
-      const fromDate = new Date(startingDate);
-      const toDate = new Date(endingDate);
+      const { gstRange, gstDate } = require('../utils/gst-calendar');
+      const [fromDate, toDate] = gstRange(startingDate, endingDate);
 
       // Main filter for registered suppliers (regular/composite)
       const filters = {
@@ -1848,9 +1848,7 @@ class ReceivingsController extends BaseController {
           item_receiving_id: item._id.item_receiving_id || '',
           supplier_invoice_number: item._id.supplier_invoice_number || '',
           itc_eligible: item._id.itc_eligible !== false,
-          item_date: item._id.item_date
-            ? new Date(item._id.item_date).toLocaleDateString('en-GB')
-            : '',
+          item_date: item._id.item_date ? gstDate(item._id.item_date) : '',
           item_supplier_state: item._id.item_supplier_state || '',
           supplier_gst_type: item._id.supplier_gst_type || '',
           item_supplier_gst_number: item._id.item_supplier_gst_number || '',
@@ -1920,12 +1918,10 @@ class ReceivingsController extends BaseController {
         return {
           return_receiving_id: item._id.return_receiving_id || '',
           return_date: item._id.return_receiving_date
-            ? new Date(item._id.return_receiving_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.return_receiving_date)
             : '',
           return_id: item._id.return_id || '',
-          return_receiving_date: item._id.return_date
-            ? new Date(item._id.return_date).toLocaleDateString('en-GB')
-            : '',
+          return_receiving_date: item._id.return_date ? gstDate(item._id.return_date) : '',
           return_supplier_state: item._id.return_supplier_state || '',
           return_total: Math.round(item._id.return_total * 100) / 100,
           return_tax: Math.round(item._id.return_tax * 100) / 100,
@@ -1987,7 +1983,16 @@ class ReceivingsController extends BaseController {
         };
       });
 
+      // The dashboard can still have the previous branch identity cached.
+      const branch = await currentConnection(mongoose.connection)
+        .collection('branches')
+        .findOne(
+          { _id: new ObjectId(branchId), license: new ObjectId(req.user.license) },
+          { projection: { branch_gstin_number: 1 } }
+        );
       const arrTableData = {
+        branch_gstin_number:
+          typeof branch?.branch_gstin_number === 'string' ? branch.branch_gstin_number.trim() : '',
         sales_data: receivingValues,
         returns_data: returnValues,
         product_data: productValues,
