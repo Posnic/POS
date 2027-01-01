@@ -759,6 +759,21 @@ function parse(question) {
         return amount ? ' ' + marker + ' ' + amount + ' rupees' : original;
       }
     );
+  // Require an amount after the catalog marker so names like
+  // "Art as an Item for Kids" survive unchanged.
+  const catalogTarget =
+    /^(add|create) (.+?) as (?:an? (?:new )?|new )?(?:item|product),?\s+(?=(?:(?:(?:with )?(?:selling )?price(?: is| of)?|at|for|priced at)\s+)?(?:rs\.?|inr|usd|eur|gbp|[₹$€£])?\s*\d)/i.exec(
+      itemText
+    );
+  if (
+    catalogTarget &&
+    !/\b(?:cart|basket|bill|invoice|order|sale|checkout|ticket|kot)\b/i.test(itemText)
+  ) {
+    const name = catalogTarget[2].replace(/^(?:(?:an?|the|new|a new) )?(?:item|product) /i, '');
+    if (require('./ai-assist-order-lines').countedItem(name) || /^\d+\s/.test(name))
+      return { kind: 'create', setup: true, stockQuantity: true };
+    itemText = catalogTarget[1] + ' item ' + name + ' ' + itemText.slice(catalogTarget[0].length);
+  }
   // "Each" can also describe a checkout line. Require a catalog target
   // before dropping the qualifier, and never discard a weight or pack unit.
   let sellingUnit;

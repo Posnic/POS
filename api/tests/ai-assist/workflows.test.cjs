@@ -99271,3 +99271,30 @@ test('catalog cost references keep manual price guidance scoped to the last topi
  assert.doesNotMatch(later.answer,/Peach Tea|141\.60|New Sale.*3/i);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('Counter creation keeps a trailing catalog instruction out of the item name and uses the outlet default',async()=>{
+ const {items,reduced}=await taxCorrectionFixture();
+ await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:reduced}});
+ for(const [question,name] of [
+  ['add Art as an Item for Kids price 40rs plus tax','Art as an Item for Kids'],
+  ['please add Fanta as an item at Rs. 40 + GST','Fanta'],
+  ['add Mango Juice as a new product for ₹40 plus tax','Mango Juice'],
+  ['create Ginger Tea as a new item price 40rs plus tax','Ginger Tea'],
+  ['add Orange Soda as an item for Rs 40 each','Orange Soda'],
+ ]){
+  const result=await ask(question);
+  const row=await items.findOne({...scope,name});
+  assert.ok(row,result.answer);
+  assert.equal(row.selling_price,40);
+  assert.equal(row.tax,5);
+  assert.match(result.answer,/5% default tax/);
+  assert.ok(result.answer.split('\n').length<=3);
+ }
+ const ambiguous=await ask('add 2 Cola as an item at Rs 40');
+ assert.match(ambiguous.answer,/Nothing was added/i);
+ await ask('add Tea as an item to my cart at Rs 40');
+ const repeated=await ask('add Fanta as an item at Rs. 40 + GST');
+ assert.match(repeated.answer,/already exists/i);
+ assert.equal(await items.countDocuments(scope),5);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
