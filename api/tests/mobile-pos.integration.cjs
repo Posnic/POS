@@ -5025,6 +5025,30 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
   assert.deepEqual((await status()).returnIds, resolved.returnIds);
   const complete = await reviews.findOne({ _id: claim._id });
+  // A restored bill may lack a refund that the handset has already finalized.
+  // Warn on both phones without offering another payout.
+  await bills.updateOne(key, { $unset: { return_refund_transactions: 1, items_return: 1 } });
+  const restored = await bills.findOne(key);
+  const withoutDraft = { ...complete };
+  delete withoutDraft.payload;
+  for (const reviewCopy of [complete, withoutDraft]) {
+    await reviews.replaceOne(claimKey, reviewCopy);
+    for (const receipt of [await status(), await replacementPhone(actor)]) {
+      assert.equal(receipt.refundReviewRequired, true);
+      for (const field of ['returnJournal', 'pendingRefund', 'cashStatus', 'recordedCash', 'returnIds'])
+        assert.equal(receipt[field], undefined);
+    }
+    assert.deepEqual(await replacementPhone(restricted), originalReceipt);
+    assert.deepEqual(await replacementPhone(actor, '0'), originalReceipt);
+    assert.equal((await confirm()).status, 409);
+    assert.deepEqual(await reviews.findOne(claimKey), reviewCopy);
+    assert.deepEqual(await bills.findOne(key), restored);
+    assert.equal(await stock(), opening);
+    assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+    assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+  }
+  await bills.replaceOne(key, recorded);
+  await reviews.replaceOne(claimKey, complete);
   for (const patch of [
     { device: 'unrelated-device' },
     { branchId: new ObjectId() },
@@ -5080,6 +5104,23 @@ test('authenticated handset only reconciles a committed cash refund once after a
     await reviews.replaceOne(claimKey, archived);
   }
   assert.deepEqual(await status(), resolved);
+  // A partial restore can retain the first posting but drop a later one.
+  const lostId = new ObjectId();
+  const lost = {
+    ...complete,
+    _id: lostId,
+    outcome: { review: String(lostId), amount: 1050, returnId: 'RFS' + new ObjectId() },
+  };
+  await reviews.insertOne(lost);
+  const partial = await status();
+  assert.equal(partial.refundReviewRequired, true);
+  assert.deepEqual(partial.recordedCash, resolved.recordedCash);
+  assert.deepEqual(partial.returnIds, resolved.returnIds);
+  assert.equal(partial.returnJournal, undefined);
+  assert.equal(partial.lines[0].returnKey, undefined);
+  assert.deepEqual(await replacementPhone(actor), replacement);
+  assert.deepEqual(await bills.findOne(key), recorded);
+  await reviews.deleteOne({ _id: lostId });
   // A second, disputed posting must not hide the verified first one.
   const disputed = { ...complete, _id: new ObjectId(), amount: 10.49 };
   const disputedKey = { _id: disputed._id };

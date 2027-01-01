@@ -515,8 +515,16 @@ async function offerRecovery(req, c, page, pending) {
       const recorded = [];
       const exchanges = [];
       for (const saved of row.cashHistory) {
-        // Only flag reviews independently linked by this receipt's ledger.
-        if (!posted.has(String(saved._id))) continue;
+        // A partial restore may keep one posting but lose a later one.
+        // A completed review tied to itself warrants a warning, never an amount.
+        if (!posted.has(String(saved._id))) {
+          if (
+            saved.outcome?.review === String(saved._id) &&
+            (saved.payloadType === 'missing' || saved.payload?.sales_id === String(row.serverId))
+          )
+            row.refundReviewRequired = true;
+          continue;
+        }
         const amount = Number.isFinite(saved.amount) ? Math.round(saved.amount * 100) : NaN;
         const outcome = saved.outcome;
         if (
