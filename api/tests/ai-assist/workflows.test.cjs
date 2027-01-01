@@ -65130,6 +65130,24 @@ test('Community supplier price alerts and past increases guide separate tasks wi
  assert.equal(await schedules.countDocuments({}),before);
 });
 
+test('supplier price increases use last week at the outlet instead of today',async()=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true}});
+ await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+ const tea=await item('LEAF',{name:'Tea'}),supplier_id=new ObjectId();
+ const start=require('moment-timezone').tz('Asia/Kolkata').day(0).startOf('day').subtract(7,'days');
+ const bill=(days,price)=>({...scope,supplier_id,supplier_name:'Atlas',currencyCode:'INR',
+   receiving_status:'Received',date:start.clone().add(days,'days').toDate(),
+   items:[{item_id:String(tea),item_name:'Tea',item_sku:'LEAF',item_price:price,item_quantity:2,tax_type:'exclusive'}]});
+ await db.collection('receivings').insertMany([bill(-1,10),bill(0,30),bill(6,35),bill(7,90),{...bill(2,80),branch_id:otherBranch}]);
+ for(const q of ['Did any supplier raise prices last week?','Did our vendors charge us more last week?']){
+   const r=await ask(q);
+   assert.equal(r.period,'last week');
+   assert.equal(r.presentation.rows.length,1,r.answer);
+   assert.match(r.answer,/Tea · LEAF · Atlas · INR 30 → 35/);
+   assert.ok(!r.schedule_setup);
+ }
+});
+
 test('supplier price alerts distinguish future purchase costs from historical questions',async()=>{
  const users=db.collection('users'),schedules=db.collection('ask_posnic_schedules');
  const before=await schedules.countDocuments({});

@@ -475,7 +475,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
           end_date: now,
         }
       : period
-        ? reportWindow(period, period, timezone, branch)
+        ? reportWindow(period, require('./ask-posnic.service').periodFrom(period), timezone, branch)
         : { end_date: now };
   const date = { $lte: new Date(Math.min(+range.end_date, +now)) };
   if (range.start_date) date.$gte = range.start_date;
