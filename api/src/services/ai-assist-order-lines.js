@@ -80,6 +80,15 @@ function tailCount(name) {
   const hit = name.match(trailingCount);
   return hit && [hit[0], hit[1], hit[2] ?? hit[3]];
 }
+// A delimiter starts at the first space in a run. Keep catalog whitespace intact.
+const conjunction = /(?<!\s)\s+and\s+/i;
+function counterPair(text) {
+  const end = /\s([1-9]\d?)$/.exec(text);
+  if (!end) return null;
+  const label = text.slice(0, end.index).trimEnd();
+  if (!label || /[\d,]/.test(label) || counted.test(text)) return null;
+  return [text, label, end[1]];
+}
 function normalizedNumber(value) {
   return (
     spokenNumber(value) ??
@@ -108,7 +117,7 @@ const basketSeparator = new RegExp(
   'i'
 );
 const packageSize =
-  /\b(\d+(?:\.\d+)?)\s*-?\s*(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
+  /\b(\d+(?:\.\d+)?)\s*(?:-\s*)?(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
 const unitNames = {
   m: 'ml|millilit(?:er|re)s?',
   k: 'kg|kilograms?',
@@ -171,7 +180,7 @@ async function chatLines(
         '^' +
         literal(query.slice(0, size.index)) +
         literal(size[1]) +
-        '\\s*-?\\s*(?:' +
+        '\\s*(?:-\\s*)?(?:' +
         alternatives +
         ')' +
         literal(query.slice(size.index + size[0].length)) +
@@ -308,14 +317,14 @@ async function chatLines(
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     const expanded = [];
     for (const part of parts) {
-      if (!/,|\s+and\s+/i.test(part) || (await catalogLine(part))) {
+      if ((!part.includes(',') && !conjunction.test(part)) || (await catalogLine(part))) {
         expanded.push(part);
         continue;
       }
       // A comma marks an item boundary. Keep numeric punctuation inside a catalog name.
       const commaParts = part.split(/,(?!\d)\s*(?:and\s+)?/i);
       for (const group of commaParts) {
-        const candidates = group.split(/\s+and\s+/i);
+        const candidates = group.split(conjunction);
         if (candidates.length === 1 || (commaParts.length > 1 && (await catalogLine(group))))
           expanded.push(group);
         else if (candidates.length === 2) expanded.push(...candidates);
@@ -329,13 +338,13 @@ async function chatLines(
       forSale &&
       channel === 'pos' &&
       parts.length > 1 &&
-      parts.every((part) => /^[^\d,]+\s+[1-9]\d?$/.test(part) && !counted.test(part));
+      parts.every(counterPair);
     if (lines.length + parts.length > 30)
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     for (const part of parts) {
       const name = part.trim(),
         match = name.match(counted) || name.match(compact);
-      const tail = tailCount(name) || (paired && /^(.+?)\s+([1-9]\d?)$/.exec(name));
+      const tail = tailCount(name) || (paired && counterPair(name));
       const measured = forSale && channel === 'pos' && measure(name);
       const exact = (measured || match || tail) && (await lookup(name));
       if (measured && !exact) {
