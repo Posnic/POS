@@ -1094,7 +1094,18 @@ const unsupportedInterval =
 // cannot turn into a monthly schedule with a fresh cap for each review.
 const budgetCurrencies = new Set(Intl.supportedValuesOf('currency'));
 function proposalBudget(question) {
-  const text = question.replace(/\s+/g, ' ');
+  // Consume the complete spoken amount. A word we cannot price must not
+  // leave a replenishment schedule without the requested spending limit.
+  const text = question
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(
+      /\b(budget(?: of)?|limit(?: of)?|cap(?: of)?|max(?:imum)?(?: of)?|no more than|up to|within|under) ([a-z][a-z -]*?)(?= (?:at \d|per review\b)|[?!.]?$)/gi,
+      (phrase, marker, words) => {
+        const parsed = require('./ai-assist-spoken-amount').spokenAmount(words);
+        return parsed ? marker + ' ' + parsed.amount + (parsed.rupees ? ' rupees' : '') : phrase;
+      }
+    );
   const allowance =
     /\b(?:daily|weekly|monthly|yearly|annual|per[- ](?:day|week|month)) (?:budget|limit|cap|maximum)\b/i;
   const separate =
@@ -1120,7 +1131,18 @@ function proposalBudget(question) {
     )
   )
     return null;
+  if (
+    /\b(?:up to|within|no more than|at most|less than|hundred|lakhs?|crores?|paise|or)\b/i.test(
+      rest
+    )
+  )
+    return null;
   if (!limit) return { clockQuestion };
+  // A numeric prefix alone is not a usable cap when an additional
+  // amount or fraction follows it ("500 and fifty", "500 and a half").
+  const tail = text.slice(limit.index + limit[0].length).trim();
+  if (/^(?:and (?!at\b)|plus\b|minus\b|point\b|half\b|a (?:half|quarter)\b)/i.test(tail))
+    return null;
   const [, prefix, amount, suffix] = limit;
   if (prefix && suffix) return null;
   const next = /^\s*([a-z]{3})\b/i.exec(text.slice(limit.index + limit[0].length));
@@ -1545,10 +1567,20 @@ function budgetReply(question) {
       text
     );
   const short = /^(?:(?:same time but )?cap it at |make (?:it|that) (?:to )?)(.+)$/i.exec(text);
-  const amount = named?.[1] || short?.[1];
-  if (!amount || !/\d/.test(amount)) return null;
+  const bounded = /^(?:keep (?:it|that) )?(?:up to|within|no more than) (.+)$/i.exec(text);
+  const amount = named?.[1] || short?.[1] || bounded?.[1];
+  if (!amount) return null;
+  const spoken = !/\d/.test(amount) && require('./ai-assist-spoken-amount').spokenAmount(amount);
+  if (
+    !/\d/.test(amount) &&
+    !spoken &&
+    !/\b(?:hundred|thousand|lakhs?|crores?|rupees?|paise)\b/i.test(amount)
+  )
+    return null;
   if (
     !named &&
+    !bounded &&
+    !spoken?.rupees &&
     !/^(?:same time but )?cap it at /i.test(text) &&
     !/(?:₹|[$€£]|\b(?:rs|inr|usd|eur|gbp|rupees?|dollars?|euros?|pounds?)\b)/i.test(amount)
   )

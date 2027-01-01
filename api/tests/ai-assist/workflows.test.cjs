@@ -80928,6 +80928,91 @@ test('Community keeps budget replies on the latest scheduled purchase request wi
   assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
 
+if(process.env.ASSIST_ORDER_LIMIT)for(const width of [390,1280])
+test('spoken order limit in the widget reaches review without creating a schedule at '+width,async t=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const col=db.collection('ask_posnic_schedules');
+
+
+ const dir=process.env.ASSIST_ORDER_LIMIT;
+ const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false);
+ await page.click('#ai-assist-launch');
+ const send=q=>sendTillQuestion(page,q);
+ const first=await send('Every Monday draft low stock POs up to five hundred at 8:30 am');
+ assert.equal(first.schedule_setup?.proposal_limit,'INR 500.00',first.answer);
+ const next=await send('make that nine hundred rupees instead');
+ assert.equal(next.schedule_setup?.proposal_limit,'INR 900.00',next.answer);
+ assert.equal(next.schedule_request_id,first.schedule_request_id);
+ await audit('budget');
+ await panel.screenshot({path:path.join(dir,'budget-'+width+'.png')});
+ const preview=await page.evaluate(()=>{
+   const link=Array.from(document.querySelectorAll('.assist-feed a')).filter(a=>a.textContent.trim()==='Review schedule').at(-1);
+   const text=link.parentElement.innerText;
+   link.addEventListener('click',event=>event.preventDefault());
+   link.click();
+   return {text,draft:PosnicPro.pendingAssistSchedule};
+ });
+ assert.match(preview.text,/900/);
+ assert.equal(preview.draft.proposal_limit,'INR 900.00');
+ assert.equal(preview.draft.hour,8);
+ assert.equal(preview.draft.minute,30);
+ assert.equal(preview.draft.weekday,1);
+ assert.equal(await col.countDocuments({}),0);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('spoken replenishment limits survive approval and constrain the saved purchase draft',async t=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const col=db.collection('ask_posnic_schedules');
+
+ const askLimit=amount=>ask('Every Monday draft low stock POs '+amount);
+ const first=await askLimit('up to five hundred');
+ assert.equal(first.schedule_setup?.proposal_limit,'INR 500.00',first.answer);
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const bounded=await follow('keep it within eight hundred');
+ assert.equal(bounded.schedule_setup?.proposal_limit,'INR 800.00',bounded.answer);
+ assert.equal(bounded.schedule_request_id,first.schedule_request_id);
+ const changed=await follow('change the budget to one thousand two hundred rupees and fifty paise');
+ assert.equal(changed.schedule_setup?.proposal_limit,'INR 1200.50',changed.answer);
+ assert.equal(changed.schedule_request_id,first.schedule_request_id);
+ const timed=await follow('at 8:30 am');
+ assert.equal(timed.schedule_setup?.proposal_limit,'INR 1200.50');
+ assert.equal(await col.countDocuments({}),0);
+ const saved=await post('schedules',{...timed.schedule_setup,request_id:timed.schedule_request_id},{status:201});
+ assert.equal((await col.findOne({_id:new ObjectId(saved._id)})).proposal_limit,'INR 1200.50');
+ const supplier={supplier_id:new ObjectId(),supplier_name:'Tea Cooperative',available_quantity:0,reorder_point:2,company_price:600.25};
+ await item('TEA',supplier);
+ await item('MILK',{...supplier,supplier_id:new ObjectId(),supplier_name:'Dairy',available_quantity:1,company_price:25});
+ const review=await post('actions/draft',{type:'purchase_order',payload:{source:'low_stock',schedule_id:saved._id}},{status:201});
+ assert.equal(review.payload.proposal_limit,'INR 1200.50');
+ const orders=db.collection('purchase_orders');
+ assert.equal(await orders.countDocuments(scope),0);
+ await post('actions/confirm',{token:review.token});
+ assert.equal(await orders.countDocuments(scope),1);
+ const order=await orders.findOne(scope);
+ assert.equal(order.status,'draft');
+ assert.equal(order.grand_total,1200.50);
+});
+
+test('spoken replenishment limits never turn unclear amounts into uncapped proposals',()=>{
+ const setup=require('../../src/services/ask-posnic-schedule.service').setupFromQuestion;
+ assert.equal(require('../../src/services/ask-posnic-schedule.service').budgetReply('budget report'),null);
+ for(const value of ['up to 500 and fifty','max 500 and a half','up to half a grand','within five or six hundred','up to roughly five hundred','up to five hundred per supplier','no more than a few','up to','up to five hundred plus tax','up to five hundred and 100','up to five hundred or six hundred','up to 100 or five hundred','up to five hundred dollars and twenty rupees']){
+   const result=setup('Every Monday draft low stock POs '+value);
+   assert.ok(result?.clarification&&!result.report,value);
+ }
+});
+
 test('unsaved replenishment corrections keep one schedule across time and budget changes',async t=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
