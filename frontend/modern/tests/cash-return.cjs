@@ -577,6 +577,44 @@ module.exports=async function cashReturn(page,{db},session){
                             assert.deepEqual(await marker(),stored);
                             assert.equal(requests.length,1);
                             await capture('disabled');
+                            await key('Escape');
+                            await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                            const linked=await sales.findOne({exchange_origin:{$exists:true}});
+                            assert.equal(String(linked.exchange_origin.sale_id),String(sale._id));
+                            await page.focus('#find-return');
+                            await key('Enter');
+                            await wait('#refund-number:focus');
+                            await page.keyboard.type(linked.sales_id);
+                            await key('Enter');
+                            await page.waitForFunction(()=>document.querySelector('#refund .refund-line input')||
+                                document.querySelector('#refund')?.innerText.includes('Do not move cash'));
+                            await capture('linked');
+                            const exposed=!!await page.$('#refund .refund-line input');
+                            console.log('STATE linked replacement offered return before recovery',exposed);
+                            assert.equal(exposed,false);
+                            const linkedCheck={...scope,id:String(linked._id),pendingExchangeSource:String(sale._id)};
+                            assert.equal(await request(read,{...linkedCheck,pendingExchangeSource:[String(sale._id)]}),400);
+                            const readReplacement=data=>page.evaluate(data=>new Promise((resolve,reject)=>window.PosnicPro.post({
+                                url:'sales/keyboard-return-review',data:JSON.stringify(data)
+                            },resolve,()=>reject(Error('Replacement review failed')))),data);
+                            const guarded=await readReplacement(linkedCheck);
+                            assert.equal(guarded.independentOfExchange,false);
+                            assert.equal(guarded.lines,undefined);
+                            // Model a stale confirmation opened by a different tab before the local warning.
+                            const old=await readReplacement({...scope,id:linkedCheck.id});
+                            const lines=[{key:old.lines[0].key,quantity:1}];
+                            const stale={...scope,id:linkedCheck.id,count:0,revision:old.revision,lines};
+                            const priced=await readReplacement(stale);
+                            assert.equal(priced.confirm,60);
+                            const blocked=await page.evaluate(data=>new Promise(resolve=>window.PosnicPro.post({
+                                url:'sales/keyboard-return',data:JSON.stringify(data),quietStatuses:[409]
+                            },()=>resolve('posted'),xhr=>resolve(xhr.responseJSON?.code||JSON.parse(xhr.responseText).code))),{
+                                ...stale,...linkedCheck,confirm:priced.confirm,requestId:priced.requestId
+                            });
+                            assert.equal(blocked,'EXCHANGE_UNCONFIRMED');
+                            console.log('PASS linked submission declined before posting');
+                            assert.deepEqual(await marker(),stored);
+                            assert.equal(requests.length,1);
                         }finally{process.env.POSNIC_DEMO_CASH_EXCHANGE='1';}
                         await page.reload();
                         await wait('#exchange[open] .primary:focus');
@@ -655,6 +693,24 @@ module.exports=async function cashReturn(page,{db},session){
                     await key('Enter');
                     await page.waitForFunction(()=>!document.querySelector('#exchange').open);
                     await wait('#product-query:focus');
+                }
+                if(otherReceipt){
+                    await capture('after-close');
+                    if(!await page.$eval('#find-return',el=>el.getClientRects().length)){
+                        await wait('#open-cart');
+                        await page.click('#open-cart');
+                    }
+                    await wait('#find-return:enabled');
+                    await page.focus('#find-return');
+                    await key('Enter');
+                    await wait('#refund-number:focus');
+                    await page.keyboard.type(replacement.sales_id);
+                    await key('Enter');
+                    await wait('#refund .refund-line input:focus');
+                    await capture('linked-resolved');
+                    assert.deepEqual(await marker(),[]);
+                    await key('Escape');
+                    console.log('PASS linked replacement available after recovery');
                 }
                 console.log('PASS cashier exchange keyboard, lost reply',lost,'one refund, net 140, one audit');
                 return;

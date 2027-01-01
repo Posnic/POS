@@ -812,7 +812,8 @@ async function start(client) {
   async function recordReturn(input) {
     check();
     const { id, requestId, confirm } = input;
-    if (pendingReturn(id) || readExchange()?.exchangeReturn.id === id)
+    const source = readExchange()?.exchangeReturn.id;
+    if (pendingReturn(id) || source === id)
       throw Error("Check refund history.");
     localStorage.setItem(
       returnKey(id),
@@ -826,7 +827,10 @@ async function start(client) {
       }),
     );
     try {
-      const receipt = await refundRequest(input, true);
+      const receipt = await refundRequest(
+        source ? { ...input, pendingExchangeSource: source } : input,
+        true,
+      );
       // The returned sale_id identifies the return, not the original sale.
       // Keep the pending marker for read-only reconciliation on any mismatch.
       if (
@@ -1196,7 +1200,12 @@ async function start(client) {
                 }
               : {}),
             async review(input) {
-              const result = await refundRequest(input);
+              const source = pendingExchange()?.exchangeReturn.id;
+              const result = await refundRequest(
+                source && !input.checkRequest
+                  ? { ...input, pendingExchangeSource: source }
+                  : input,
+              );
               // A read-only refund check must still work during exchange recovery.
               if (input.checkRequest) return result;
               const id = result.id ?? input.id;
@@ -1204,7 +1213,13 @@ async function start(client) {
               let pending;
               try {
                 pending = readExchange();
-                if (pending && (!id || pending.exchangeReturn.id === id))
+                if (
+                  pending &&
+                  (!id ||
+                    pending.exchangeReturn.id !== source ||
+                    id === source ||
+                    result.independentOfExchange !== true)
+                )
                   throw Error("Check Sales history.");
               } catch {
                 throw Object.assign(Error("Check exchange."), {

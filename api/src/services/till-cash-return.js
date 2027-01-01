@@ -149,6 +149,18 @@ module.exports = async function tillCashReturn(req, res, context) {
     amount: row.amount,
   }));
   const info = { id: String(sale._id), number: sale.sales_id, revision, history };
+  // Device-local uncertainty can outlast a committed exchange. Compare on the
+  // authorized sale only, without returning the linked receipt or its contents.
+  if (input.pendingExchangeSource !== undefined) {
+    const source = input.pendingExchangeSource;
+    if (!validId(source)) return res.sendStatus(400);
+    const independent = info.id !== source && String(sale.exchange_origin?.sale_id) !== source;
+    if (operation === 'record' && !independent)
+      return res.status(409).json({ code: 'EXCHANGE_UNCONFIRMED' });
+    info.independentOfExchange = independent;
+    if (!independent && input.checkRequest === undefined)
+      return res.json({ ...info, unavailable: true });
+  }
   const rows = sale.items || [];
   const prior = (sale.items_return || []).length;
   const available = new Map(rows.map((line) => [key(line), line]));
