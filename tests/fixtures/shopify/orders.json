@@ -1,0 +1,75 @@
+{
+  "store": "demo-east",
+  "branch": "east-counter",
+  "catalogue": { "SYNTH-V-1": "SYNTH-SKU-001" },
+  "order": {
+    "id": "SYNTH-ORD-8801",
+    "currency": "EUR",
+    "lines": [{ "variant": "SYNTH-V-1", "quantity": 2, "unitMinor": 5000 }],
+    "discountMinor": 1000,
+    "taxMinor": 2100,
+    "shippingMinor": 500,
+    "totalMinor": 11600
+  },
+  "deliveries": [
+    {
+      "event": "E1",
+      "state": "PENDING",
+      "refundMinor": 0,
+      "expected": ["WAIT", "UNPAID", "NONE"]
+    },
+    {
+      "event": "E2",
+      "state": "PAID",
+      "refundMinor": 0,
+      "expected": ["IMPORT", "PAID", "NONE"]
+    },
+    {
+      "event": "E2",
+      "state": "PAID",
+      "refundMinor": 0,
+      "expected": ["DUPLICATE", "PAID", "NONE"]
+    },
+    {
+      "event": "E3",
+      "state": "PAID",
+      "refundMinor": 0,
+      "expected": ["DUPLICATE", "PAID", "NONE"]
+    },
+    {
+      "event": "E4",
+      "state": "PARTIALLY_REFUNDED",
+      "refundMinor": 1600,
+      "expected": ["REVIEW_REFUND", "PAID", "PARTIAL"]
+    },
+    {
+      "event": "E4",
+      "state": "PARTIALLY_REFUNDED",
+      "refundMinor": 1600,
+      "expected": ["DUPLICATE", "PAID", "PARTIAL"]
+    },
+    {
+      "event": "E5",
+      "state": "REFUNDED",
+      "refundMinor": 11600,
+      "expected": ["REVIEW_REFUND", "PAID", "FULL"]
+    },
+    {
+      "event": "E6",
+      "state": "CANCELLED",
+      "refundMinor": 11600,
+      "expected": ["REVIEW_CANCELLATION", "PAID", "FULL"]
+    }
+  ],
+  "unknownLine": {
+    "variant": "SYNTH-V-MISSING",
+    "quantity": 1,
+    "unitMinor": 0
+  },
+  "cancelBeforePayment": {
+    "event": "E0",
+    "state": "CANCELLED",
+    "refundMinor": 0,
+    "expected": ["CANCEL", "UNPAID", "NONE"]
+  }
+}
