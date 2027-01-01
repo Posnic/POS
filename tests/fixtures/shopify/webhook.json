@@ -1,0 +1,6 @@
+{
+  "key": "offline-fixture-only",
+  "raw": "{ \"id\": \"123\", \"note\": \"café\" }\n",
+  "valid": "fTq9aMfeNJH7batEvFUVc/WVghHCIQ7UHAR45wCiPkE=",
+  "invalid": "o0ESibLmHQtgp5oQX5oB4fjHsIHaqk8xJHE7v3alTZE="
+}
