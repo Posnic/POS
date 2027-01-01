@@ -350,6 +350,8 @@ async function confirm(req, deps = {}) {
           'sale.id': 1,
           'sale.payment': 1,
           'sale.total': 1,
+          'sale.cart.lines': 1,
+          lines: 1,
           state: 1,
           drawer: 1,
           policyReview: 1,
@@ -379,6 +381,7 @@ async function confirm(req, deps = {}) {
           'items_return.returnArray.returnId': 1,
           'items_return.returnArray.returnObjId': 1,
           'items_return.returnArray.itemsTotalAmount': 1,
+          ...require('./mobile-cash-recovery').quantityProjection,
         },
       }
     );
