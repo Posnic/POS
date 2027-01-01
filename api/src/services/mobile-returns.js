@@ -97,6 +97,37 @@ async function hasUnresolvedReturn(req, filter, journal, current) {
     { projection: { _id: 1 } }
   ));
 }
+// A stale handset can submit a selection without reopening the receipt.
+// Do not let a restored bill make a completed cash refund available again.
+async function missingCashPosting(req, filter, journal, bill) {
+  if (bill?.payment_mode !== 'Cash') return false;
+  const postings = bill.return_refund_transactions ?? [];
+  if (!Array.isArray(postings)) return true;
+  const linked = new Map();
+  for (const tx of postings) {
+    if (!tx?.mobile_review_id) continue;
+    if (linked.has(tx.mobile_review_id)) return true;
+    linked.set(tx.mobile_review_id, tx);
+  }
+  const reviews = await req.db
+    .collection('mobile_return_reviews')
+    .find(
+      { ...filter, journal, device: req.handsetDevice, state: 'complete', transfer: null },
+      { projection: { 'outcome.review': 1, 'outcome.returnId': 1, 'outcome.amount': 1 } }
+    )
+    .limit(linked.size + 1)
+    .toArray();
+  return reviews.some(({ _id, outcome }) => {
+    const tx = linked.get(String(_id));
+    return (
+      !tx ||
+      outcome?.review !== String(_id) ||
+      outcome.returnId !== tx.return_id ||
+      !Number.isSafeInteger(outcome.amount) ||
+      outcome.amount / 100 !== tx.amount
+    );
+  });
+}
 async function preview(req) {
   const filter = await scope(req);
   const { journal, selection, reason } = req.body || {};
@@ -142,6 +173,7 @@ async function preview(req) {
   if (
     !billAvailable(sale) ||
     !require('./mobile-cash-recovery').consistentCashSource(entry, sale) ||
+    (await missingCashPosting(req, filter, journal, sale)) ||
     (await hasUnresolvedReturn(req, filter, journal))
   )
     fail('Check the original receipt at the till.', 409);
@@ -425,6 +457,7 @@ async function confirm(req, deps = {}) {
           paid_amount: 1,
           sales_total: 1,
           multi_payment: 1,
+          'return_refund_transactions.mobile_review_id': 1,
           'return_refund_transactions.return_id': 1,
           'return_refund_transactions.return_obj_id': 1,
           'return_refund_transactions.amount': 1,
@@ -435,6 +468,7 @@ async function confirm(req, deps = {}) {
         },
       }
     );
+    if (await missingCashPosting(req, filter, row.journal, bill)) return false;
     return require('./mobile-cash-recovery').consistentCashSource(
       entry,
       bill,
