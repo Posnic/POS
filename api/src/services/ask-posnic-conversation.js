@@ -998,7 +998,8 @@ function resolve(question, previous, { community = false } = {}) {
     return { intent: previous.intent };
   const purchasing = require('./ai-assist-purchase-budget');
   const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
-  if (purchasing.costQuestion(question) || purchasing.spendingReply(question)) {
+  const costQuestion = purchasing.costQuestion(question);
+  if (costQuestion || purchasing.spendingReply(question)) {
     const filteredGuide =
       previous?.intent === 'help' && ['positive', 'below', 'exact'].includes(previous.stock_guide);
     if ((lowGuide || filteredGuide) && (community || purchasing.spendingReply(question)))
@@ -1013,7 +1014,13 @@ function resolve(question, previous, { community = false } = {}) {
               '#/lowstockitems/filter/positive': 'positive',
             }[previous.link]
         : previous?.intent === 'reorder_suggestions' && previous.scope?.stockCost;
-    if (stockCost && previous.scope?.branch_id)
+    // A bare amount after a filtered list does not authorize a plan.
+    // Keep that filter once the user has explicitly requested a quote.
+    if (
+      stockCost &&
+      previous.scope?.branch_id &&
+      (costQuestion || previous.intent === 'reorder_suggestions' || stockCost === 'all')
+    )
       return {
         intent: 'purchase_budget',
         planning: { branch_id: previous.scope.branch_id, stockCost },
