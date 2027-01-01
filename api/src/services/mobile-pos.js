@@ -1376,15 +1376,18 @@ async function pendingCashReviews(req, c, page) {
       row._id === hash([id(c.license), id(c.branchId), req.handsetDevice, row.sale.id].join(':'))
   );
   // A replacement phone can see the cashier's receipt, but cannot verify
-  // another device's handover. Expose only a warning from the linked bill.
+  // another device's handover. Keep the warning alongside verified history.
+  const historyOnly = [];
   if (req.query.cashRecovery === '1') {
     const other = page.filter(
       (row) => row.sale.payment.method === 'cash' && row.serverId && !owned.includes(row)
     );
     const unposted = new Map();
     for (const row of other) {
-      if (row.hasRefund) row.refundReviewRequired = true;
-      else unposted.set(row._id, row);
+      if (row.hasRefund) {
+        row.refundReviewRequired = true;
+        historyOnly.push(row);
+      } else unposted.set(row._id, row);
     }
     if (unposted.size) {
       const interrupted = await req.db
@@ -1415,7 +1418,7 @@ async function pendingCashReviews(req, c, page) {
       }
     }
   }
-  if (!owned.length) return result;
+  if (!owned.length && !historyOnly.length) return result;
   const claims = await req.db
     .collection('mobile_return_reviews')
     .find(
@@ -1423,15 +1426,22 @@ async function pendingCashReviews(req, c, page) {
         license: c.license,
         branchId: c.branchId,
         userId: c.userId,
-        device: req.handsetDevice,
-        journal: { $in: owned.map((row) => row._id) },
-        state: req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
+        $or: [
+          {
+            device: req.handsetDevice,
+            journal: { $in: owned.map((row) => row._id) },
+            state:
+              req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
+          },
+          { journal: { $in: historyOnly.map((row) => row._id) }, state: 'complete' },
+        ],
         transfer: null,
         replacement: null,
       },
       {
         projection: {
           journal: 1,
+          device: 1,
           amount: 1,
           state: 1,
           outcome: 1,
@@ -1453,6 +1463,16 @@ async function pendingCashReviews(req, c, page) {
       }
     )
     .toArray();
+  for (const row of historyOnly) {
+    row.cashHistory = claims.filter(
+      (claim) =>
+        claim.journal === row._id &&
+        claim.state === 'complete' &&
+        typeof claim.device === 'string' &&
+        claim.device &&
+        row._id === hash([id(c.license), id(c.branchId), claim.device, row.sale.id].join(':'))
+    );
+  }
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
     const { cashPlanMatches } = require('./mobile-cash-recovery');

@@ -5007,6 +5007,18 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual(resolved.recordedCash, [recoverable.cashStatus]);
   assert.equal(resolved.cashStatus, undefined);
   assert.equal(resolved.refundReviewRequired, undefined);
+  const replacement = await replacementPhone(actor);
+  assert.deepEqual(replacement.recordedCash, resolved.recordedCash);
+  assert.deepEqual(replacement.returnIds, resolved.returnIds);
+  assert.equal(replacement.refundReviewRequired, true);
+  for (const field of ['returnJournal', 'pendingRefund', 'cashStatus'])
+    assert.equal(replacement[field], undefined);
+  assert.equal(replacement.lines[0].returnKey, undefined);
+  assert.equal((await replacementPhone(restricted)).recordedCash, undefined);
+  assert.equal((await replacementPhone(actor, '0')).recordedCash, undefined);
+  assert.deepEqual(await bills.findOne(key), recorded);
+  const legacyAfterRefund = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
+  assert.equal(legacyAfterRefund.data.receipts[0].returnIds, undefined);
   for (const drawer of [null, false, { sessionId: 'unverified' }]) {
     await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $set: { drawer } });
     assert.equal((await status()).returnIds, undefined);
@@ -5015,6 +5027,21 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
   assert.deepEqual((await status()).returnIds, resolved.returnIds);
   const complete = await reviews.findOne({ _id: claim._id });
+  for (const patch of [
+    { device: 'unrelated-device' },
+    { branchId: new ObjectId() },
+    { userId: new ObjectId() },
+    { license: new ObjectId() },
+    { transfer: { mode: 'digital' } },
+    { replacement: { receipt: 'EX-test' } },
+  ]) {
+    await reviews.updateOne(claimKey, { $set: patch });
+    assert.deepEqual(await replacementPhone(actor), {
+      ...originalReceipt,
+      refundReviewRequired: true,
+    });
+    await reviews.replaceOne(claimKey, complete);
+  }
   await verifyQuantityConflicts();
   // Earlier servers finalized cash refunds by retiring the draft selection.
   // Only the exact saved outcome and matching journal/ledger may prove a replay.
@@ -5040,6 +5067,10 @@ test('authenticated handset only reconciles a committed cash refund once after a
     await reviews.updateOne(claimKey, { $set: patch });
     const disputed = await reviews.findOne(claimKey);
     const flagged = await status();
+    assert.deepEqual(await replacementPhone(actor), {
+      ...originalReceipt,
+      refundReviewRequired: true,
+    });
     assert.equal(flagged.refundReviewRequired, true);
     for (const field of ['recordedCash', 'returnIds', 'returnJournal', 'cashStatus', 'pendingRefund'])
       assert.equal(flagged[field], undefined);
