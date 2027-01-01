@@ -27117,6 +27117,49 @@ test('a split before checkout retains chosen methods without assuming a cash sal
   assert.equal(await db.collection('stocklogs').countDocuments(scope),1);
 });
 
+test('split corrections move only displayed amounts and save the revised sale once',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[]}});
+  const sku=await item('TEA',{selling_price:45});
+  const first=await ask('Sell 2 TEA for cash');
+  const conversation_id=first.conversation_id;
+  const initial=await post('ask',{question:'Split cash 20, card 30 and UPI 40',conversation_id});
+  const revise=(r,question,status=200)=>post('ask',{question,conversation_id,cart_review:r.cash_review+':'+r.revision},{status});
+  const snapshot=()=>db.collection('assist_cash_reviews').findOne({_id:new ObjectId(initial.cash_review)});
+  const before=await snapshot();
+  for(const q of ['Move 0 from cash to card','Move 31 from card to cash','Move 1.555 from UPI to card','Move 5 from cash to cash']){
+    await revise(initial,q,400);
+  }
+  assert.deepEqual(await snapshot(),before);
+  const next=await revise(initial,'Move 10 from UPI to card');
+  assert.deepEqual(next.receipt_summary.allocation,{Cash:20,Card:40,Upi:30});
+  await revise(initial,'Move 5 from card to cash',409);
+  const exact=await revise(next,'Move ₹5.25 from card to cash');
+  assert.deepEqual(exact.receipt_summary.allocation,{Cash:25.25,Card:34.75,Upi:30});
+  const merged=await revise(exact,'Switch the card portion to cash');
+  assert.deepEqual(merged.receipt_summary.allocation,{Cash:60,Upi:30});
+  await revise(merged,'Move 10 from card to cash',400);
+  const reset=await revise(merged,'Change cash to 25 and put the rest on UPI');
+  assert.deepEqual(reset.receipt_summary.allocation,{Cash:25,Upi:65});
+  const final=await revise(reset,'Actually 25 cash, 30 card and the rest UPI');
+  const expected={Cash:25,Card:30,Upi:35};
+  assert.equal(final.cash_review,initial.cash_review);
+  assert.deepEqual(final.receipt_summary.allocation,expected);
+  const confirm=(r,status=200)=>post('cash-sales/'+r.cash_review+'/confirm',{revision:r.revision},{status});
+  await confirm(initial,403);
+  const stock=async()=>(await db.collection('items').findOne({_id:sku})).available_quantity;
+  assert.equal(await stock(),10);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+  await confirm(final);
+  assert.equal((await confirm(final)).duplicate,true);
+  const bills=await db.collection('sales').find(scope).toArray();
+  assert.equal(bills.length,1);
+  assert.equal(bills[0].sales_total,90);
+  assert.deepEqual(bills[0].multi_payment,expected);
+  assert.equal(await stock(),8);
+});
+
 test('an open bill can be split between cash, card and UPI before approval',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

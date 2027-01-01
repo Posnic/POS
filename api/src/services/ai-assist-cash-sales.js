@@ -97,6 +97,57 @@ function spokenParts(question) {
   return parts.join(' and ');
 }
 
+// Reallocate a displayed split without touching the sale or collecting payment.
+// The normal split editor checks permissions, enabled tenders and the live total.
+function splitCorrection(question) {
+  const text = question.trim().replace(/\s+/g, ' ').replace(/[.!]$/, '');
+  const move =
+    /^(?:please )?(?:move|shift) (₹|inr |rs\.? )?(\d+(?:,\d+)*(?:\.\d+)?) from (cash|card|upi) to (cash|card|upi)$/i.exec(
+      text
+    );
+  if (move) return { move };
+  const combine =
+    /^(?:please )?(?:move|switch) (?:the )?(cash|card|upi) (?:part|portion|share) to (cash|card|upi)$/i.exec(
+      text
+    );
+  if (combine) return { move: [text, null, null, combine[1], combine[2]] };
+  const reset =
+    /^(?:please )?(?:change|set) (cash|card|upi) to ((?:₹|inr |rs\.? )?\d+(?:,\d+)*(?:\.\d+)?) and (?:put )?(?:the )?(?:rest|balance) (?:on|in|by|to) (cash|card|upi)$/i.exec(
+      text
+    );
+  if (reset) return { parts: reset[1] + ' ' + reset[2] + ' and the rest by ' + reset[3] };
+  const change = /^(?:actually,? |make it |change (?:the )?split to )(.+)$/i.exec(text);
+  if (!change) return;
+  const parts = spokenParts(change[1]);
+  if (parts) return { parts };
+}
+
+function shiftSplit(bill, [, currency, value, source, target]) {
+  const { canonical } = require('./payment-methods');
+  const from = canonical(source),
+    to = canonical(target);
+  const amounts = new Map(
+    Object.entries(bill.allocation).map(([method, amount]) => [method, money.toMinor(amount, bill)])
+  );
+  if (from === to || !amounts.has(from) || !amounts.has(to))
+    fail('Choose two different payment methods already on this split.');
+  if (currency && money.policy(bill).currencyCode !== 'INR')
+    fail('Use the currency shown on this bill.');
+  const amount = value === null ? amounts.get(from) : tenderMinor(ungroupAmount(value), bill);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > amounts.get(from))
+    fail('Move a positive amount no greater than the source payment, or enter a new split.');
+  amounts.set(from, amounts.get(from) - amount);
+  amounts.set(to, amounts.get(to) + amount);
+  if (!amounts.get(from)) amounts.delete(from);
+  if (amounts.size === 1) return { payment_method: to, replace_split: true };
+  return {
+    split_payments: Array.from(amounts, ([method, minor]) => ({
+      method,
+      amount: money.fromMinor(minor, bill).toFixed(bill.currencyDigits ?? 2),
+    })),
+  };
+}
+
 function spokenSplit(normalized, methods) {
   if (/^(?:equally|evenly)[.!]?$/i.test(normalized))
     return 'evenly between ' + methods.join(' and ');
@@ -2611,7 +2662,9 @@ async function reviseFromChat(req, question) {
       );
   const visible = req.body.cart_review || req.body.checkout_draft;
   const { namedPrice, customerPrice } = customerPriceRequest(question, !!visible);
-  const edit = customerPrice || plan || discount || itemDeal || change || split || switchMethod;
+  const correction = req.body.cart_review && !req.body.checkout_draft && splitCorrection(question);
+  const edit =
+    correction || customerPrice || plan || discount || itemDeal || change || split || switchMethod;
   const candidate =
     !edit &&
     visible &&
@@ -2687,6 +2740,25 @@ async function reviseFromChat(req, question) {
     expires: { $gt: new Date() },
   });
   if (!review) fail('This receipt changed or closed. Review the current bill.', 409);
+  if (correction) {
+    if (!review.bill.allocation || Object.keys(review.bill.allocation).length < 2)
+      fail('Choose Split payment and enter the amounts first.');
+    if (correction.move) {
+      const allocation = shiftSplit(review.bill, correction.move);
+      const revised = await prepareReview(
+        req,
+        preferences,
+        undefined,
+        undefined,
+        id,
+        undefined,
+        undefined,
+        { revision, ...allocation }
+      );
+      return saveEditedReview(req, question, revised, review.bill.priceCustomer);
+    }
+    split = [question, correction.parts];
+  }
   if (customerPrice || pending)
     return priceForCustomer(req, preferences, question, {
       review,
