@@ -103,6 +103,34 @@ async function checkoutPending(db, extensionId, compatibleScopes = []) {
     .toArray();
   return payments.length !== 0;
 }
+// A completed command can be waiting for receipt indexing while a card
+// capture awaits manager review. Do not run the command or settle the sale.
+async function restoredCapture(db, scope, id) {
+  const payments = db.collection('extension_payments');
+  const rows = await payments.find(
+    { extensionId: id, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
+    { projection: { _id: 1 }, limit: 2 }
+  ).toArray();
+  if (!rows.length) return null;
+  if (rows.length !== 1) fail('extension_activation_operation_pending');
+  const payment = await payments.findOne({
+    _id: rows[0]._id,
+    extensionId: id,
+    license: new ObjectId(scope.license),
+    branch_id: new ObjectId(scope.branchId),
+    method: 'card',
+    'provider.name': 'dojo',
+    status: { $in: ['pending', 'submitting'] },
+  });
+  if (!payment) fail('extension_activation_operation_pending');
+  try {
+    const { captureDigest } = await require('./extension-payments').capturedSale(db, scope, payment);
+    return captureDigest;
+  } catch (error) {
+    if (error.status === 409) fail('extension_activation_operation_pending');
+    throw error;
+  }
+}
 function assertRealDirectory(target) {
   // Every ancestor must be a real directory, matching the staging contract.
   let part = path.parse(path.resolve(target)).root;
@@ -361,12 +389,22 @@ async function activateStagedVersion({
       );
       if (
         requestedByShop && !sharedPlan && !rollbackFrom && normalized.length === 1 &&
-        unfinished.length === 1 && approved && state.lifecycle?.enabled !== false &&
-        state.lifecycle?.installed !== false && !(await checkoutPending(db, id))
+        unfinished.length === 1 && approved && state.lifecycle?.installed !== false
       ) {
         const current = pointer(directory, 'current');
-        if (!current || current === version)
-          cleanup = await terminalCleanup(db, normalized[0], targetDescriptor, state);
+        if (!current || current === version) {
+          const scope = normalized[0];
+          const capture = await restoredCapture(db, scope, id);
+          if (capture || state.lifecycle?.enabled !== false) {
+            cleanup = await terminalCleanup(db, scope, targetDescriptor, state, {
+              stopForCapture: capture ? { actorId: approved.grant.approvedBy } : undefined,
+              async recheck() {
+                if ((await restoredCapture(db, scope, id)) !== capture)
+                  fail('extension_activation_operation_pending');
+              },
+            });
+          }
+        }
       }
       if (!cleanup) fail('extension_activation_operation_pending');
     }

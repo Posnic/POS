@@ -789,7 +789,9 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   assert.deepEqual(calls, originalCalls);
 });
 
-test('restored keyed capture requires fresh installation approval and a verified manager receipt', async t => {
+for (const interrupted of [false, true])
+test('restored keyed capture requires fresh installation approval and a verified manager receipt, interrupted=' +
+  interrupted, async t => {
   const { f, input, calls, options } = await interruptedCapture(true, true);
   const before = { ...calls };
   const { scope, extensionId: id } = f.context;
@@ -807,9 +809,6 @@ test('restored keyed capture requires fresh installation approval and a verified
     assert.ok(record, name);
     await source.collection(name).insertOne(record);
   }
-  await source.collection('extension_namespaces').insertOne({
-    ...key, lifecycle: { enabled: false, generation: 1 },
-  });
   const fs = require('node:fs');
   const root = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'capture-restore-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -829,6 +828,27 @@ test('restored keyed capture requires fresh installation approval and a verified
     releases.push({ id, version, sha256, packageDigest, status: 'approved', execution: 'trusted-node-v1' });
   }
   const originalRelease = releases[0];
+  if (interrupted) {
+    // The command committed its result, but its receipt index was never
+    // written. A separate terminal capture is waiting for the same branch.
+    const { executeNamespace } = require('../src/services/extension-namespace');
+    const descriptor = { ...originalRelease, initialState: {}, commands: { read: ['read'] },
+      plan: async () => ({ state: { saved: true }, result: { recorded: true }, effects: [] }) };
+    const interruptedDb = { collection(name, opts) {
+      const col = source.collection(name, opts);
+      if (name === 'extension_command_receipts')
+        col.updateOne = async () => { throw Error('receipt index interrupted'); };
+      return col;
+    } };
+    await assert.rejects(executeNamespace(interruptedDb, scope, descriptor,
+      { userId: f.context.actorId, permissions: ['read'] },
+      { command: { type: 'read' }, requestKey: 'capture-restore-command', expectedRevision: 0 }, {}),
+    /receipt index interrupted/);
+  } else {
+    await source.collection('extension_namespaces').insertOne({
+      ...key, lifecycle: { enabled: false, generation: 1 },
+    });
+  }
   await source.collection('extension_installations').insertOne({
     ...key, enabled: true, version: originalRelease.version, packageDigest: originalRelease.packageDigest,
   });
@@ -865,7 +885,8 @@ test('restored keyed capture requires fresh installation approval and a verified
   await assert.rejects(activate(), { code: 'extension_access_approval_required' });
   queue.cancel({ root: packages.root, scope });
   await approve(releases[1], 0);
-  await assert.rejects(activate(), { code: 'extension_activation_checkout_pending' });
+  await assert.rejects(activate(), { code: interrupted
+    ? 'extension_activation_operation_pending' : 'extension_activation_checkout_pending' });
   assert.equal((await installations.findOne(key)).enabled, false);
   assert.equal(fs.existsSync(path.join(packages.root, id, 'current')), false);
   queue.cancel({ root: packages.root, scope });
@@ -876,13 +897,72 @@ test('restored keyed capture requires fresh installation approval and a verified
   // Version labels alone are insufficient. A backup with a different
   // installed digest cannot authorize this checkout under new code.
   await installations.updateOne(key, { $set: { packageDigest: 'f'.repeat(64) } });
-  await assert.rejects(activate(), { code: 'extension_activation_checkout_pending' });
+  await assert.rejects(activate(), { code: interrupted
+    ? 'extension_activation_operation_pending' : 'extension_activation_checkout_pending' });
   await installations.updateOne(key, { $set: { packageDigest: originalRelease.packageDigest } });
   const elsewhere = { ...key, _id: 'unmatched-payment', branch_id: new ObjectId(), status: 'pending' };
   await target.collection('extension_payments').insertOne(elsewhere);
-  await assert.rejects(activate(), { code: 'extension_activation_checkout_pending' });
+  await assert.rejects(activate(), { code: interrupted
+    ? 'extension_activation_operation_pending' : 'extension_activation_checkout_pending' });
   await target.collection('extension_payments').updateOne({ _id: elsewhere._id }, { $set: { status: 'cancelled' } });
+  const states = target.collection('extension_namespaces');
+  const receipts = target.collection('extension_command_receipts');
+  const savedState = await states.findOne(key);
+  if (interrupted) {
+    assert.equal(savedState.pending.phase, 'applied');
+    const held = { code: 'extension_activation_operation_pending' };
+    for (const patch of [
+      { 'pending.phase': 'planned' }, { 'data.saved': false }, { 'pending.receipt.result.recorded': false },
+    ]) {
+      await states.updateOne(key, { $set: patch });
+      await assert.rejects(activate(), held);
+      await states.replaceOne(key, savedState);
+    }
+    const operations = target.collection('dojo_payment_operations');
+    await operations.updateOne({ license: scope.license }, { $set: { status: 'pending' } });
+    await assert.rejects(activate(), held);
+    await operations.updateOne({ license: scope.license }, { $set: { status: 'captured' } });
+    assert.deepEqual(await states.findOne(key), savedState);
+    assert.equal(await receipts.countDocuments(), 0);
+    // Change the outcome after the receipt is indexed but before the
+    // pending command is released. Recovery must retain both journals.
+    const collection = target.collection.bind(target);
+    const hook = t.mock.method(target, 'collection', (name, opts) => {
+      const col = collection(name, opts);
+      if (name === 'extension_command_receipts') {
+        const write = col.updateOne.bind(col);
+        col.updateOne = async (...args) => {
+          const result = await write(...args);
+          await operations.updateOne({ license: scope.license }, { $set: { status: 'pending' } });
+          return result;
+        };
+      }
+      return col;
+    });
+    try {
+      await assert.rejects(activate(), held);
+    } finally {
+      hook.mock.restore();
+    }
+    assert.equal(await receipts.countDocuments(), 1);
+    assert.deepEqual(await states.findOne(key), savedState);
+    assert.equal((await installations.findOne(key)).enabled, false);
+    assert.equal(await target.collection('sales').countDocuments(), 0);
+    assert.deepEqual(calls, before);
+    await operations.updateOne({ license: scope.license }, { $set: { status: 'captured' } });
+  }
   assert.equal((await activate()).packageDigest, originalRelease.packageDigest);
+  if (interrupted) {
+    const settled = await states.findOne(key);
+    assert.deepEqual(settled.data, savedState.data);
+    assert.equal(settled.pending, undefined);
+    assert.equal(settled.revision, savedState.revision);
+    assert.deepEqual(await receipts.find().toArray(),
+      [{ _id: savedState.pending.operationId, ...savedState.pending.receipt }]);
+    const event = await target.collection('extension_lifecycle_events').findOne(key);
+    assert.equal(event.action, 'disabled');
+    assert.equal(event.actorId, String(reviewer));
+  }
   assert.equal(queue.read(packages.root), null);
   const approved = await installations.findOne(key);
   assert.equal(approved.enabled, true);

@@ -530,6 +530,20 @@ been withdrawn or the original package identity is missing, keep the hold
 and escalate for reconciliation. Keep the extension disabled for the branch
 during manager review. Defer upgrades until pending payments are resolved.
 
+If a completed command and an unsettled card payment both appear in the
+backup, Posnic can finish indexing the command receipt after fresh approval
+of the exact package. This requires the saved command result and state digest
+to agree and exactly one locally verified Dojo capture for that extension,
+in the same shop and branch. Posnic checks the capture before and after
+receipt indexing. It records the branch stop and clears the completed
+command in one database update. The extension remains disabled. Review the
+terminal receipt separately before recording the sale.
+
+A planned command, multiple unresolved payments, a missing receipt or
+changed capture evidence keeps the operation on hold. Preserve both copies
+and reconcile the original transaction. Do not retry the charge, change
+database records or enable the extension to clear the hold.
+
 The restored database does not acquire the original checkout ownership. A manager can record the original sale only when
 the saved capture and frozen sale agree and the receipt has been verified.
 The recovery action neither contacts the terminal nor restores ownership.

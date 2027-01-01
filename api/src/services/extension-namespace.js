@@ -483,7 +483,7 @@ function decisionReceipt(key, row, completedAt) {
 // A backup can land between receipt insertion and journal cleanup. Only
 // reconcile a terminal receipt. Never run a restored plan or return hardware
 // actions to the installer. The caller holds the host activation lock.
-async function terminalCleanup(db, scope, descriptor, row) {
+async function terminalCleanup(db, scope, descriptor, row, { stopForCapture, recheck } = {}) {
   const key = identity(scope, descriptor.id);
   const p = row.pending;
   if (
@@ -499,6 +499,10 @@ async function terminalCleanup(db, scope, descriptor, row) {
   )
     return;
   const receipts = durableCollection(db, 'extension_command_receipts');
+  if (stopForCapture && (
+    p.phase !== 'applied' || !p.receipt || !p.committedStateDigest ||
+    !/^[a-f0-9]{24}$/i.test(stopForCapture.actorId || '')
+  )) return;
   const id = { _id: p.operationId };
   const indexed = await receipts.findOne(id);
   // Activation's cross-shop inventory projects only data.version. Read the
@@ -518,6 +522,7 @@ async function terminalCleanup(db, scope, descriptor, row) {
   const expected = { ...id, ...receipt };
   if (indexed && !isDeepStrictEqual(indexed, expected)) return;
   return async () => {
+    if (recheck) await recheck();
     const unchanged = { ...match, ...stateFilter(current.data) };
     if (!indexed) {
       if (!(await namespaces.findOne(unchanged, { projection: { _id: 1 } })))
@@ -526,8 +531,29 @@ async function terminalCleanup(db, scope, descriptor, row) {
     }
     if (!isDeepStrictEqual(await receipts.findOne(id), expected))
       fail('extension_activation_operation_pending');
-    const changed = await namespaces.updateOne(unchanged, { $unset: { pending: '' } });
+    // Receipt indexing is a separate durable write. Recheck the capture
+    // even on a retry where the index entry already exists.
+    if (recheck) await recheck();
+    const update = { $unset: { pending: '' } };
+    if (stopForCapture) {
+      // Never expose a running branch between releasing the completed
+      // command and making the original capture available to Recovery.
+      const generation = (row.lifecycle?.generation || 0) + 1;
+      if (!Number.isSafeInteger(generation)) fail('extension_lifecycle_sequence_exhausted');
+      const event = { generation, actorId: stopForCapture.actorId, changedAt: new Date() };
+      unchanged.lifecycle = row.lifecycle === undefined ? { $exists: false } : { $eq: row.lifecycle };
+      unchanged.lifecycleAuditPending = { $exists: false };
+      update.$set = {
+        lifecycle: { ...event, enabled: false, installed: true },
+        lifecycleAuditPending: { ...event, action: 'disabled', version: descriptor.version },
+      };
+    }
+    const changed = await namespaces.updateOne(unchanged, update);
     if (changed.modifiedCount !== 1) fail('extension_activation_operation_pending');
+    if (stopForCapture) {
+      require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
+      await flushLifecycleAudit(db, key);
+    }
   };
 }
 
