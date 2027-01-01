@@ -488,11 +488,24 @@ async function offerRecovery(req, c, page, pending) {
 }
 // Other tender types have their own checks. If either side records a cash
 // sale, both sides must describe the same cash payment.
-function consistentCashSource(entry, bill) {
+function consistentCashSource(entry, bill, requested = 0) {
   if (!bill || !entry?.sale?.payment) return false;
   const cash = entry.sale.payment.method === 'cash';
   if (bill.payment_mode !== 'Cash') return !cash;
-  return cash && cashPaymentMatches(entry, bill);
+  if (
+    !cash ||
+    !cashPaymentMatches(entry, bill) ||
+    !Number.isSafeInteger(requested) ||
+    requested < 0 ||
+    requested > entry.sale.total
+  )
+    return false;
+  // New bills may initialize only one of the arrays. Missing is equivalent
+  // to empty here only if neither side contains a posting.
+  const empty = (key) =>
+    !Object.hasOwn(bill, key) || (Array.isArray(bill[key]) && bill[key].length === 0);
+  if (empty('items_return') && empty('return_refund_transactions')) return true;
+  return returnsFit(entry.sale.total - requested, bill);
 }
 module.exports = {
   offerRecovery,

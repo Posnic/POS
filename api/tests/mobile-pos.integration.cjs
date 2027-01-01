@@ -2149,10 +2149,39 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
       body: { ...body, count: 1, selection: [{ ...body.selection[0], quantity: 2 }] },
     })
   );
+  const partial = await bills.findOne(billKey);
+  const remainingRequest = { ...actor, body: { ...body, count: 1 } };
+  for (const [posted, detail] of [[21.01, 21.01], [10.5, 10.51]]) {
+    await bills.updateOne(billKey, { $set: {
+      'return_refund_transactions.0.amount': posted,
+      'items_return.0.returnArray.itemsTotalAmount': detail,
+    } });
+    const [held] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+    assert.equal(held.returnJournal, undefined);
+    assert.equal(held.lines[0].returnKey, undefined);
+    await assert.rejects(returns.preview(remainingRequest), { status: 409 });
+    await assert.rejects(confirm(), { status: 409 });
+    assert.equal(await stock(), before + 1);
+    await bills.replaceOne(billKey, partial);
+  }
   const damaged = await returns.preview({
     ...actor,
     body: { ...body, count: 1, selection: [{ ...body.selection[0], damaged: true }] },
   });
+  // Each recorded amount is valid by itself, but the reviewed 10.50
+  // would exceed the newly remaining 10.49. Refuse before the claim.
+  const nextKey = { _id: new ObjectId(damaged.review) };
+  const priorReview = await reviews.findOne(nextKey);
+  await bills.updateOne(billKey, { $set: {
+    'return_refund_transactions.0.amount': 10.51,
+    'items_return.0.returnArray.itemsTotalAmount': 10.51,
+  } });
+  const changed = await bills.findOne(billKey);
+  await assert.rejects(returns.confirm({ ...actor, body: { review: damaged.review } }), { status: 409 });
+  assert.deepEqual(await reviews.findOne(nextKey), priorReview);
+  assert.deepEqual(await bills.findOne(billKey), changed);
+  assert.equal(await stock(), before + 1);
+  await bills.replaceOne(billKey, partial);
   const next = await returns.confirm({ ...actor, body: { review: damaged.review } });
   assert.equal(next.amount, 1050);
   const [closed] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
@@ -4593,7 +4622,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await bills.updateOne(key, { $set: secondReturn(10.5) });
   assert.equal((await check()).status, 200);
   assert.deepEqual((await confirm()).data, first.data);
-  assert.deepEqual((await status()).returnIds, reopened.returnIds);
+  assert.deepEqual((await status()).returnIds, resolved.returnIds);
   await bills.replaceOne(key, recorded);
   // A completed review with a conflicting posting must not disappear silently.
   for (const patch of [
