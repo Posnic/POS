@@ -913,6 +913,14 @@ class BackupManager {
             docs = docs.map(d => BackupManager._repairLegacyDoc(d));
           }
 
+          if (collInfo.name === 'items') {
+            // The old till may have synced after this copy was taken. A new
+            // registration cannot prove that an unbound sale is still pending. Keep the movement for review without auto-upload.
+            for (const row of docs) {
+              const stock = row?._syncMeta?.stock;
+              if (stock?.unbound === true) stock.cleanStart = false;
+            }
+          }
           if (collInfo.name === 'extension_installations') {
             for (const row of docs) {
               row.enabled = false;

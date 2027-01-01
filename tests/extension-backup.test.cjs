@@ -88,6 +88,24 @@ test('separate restore preserves a lost stock acknowledgement, payment evidence 
   assert.equal(restored.pendingAccessConsent, undefined);
 });
 
+test('restoring an unbound deduction preserves its evidence but requires reconciliation', async t => {
+  const { source, target, manager, scope } = await fixture(t);
+  const item = { _id: new ObjectId(), license: scope.license, branch_id: scope.branchId,
+    available_quantity: 8, _syncMeta: { src: 'remote', stock: {
+      pending: true, unbound: true, cleanStart: true, sequence: 1, total: -2000,
+      base: 10000, acknowledged: 0, mark: null, trail: [require('node:crypto').randomUUID()],
+    } } };
+  await source.collection('items').insertOne(item);
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const result = await manager(target).restoreBackup(saved.path, { dropExisting: true });
+  assert.equal(result.success, true, result.error);
+  assert.deepEqual(await source.collection('items').findOne({}), item);
+  const restored = await target.collection('items').findOne({});
+  assert.deepEqual(restored, { ...item, _syncMeta: { ...item._syncMeta,
+    stock: { ...item._syncMeta.stock, cleanStart: false } } });
+});
+
 test('device grants and private delivery state stay out of new backups', async t => {
   const { source, manager } = await fixture(t);
   for (const name of localOnly) await source.collection(name).insertOne({ fixture: true });
