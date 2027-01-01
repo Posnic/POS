@@ -1984,7 +1984,7 @@ async function cartPresence(req, question) {
     }
     if (ambiguousPrice) {
       answer =
-        'Nothing was added. For this bill, give the quantity and item name.\nFor a new product, say “Create item” with its name and price.';
+        'Nothing was added. Give the quantity and item name to use the saved price on this bill.\nFor a new product, say “Create item” with its name and price.';
     } else if (summary) {
       const digits = bill.currencyDigits ?? 2;
       const total =
@@ -2062,6 +2062,9 @@ async function cartPresence(req, question) {
   };
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...response,
+    ...(ambiguousPrice
+      ? { awaiting_bill_line: { branch: String(req.tenantContext.branchId), review: cart || null } }
+      : {}),
     ...(context
       ? {
           cart_presence: true,
@@ -2682,7 +2685,7 @@ async function reviseFromChat(req, question) {
         question
       );
   const priced = plan ? null : pricedBasket(question);
-  const change = plan
+  let change = plan
     ? null
     : priced?.addToCart
       ? { adding: true, text: priced.product, quote: priced.quote }
@@ -2703,8 +2706,33 @@ async function reviseFromChat(req, question) {
   const visible = req.body.cart_review || req.body.checkout_draft;
   const { namedPrice, customerPrice } = customerPriceRequest(question, !!visible);
   const correction = req.body.cart_review && !req.body.checkout_draft && splitCorrection(question);
-  const edit =
+  let edit =
     correction || customerPrice || plan || discount || itemDeal || change || split || switchMethod;
+  // Consume only the immediate reply to a priced-line clarification. The normal
+  // checkout path below verifies the displayed lines or cash review revision.
+  if (
+    visible &&
+    req.body.conversation_id &&
+    !edit &&
+    startsWithQuantity(question) &&
+    !/^an?\s/i.test(question.trim()) &&
+    !/[?%@₹$€£\r\n]|\b(?:rs|inr|rupees?|price|cost|tax|gst|sales?|report|stock|inventory|discount|cash|refund|return|today|yesterday|instead|remove)\b/i.test(
+      question
+    )
+  ) {
+    last = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    const pendingLine = last?.awaiting_bill_line;
+    if (
+      pendingLine?.branch === String(req.tenantContext.branchId) &&
+      pendingLine.review === (req.body.cart_review || null) &&
+      (req.body.cart_review || last.checkout_draft_active)
+    ) {
+      change = cartEdit('Add ' + question.trim());
+      edit = change;
+    }
+  }
   const candidate =
     !edit &&
     visible &&

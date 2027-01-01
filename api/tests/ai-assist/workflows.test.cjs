@@ -6709,6 +6709,72 @@ test('Community priced order lines give short checkout steps without a catalog w
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('priced bill clarification accepts the next quantity and product on the same visible bill only',async()=>{
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false,currency:'INR',roundOff:false}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const coke=await item('COLA-40',{name:'Coke',selling_price:40});
+ const lime=await item('LEMON-30',{name:'Lemonade',selling_price:30});
+ const draft=await ask('Create a bill for 2 Coke.');
+ const checkout_draft={branch_id:String(branch),lines_text:'2 x '+coke};
+ const say=question=>post('ask',{question,checkout_draft,conversation_id:draft.conversation_id});
+ const prompt=await say('add Lemonade @40 + tax');
+ assert.equal(prompt.checkout_draft_active,true,prompt.answer);
+ assert.match(prompt.answer,/saved price on this bill/);
+ const review=await say('2 Lemonade');
+ assert.ok(review.cash_review,review.answer);
+ assert.equal(review.receipt_summary.total,140);
+ const follow=question=>post('ask',{question,cart_review:review.cash_review+':'+(review.revision||0),conversation_id:draft.conversation_id});
+ assert.match((await follow('add Coke @40 + tax')).answer,/Nothing was added/);
+ const revised=await follow('one Coke');
+ assert.equal(revised.cash_review,review.cash_review,revised.answer);
+ assert.equal(revised.receipt_summary.total,180);
+ const next=await ask('Create a bill for 2 Coke.');
+ const again=question=>post('ask',{question,checkout_draft,conversation_id:next.conversation_id});
+ await again('add Lemonade @40 + tax');
+ await post('ask',{question:'2 Lemonade',checkout_draft:{...checkout_draft,lines_text:'3 x '+coke},conversation_id:next.conversation_id},{status:409});
+ const fresh=await ask('Create a bill for 2 Coke.');
+ const other=question=>post('ask',{question,checkout_draft,conversation_id:fresh.conversation_id});
+ await other('add Lemonade @40 + tax');
+ await other('How many Coke are on this bill?');
+ assert.ok(!(await other('2 Lemonade')).cash_review);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('items').countDocuments(scope),2);
+ if(process.env.ASSIST_COUNTER_BROWSER){
+   const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+   try{
+     const page=await browser.newPage();
+     const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:1280,height:850},
+       {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+     const send=async question=>{
+       await page.type('#ai-assist-chat form textarea',question);
+       const request=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+       await page.keyboard.press('Enter');
+       const response=await request;
+       assert.equal(response.status(),200,question);
+       await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+       return (await response.json()).data;
+     };
+     await send('Create a bill for 2 Coke.');
+     assert.equal((await send('add Lemonade @40 + tax')).checkout_draft_active,true);
+     const bill=await send('2 Lemonade');
+     assert.equal(bill.receipt_summary?.total,140,bill.answer);
+     await send('add Coke @40 + tax');
+     const more=await send('one Coke');
+     assert.equal(more.cash_review,bill.cash_review,more.answer);
+     assert.equal(more.receipt_summary?.total,180,more.answer);
+     await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('180.00'));
+     const panel=await page.$('#ai-assist-chat');
+     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+     await panel.screenshot({path:path.join(process.env.ASSIST_COUNTER_BROWSER,'bill-followup.png')});
+     assert.deepEqual(errors,[]);
+   }finally{await browser.close()}
+   assert.equal(await db.collection('sales').countDocuments(scope),0);
+ }
+ for(const _id of [coke,lime])assert.equal((await db.collection('items').findOne({...scope,_id})).available_quantity,10);
+});
+
 test('catalog shorthand never creates products from order quantities or active bill lines',async()=>{
  const {items}=await taxCorrectionFixture();
  const id=await item('DRINK-40',{name:'Coke',selling_price:40,unit:'bottle'});
