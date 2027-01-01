@@ -41223,7 +41223,7 @@ test('combined substitute prices in the widget use fresh tax and consolidate sha
  assert.ok(quote.answer.split('\n').length<=3);
  await audit('combined');
  await panel.screenshot({path:path.join(dir,'combo-'+width+'.png')});
- const check=await send('Use all replacements');
+ const check=await send(width===390?'Use the cheapest combination':'Use all replacements');
  assert.deepEqual(check.presentation.rows,[['Lime Fizz',7,7,'Available'],['Bread',1,10,'Available']]);
  await send('Sell them for cash');
  await page.waitForSelector('.assist-cash-tender input',{visible:true});
@@ -41240,6 +41240,38 @@ test('combined substitute prices in the widget use fresh tax and consolidate sha
  assert.deepEqual(await balances(),[1,7,0,9]);
  await audit('receipt');
  await panel.screenshot({path:path.join(dir,'receipt-'+width+'.png')});
+});
+
+test('cheaper replacement choice refreshes changed totals before selecting and asks on a tie',async()=>{
+ const {prompt,b,c,balances}=await replacementBasket();
+ const first=await ask(prompt);
+ const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+ const items=db.collection('items');
+ const quote=await follow('Which alternative is cheapest?');
+ assert.match(quote.answer,/Apple Fizz.*46.00/);
+ await items.updateOne({_id:c},{$set:{selling_price:20}});
+ const revised=await follow('Use the cheaper one');
+ assert.match(revised.answer,/changed.*Lime Fizz.*40.00/is);
+ assert.ok(!revised.action&&!revised.proposal&&!revised.cash_review);
+ const selected=await follow('Go with the cheapest option');
+ assert.deepEqual(selected.presentation.rows,[['Lime Fizz',2,4,'Available'],['Bread',1,10,'Available']]);
+ await items.updateOne({_id:b},{$set:{selling_price:20}});
+ const tie=await ask(prompt);
+ const result=await post('ask',{conversation_id:tie.conversation_id,question:'pick the cheaper alternative'});
+ assert.match(result.answer,/tied/i);
+ assert.ok(!result.cash_review&&!result.action);
+ assert.deepEqual(await balances(),[1,6,4,10]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('cheaper replacement choice in Community explains shared stock without suggesting a live selection',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Check availability for 2 Pear Fizz and 5 Plum Fizz and 1 Bread');
+ for(const question of ['Which replacements cost the least?','Use the cheaper one']){
+   const r=await post('ask',{conversation_id:first.conversation_id,question});
+   assert.match(r.answer,/Inventory.*\n.*tax.*shared stock/i);
+   assert.ok(!r.cash_review&&!r.action&&!r.proposal);
+ }
 });
 
 test('Substitute questions use the original quantity and live outlet stock without changing a bill',async()=>{

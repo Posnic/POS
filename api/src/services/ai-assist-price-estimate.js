@@ -3422,6 +3422,7 @@ function leastCostReplacement(groups, branch) {
       }));
       const { header, currency, label } = priceBasket(branch, lines);
       const minor = money.toMinor(header.salesTotalForDoc, currency);
+      if (best && best.minor === minor) best.tied = true;
       if (!best || minor < best.minor) {
         const total = [label, money.fromMinor(minor, currency).toFixed(currency.currencyDigits)]
           .filter(Boolean)
@@ -3461,7 +3462,14 @@ async function listedReplacements(model, branch, row) {
   return stockAlternatives(model, [original], true, outletDay(branch), 0, row.alternatives);
 }
 
-async function compareProductPrices(req, question, prefs, names, alternatives = false) {
+async function compareProductPrices(
+  req,
+  question,
+  prefs,
+  names,
+  alternatives = false,
+  choose = false
+) {
   const save = async (data, context = {}) => {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -3478,13 +3486,14 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
     return save(
       {
         intent: 'help',
-        answer:
-          'Open Inventory → Items and check both selling prices and tax types.\nCompare the same quantity and unit including tax.',
+        answer: alternatives
+          ? 'Open Inventory → Items and check the available quantities for each variant.\nCompare totals including tax and count shared stock only once.'
+          : 'Open Inventory → Items and check both selling prices and tax types.\nCompare the same quantity and unit including tax.',
       },
       { manualStockPairBranch: String(req.tenantContext.branchId) }
     );
   }
-  let ids, basket;
+  let ids, basket, previousQuote;
   if (!names) {
     const prior = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
@@ -3499,6 +3508,7 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
         prior.checkout_draft_active
       )
         return null;
+      previousQuote = prior.replacement_comparison;
       basket =
         prior.intent === 'item_availability'
           ? prior.basket_context
@@ -3549,6 +3559,30 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
   );
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
   if (basket) {
+    // A price-based choice is read-only. If the quoted selection or
+    // amount changed, show the updated options before accepting it.
+    const choosePlan = (options, total, answer, rows, display, tied = false) => {
+      const chosen = new Map(options.map((option) => [option.original, option.id]));
+      const signature = JSON.stringify([
+        options.map((o) => [o.original, o.id, o.from, o.to, o.qty]),
+        total,
+      ]);
+      const changed = choose && previousQuote && previousQuote.signature !== signature;
+      if (choose && !changed && !tied) {
+        const lines = basket
+          .map((row) => row.qty + ' x @item:' + (chosen.get(row.id) || row.id))
+          .join('\n');
+        return { selectedReplacement: { kind: 'availability', lines } };
+      }
+      return save(
+        {
+          intent: 'price_estimate',
+          scope: { branch_id: String(branch._id) },
+          answer: (changed ? 'Options changed. ' : '') + answer,
+        },
+        { replacement_comparison: { rows, display, source: basket, signature } }
+      );
+    };
     const groups = basket.filter((row) => row.alternatives?.length);
     const help = (answer) => save({ intent: 'price_estimate_help', answer });
     if (groups.length > 1) {
@@ -3579,17 +3613,14 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
       });
       const display = plan.choices.map((choice) => [choice.from, choice.to]);
       const answer =
-        'Lowest listed replacement total is ' +
+        (plan.tied ? 'Tied lowest total. One option is ' : 'Lowest listed replacement total is ') +
         plan.total +
         ' including tax.\n' +
         plan.choices
           .map((choice) => choice.from + ' → ' + choice.qty + ' × ' + choice.to)
           .join(' · ') +
         '\nSay “use all replacements” to check the basket.';
-      return save(
-        { intent: 'price_estimate', scope: { branch_id: String(branch._id) }, answer },
-        { replacement_comparison: { rows, display, source: basket } }
-      );
+      return choosePlan(plan.choices, plan.total, answer, rows, display, plan.tied);
     }
     const [row] = groups;
     const choices = await listedReplacements(model, branch, row);
@@ -3615,7 +3646,7 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
       ranked.length === 1
         ? 'Only available option'
         : ranked[0].minor === ranked[1].minor
-          ? 'Lowest prices tied'
+          ? 'Lowest prices tied. Choose by number'
           : 'Cheapest first';
     const answer =
       heading +
@@ -3628,11 +3659,13 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
       qty,
       ...(id === row.id && { alternatives: ranked.map((choice) => choice.id) }),
     }));
-    return save(
-      { intent: 'price_estimate', scope: { branch_id: String(branch._id) }, answer },
-      {
-        replacement_comparison: { rows, display: ranked.map((choice) => [choice.from, choice.to]) },
-      }
+    return choosePlan(
+      [ranked[0]],
+      ranked[0].total,
+      answer,
+      rows,
+      ranked.map((choice) => [choice.from, choice.to]),
+      ranked[0].minor === ranked[1]?.minor
     );
   }
   let lines;
@@ -3705,12 +3738,20 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
-  const compareAlternatives =
+  let selectedReplacement;
+  const chooseAlternative =
     readPrice &&
     req.body.conversation_id &&
-    /^(?:which (?:one )?is (?:the )?cheapest|which (?:of (?:these|those|the) )?(?:alternatives?|replacements?|substitutes?|options?) (?:is (?:the )?(?:cheapest|cheaper|least expensive)|costs? (?:the )?least|costs? less)|compare (?:the )?(?:prices (?:of|for) )?(?:these |the )?(?:alternatives|replacements|substitutes))$/i.test(
+    /^(?:please )?(?:use|pick|choose|try|take|go with) (?:the )?(?:cheaper|cheapest|least expensive) (?:ones?|options?|alternatives?|replacements?|substitutes?|combination)(?: instead| please)?$/i.test(
       text
     );
+  const compareAlternatives =
+    chooseAlternative ||
+    (readPrice &&
+      req.body.conversation_id &&
+      /^(?:which (?:one )?is (?:the )?cheapest|which (?:of (?:these|those|the) )?(?:alternatives?|replacements?|substitutes?|options?) (?:is (?:the )?(?:cheapest|cheaper|least expensive)|costs? (?:the )?least|costs? less)|compare (?:the )?(?:prices (?:of|for) )?(?:these |the )?(?:alternatives|replacements|substitutes))$/i.test(
+        text
+      ));
   const pair =
     readPrice &&
     (/^(?:please )?compare (?:the )?prices (?:of|for) (.+?) (?:and|vs\.?) (.+)$/i.exec(text) ||
@@ -3734,8 +3775,16 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           text
         )))
   ) {
-    const compared = await compareProductPrices(req, question, prefs, names, compareAlternatives);
-    if (compared) return compared;
+    const compared = await compareProductPrices(
+      req,
+      question,
+      prefs,
+      names,
+      compareAlternatives,
+      chooseAlternative
+    );
+    if (compared?.selectedReplacement) selectedReplacement = compared.selectedReplacement;
+    else if (compared) return compared;
   }
   // A counted cash question already contains both the basket and the tender.
   // Resolve it as a new quote without reusing any earlier quantity or payment.
@@ -4171,7 +4220,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   const follow =
     selected || combinedQuote?.name
       ? null
-      : rowRead ||
+      : selectedReplacement ||
+        rowRead ||
         simulation?.resume ||
         (check
           ? check.names
