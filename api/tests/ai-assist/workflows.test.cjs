@@ -36630,8 +36630,22 @@ test('offline Assist separates Cloud options at '+width,async t=>{
     PosnicPro.userACL={branch:{write}};
   },allowed);
   await page.click('#ai-assist-launch');
-  await page.type('#ai-assist-chat textarea','How much did we sell today?');
-  await page.keyboard.press('Enter');
+  const send=async question=>{
+    await page.type('#ai-assist-chat textarea',question);
+    const request=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+    await page.keyboard.press('Enter');
+    const response=await request;
+    assert.equal(response.status(),200);
+    await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+    return (await response.json()).data;
+  };
+  for(const question of ['How much did we sell today?','what is the sales today ?']){
+    const report=await send(question);
+    assert.match(report.answer,/Sales Report.*\n.*Today/);
+    assert.equal(report.cloud_offer,undefined);
+    assert.equal(await page.$('.assist-cloud-offer'),null);
+  }
+  await send('add coke to the items price 40rs plus tax');
   await page.waitForSelector('.assist-cloud-offer',{visible:true});
   const state=await page.evaluate(()=>{
     const link=document.querySelector('.assist-cloud-offer');
@@ -36649,6 +36663,17 @@ test('offline Assist separates Cloud options at '+width,async t=>{
   assert.equal(state.opened,false);
   assert.ok(state.fit&&(!allowed||state.gap>=8)&&state.heights.every(h=>h>=40),JSON.stringify(state));
   await audit('cloud-options');
+  const lookup=await send('we have coke already ?');
+  assert.equal(lookup.cloud_offer,'signup');
+  await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]')&&/search for .coke/i.test(document.querySelector('.assist-feed').innerText));
+  const follow=await page.evaluate(()=>({
+    offers:document.querySelectorAll('.assist-feed .assist-cloud-offer').length,
+    connections:document.querySelectorAll('.assist-feed .assist-cloud-options button').length,
+    focus:document.activeElement.tagName
+  }));
+  assert.deepEqual(follow,{offers:1,connections:allowed?1:0,focus:'TEXTAREA'});
+  await panel.screenshot({path:file+'-follow.png'});
+  await audit('cloud-followup');
 });
 
 if(process.env.ASSIST_REFUND_CONFLICT)for(const [width,height] of [[320,568],[768,1024],[1440,900]])

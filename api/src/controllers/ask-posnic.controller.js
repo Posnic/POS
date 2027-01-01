@@ -5327,6 +5327,8 @@ class AskPosnicController {
           );
           if (answer) {
             data.answer = answer;
+            // A complete manual report answer needs no subscription prompt.
+            delete data.cloud_offer;
             manualSalesDay = { branch: String(req.tenantContext.branchId), day: period };
           }
         }
