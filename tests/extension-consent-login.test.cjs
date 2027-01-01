@@ -65,6 +65,9 @@ for (const mode of ['new', 'update', 'access', 'revoke']) {
       return { id: descriptor.id, version: descriptor.version };
     });
     t.mock.method(queue, 'checkSource', async () => true);
+    // Model an unchanged, reviewed GitHub release up to the final manager check.
+    t.mock.method(require('../api/src/services/extension-github'), 'checkSelection',
+      async () => '7'.repeat(64));
     t.mock.method(require('../api/src/services/extension-shared-update'), 'inspect', async () => null);
     t.mock.method(require('../api/src/services/extension-device-policy'), 'assertPinned', async () => {});
     t.mock.method(require('../api/src/services/extension-release-review'), 'assertApprovedPackage', () => {});
@@ -96,7 +99,7 @@ for (const mode of ['new', 'update', 'access', 'revoke']) {
     t.after(() => new Promise(resolve => server.close(resolve)));
     await once(server, 'listening');
     const path = pending ? 'installation/activate' : descriptor.id + '/access';
-    const body = pending ? { id: descriptor.id, version: descriptor.version, approval }
+    const body = pending ? { id: descriptor.id, version: descriptor.version, approval, selectionDigest: '7'.repeat(64) }
       : mode === 'revoke' ? { ...approval, revoke: true } : approval;
     for (decision of ['expired', 'outage', 'demoted', 'disabled', 'inactive', 'reset',
       'switched', 'relogin', 'branch', 'shop', 'valid']) {

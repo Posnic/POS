@@ -68,6 +68,22 @@ function createRouter({
       } catch {
         // Session store errors must never reach the manager or grant access.
       }
+      // Record only the original request scope. Never audit the provider
+      // response, package, raw URL or credentials. A failed write still denies.
+      try {
+        const { ObjectId } = require('mongodb');
+        await req.db.collection('audit_log').insertOne({
+          at: new Date(),
+          event: 'access_denied',
+          entity: 'extensions',
+          license: new ObjectId(String(scope.license)),
+          branch_id: new ObjectId(String(scope.branchId)),
+          actor_user_id: new ObjectId(actor),
+          details: { method: req.method, status: 403 },
+        });
+      } catch {
+        // Audit storage cannot authorize the operation.
+      }
       access.fail('Access changed. Sign in and review extension permissions again.', 403);
     };
   }
