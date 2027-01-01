@@ -479,6 +479,8 @@ async function offerRecovery(req, c, page, pending) {
     if (row.cashHistory?.length) {
       // Completed recoveries are history only. Do not grant a new return action.
       const history = [];
+      const recorded = [];
+      const exchanges = [];
       for (const saved of row.cashHistory) {
         // Only flag reviews independently linked by this receipt's ledger.
         if (!posted.has(String(saved._id))) continue;
@@ -505,17 +507,39 @@ async function offerRecovery(req, c, page, pending) {
           saved.payloadType === 'missing' ? null : saved.payload,
           row
         );
-        if (proof && isDeepStrictEqual(proof, outcome)) {
+        if (proof && outcome.replacement) {
+          // A return used for an exchange is not a second cash handover.
+          // Keep its ledger reference only after matching the replacement bill.
+          try {
+            await require('./mobile-exchanges').completedOutcome(
+              req,
+              row,
+              {
+                ...saved,
+                ...identity(c),
+              },
+              proof
+            );
+            recorded.push(proof.returnId);
+            exchanges.push({
+              returnId: proof.returnId,
+              amount: proof.amount,
+              replacementTotal: outcome.replacement.total,
+            });
+          } catch (error) {
+            if ((error.status ?? error.statusCode) !== 409) throw error;
+            row.refundReviewRequired = true;
+          }
+        } else if (proof && isDeepStrictEqual(proof, outcome)) {
+          recorded.push(proof.returnId);
           history.push({ returnId: proof.returnId, amount: proof.amount });
         } else {
           row.refundReviewRequired = true;
         }
       }
-      if (history.length) {
-        row.recordedCash = history;
-        if (!claim || row.refundReviewRequired)
-          row.recordedIds = history.map((item) => item.returnId);
-      }
+      if (history.length) row.recordedCash = history;
+      if (exchanges.length && !row.refundReviewRequired) row.recordedExchanges = exchanges;
+      if (recorded.length && (!claim || row.refundReviewRequired)) row.recordedIds = recorded;
       if (row.refundReviewRequired) {
         pending.delete(row._id);
         continue;
