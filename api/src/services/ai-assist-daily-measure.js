@@ -606,10 +606,10 @@ function receiptLanguage(question) {
 
 function responseLocale(question, intent, preference) {
   if (intent === 'top_items') {
-    const locale = require('./ai-assist-report-language').quantityLeaderScope(
-      question
-    )?.rankingLocale;
-    if (locale)
+    const ranking = require('./ai-assist-report-language').quantityLeaderScope(question);
+    const locale = ranking?.rankingLocale;
+    // Spoken daily questions are rewritten as English rankings. Keep their original detailed answer.
+    if (locale && !(locale === 'en' && ['today', 'yesterday'].includes(ranking.period)))
       return !preference || preference === 'auto'
         ? locale
         : Object.hasOwn(directions, preference)
