@@ -399,11 +399,9 @@ async function checkPausedAssignment(db, root, scope, target) {
   if (JSON.stringify(latest) !== JSON.stringify(pending)) return 'changed';
   return 'confirmed';
 }
-async function apply({ root, publicKey, db, desktopPolicy }) {
-  recoverQueueWrites(root);
+function snapshot(root) {
   const request = read(root);
   if (!request) return null;
-  validate(request);
   // A cancelled request can be queued again with identical fields.
   const initial = fs.statSync(file(root), { bigint: true });
   function stillQueued() {
@@ -415,6 +413,19 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
       current.birthtimeNs === initial.birthtimeNs
     );
   }
+  function assertQueued() {
+    if (!stillQueued()) {
+      const code = 'extension_install_queue_changed';
+      throw Object.assign(new Error(code), { code, status: 409 });
+    }
+  }
+  return { request, stillQueued, assertQueued };
+}
+async function apply({ root, publicKey, db, desktopPolicy }) {
+  recoverQueueWrites(root);
+  const queued = snapshot(root);
+  if (!queued) return null;
+  const { request, stillQueued, assertQueued } = queued;
   const verified = loadVerifiedDirectory(
     path.join(root, request.id, 'versions', request.version),
     publicKey
@@ -430,12 +441,7 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     await require('./extension-device-policy').assertPinned(db, request, request);
   await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
-    assertQueued() {
-      if (!stillQueued()) {
-        const code = 'extension_install_queue_changed';
-        throw Object.assign(new Error(code), { code, status: 409 });
-      }
-    },
+    assertQueued,
     desktopPolicy,
     root,
     publicKey,
@@ -469,6 +475,7 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
 }
 module.exports = {
   configuration,
+  snapshot,
   read,
   queue,
   cancel,

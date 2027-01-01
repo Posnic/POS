@@ -927,21 +927,28 @@ function createRouter({
     try {
       const queue = require('../services/extension-install-queue');
       const options = queue.configuration(),
-        pending = queue.read(options.root);
+        queued = queue.snapshot(options.root);
+      if (!queued) return res.json({ cancelled: true });
+      const { request: pending, assertQueued } = queued;
       if (
-        pending &&
-        (pending.license !== String(req.installScope.license) ||
-          pending.branchId !== String(req.installScope.branchId))
+        pending.license !== String(req.installScope.license) ||
+        pending.branchId !== String(req.installScope.branchId)
       )
         access.fail('Installation belongs to another shop.', 403);
-      if (pending) queue.assertCancellable(options.root, pending);
-      if (pending)
-        await extensionAccess.cancelPending(
-          req.db,
-          req.installScope,
-          pending,
-          String(req.user._id || req.user.id)
-        );
+      function assertCurrent() {
+        assertQueued();
+        queue.assertCancellable(options.root, pending);
+      }
+      assertCurrent();
+      await extensionAccess.cancelPending(
+        req.db,
+        req.installScope,
+        pending,
+        String(req.user._id || req.user.id),
+        undefined,
+        assertCurrent
+      );
+      assertQueued();
       queue.cancel({ ...options, scope: req.installScope });
       res.json({ cancelled: true });
     } catch (error) {
@@ -1457,6 +1464,8 @@ function respondError(res, error) {
       'This action needs access that has not been approved for this extension.',
     extension_access_review_stale:
       'The package or its permissions changed. Review the package again.',
+    extension_install_queue_changed:
+      'The queued installation changed. Reload and review the current request.',
     extension_access_revision_conflict:
       'Access changed while you were reviewing it. Reload and review again.',
     extension_access_legacy_migration_required:

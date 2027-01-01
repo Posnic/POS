@@ -683,6 +683,27 @@ async function runJourney(t, paired = false) {
       const originalCheck = github.checkSelection;
       const requestFile = path.join(root, '.activation-request.json');
       const requeue = () => fs.writeFileSync(requestFile, JSON.stringify(upgrade), { flag: 'wx' });
+      // A second operator cancels and requeues while the first waits for consent.
+      const accessService = require('../api/src/services/extension-access');
+      const cancelPending = accessService.cancelPending;
+      for (const phase of ['before consent lookup', 'after consent cleanup']) {
+        const concurrentCancel = t.mock.method(accessService, 'cancelPending', async (...args) => {
+          queue.cancel({ root, scope: { license, branchId } });
+          requeue();
+          // Simulate cleanup returning after a new request has arrived.
+          if (phase === 'before consent lookup') return cancelPending(...args);
+        });
+        try {
+          const response = await fetch(origin + '/extensions/v1/installation/cancel', { method: 'POST' });
+          assert.equal(concurrentCancel.mock.callCount(), 1);
+          assert.equal(response.status, 409, phase);
+          assert.deepEqual(queue.read(root), upgrade);
+          assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
+        } finally {
+          concurrentCancel.mock.restore();
+        }
+      }
+      t.diagnostic('Stale cancellation preserved the replacement request and its pending grant.');
       for (const replace of [false, true]) {
         const cancellation = t.mock.method(github, 'checkSelection', async (...args) => {
           const checked = await originalCheck(...args);

@@ -235,9 +235,10 @@ async function save(
     require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
   return { revision: revision + 1, permissions: selected };
 }
-async function cancelPending(db, scope, request, actorId, expectedRevision) {
+async function cancelPending(db, scope, request, actorId, expectedRevision, assertCurrent) {
   const filter = key(scope, { id: request.id }),
     row = await db.collection('extension_installations').findOne(filter);
+  assertCurrent?.();
   if (expectedRevision !== undefined && expectedRevision !== row?.accessRevision)
     policy.fail('extension_access_revision_conflict', 409);
   if (
