@@ -4006,6 +4006,13 @@ test('handset receipts flag an interrupted damaged cash refund without offering 
   const other = { ...claim, _id: new ObjectId() };
   await reviews.insertOne(other);
   assert.equal((await read()).pendingRefund, undefined);
+  assert.equal((await read()).refundReviewRequired, undefined);
+  const held = await read('digital=1&cashRecovery=1');
+  assert.equal(held.refundReviewRequired, true);
+  assert.equal(held.returnJournal, undefined);
+  assert.equal(held.pendingRefund, undefined);
+  assert.equal(held.cashStatus, undefined);
+  assert.equal(held.lines[0].returnKey, undefined);
   await reviews.deleteMany({ _id: { $in: [claim._id, other._id] } });
 });
 test('authenticated handset only reconciles a committed cash refund once after an interrupted reply', async (t) => {
@@ -4255,7 +4262,12 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { ...plan, review: String(new ObjectId()) },
   ]) {
     await reviews.updateOne(claimKey, { $set: { recovery } });
-    assert.equal((await status()).cashStatus, undefined);
+    const conflict = await status();
+    assert.equal(conflict.refundReviewRequired, true);
+    assert.equal(conflict.cashStatus, undefined);
+    assert.equal(conflict.pendingRefund, undefined);
+    assert.equal(conflict.returnJournal, undefined);
+    assert.equal(conflict.returnIds, undefined);
     assert.equal((await check()).status, 409);
     assert.equal((await confirm()).status, 409);
     assert.equal((await reviews.findOne(claimKey)).state, 'processing');
@@ -4307,6 +4319,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual((await findBill())[0].returnIds, resolved.returnIds);
   assert.deepEqual(resolved.recordedCash, [recoverable.cashStatus]);
   assert.equal(resolved.cashStatus, undefined);
+  assert.equal(resolved.refundReviewRequired, undefined);
   for (const drawer of [null, false, { sessionId: 'unverified' }]) {
     await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $set: { drawer } });
     assert.equal((await status()).returnIds, undefined);

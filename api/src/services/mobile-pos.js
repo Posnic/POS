@@ -1394,7 +1394,16 @@ async function pendingCashReviews(req, c, page) {
       (claim) => claim.state === 'complete' && cashPlanMatches(claim)
     );
     const active = matches.filter((claim) => claim.state === 'processing');
-    if (active.length !== 1 || !cashPlanMatches(active[0])) continue;
+    if (active.length !== 1 || !cashPlanMatches(active[0])) {
+      // Multiple claims or inconsistent tenders must not make an interrupted
+      // receipt look settled. Do not disclose a claim, amount or retry key.
+      if (
+        req.query.cashRecovery === '1' &&
+        active.some((claim) => claim.payload?.sales_id === id(row.serverId))
+      )
+        row.refundReviewRequired = true;
+      continue;
+    }
     const [claim] = active;
     const amount = Math.round(claim.amount * 100);
     if (
@@ -1604,6 +1613,11 @@ async function receipts(req) {
     // The modern recovery plan and the original claim can describe the
     // same posted refund. A different pending operation must never inherit it.
     const candidates = page.filter((row) => {
+      if (row.refundReviewRequired) {
+        pending.delete(row._id);
+        unresolvedCash.add(row._id);
+        return false;
+      }
       const plan = pending.get(row._id);
       const claim = historical.get(row._id);
       return (
@@ -1643,6 +1657,7 @@ async function receipts(req) {
         ? { returnJournal: row._id, returnIds: row.recoveryIds, canExchange: false }
         : {}),
       ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
+      ...(row.refundReviewRequired ? { refundReviewRequired: true } : {}),
       ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
