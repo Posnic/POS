@@ -2605,6 +2605,13 @@ body {
    harmonises, with universal fallbacks so it stays meaningful.
    ===================================================================== */
 .jq-toast-wrap { width: 340px; }
+@media (max-width: 391px) {
+    .jq-toast-wrap.bottom-right,
+    .jq-toast-wrap.top-right {
+        right: 12px;
+        max-width: calc(100vw - 24px);
+    }
+}
 .jq-toast-single {
     position: relative;
     background: var(--theme-card-bg, #ffffff) !important;
@@ -3571,9 +3578,23 @@ html:not([data-theme]) .loadingSpinner::after {
 /* Recovery notice stays in document flow below the fixed dashboard chrome. */
 #offline_recovery_notice{margin-top:84px!important}
 
-/* One compact sale search row; customer actions stay inside its popup. */
-.sales-search-toolbar { flex-wrap: nowrap; gap: 8px; margin-bottom: 12px; }
-.sales-search-toolbar #sales_new_item_name { min-width: 0; }
+/* The item list follows its input width. Use the width of the Classic sale pane. */
+.sale-item-search { margin-bottom: 12px; }
+.sale-item-search #sales_new_item_name { min-width: 0; flex: 1 1 100%; }
+:where(.sales-search-toolbar) { display: contents; }
+#sales_new:has(#items_view_hide[style*="display: none"]) .sales-search-toolbar { display: none; }
+/* A pending item lookup can finish after focus moves into a customer form. */
+body:has(#sale_pay_target:not([hidden]), #sales_customer_btn[aria-expanded="true"], #sales_customer_search:not([hidden]), #infobar-settings-sidebar-customer.sidebarshow) .sales-item-suggestions {
+    display:none !important;
+}
+.sales-item-suggestions .sug-name,
+.sales-item-suggestions .sug-meta,
+.sales-item-suggestions .sug-side,
+.sales-item-suggestions .sug-stock {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.sales-item-suggestions .sug-side { max-width: 40%; }
 .sales-search-toolbar .sales-customer-btn { flex: 0 0 40px; padding: 6px; }
 #sales_customer_popup { width: 440px; max-height: min(640px, 75vh); overflow-y: auto; color: var(--theme-text-primary); }
 #sales_customer_popup #sales_new_customer_name { margin-bottom: 8px; }
@@ -3581,18 +3602,20 @@ html:not([data-theme]) .loadingSpinner::after {
 #sales_customer_results .autocomplete-suggestions { position: relative !important; top: auto !important; left: auto !important; width: 100% !important; max-height: 180px !important; }
 #sales_customer_add_new { background: transparent; border: 1px solid currentColor; margin: 10px 0; }
 
-/* Direct customer entry alongside item search; optional details stay compact. */
-.sales-search-toolbar .sales-customer-entry { flex:0 1 38%; min-width:180px; margin:0; gap:0; flex-wrap:nowrap; position:relative; }
+/* Direct customer entry in the sale header; optional details stay compact. */
+.sales-search-toolbar .sales-customer-entry { flex:1 1 210px; min-width:185px; max-width:330px; margin:0; gap:0; flex-wrap:nowrap; position:relative; }
 .sales-search-toolbar .sales-customer-entry input { width:0; flex:1 1 0; border-radius:5px 0 0 5px; }
 .sales-search-toolbar .sales-customer-btn { height:38px; border-radius:0 5px 5px 0; }
 .sales-customer-search-pop { position:absolute; top:44px; right:0; width:100%; min-width:260px; z-index:1051; padding:8px; background:var(--theme-body-bg); color:var(--theme-text-primary); border:1px solid var(--theme-border-color); border-radius:8px; box-shadow:0 8px 24px #0003; }
-#sales_customer_popup { width:360px; padding:16px; }
+#sales_customer_popup { top:0; width:360px; padding:16px; }
 #sales_customer_popup .sales-customer-address { margin:16px 0; }
 #sales_customer_popup .sales-customer-pop-action { display:inline-flex; }
 #sales_customer_add_new { width:100%; text-align:left; border:0; border-top:1px solid var(--theme-border-color); margin:4px 0 0; border-radius:0; }
 .sales-customer-gst[hidden],#sales_customer_search[hidden] { display:none!important; }
 #sales_gst_breakdown { color:var(--theme-text-primary); margin-top:4px; }
-@media(max-width:480px) { .sales-search-toolbar { flex-wrap:wrap; } .sales-search-toolbar #sales_new_item_name { flex-basis:100%; } .sales-search-toolbar .sales-customer-entry { flex-basis:100%; } }
+@media (max-width: 1100px) {
+    .sales-search-toolbar .sales-customer-search-pop { inset-inline: 0 auto; }
+}
 
 /* Shared badge selector in the Classic customer toolbar and Modern cart. */
 :is(#classic-salesperson, #seller-selection) .seller-trigger {
@@ -3627,13 +3650,3 @@ dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
 .seller-picker select { margin-top: 10px; width: 100%; }
 .seller-picker p, .seller-picker small { color: var(--theme-text-muted); font-size: 14px; margin: 6px 0 14px; }
 .seller-picker small:not(:empty) { display: block; margin: 8px 0 0; }
-.sales-search-toolbar:has(#classic-salesperson:not([hidden])) {
-    container: seller-tools / inline-size;
-    flex-wrap: wrap;
-}
-.sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 0 1 194px; }
-@container seller-tools (max-width: 620px) {
-    #classic-salesperson .seller-trigger { width: min(166px, 40cqw); }
-    .sales-search-toolbar:has(#classic-salesperson:not([hidden])) #sales_new_item_name { flex-basis: 100%; }
-    .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
-}

@@ -92,6 +92,8 @@ const mockUsersService = {
 };
 
 const mockSessionFilterUtil = {
+  open: jest.fn(),
+  close: jest.fn(),
   applySessionFilter: jest.fn(),
 };
 
@@ -413,6 +415,22 @@ describe('legacyVerifyLogin', () => {
     return chain;
   };
 
+  test.each([
+    { username: ['cashier'], password: 'training' },
+    { username: '     ', password: 'training' },
+    { username: 'cashier', password: ['training'] },
+    { username: 'cashier', password: '' },
+  ])('invalid login fields never start a till session', async (body) => {
+    const session = { save: jest.fn() };
+    const res = mockRes();
+    await ctrl.legacyVerifyLogin(mockReq({ body, session }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(session.save).not.toHaveBeenCalled();
+    expect(mockUserModel.findOne).not.toHaveBeenCalled();
+    expect(mockBranchModel.findOne).not.toHaveBeenCalled();
+    expect(res.cookie).not.toHaveBeenCalled();
+  });
+
   test('400 when username too short', async () => {
     const req = mockReq({ body: { username: 'ab', password: 'pass' } });
     const res = mockRes();
@@ -498,6 +516,12 @@ describe('legacyVerifyLogin', () => {
     });
     const res = mockRes();
     await ctrl.legacyVerifyLogin(req, res);
+    expect(mockSessionFilterUtil.open).toHaveBeenCalledWith(
+      req,
+      expect.objectContaining({ _id: fakeUser._id }),
+      fakeBranch._id,
+      expect.anything()
+    );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -539,10 +563,31 @@ describe('legacyVerifyLogin', () => {
 // logOut
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('logOut', () => {
+  test('waits for the store and reports unconfirmed sign-out on failure', async () => {
+    let finish;
+    const req = mockReq({
+      session: {
+        destroy: (done) => {
+          finish = done;
+        },
+      },
+    });
+    const res = mockRes();
+    const logout = ctrl.logOut(req, res);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(res.status).not.toHaveBeenCalled();
+    finish(new Error('private store detail'));
+    await logout;
+    expect(res.clearCookie).toHaveBeenCalledWith('jwt', expect.any(Object));
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(JSON.stringify(res.json.mock.calls)).not.toContain('private store detail');
+  });
   test('200 and clears jwt cookie', async () => {
     const req = mockReq({ session: { destroy: jest.fn((cb) => cb()) } });
     const res = mockRes();
     await ctrl.logOut(req, res);
+    expect(mockSessionFilterUtil.close).toHaveBeenCalledWith(req);
     expect(res.clearCookie).toHaveBeenCalledWith('jwt', expect.any(Object));
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(
@@ -586,6 +631,33 @@ describe('userBranchSelection', () => {
     return c;
   };
 
+  test('the sign-in picker waits for a prepared local copy', async () => {
+    const previous = process.env.POSNIC_MANAGED_PROFILE;
+    const prepared = jest.spyOn(require('../../../src/utils/managed-profile'), 'preparedEntries');
+    const branch_access = [{ branch_id: 'b1' }, { branch_id: 'b2' }];
+    process.env.POSNIC_MANAGED_PROFILE = 'training';
+    try {
+      mockUserModel.findById.mockReturnValue(branchChain({ branch_access }));
+      prepared.mockResolvedValueOnce([]).mockResolvedValueOnce([branch_access[1]]);
+      const waiting = mockRes();
+      await ctrl.userBranchSelection(mockReq(), waiting);
+      expect(waiting.json.mock.calls[0][0].data.branch_id).toEqual([]);
+      mockBranchModel.find.mockReturnValue(branchChain([{ _id: 'b2', branch_name: 'North' }]));
+      const ready = mockRes();
+      await ctrl.userBranchSelection(mockReq(), ready);
+      expect(mockBranchModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: { $in: ['b2'] } })
+      );
+      expect(ready.json.mock.calls[0][0].data.branch_id.map((row) => row.branch_access)).toEqual([
+        'b2',
+      ]);
+    } finally {
+      prepared.mockRestore();
+      if (previous === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+      else process.env.POSNIC_MANAGED_PROFILE = previous;
+    }
+  });
+
   test('401 when req.user missing', async () => {
     const req = mockReq({ user: undefined });
     const res = mockRes();
@@ -611,6 +683,42 @@ describe('userBranchSelection', () => {
       })
     );
   });
+
+  test('lost switch reads the assigned session only, without replaying the change', async () => {
+    const req = mockReq({ query: { recoverSwitch: '1', branch_id: 'other' } });
+    req.session = { selectedBranchId: 'b1', userId: req.user._id };
+    const res = { ...mockRes(), set: jest.fn() };
+    mockUserModel.findById.mockReturnValue(branchChain({ branch_access: [{ branch_id: 'b1' }] }));
+    mockBranchModel.findOne.mockReturnValue(
+      branchChain({ _id: 'b1', branch_name: 'West', secret: 5 })
+    );
+    await ctrl.userBranchSelection(req, res);
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(mockBranchModel.findOne).toHaveBeenCalledWith({ _id: 'b1', license: req.user.license });
+    const active = res.json.mock.calls[0][0].data.active_branch;
+    expect(active).toMatchObject({ branch_id: 'b1', branch_name: 'West' });
+    expect(active.secret).toBeUndefined();
+    expect(mockUsersService.changeBranch).not.toHaveBeenCalled();
+  });
+
+  test.each(['missing', 'mismatched', 'revoked', 'removed'])(
+    'lost switch denies a %s session or assignment',
+    async (reason) => {
+      const req = mockReq({ query: { recoverSwitch: '1' } });
+      req.session = { selectedBranchId: 'b1', userId: req.user._id };
+      if (reason === 'missing') delete req.session.selectedBranchId;
+      if (reason === 'mismatched') req.session.userId = 'someone-else';
+      const allowed = reason === 'revoked' ? 'b2' : 'b1';
+      mockUserModel.findById.mockReturnValue(
+        branchChain({ branch_access: [{ branch_id: allowed }] })
+      );
+      mockBranchModel.findOne.mockReturnValue(branchChain(null));
+      const res = { ...mockRes(), set: jest.fn() };
+      await ctrl.userBranchSelection(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ type: 'error', data: null });
+    }
+  );
 
   test('200 with branch list populated', async () => {
     const user = {
@@ -641,6 +749,21 @@ describe('userBranchSelection', () => {
 // getUserAccessDetails
 // ═══════════════════════════════════════════════════════════════════════════════
 describe('getUserAccessDetails', () => {
+  test.each([
+    [{ usertype: 'super_admin', access: {} }, true],
+    // An empty legacy matrix still permits reads. A configured cashier
+    // requires the category grant, even when item reads are allowed.
+    [{ usertype: 'cashier', access: {} }, true],
+    [{ usertype: 'cashier', access: { item: { read: true } } }, false],
+    [{ usertype: 'cashier', access: { category: { read: false } } }, false],
+    [{ usertype: 'cashier', access: { category: { read: true } } }, true],
+  ])('optional category tiles match the category read check for %j', async (user, expected) => {
+    mockUserModel.findById.mockReturnValue(lean(user));
+    const res = mockRes();
+    await ctrl.getUserAccessDetails(mockReq(), res);
+    expect(res.json.mock.calls[0][0].categoryTiles).toBe(expected);
+  });
+
   const lean = (v) => ({ lean: jest.fn().mockResolvedValue(v) });
 
   test.each([
@@ -726,13 +849,57 @@ describe('getUserRegisterList', () => {
     expect(res.json.mock.calls[0][0].data).toHaveLength(1);
   });
 
+  test('reads the cashier identity from a hydrated user for the current till', async () => {
+    const previous = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    const account = mockReq().user;
+    const user = Object.create(account);
+    const getRegisterList = jest.fn().mockResolvedValue({
+      status: true,
+      data: { register_data: [{ register_id: 'r1', register_name: 'Front' }] },
+    });
+    mockBranchModel.BranchModel = jest.fn(() => ({ getRegisterList }));
+    process.env.POSNIC_SESSION_BRANCH_LICENSE = account.license;
+    try {
+      mockUserModel.findById.mockReturnValue(
+        buildUserChain({
+          branch_access: [{ branch_id: account.branch_id }],
+          default_branch_id: 'other',
+        })
+      );
+      const res = mockRes();
+      await ctrl.getUserRegisterList(
+        mockReq({
+          user,
+          tenantContext: { licenseId: account.license, branchId: account.branch_id },
+        }),
+        res
+      );
+      expect(getRegisterList).toHaveBeenCalledWith(account.branch_id, {
+        _id: account._id,
+        usertype: account.usertype,
+        license: account.license,
+      });
+      expect(res.json.mock.calls[0][0].data).toEqual([
+        { register_id: 'r1', register_name: 'Front' },
+      ]);
+    } finally {
+      delete mockBranchModel.BranchModel;
+      if (previous === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      else process.env.POSNIC_SESSION_BRANCH_LICENSE = previous;
+    }
+  });
+
   test('200 with empty registers when branch has none', async () => {
     const user = { _id: 'u1', branch_access: [{ branch_id: 'b1' }], default_branch_id: 'b1' };
     mockUserModel.findById.mockReturnValue(buildUserChain(user));
     mockBranchModel.findById.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ register: [] }),
     });
-    mockBranchModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+    mockBranchModel.findOne.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue({ register: [{ register_id: 'other', register_name: 'Other branch' }] }),
+    });
     const res = mockRes();
     await ctrl.getUserRegisterList(mockReq(), res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -743,6 +910,32 @@ describe('getUserRegisterList', () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // userDefaultBranchSet
 // ═══════════════════════════════════════════════════════════════════════════════
+describe.each(['userDefaultBranchSet', 'changeBranch'])('%s session isolation', (method) => {
+  test.each([undefined, { userId: 'other', save: jest.fn() }, { userId: 'owner' }])(
+    'rejects a missing, mismatched or unsavable session (%#)',
+    async (session) => {
+      const saved = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      const license = '112233445566778899aabbcc';
+      process.env.POSNIC_SESSION_BRANCH_LICENSE = license;
+      try {
+        const req = mockReq({
+          session,
+          user: { ...mockReq().user, _id: 'owner', license, branch_access: [{ branch_id: 'b1' }] },
+          query: { id: 'b1' },
+          body: { branch_no: 'b1' },
+        });
+        const res = mockRes();
+        await ctrl[method](req, res);
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(mockUsersService.changeBranch).not.toHaveBeenCalled();
+      } finally {
+        if (saved === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+        else process.env.POSNIC_SESSION_BRANCH_LICENSE = saved;
+      }
+    }
+  );
+});
+
 describe('userDefaultBranchSet', () => {
   test('400 when branch id missing', async () => {
     const res = mockRes();
@@ -1871,6 +2064,7 @@ describe('changeBranch', () => {
     const res = mockRes();
     await ctrl.changeBranch(req, res);
     expect(res.status).toHaveBeenCalledWith(200);
+    expect(req.session.explicitTillBranch).toBe(true);
     expect(req.session.selectedBranchId).toBe('b2');
     expect(req.session.branch_id).toBe('b2');
     expect(req.session.branch_name).toBe('Branch Two');

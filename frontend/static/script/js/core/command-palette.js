@@ -54,6 +54,15 @@
       run: () => PosnicPro.showKeys(true),
     },
     {
+      name: 'Linked variants', nameKey: 'lang_lv_linked_variants', group: 'Inventory',
+      keywords: 'import export CSV product family combinations attributes add update variants',
+      visible: function () { return aclCan('item', 'read') && aclCan('item', 'write') && !!PosnicPro.linkedVariants; },
+      run: function () {
+        hasher.setHash('items');
+        PosnicPro.linkedVariants.open();
+      },
+    },
+    {
       name: 'Print shelf / product labels', nameKey: 'lang_print_shelf_labels', group: 'Inventory',
       keywords: 'label design company name move layout MRP discount price barcode QR sticker percentage offer promotion custom message',
       visible: function () { return aclCan('item', 'read'); },

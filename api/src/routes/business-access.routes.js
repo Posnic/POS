@@ -65,6 +65,9 @@ router.get('/discovery', (_req, res) =>
     product: 'posnic-business',
     apiVersion: 1,
     issuer: _req.businessOrigin,
+    ...(_req.query.offers === '1' && require('../services/business-offers').enabled()
+      ? { offers: 'branch-offers-v1' }
+      : {}),
     authorization: 'business-pkce-v1',
     audience: 'posnic-business',
     reporting: 'bounded-summary-v2',
@@ -72,10 +75,37 @@ router.get('/discovery', (_req, res) =>
       ? { owner: 'owner-v1' }
       : {}),
     ...(_req.query.wording === '1' ? { wordingProfiles: 'published-wording-v1' } : {}),
+    ...(_req.query.sales === '1' &&
+    _req.query.insights === '1' &&
+    process.env.POSNIC_BUSINESS_RECEIPTS === '1'
+      ? {
+          salesReporting: 'receipt-history-v1',
+          ...(_req.query.receiptFacts === '1' && process.env.POSNIC_BUSINESS_RECEIPT_FACTS === '1'
+            ? { receiptFacts: 'receipt-facts-v1' }
+            : {}),
+          ...(_req.query.orders === '1'
+            ? {
+                onlineOrders: 'online-orders-v1',
+                ...(_req.query.decisions === '1' &&
+                require('../services/business-order-decisions').enabled()
+                  ? { orderDecisions: 'order-decisions-v1' }
+                  : {}),
+              }
+            : {}),
+        }
+      : {}),
     ...(_req.query.insights === '1' &&
     _req.query.customers === '1' &&
     process.env.POSNIC_BUSINESS_CUSTOMER_SALES === '1'
-      ? { customerReporting: 'customer-sales-v1' }
+      ? {
+          customerReporting: 'customer-sales-v1',
+          ...(_req.query.customerItems === '1' ? { customerItemPaging: 'customer-items-v1' } : {}),
+        }
+      : {}),
+    ...(_req.query.insights === '1' &&
+    _req.query.rankedItems === '1' &&
+    process.env.POSNIC_BUSINESS_RANKED_ITEMS === '1'
+      ? { rankedItemPaging: 'ranked-items-v1' }
       : {}),
     ...(_req.query.insights === '1' ? { insightReporting: 'bounded-insights-v1' } : {}),
     ...(_req.query.items === '1' ? { itemReporting: 'bounded-items-v1' } : {}),
@@ -225,6 +255,12 @@ router.use((req, res, next) => {
   if (req.businessIdentity.session.ownerRead) {
     if (req.method === 'DELETE' && req.path === '/session') return next();
     if (
+      req.method === 'POST' &&
+      req.path === '/owner/v1/recovery/compare' &&
+      process.env.POSNIC_OWNER_RECOVERY_COMPARE === '1'
+    )
+      return next();
+    if (
       req.method !== 'GET' ||
       !/^\/owner\/v1\/(summary|stock|movements|report|statement)$/.test(req.path)
     )
@@ -253,6 +289,26 @@ router.use((req, res, next) => {
         return res.status(403).json({ error: { code: 'forbidden' } });
       res.json(result);
     });
+  router.post(
+    '/owner/v1/recovery/compare',
+    (req, res, next) => {
+      if (
+        !req.businessIdentity.session.ownerRead ||
+        process.env.POSNIC_OWNER_RECOVERY_COMPARE !== '1'
+      )
+        return res.status(403).json({ error: { code: 'forbidden' } });
+      if (
+        !req.is('application/json') ||
+        !req.body ||
+        Object.hasOwn(req.body, 'copy') ||
+        Object.keys(req.query).length
+      )
+        return res.status(422).json({ error: { code: 'unsupported' } });
+      res.set('Cache-Control', 'no-store');
+      next();
+    },
+    endpoint('compareRecovery')
+  );
   router.get('/owner/v1/summary', endpoint('summary'));
   router.get('/owner/v1/stock', endpoint('stock'));
   router.get('/owner/v1/movements', endpoint('movements'));
@@ -480,6 +536,48 @@ router.get(
         await req.businessAccess.contextFor(req.businessIdentity.user),
         req.query,
         { cloud: true }
+      )
+    )
+  )
+);
+const listBusinessReceipts = wrap(async (req, res) =>
+  res.json(
+    await require('../services/business-receipts').readReceipts(
+      req.db,
+      await require('../services/business-receipts').receiptContext(
+        req.businessAccess,
+        req.businessIdentity.user,
+        req.query,
+        req.params.id
+      ),
+      req.query,
+      req.params.id
+    )
+  )
+);
+const branchOffers = wrap(async (req, res) =>
+  res.json(
+    await require('../services/business-offers').offers(req, () =>
+      req.businessAccess.authenticate(token(req))
+    )
+  )
+);
+router.get('/offers', branchOffers);
+router.post('/offers', limiter('business-offer-writes', 30), branchOffers);
+router.get('/sales', listBusinessReceipts);
+router.get('/sales/:id', listBusinessReceipts);
+router.post(
+  '/sales/:id/approval',
+  limiter('business-order-approval', 30),
+  wrap(async (req, res) =>
+    res.json(
+      await require('../services/business-order-decisions').decide(
+        req.db,
+        req.businessAccess,
+        req.businessIdentity.user,
+        req.params.id,
+        req.body,
+        () => req.businessAccess.authenticate(token(req))
       )
     )
   )

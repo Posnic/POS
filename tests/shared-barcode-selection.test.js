@@ -89,3 +89,38 @@ test('tender Enter checks only candidate dialogs and never bypasses a modal or a
   assert.ok(inspected.every(el => el.matches('#tendered_amount,#save_btn,.modal.show,.swal2-modal')));
   win.close();
 });
+
+test('scanner ignores pending switches and old replies even after a return to the original branch', () => {
+    const {pos, added, errors} = setup([]);
+    const replies = [];
+    pos.get = (_, done) => replies.push(done);
+    pos.sales.addByBarcode('123');
+    pos.branchSwitchPending = true;
+    pos.sales.addByBarcode('456');
+    assert.equal(replies.length, 1);
+    assert.equal(errors.length, 1);
+    pos.branchSwitchPending = false;
+    pos.saleBranchRevision = 2;
+    replies.shift()({suggestions: [item('old')]});
+    assert.deepEqual(added, []);
+    pos.sales.addByBarcode('789');
+    replies.shift()({suggestions: [item('new')]});
+    assert.deepEqual(added, ['new']);
+});
+
+test('switch invalidates outstanding item detail and shared barcode selection', () => {
+    const {pos, $, added} = setup([item('A'), item('B')]);
+    pos.sales.addByBarcode('123');
+    const start = source.indexOf('PosnicPro.sales.itemCache = {');
+    const end = source.indexOf('// Fetch only the requested shelf', start);
+    vm.runInNewContext(source.slice(start, end), {PosnicPro: pos});
+    let reply;
+    pos.get = (_, done) => { reply = done; };
+    pos.sales.itemCache.get('A', row => added.push(row.item_id));
+    pos.saleBranchRevision = 1;
+    pos.sales.itemCache.clear();
+    reply({type: 'success', data: item('A')});
+    $('#sharedBarcodePicker .list-group button').eq(1).trigger('click');
+    assert.deepEqual(added, []);
+    assert.equal(pos.sales.itemCache._map.A, undefined);
+});

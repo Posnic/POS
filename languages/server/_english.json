@@ -250,6 +250,9 @@
   "Bill correction saved.": [
     "src/services/paid-bill-edit.js"
   ],
+  "Bill saved. Do not collect again. Check Sales History, stock and the register.": [
+    "src/services/sale.service.js"
+  ],
   "Birthday sending permission required": [
     "src/services/customer-messaging-options.js"
   ],
@@ -279,6 +282,7 @@
     "src/models/branch.model.js"
   ],
   "Branch access required": [
+    "src/models/receiving.model.js",
     "src/routes/wording.routes.js"
   ],
   "Branch added successfully": [
@@ -361,6 +365,12 @@
   "Branches retrieved successfully": [
     "src/controllers/branches.controller.js"
   ],
+  "CSV row ": [
+    "src/repositories/item.repository.js"
+  ],
+  "CSV validation failed. Correct the listed fields. Nothing was imported.": [
+    "src/repositories/item.repository.js"
+  ],
   "CSV validation failed. Correct the listed required fields and numbers; nothing was imported.": [
     "src/repositories/item.repository.js"
   ],
@@ -388,6 +398,9 @@
   ],
   "Cash added successfully": [
     "src/repositories/register.repository.js"
+  ],
+  "Cash received is below the current sale total.": [
+    "src/services/sale.service.js"
   ],
   "Cashback issued": [
     "src/services/cashback.service.js"
@@ -452,6 +465,18 @@
     "src/controllers/categories.controller.js",
     "src/controllers/customer-categories.controller.js"
   ],
+  "Check Sales History and the register before retrying this payment.": [
+    "src/services/sale.service.js"
+  ],
+  "Check pending sales and refresh the register before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Check the cash received amount.": [
+    "src/services/sale.service.js"
+  ],
+  "Check the parked payment and refresh the register totals before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
     "src/repositories/settings.repository.js"
@@ -480,12 +505,18 @@
   "Choose an active invoice caption without an item list.": [
     "src/controllers/whatsapp.controller.js"
   ],
+  "Choose an enabled payment method.": [
+    "src/repositories/settings.repository.js"
+  ],
   "Choose an enabled venue and enter a room number (up to 40 characters).": [
     "src/repositories/sale.repository.js"
   ],
   "Choose discount or markup quotation pricing.": [
     "src/repositories/quote.repository.js",
     "src/repositories/settings.repository.js"
+  ],
+  "Choose either setup or pack replacement.": [
+    "src/services/install.service.js"
   ],
   "Claim failed": [
     "app.js"
@@ -618,6 +649,9 @@
   ],
   "Could not sweep the print queue": [
     "src/repositories/print-job.repository.js"
+  ],
+  "Could not verify outlet settings. Check the connection and retry.": [
+    "src/services/sale.service.js"
   ],
   "Coupon redemptions reversed": [
     "src/services/coupon.service.js"
@@ -833,6 +867,12 @@
   "Enter a question up to 1,000 characters.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Enter a reason for the cash difference before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Enter a reason of up to 500 characters before closing another till.": [
+    "src/repositories/register.repository.js"
+  ],
   "Enter a valid email address": [
     "app.js"
   ],
@@ -971,6 +1011,9 @@
   "File writing completed": [
     "src/controllers/crons.controller.js"
   ],
+  "Finish pending history before applying more changes.": [
+    "src/services/linked-variants.js"
+  ],
   "Finish the pending payment correction before closing this register.": [
     "src/repositories/register.repository.js"
   ],
@@ -1073,6 +1116,9 @@
   "Image was deleted": [
     "src/controllers/settings.controller.js"
   ],
+  "Import already completed. ": [
+    "src/repositories/location-import-history.js"
+  ],
   "Incorrect format of filter": [
     "src/controllers/customer-categories.controller.js"
   ],
@@ -1112,6 +1158,9 @@
   ],
   "Invalid PIN or not authorised for this action": [
     "src/services/authorization.service.js"
+  ],
+  "Invalid Quick sale setting.": [
+    "src/repositories/settings.repository.js"
   ],
   "Invalid branch ID format. ID must be a 24 character hex string.": [
     "src/routes/branches.routes.js"
@@ -1159,7 +1208,8 @@
     "src/repositories/invoice.repository.js"
   ],
   "Invalid item": [
-    "src/repositories/item.repository.js"
+    "src/repositories/item.repository.js",
+    "src/repositories/sale.repository.js"
   ],
   "Invalid loyalty tier": [
     "src/services/customer.service.js"
@@ -1181,6 +1231,9 @@
   ],
   "Invalid receiving ID": [
     "src/models/receiving.model.js"
+  ],
+  "Invalid refund preview request": [
+    "src/repositories/sale.repository.js"
   ],
   "Invalid return id": [
     "src/models/receiving.model.js",
@@ -1252,6 +1305,9 @@
   "Item ID and new item name are required": [
     "src/repositories/stock-log.repository.js"
   ],
+  "Item access denied.": [
+    "src/routes/items.routes.js"
+  ],
   "Item not found": [
     "src/repositories/item.repository.js"
   ],
@@ -1260,6 +1316,9 @@
   ],
   "Item not found or selling price is held. Review it in Edit prices.": [
     "src/repositories/item.repository.js"
+  ],
+  "Item saved. History pending. Finish history without changing stock again.": [
+    "src/services/linked-variants.js"
   ],
   "Item updated": [
     "src/repositories/item.repository.js"
@@ -1685,6 +1744,9 @@
   "Only super admins can change the sale hard-delete setting": [
     "src/models/setting.model.js"
   ],
+  "Open or resume a register at this outlet before taking payment.": [
+    "src/services/sale.service.js"
+  ],
   "Open order not found": [
     "src/repositories/sale.repository.js"
   ],
@@ -1693,6 +1755,9 @@
   ],
   "Order cancelled": [
     "src/repositories/sale.repository.js"
+  ],
+  "Order changed. Refresh before deciding.": [
+    "src/services/apply-order-decision.js"
   ],
   "Order changed. Refresh before marking items served.": [
     "src/repositories/sale.repository.js"
@@ -1787,8 +1852,17 @@
   "Payment of ": [
     "src/services/invoice-sync.js"
   ],
+  "Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.": [
+    "src/services/sale.service.js"
+  ],
   "Payment settings updated successfully": [
     "src/models/setting.model.js"
+  ],
+  "Payment was saved. Do not collect again. Check the register and stock before closing.": [
+    "src/services/sale.service.js"
+  ],
+  "Payment was saved. Review the receipt and use payment correction for changes.": [
+    "src/services/sale.service.js"
   ],
   "Pending activities retrieved successfully": [
     "src/controllers/dashboard.controller.js"
@@ -1822,6 +1896,7 @@
     "src/models/user.model.js"
   ],
   "Please sign in again.": [
+    "src/middleware/auth.js",
     "src/routes/auth-utils.routes.js"
   ],
   "Please wait a minute before sending another message.": [
@@ -1983,11 +2058,20 @@
   "Referrals off": [
     "src/services/loyalty.service.js"
   ],
+  "Refresh the register and verify totals before closing.": [
+    "src/repositories/register.repository.js"
+  ],
   "Refund could not be saved because another return changed this sale": [
     "src/repositories/sale.repository.js"
   ],
   "Refund is already processing or already completed for this sale": [
     "src/repositories/sale.repository.js"
+  ],
+  "Register changed. Refresh and review the cash count before closing.": [
+    "src/repositories/register.repository.js"
+  ],
+  "Registers have changed. Reload the branch before saving.": [
+    "src/utils/branch-register-edit.js"
   ],
   "Reminders are off": [
     "src/services/credit.service.js"
@@ -2007,6 +2091,9 @@
   "Request body is too complex or invalid": [
     "src/middleware/no-mongo-operators.js"
   ],
+  "Return history changed. Reopen the receipt and review the remaining items.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Return id is required": [
     "src/repositories/sale.repository.js"
   ],
@@ -2025,14 +2112,23 @@
   "Return sales value is null": [
     "src/repositories/sale.repository.js"
   ],
+  "Review payment in checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Review the basket before checkout.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review the original location import and current items before retrying. Nothing was written.": [
+    "src/repositories/location-import-history.js"
   ],
   "Review the paid bill correction before saving.": [
     "src/services/sale.service.js"
   ],
   "Review the remaining work before confirming.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "Review the rounded bill total in checkout.": [
+    "src/services/sale.service.js"
   ],
   "Review this draft before confirming.": [
     "src/controllers/ask-posnic.controller.js"
@@ -2051,6 +2147,9 @@
   ],
   "Room settings could not be loaded. Try again.": [
     "src/repositories/sale.repository.js"
+  ],
+  "SKU already in use. Preview again.": [
+    "src/repositories/item.repository.js"
   ],
   "SSO authentication successful": [
     "src/services/user.service.js"
@@ -2147,6 +2246,9 @@
   "Select a branch first.": [
     "src/routes/billing-outlets.routes.js"
   ],
+  "Select an assigned register for this computer before checkout.": [
+    "src/services/sale.service.js"
+  ],
   "Select at least one customer or category": [
     "src/services/campaign.service.js"
   ],
@@ -2168,6 +2270,9 @@
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
   ],
+  "Settings permission is required.": [
+    "src/routes/settings.routes.js"
+  ],
   "Settings permission required": [
     "src/services/customer-messaging-options.js"
   ],
@@ -2183,6 +2288,9 @@
   ],
   "Sign in to hold a course.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Sign-out could not be confirmed. Check this device before leaving it.": [
+    "src/controllers/users.controller.js"
   ],
   "Something went wrong!": [
     "src/middleware/errorHandler.js"
@@ -2213,6 +2321,12 @@
   ],
   "Stock counts": [
     "src/repositories/inventory-count.repository.js"
+  ],
+  "Stock release could not be verified. Check inventory and Sales History before retrying.": [
+    "src/services/sale.service.js"
+  ],
+  "Stopped. Check this row and preview again. ": [
+    "src/services/linked-variants.js"
   ],
   "Store details not found": [
     "src/models/setting.model.js"
@@ -2450,6 +2564,9 @@
   "The bill PDF could not be prepared. Nothing was sent.": [
     "src/services/whatsapp.service.js"
   ],
+  "The cash till does not have enough funds.": [
+    "src/repositories/register.repository.js"
+  ],
   "The catalogue discount changed. Refresh the item before saving.": [
     "src/services/sale.service.js"
   ],
@@ -2464,6 +2581,9 @@
   ],
   "The outlet total differs from the displayed bill. Review prices and charges before saving.": [
     "src/services/sale.service.js"
+  ],
+  "The parked sale changed. Refresh sales.": [
+    "src/repositories/sale.repository.js"
   ],
   "The sale behind this invoice was not found": [
     "src/services/invoice-sync.js"
@@ -2505,6 +2625,9 @@
   "These keys do not belong to ": [
     "src/repositories/settings.repository.js"
   ],
+  "These shifts have different or missing currency details. View individual shifts or select a shorter date range.": [
+    "src/repositories/register.repository.js"
+  ],
   "This API key has been deactivated.": [
     "src/middleware/api-key.js"
   ],
@@ -2519,6 +2642,9 @@
   ],
   "This action is not enabled for your account. Ask an owner to review Ask Posnic Access & actions and your normal module permissions.": [
     "src/controllers/ask-posnic.controller.js"
+  ],
+  "This branch is unavailable on this device.": [
+    "src/services/user.service.js"
   ],
   "This category details already exist in our system": [
     "src/models/customer-category.model.js",
@@ -2841,11 +2967,17 @@
     "src/controllers/users.controller.js",
     "src/repositories/user.repository.js"
   ],
+  "Use a different name for each register, with at least 3 characters.": [
+    "src/utils/branch-register-edit.js"
+  ],
   "Use a short invoice message with only the listed fields. The PDF or link is added automatically.": [
     "src/controllers/whatsapp.controller.js"
   ],
   "Use an invoice caption of 1 to 1024 characters.": [
     "src/controllers/whatsapp.controller.js"
+  ],
+  "Use an item owned only by this branch.": [
+    "src/services/linked-variants.js"
   ],
   "Use the normal return process for an allocated sale.": [
     "src/services/sale.service.js"

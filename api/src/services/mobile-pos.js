@@ -48,11 +48,7 @@ function settings(branch) {
   };
 }
 function currency(branch) {
-  const value = branch.currency_value;
-  const code =
-    (Array.isArray(value) ? value[0]?.currency_text : '') ||
-    String(branch.currency_text || '').match(/\b[A-Z]{3}\b/)?.[0] ||
-    'INR';
+  const code = require('./branch-payments').configuredCurrency(branch) || 'INR';
   if (
     new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()
       .maximumFractionDigits !== 2
@@ -71,6 +67,18 @@ async function context(req, requireEnabled = true) {
   config.paymentMethods = (await require('./payment-methods').read(req.db, branch)).map((m) =>
     m.toLowerCase()
   );
+  // Mobile supports manual UPI only with a current Indian INR receiving account.
+  config.countryCode = require('../utils/branch-country')(branch);
+  config.upiAccounts =
+    config.upiAvailable &&
+    config.paymentMethods.includes('upi') &&
+    Array.isArray(config.upiAccounts)
+      ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
+      : [];
+  if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
+    config.defaultUpiAccountId = config.upiAccounts[0]?.id || '';
+  if (!config.upiAccounts.length)
+    config.paymentMethods = config.paymentMethods.filter((method) => method !== 'upi');
   if (requireEnabled && !config.enabled)
     fail('Enable Mobile POS in Settings → Features on the desktop.', 403);
   return {
@@ -242,6 +250,7 @@ async function bootstrap(req) {
     branchName: c.branch.branch_name || '',
     currency: currency(c.branch),
     staffId: id(c.userId),
+    countryCode: c.config.countryCode,
     staffName: req.user.username || req.user.name || '',
     snapshotVersion: key,
     offlineUntil: until.toISOString(),
@@ -263,6 +272,7 @@ async function bootstrap(req) {
       voidLine: allowed(req.user, 'pos', 'void_line'),
       receiptPrint: allowed(req.user, 'pos', 'reprint_receipt'),
       customerWrite: allowed(req.user, 'customer'),
+      customerLookup: canLookupCustomer(req.user),
       itemWrite: allowed(req.user, 'item', 'read') && allowed(req.user, 'item', 'write'),
       priceOverride: false,
       manualUpi: c.config.paymentMethods.includes('upi') && c.config.upiAccounts.length > 0,
@@ -463,6 +473,11 @@ function validateSale(sale, grant, c, grants = new Map()) {
       fail('Card confirmation is invalid.', 403);
   } else if (p?.method === 'upi') {
     if (grant.shop.permissions.manualUpi !== true) fail('UPI confirmation is not permitted.', 403);
+    if (
+      sale.currency !== 'INR' ||
+      !c.config.upiAccounts.some((a) => a.id === p.account?.id && a.vpa === p.account?.vpa)
+    )
+      fail('Check the current UPI account and branch before syncing this payment.', 403);
     const account = grant.shop.upiAccounts.find(
       (a) =>
         a.id === p.account?.id &&
@@ -506,6 +521,7 @@ async function ingest(req, dependencies = {}) {
     fail('Sale belongs to another staff member.', 403);
   if (intent && intent.digest !== digest)
     fail('This sale identity was already used for different data.', 409);
+  if (intent && Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
   if (intent?.state === 'complete') return intent.ack;
   if (!intent) {
     if (
@@ -556,6 +572,18 @@ async function ingest(req, dependencies = {}) {
     grant = await catalogue.hydrate(req.db, grant, itemIds);
     const hydrated = await Promise.all(previous.map((g) => catalogue.hydrate(req.db, g, itemIds)));
     const lines = validateSale(sale, grant, c, new Map(hydrated.map((g) => [g._id, g])));
+    let selectedCustomer;
+    if (sale.cart.customer?.id.startsWith('branch_')) {
+      if (!grant.shop.permissions.customerLookup || !canLookupCustomer(req.user))
+        fail('Customer lookup is not permitted.', 403);
+      const key = sale.cart.customer.id.slice(7);
+      if (!/^[a-f0-9]{24}$/.test(key)) fail('Invalid customer.');
+      selectedCustomer = await req.db
+        .collection('customers')
+        .findOne({ ...customerScope(c), _id: oid(key) }, { projection: { name: 1, phone: 1 } });
+      if (!selectedCustomer) fail('Customer is no longer available at this branch.', 409);
+      immutable.cart = { ...sale.cart, customer: customerSummary(selectedCustomer) };
+    }
     const serverId = new ObjectId();
     const ack = {
       saleId: localId,
@@ -567,6 +595,7 @@ async function ingest(req, dependencies = {}) {
       _id: key,
       digest,
       sale: immutable,
+      ...(selectedCustomer ? { selectedCustomer } : {}),
       lines,
       serverId,
       ack,
@@ -582,21 +611,38 @@ async function ingest(req, dependencies = {}) {
     } catch (e) {
       if (e.code !== 11000) throw e;
       intent = await journal.findOne({ _id: key });
-      if (intent.digest !== digest) fail('Sale identity conflict.', 409);
+      if (!intent || intent.digest !== digest || id(intent.userId) !== id(c.userId))
+        fail('Sale identity conflict.', 409);
+      if (Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
+      if (intent.state === 'complete') return intent.ack;
     }
   }
   await finish(req.db, intent, c, dependencies);
   return intent.ack;
 }
 async function finish(db, intent, c, deps = {}) {
+  const journal = db.collection('mobile_sales');
+  const identity = {
+    _id: intent._id,
+    digest: intent.digest,
+    userId: c.userId,
+    branchId: c.branchId,
+    license: c.license,
+    serverId: intent.serverId,
+    policyReview: { $exists: false },
+  };
+  const current = await journal.findOne(identity, { projection: { state: 1 } });
+  if (current?.state === 'complete') return;
+  if (current?.state !== 'pending') fail('Check this payment at the till.', 409);
   const Sale = deps.Sale || require('../models/sale.model');
   const repository = deps.repository || require('../repositories/sale.repository');
   const sale = intent.sale;
   // Stable customer ids prevent a replay creating another customer. A phone
   // number is not silently treated as identity (family members can share one).
   let customerId;
-  const customer = sale.cart.customer;
-  if (customer) {
+  const customer = intent.selectedCustomer || sale.cart.customer;
+  if (intent.selectedCustomer) customerId = intent.selectedCustomer._id;
+  else if (customer) {
     if (
       typeof customer.id !== 'string' ||
       typeof customer.name !== 'string' ||
@@ -802,9 +848,17 @@ async function finish(db, intent, c, deps = {}) {
     }
   }
   if (deps.afterEffects) await deps.afterEffects();
-  await db
-    .collection('mobile_sales')
-    .updateOne({ _id: intent._id }, { $set: { state: 'complete', completed: new Date() } });
+  // Recovery and a second handset request can race. Only acknowledge the
+  // original unheld journal, including when another worker completed it.
+  const result = await journal.updateOne(
+    { ...identity, state: 'pending' },
+    { $set: { state: 'complete', completed: new Date() } }
+  );
+  if (!result.matchedCount) {
+    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } }))
+      return;
+    fail('Check this payment at the till.', 409);
+  }
   try {
     require('../sync/outbox').enqueue({
       collection: 'sales',
@@ -816,8 +870,128 @@ async function finish(db, intent, c, deps = {}) {
     /* periodic scanner remains available */
   }
 }
+function canLookupCustomer(user) {
+  return allowed(user, 'sales') && allowed(user, 'customer') && allowed(user, 'customer', 'read');
+}
+function customerScope(c) {
+  return {
+    license: c.license,
+    branch_id: c.branchId,
+    is_deleted: { $ne: true },
+    status: { $in: ['active', null] },
+  };
+}
+function customerSummary(row) {
+  return {
+    id: 'branch_' + id(row._id),
+    name: String(row.name || '').slice(0, 200),
+    phone: String(row.phone || '')
+      .replace(/[^0-9]/g, '')
+      .slice(-4),
+  };
+}
+async function searchCustomers(req) {
+  const c = await context(req);
+  if (!req.handsetDevice || !canLookupCustomer(req.user))
+    fail('Customer lookup is not permitted.', 403);
+  const query = req.body?.query;
+  if (typeof query !== 'string' || query.trim().length < 3 || query.length > 80)
+    fail('Enter 3 to 80 characters.');
+  const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(literal, 'i');
+  const customers = await req.db
+    .collection('customers')
+    .find(
+      { ...customerScope(c), $or: [{ name: match }, { phone: match }] },
+      { projection: { name: 1, phone: 1 } }
+    )
+    .sort({ name: 1, _id: 1 })
+    .limit(10)
+    .toArray();
+  return {
+    shopId: c.shopId,
+    branchId: id(c.branchId),
+    staffId: id(c.userId),
+    customers: customers.map(customerSummary),
+  };
+}
 // Receipt lookup is scoped to the signed-in cashier and branch, including owners.
 // It cannot expose another cashier's receipts through a client-supplied identity.
+// Older handsets can leave a cash return in progress after an interrupted reply.
+// Surface the existing check-at-till warning without granting return authority,
+// changing the review, or treating a merchandise return as proof of a payout.
+async function pendingCashReviews(req, c, page) {
+  const result = new Map();
+  if (req.query?.digital !== '1' || !allowed(req.user, 'pos', 'refund')) return result;
+  const owned = page.filter(
+    (row) =>
+      row.sale.payment.method === 'cash' &&
+      row.serverId &&
+      row._id === hash([id(c.license), id(c.branchId), req.handsetDevice, row.sale.id].join(':'))
+  );
+  if (!owned.length) return result;
+  const claims = await req.db
+    .collection('mobile_return_reviews')
+    .find(
+      {
+        license: c.license,
+        branchId: c.branchId,
+        userId: c.userId,
+        device: req.handsetDevice,
+        journal: { $in: owned.map((row) => row._id) },
+        state: req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
+        transfer: null,
+        replacement: null,
+      },
+      {
+        projection: {
+          journal: 1,
+          amount: 1,
+          state: 1,
+          outcome: 1,
+          'payload.sales_id': 1,
+          ...(req.query.cashRecovery === '1'
+            ? {
+                'payload.items_return.item_id': 1,
+                'payload.items_return.product_id': 1,
+                'payload.items_return.item': 1,
+                'payload.items_return._id': 1,
+                'payload.items_return.item_quantity': 1,
+                'payload.items_return.line_id': 1,
+                'payload.items_return.refund_condition': 1,
+              }
+            : {}),
+          recovery: 1,
+          payloadType: { $type: '$payload' },
+        },
+      }
+    )
+    .toArray();
+  for (const row of owned) {
+    const matches = claims.filter((claim) => claim.journal === row._id);
+    const { cashPlanMatches } = require('./mobile-cash-recovery');
+    row.cashHistory = matches.filter(
+      (claim) => claim.state === 'complete' && cashPlanMatches(claim)
+    );
+    const active = matches.filter((claim) => claim.state === 'processing');
+    if (active.length !== 1 || !cashPlanMatches(active[0])) continue;
+    const [claim] = active;
+    const amount = Math.round(claim.amount * 100);
+    if (
+      claim.payload?.sales_id !== id(row.serverId) ||
+      !/^[a-f0-9]{24}$/.test(id(claim._id)) ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      amount / 100 !== claim.amount ||
+      amount > row.sale.total
+    )
+      continue;
+    row.cashSelection = claim.payload;
+    result.set(row._id, { review: id(claim._id), amount, cash: amount, digital: 0 });
+  }
+  return result;
+}
+
 async function receipts(req) {
   const c = await context(req);
   if (!req.handsetDevice || !allowed(req.user, 'sales', 'read'))
@@ -833,7 +1007,13 @@ async function receipts(req) {
         !Number.isFinite(Date.parse(before.split('|')[0]))))
   )
     fail('Invalid receipt search.', 400);
-  const filter = { license: c.license, branchId: c.branchId, userId: c.userId, state: 'complete' };
+  const filter = {
+    license: c.license,
+    branchId: c.branchId,
+    userId: c.userId,
+    state: 'complete',
+    policyReview: { $exists: false },
+  };
   if (before) {
     const [time, key] = before.split('|');
     filter.$and = [
@@ -842,37 +1022,105 @@ async function receipts(req) {
       },
     ];
   }
+  // Scope the mobile journal before joining its immutable sale identity.
+  // Older handsets only stored the mobile reference, not the till bill number.
+  const pipeline = [
+    { $match: filter },
+    { $sort: { created: -1, _id: -1 } },
+    ...(!query.trim() ? [{ $limit: 51 }] : []),
+    {
+      $lookup: {
+        from: 'sales',
+        let: { serverId: '$serverId', link: { $concat: ['mobile:', '$_id'] } },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$_id', '$$serverId'] },
+                  { $eq: ['$billing_transaction_id', '$$link'] },
+                ],
+              },
+              license: c.license,
+              branch_id: c.branchId,
+              user_id: c.userId,
+            },
+          },
+          { $project: { _id: 0, sales_id: 1 } },
+        ],
+        as: 'bill',
+      },
+    },
+    { $set: { billNumber: { $arrayElemAt: ['$bill.sales_id', 0] } } },
+  ];
   if (query.trim()) {
     const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { 'sale.receipt': { $regex: literal, $options: 'i' } },
-      { 'sale.cart.customer.name': { $regex: literal, $options: 'i' } },
-    ];
+    const match = { $regex: literal, $options: 'i' };
+    pipeline.push(
+      {
+        $match: {
+          $or: [
+            { 'sale.receipt': match },
+            { 'sale.cart.customer.name': match },
+            { billNumber: match },
+          ],
+        },
+      },
+      { $limit: 51 }
+    );
   }
-  const rows = await req.db
-    .collection('mobile_sales')
-    .find(filter, { projection: { _id: 1, sale: 1, lines: 1, created: 1 } })
-    .sort({ created: -1, _id: -1 })
-    .limit(51)
-    .toArray();
+  pipeline.push({
+    $project: {
+      sale: 1,
+      lines: 1,
+      created: 1,
+      billNumber: 1,
+      serverId: 1,
+      state: 1,
+      policyReview: 1,
+      drawer: 1,
+    },
+  });
+  const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
+  const pending = await pendingCashReviews(req, c, page);
+  if (
+    req.query?.cashRecovery === '1' &&
+    (pending.size || page.some((row) => row.cashHistory?.length))
+  ) {
+    await require('./mobile-cash-recovery').offerRecovery(req, c, page, pending);
+  }
   return {
     shopId: c.shopId,
     branchId: id(c.branchId),
     staffId: id(c.userId),
     receipts: page.map((row) => ({
       id: row.sale.id,
+      ...(row.returnIds
+        ? { returnJournal: row._id, returnIds: row.returnIds, canExchange: false }
+        : {}),
+      ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
+      ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
+      ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
+      ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       receipt: row.sale.receipt,
+      ...(typeof row.billNumber === 'string' && row.billNumber
+        ? { billNumber: row.billNumber }
+        : {}),
       createdAt: row.sale.createdAt,
       total: row.sale.total,
       tax: row.sale.tax,
       currency: row.sale.currency,
       customer: row.sale.cart.customer?.name || '',
       method: row.sale.payment.method,
+      ...(row.sale.payment.method === 'cash'
+        ? { received: row.sale.payment.received, change: row.sale.payment.change }
+        : {}),
       lines: (row.lines || row.sale.cart.lines).map((line) => ({
         name: line.name,
         quantity: line.quantity,
         price: line.price,
+        ...(Number.isSafeInteger(line.amount) ? { amount: line.amount } : {}),
         ...(line.unit ? { unit: line.unit } : {}),
       })),
     })),
@@ -911,6 +1159,7 @@ async function deliveryStatus(req) {
       branchId: c.branchId,
       userId: c.userId,
       state: 'complete',
+      policyReview: { $exists: false },
       _id: {
         $in: ids.map((localId) =>
           hash([id(c.license), id(c.branchId), req.handsetDevice, localId].join(':'))
@@ -940,6 +1189,7 @@ module.exports = {
   deliveryStatus,
   cataloguePage,
   receipts,
+  searchCustomers,
   bootstrap,
   ingest,
   finish,

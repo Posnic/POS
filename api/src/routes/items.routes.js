@@ -139,10 +139,19 @@ router.post(
   })
 );
 const stockPreference = require('../services/item-stock-preference');
+const { BranchAccessError } = require('../utils/branch-access');
+const { AppError } = require('../middleware/errorHandler');
 const preferenceHandler = (fn) => async (req, res, next) => {
   try {
     res.json({ type: 'success', data: await fn(req) });
   } catch (error) {
+    // Only branch policy errors have a trusted public status and message.
+    if (error instanceof BranchAccessError) {
+      if (error.status === 403) {
+        return res.status(403).json({ type: 'error', message: 'Item access denied.', data: null });
+      }
+      if (error.status === 422) return next(new AppError(error.message, 422));
+    }
     next(error);
   }
 };
@@ -296,6 +305,7 @@ router.get('/demo/status', bindController(itemsController.demoStatus));
 // Raise/lower prices across many items at once; and a per-item price history.
 // V1 variant families: all-or-nothing creation of linked variant items,
 // and the members of one family for the edit page's strip.
+router.post('/linkedVariants', bindController(itemsController.linkedVariants));
 router.post('/createFamily', bindController(itemsController.createFamily));
 router.get('/family', bindController(itemsController.getFamily));
 router.get('/priceGrid', bindController(itemsController.priceGrid));

@@ -17,6 +17,7 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$eq' in qv) return String(dv) === String(qv.$eq);
       if ('$ne' in qv)
         return String(dv) !== String(qv.$ne) && !(dv === undefined && qv.$ne === true);
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
@@ -42,6 +43,7 @@ function makeCollection(seed = []) {
   });
   return {
     _docs: docs,
+    createIndex: jest.fn(),
     async findOne(q) {
       return docs.find((d) => matches(d, q)) || null;
     },
@@ -262,4 +264,43 @@ describe('CouponService.reverse (DB)', () => {
     const r = await svc.reverse(SALE_ID);
     expect(r.data.reversed).toBe(0);
   });
+});
+
+test('a branch offer is checked at validation and redemption', async () => {
+  const branchId = String(new ObjectId()),
+    other = String(new ObjectId());
+  const coupons = makeCollection([baseCoupon({ branch_id: new ObjectId(branchId) })]);
+  const redemptions = makeCollection([]);
+  const original = BaseModel.getDb,
+    prior = BaseModel.license;
+  BaseModel.license = 'lic-test';
+  BaseModel.getDb = jest
+    .fn()
+    .mockResolvedValue(makeDb({ coupons, coupon_redemptions: redemptions }));
+  try {
+    const service = new CouponService();
+    expect((await service.validate('SAVE10', { branchId, billTotal: 100 })).valid).toBe(true);
+    for (const branch of [undefined, other]) {
+      expect((await service.validate('SAVE10', { branchId: branch, billTotal: 100 })).valid).toBe(
+        false
+      );
+      expect(
+        (
+          await service.apply('SAVE10', {
+            ctx: { branchId: branch },
+            saleId: SALE_ID,
+            discount: 10,
+          })
+        ).status
+      ).toBe(false);
+    }
+    expect(redemptions._docs).toHaveLength(0);
+    expect(
+      (await service.apply('SAVE10', { ctx: { branchId }, saleId: SALE_ID, discount: 10 })).status
+    ).toBe(true);
+    expect(redemptions._docs).toHaveLength(1);
+  } finally {
+    BaseModel.getDb = original;
+    BaseModel.license = prior;
+  }
 });

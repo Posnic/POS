@@ -182,10 +182,10 @@ test('a scheduled digest is durable without an open app and concurrent workers d
   assert.equal(inbox.entries.length, 1);
   assert.equal(inbox.entries[0].summary.salesAfterReturnsMinor, 10000);
   assert.equal(inbox.entries[0].read, false);
-  await service.markRead(db, f.context, inbox.entries[0].id);
+  await service.markRead(db, f.context, inbox.entries[0].id, { now: () => due });
   assert.equal((await readInbox(db, f.context)).entries[0].read, true);
   const other = await fixture();
-  await assert.rejects(service.markRead(db, other.context, inbox.entries[0].id), {
+  await assert.rejects(service.markRead(db, other.context, inbox.entries[0].id, { now: () => due }), {
     code: 'entry_unavailable',
   });
   assert.equal((await readInbox(db, other.context)).entries.length, 0);

@@ -541,3 +541,53 @@ for (const layout of ['58', '80', '112', 'a4']) {
         dom.window.close();
     });
 }
+
+test('counter receipt preview follows the checkout instant and outlet date order', () => {
+    const { dom, win, $, branch, preview, settings } = till();
+    try {
+        win.eval(read('frontend/static/script/js/moment-timezone-with-data.min.js'));
+        const sales = read('frontend/static/script/js/modules/js/sales.js');
+        const start = sales.indexOf('PosnicPro.sales.checkoutDate = function');
+        win.eval(sales.slice(start, sales.indexOf('\n};', start) + 3));
+        win.PosnicPro.timeZone = () => 'America/New_York';
+        win.moment.now = () => Date.parse('2026-12-26T02:14:38Z');
+        settings.client_dateformat = 'mm/dd/yyyy';
+        const picker = $('<input id="time-format">').appendTo('body');
+        const stamp = () => preview.cartData(branch).created_date;
+        picker.val('2026/12/25 09:14 PM');
+        assert.equal(stamp(), '12/25/2026 9:14 PM');
+        settings.client_dateformat = 'dd/mm/yyyy';
+        picker.val('2026/07/15 12:05 AM');
+        assert.equal(stamp(), '15/07/2026 12:05 AM');
+        settings.allow_sale_date_edit = 'false';
+        assert.equal(stamp(), '25/12/2026 9:14 PM');
+        win.moment.now = () => Date.parse('2026-11-01T06:24:34Z');
+        assert.equal(stamp(), '01/11/2026 1:24 AM');
+        win.PosnicPro.timeZone = () => 'Asia/Kolkata';
+        assert.equal(stamp(), '01/11/2026 11:54 AM');
+        picker.addClass('commonEditDate').val(win.moment('2026-07-15T02:00:00Z').format('YYYY/MM/DD hh:mm A'));
+        assert.equal(stamp(), '15/07/2026 7:30 AM');
+        win.PosnicPro.sales.paymentOnlyMode = true;
+        win.PosnicPro.sales.EditRecentSaleParams = { created_date: 'original' };
+        assert.equal(stamp(), 'original');
+    } finally { dom.window.close(); }
+});
+
+test('percentage bill discount prints the rate and subtracts money only once', () => {
+    const { dom, win, branch, data, preview } = till();
+    const bill = { ...data, items_subtotal: 1200, items_total: 1000, discount: 0, tax: 0,
+        extra_discount_type: 'percent', extra_discount: 16.6666666667, sale_extra_discount: 200, round_off: 0 };
+    for (const format of ['58', '80', 'a4']) {
+        const html = preview.documentFor(branch, bill, format);
+        assert.match(html, /16\.67%/);
+        if (format === 'a4') continue;
+        const raw = win.PosnicPro.receiptData(html);
+        assert.equal(raw.discount, 200);
+        assert.equal(raw.discountPercent, 16.67);
+        assert.equal(raw.percentageAmount, 200);
+        const mixed = require('../src/escpos-receipt').renderSale({ ...raw, discount: 250 }).toString('latin1');
+        assert.match(mixed, /Discount[^\n]*50[\s\S]*Discount \(16\.67%\)[^\n]*200/);
+        assert.match(require('../src/escpos-receipt').renderSale(raw).toString('latin1'), /Discount \(16\.67%\)[^\n]*200/);
+    }
+    dom.window.close();
+});

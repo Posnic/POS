@@ -313,8 +313,8 @@ test('actual desktop preparation negotiates, publishes and replaces item ranking
     remoteDb = client.db('ranking_cloud');
   const agentDb = syncClient.db(localDb.databaseName),
     gatewayDb = syncClient.db(remoteDb.databaseName);
-  const day = '2026-09-28';
   let at = Date.now();
+  const day = new Date(at - 86400000).toISOString().slice(0, 10);
   const now = () => at;
   await localDb.collection('branches').insertOne(branch);
   await remoteDb.collection('branches').insertOne(branch);

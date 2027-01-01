@@ -391,7 +391,7 @@ $(document).ready(function () {
         'Alt+3': saleControl('Parked sales', '#parked-tab-justified'),
         'Alt+4': saleControl('Recent sales', '#contact-tab-justified'),
         'Alt+L': saleControl('Focus cart row · Enter to edit', 'tr[data-sale-edit]', true),
-        'Alt+5': saleControl('Add discount', '#sale_add_discount'),
+        'Alt+5': saleControl('Add discount', '#sale_add_discount, a#extraDisc:not(.editable-disabled)'),
         'Alt+6': saleControl('Add charge', '#sale_add_charge'),
         'Alt+7': saleControl('Coupon code', '#sales_coupon_code', true),
         'Alt+8': saleControl('Sale note', '#click_sales_description'),
@@ -1023,6 +1023,7 @@ $(document).ready(function () {
     }
     // Capture custom keys before legacy navigation can consume them.
     window.addEventListener('keydown', function (event) {
+        if (event.target?.closest?.('#quick_sale_modal')) return;
         if (event.target?.id === 'keys_choice' || event.defaultPrevented || event.isComposing ||
             event.getModifierState?.('AltGraph')) return;
         if (event.key === 'F1' && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey &&

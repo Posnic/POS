@@ -1102,36 +1102,44 @@ PosnicPro.users = {
      * register is fine (the server resumes the session) and says so.
      */
     fillRegisterSelect: function ($selects, list) {
-        var html = '';
-        for (var i = 0; i < list.length; i++) {
-            var row = list[i];
-            var name = row.register_name;
-            var suffix = '';
-            if (row.in_use && row.in_use_by_me) suffix = ' (your open session)';
-            else if (row.in_use) suffix = ' (in use' + (row.in_use_by ? ' by ' + row.in_use_by : '') + ')';
-            html += '<option id="' + row.register_id + '" value="' + row.register_id + '"' +
-                ' data-inuse="' + (row.in_use ? '1' : '') + '"' +
-                ' data-inuseby="' + $('<span>').text(row.in_use_by || '').html() + '"' +
-                ' data-mine="' + (row.in_use_by_me ? '1' : '') + '">' +
-                $('<span>').text(name + suffix).html() +
-                '</option>';
-        }
         $selects.each(function () {
             var $sel = $(this);
-            $sel.html(html);
+            if ($sel.data('select2')) $sel.select2('destroy');
+            $sel.empty();
+            var label = PosnicPro.i18n.t('lang_select_register', 'Select Register');
+            $sel.attr('aria-label', label);
+            list.forEach(function (row) {
+                var mine = row.in_use_by_me && !row.read_only && row.resume_session_id;
+                var busy = row.in_use || row.read_only;
+                var suffix = row.read_only ? PosnicPro.i18n.t('lang_read_only', 'Read only') :
+                    mine ? 'your open session' : busy ? 'in use' + (row.in_use_by ? ' by ' + row.in_use_by : '') : '';
+                var option = new Option(row.register_name + (suffix ? ' (' + suffix + ')' : ''), row.register_id);
+                option.dataset.name = row.register_name;
+                option.dataset.mine = mine ? '1' : '';
+                option.disabled = !!(busy && !mine);
+                if (mine) option.dataset.session = row.resume_session_id;
+                $sel.append(option);
+            });
+            var parent = $sel.closest('.modal');
+            $sel.select2({
+                width: '100%',
+                dropdownParent: parent.length ? parent : $(document.body),
+                minimumResultsForSearch: 0,
+                placeholder: label
+            });
+            $sel.off('select2:open.registerPicker').on('select2:open.registerPicker', function () {
+                var widget = $sel.data('select2');
+                // Escape closes before keyup. The next input may come from paste or touch.
+                widget.dropdown._keyUpPrevented = false;
+                widget.$dropdown.find('.select2-search__field').attr('aria-label', label);
+            });
             var $note = $sel.parent().find('.register-inuse-note');
-            if (!$note.length) {
-                $note = $('<div class="register-inuse-note" style="display:none;"></div>');
-                $sel.after($note);
-            }
+            if (!$note.length) $note = $('<div class="register-inuse-note"></div>').insertAfter($sel.next('.select2'));
             var update = function () {
-                var $opt = $sel.find(':selected');
-                if ($opt.data('inuse') && !$opt.data('mine')) {
-                    var who = $opt.data('inuseby');
-                    $note.text('Already open' + (who ? ' by ' + who : ' on another till') +
-                        '. Choose another register, or ask them to close it first.')
-                        .show();
-                } else if ($opt.data('mine')) {
+                var opt = $sel.find(':selected')[0];
+                if (!opt || opt.disabled) {
+                    $note.text(PosnicPro.i18n.t('lang_select_register_to_open', 'Please select a register to open before creating sales')).show();
+                } else if (opt.dataset.session) {
                     $note.text(PosnicPro.i18n.t('lang_this_is_your_open_session_opening_will_res', 'This is your open session - opening will resume it.')).show();
                 } else {
                     $note.hide();
@@ -1158,13 +1166,23 @@ PosnicPro.users = {
         return true;
     },
 
-    selectedRegisterActiveBranchUser: function (id) {
+    selectedRegisterActiveBranchUser: function (id, recover) {
         var params = {
             url: 'branches/userRegisterBranchSelect',
+            quietStatuses: [0, 403, 404, 500, 502, 503, 504],
             data: {id: id}
         };
+        function unavailable() {
+            if (PosnicPro.local.get('branch_id_set') !== id) return;
+            // Reopen the branch picker without retrying a failed request in a loop.
+            if (recover) recover(null);
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_load_failed',
+                'Unable to load this register. No changes were made. Retry, or select an open register from the list.'));
+        }
         PosnicPro.get(params, function (response) {
-            if (response.type === 'success') {
+            if (PosnicPro.local.get('branch_id_set') !== id) return;
+            if (response && response.type === 'success' && response.data &&
+                (response.data.cash_register_enable === false || Array.isArray(response.data.register_data))) {
                 var data = response.data;
                 $('#containerbar_sso').show();
                 $('#login_form').hide();
@@ -1209,19 +1227,19 @@ PosnicPro.users = {
                     window.location = 'dashboard.html#/dashboard';
                 }
             } else {
-                PosnicPro.alert(response.type, response.message);
+                unavailable();
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }, unavailable);
     },
     loginregisterSelectFormSubmit: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
+        const option = $('#choose_register_model option:selected')[0];
+        if (!option || option.disabled) return false;
+        let registerName = option.dataset.name || option.text;
         let registerId = $('#choose_register_model option:selected').val();
         let registerNameType = {
             register_name: registerName,
             register_Id: registerId,
+            resume_session_id: option.dataset.session || undefined,
             opening_float: $('#opening_float').val()
         };
         let params = {
@@ -1247,11 +1265,14 @@ PosnicPro.users = {
     },
     //    register cashregister open again 
     cashregisterOpenForm: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
+        const option = $('#choose_register_model option:selected')[0];
+        if (!option || option.disabled) return false;
+        let registerName = option.dataset.name || option.text;
         let registerId = $('#choose_register_model option:selected').val();
         let registerNameType = {
             register_name: registerName,
             register_Id: registerId,
+            resume_session_id: option.dataset.session || undefined,
             opening_float: $('#closingopening_float').val()
         };
         let params = {
@@ -1353,16 +1374,9 @@ PosnicPro.users = {
             db.saleAutoFocus.put({id: '1', branch_id: response.data.branch_id, addSale: true, editSale: true, holdSale: true});
             db.recevingAutoFocus.put({id: '1', branch_id: response.data.branch_id, addReceiving: true, editReceiving: true});
 
-            db.currentregister.get('1').then(function (data) {
-                if (data.register_status === 'close') {
-                    PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
-                } else {
-                    PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
-                }
-            }).catch(function () {
-                PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
-            });
+            // The cached drawer can belong to another cashier, branch or till.
+            // Only the selected branch can confirm a resumable session.
+            PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id, recover);
         }, function (xhr) {
             if (recover) {
                 recover(xhr.status === 403 || xhr.status === 404 ? id : null);

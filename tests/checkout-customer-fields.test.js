@@ -130,6 +130,9 @@ test('New customer is visible directly on New Sale and opens the full form with 
     assert.equal(button.prop('hidden'), false);
     button.trigger('click');
     assert.deepEqual(routes,['sales/customers/new']);
+    w.location.hash = '#/sales/customers/new';
+    w.PosnicPro.sales.updateCustomerChip();
+    assert.equal(button.prop('hidden'), false, 'saving a customer keeps the action on the underlying sale');
     w.PosnicPro.userACL.customer.write=false;
     w.PosnicPro.sales.updateCustomerChip();
     assert.equal(button.prop('hidden'),true);

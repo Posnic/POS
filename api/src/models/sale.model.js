@@ -292,6 +292,9 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    parked_checkout_attempt: String,
+    parked_stock_local: Boolean,
+    parked_release_pending: Boolean,
     billing_transaction_id: {
       type: String,
       trim: true,
@@ -465,6 +468,10 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    currencyDigits: Number,
+    currencyCode: String,
+    cash_received: Number,
+    change_due: Number,
     payment_status: {
       type: String,
       default: PAYMENT_STATUS.COMPLETED,
