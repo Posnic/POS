@@ -970,9 +970,8 @@ async function pendingCashReviews(req, c, page) {
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
     const { cashPlanMatches } = require('./mobile-cash-recovery');
-    row.cashHistory = matches.filter(
-      (claim) => claim.state === 'complete' && cashPlanMatches(claim)
-    );
+    // Keep conflicts for the receipt check. Dropping them here hides a posted refund.
+    row.cashHistory = matches.filter((claim) => claim.state === 'complete');
     const active = matches.filter((claim) => claim.state === 'processing');
     if (!active.length) continue;
     const [claim] = active;
