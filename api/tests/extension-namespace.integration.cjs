@@ -153,6 +153,132 @@ test('schema change after stock debit preserves the journal until compatible rec
   assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
 });
 
+test('database restarts at dispatch and completion retain the plan, stock debit and receipt', async t => {
+  const { scope, descriptor, actor, input } = fixture();
+  descriptor.packageDigest = 'd'.repeat(64);
+  const server = await MongoMemoryServer.create({
+    binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+    instance: { args: ['--journalCommitInterval', '300'] },
+  });
+  const path = server.instanceInfo.dbPath;
+  const writes = [];
+  let connection;
+  t.after(async () => {
+    await connection?.close();
+    await server.stop();
+  });
+  async function open() {
+    connection = await MongoClient.connect(server.getUri(), { monitorCommands: true });
+    connection.on('commandStarted', ({ command }) => {
+      if (['extension_namespaces', 'extension_command_receipts', 'extension_lifecycle_events'].includes(command.update))
+        writes.push({ collection: command.update, concern: command.writeConcern });
+    });
+    return connection.db('restart_stock', {
+      writeConcern: { w: 'majority', journal: false, wtimeoutMS: 5000 },
+    });
+  }
+  async function restart() {
+    await connection.close();
+    await server.stop({ doCleanup: false });
+    await server.start();
+    assert.equal(server.instanceInfo.dbPath, path);
+    return open();
+  }
+  let shop = await open();
+  const item = { _id: new ObjectId(), license: scope.license, branch_id: scope.branchId,
+    track_inventory: true, item_status: 'regular', available_quantity: 5 };
+  await shop.collection('items').insertOne(item, { writeConcern: { journal: true } });
+  let dispatched;
+  await assert.rejects(executeNamespace(shop, scope, descriptor, actor, input, {
+    async executeEffect({ operationId }) {
+      dispatched = operationId;
+      throw Error('interrupted at dispatch');
+    },
+  }), /interrupted at dispatch/);
+  shop = await restart();
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: descriptor.id };
+  const pending = (await shop.collection('extension_namespaces').findOne(key))?.pending;
+  assert.equal(typeof dispatched, 'string');
+  assert.equal(pending?.operationId, dispatched);
+  assert.equal(pending.packageDigest, descriptor.packageDigest);
+  assert.equal(pending.phase, 'planned');
+  const saved = await recoverNamespace(shop, scope, descriptor, actor, {
+    async executeEffect({ operationId, sequence }) {
+      assert.equal(operationId, dispatched);
+      return require('../src/services/extension-stock-effects').applyStockEffect(shop, scope, {
+        itemId: String(item._id), operationId, deltaMilli: -1000,
+        stream: { id: descriptor.id, sequence },
+      });
+    },
+  });
+  shop = await restart();
+  const restored = await shop.collection('extension_namespaces').findOne(key);
+  assert.equal(restored.pending, undefined);
+  assert.equal(restored.revision, 1);
+  assert.equal(restored.data.records.length, 1);
+  const receipt = await shop.collection('extension_command_receipts').findOne({ _id: dispatched });
+  assert.deepEqual(receipt?.result, saved);
+  const replay = await executeNamespace(shop, scope, descriptor, actor, input, {
+    executeEffect: () => assert.fail('completed debit repeated'),
+  });
+  assert.deepEqual(replay, saved);
+  assert.equal((await shop.collection('items').findOne({ _id: item._id })).available_quantity, 4);
+  const stopped = await setEnabled(shop, scope, descriptor, actor, false);
+  shop = await restart();
+  const disabled = await shop.collection('extension_namespaces').findOne(key);
+  assert.equal(disabled.lifecycle.enabled, false);
+  assert.equal(disabled.lifecycle.generation, stopped.generation);
+  assert.equal(await shop.collection('extension_lifecycle_events').countDocuments({
+    namespaceId: disabled._id, generation: stopped.generation,
+  }), 1);
+  await assert.rejects(executeNamespace(shop, scope, descriptor, actor, {
+    ...input, expectedRevision: 1, requestKey: 'restart-new-command',
+  }, noEffect), { code: 'extension_disabled' });
+  assert.ok(writes.some(w => w.collection === 'extension_command_receipts'));
+  for (const write of writes)
+    assert.deepEqual(write.concern, { w: 'majority', j: true, wtimeout: 5000 }, write.collection);
+});
+
+test('lost claim and receipt acknowledgements do not dispatch early or repeat a debit', async () => {
+  const { scope, descriptor, actor, input } = fixture();
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: descriptor.id };
+  const namespaces = db.collection('extension_namespaces');
+  const lost = new Set(['extension_namespaces', 'extension_command_receipts']);
+  const unreliable = {
+    collection(name, options) {
+      const collection = db.collection(name, options);
+      const update = collection.updateOne.bind(collection);
+      collection.updateOne = async (...args) => {
+        const result = await update(...args);
+        if (lost.delete(name)) throw Error('lost acknowledgement for ' + name);
+        return result;
+      };
+      return collection;
+    },
+  };
+  const calls = [];
+  const effects = {
+    async executeEffect({ operationId }) {
+      calls.push(operationId);
+      return { applied: true };
+    },
+  };
+  await assert.rejects(executeNamespace(unreliable, scope, descriptor, actor, input, effects),
+    /lost acknowledgement for extension_namespaces/);
+  const { pending } = await namespaces.findOne(key);
+  assert.equal(pending.phase, 'planned');
+  assert.deepEqual(calls, []);
+  await assert.rejects(recoverNamespace(unreliable, scope, descriptor, actor, effects),
+    /lost acknowledgement for extension_command_receipts/);
+  assert.equal((await namespaces.findOne(key)).pending.phase, 'applied');
+  const receipt = await db.collection('extension_command_receipts').findOne({ _id: pending.operationId });
+  assert.equal(receipt.status, 'completed');
+  assert.deepEqual(await recoverNamespace(db, scope, descriptor, actor, effects), receipt.result);
+  assert.deepEqual(await executeNamespace(db, scope, descriptor, actor, input, effects), receipt.result);
+  assert.deepEqual(calls, [pending.operationId]);
+  assert.equal((await namespaces.findOne(key)).pending, undefined);
+});
+
 test('upgrade advances above imported fences without deleting items or replaying stock', async () => {
   const f = fixture();
   const token = require('node:crypto').createHash('sha256')

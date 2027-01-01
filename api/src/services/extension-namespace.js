@@ -68,6 +68,15 @@ function assertStateVersion(state, descriptor, previousVersion) {
     fail('extension_state_version_incompatible');
 }
 
+// Keep the database's replication requirement and timeout. A plan must
+// survive before dispatch, and receipts and emergency stops before success.
+function durableCollection(db, name) {
+  const { w, wtimeoutMS } = db.writeConcern || {};
+  return db.collection(name, {
+    writeConcern: { w: w === 0 ? 1 : w, wtimeoutMS, journal: true },
+  });
+}
+
 function versionFilter(version) {
   return version === undefined
     ? { 'data.version': { $exists: false } }
@@ -107,8 +116,8 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     fail('extension_request_invalid', 422);
   const operationId = hash(`${key._id}:${input.requestKey}`);
   const digest = fingerprint({ actorId, command, expectedRevision: input.expectedRevision });
-  const receipts = db.collection('extension_command_receipts');
-  const namespaces = db.collection('extension_namespaces');
+  const receipts = durableCollection(db, 'extension_command_receipts');
+  const namespaces = durableCollection(db, 'extension_namespaces');
   const previous = await receipts.findOne({ _id: operationId });
   if (previous) {
     if (previous.digest !== digest) fail('extension_request_conflict');
@@ -432,11 +441,11 @@ async function recoverNamespace(db, scope, descriptor, actor, dependencies) {
 // A single pending event is committed with the lifecycle fence. Archive it
 // before admitting the next transition; no transaction-capable Mongo is needed.
 async function flushLifecycleAudit(db, key) {
-  const namespaces = db.collection('extension_namespaces');
+  const namespaces = durableCollection(db, 'extension_namespaces');
   const row = await namespaces.findOne(key);
   const event = row?.lifecycleAuditPending;
   if (!event) return;
-  await db.collection('extension_lifecycle_events').updateOne(
+  await durableCollection(db, 'extension_lifecycle_events').updateOne(
     { _id: `${key._id}:${event.generation}` },
     {
       $setOnInsert: {
@@ -482,7 +491,7 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     fail('extension_lifecycle_invalid', 422);
   const key = identity(scope, descriptor.id);
   const actorId = String(objectId(actor.userId));
-  const collection = db.collection('extension_namespaces');
+  const collection = durableCollection(db, 'extension_namespaces');
   await flushLifecycleAudit(db, key);
   const existing = await collection.findOne(key);
   const row = existing || {};
