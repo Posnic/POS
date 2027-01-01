@@ -28,7 +28,7 @@
   "lang_record_sale": "विक्री नोंदवा",
   "lang_quick_default_name": "वस्तूचे डीफॉल्ट नाव",
   "lang_quick_default_method": "पैसे देण्याची डीफॉल्ट पद्धत",
-  "lang_lv_subitems": "action आणि group_sku जोडा. प्रत्येक ओळीसाठी वेगळा SubItem_SKU द्या. मुख्य वस्तूचा कोड आणि बारकोड वगळले जातील. वजनासाठी unit मध्ये kg किंवा g लिहा. रिकाम्या ओळी काढा.",
+  "lang_lv_subitems": "create → रिकामे SKU आपोआप तयार होतात. update → Item_SKU = मुख्य उत्पादन · Item_SKU + SubItem_SKU = पर्याय.",
   "lang_lv_1_change_n_unchanged": "बदल 1 · बदल नाही {n}",
   "lang_lv_1_change_saved": "जतन केले · बदल 1",
   "lang_lv__count_changes_n_unchanged": "बदल {count} · बदल नाही {n}",
@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "प्रिंटचे काम प्रलंबित आहे. पुन्हा प्रिंट करण्यापूर्वी प्रिंटर आणि प्रिंट रांग तपासा.",
   "lang_po_converted_copy": "जास्तीत जास्त 20 पानांची PDF. फक्त रूपांतरित प्रत जतन केली जाते. मूळ फाइल स्वतःकडे ठेवा.",
   "lang_purchase_stock_hint": "या वस्तू Quick Stock किंवा इन्व्हेंटरीमध्ये आधीच जोडल्या असल्यास खूण काढा.",
-  "lang_purchase_stock_separate": "साठा स्वतंत्रपणे नोंदवला"
+  "lang_purchase_stock_separate": "साठा स्वतंत्रपणे नोंदवला",
+  "lang_register_close_unconfirmed": "बंद केल्याची पुष्टी झाली नाही. पुन्हा प्रयत्न करण्यापूर्वी कॅश रजिस्टर तपासा.",
+  "lang_register_count_precision": "शून्य किंवा अधिक रक्कम नोंदवा. दशांशानंतर जास्तीत जास्त अंक",
+  "lang_register_count_unconfirmed": "मोजणीची पुष्टी झाली नाही. कॅश रजिस्टर पुन्हा लोड करून जतन केलेली रक्कम तपासा."
 }

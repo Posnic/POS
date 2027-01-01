@@ -28,7 +28,7 @@
   "lang_record_sale": "Catat penjualan",
   "lang_quick_default_name": "Nama barang bawaan",
   "lang_quick_default_method": "Metode pembayaran bawaan",
-  "lang_lv_subitems": "Tambahkan action dan group_sku. Gunakan SubItem_SKU unik di setiap baris. Kode dan kode batang produk induk diabaikan. Untuk penjualan berdasarkan berat, isi unit dengan kg atau g. Hapus baris kosong.",
+  "lang_lv_subitems": "create → SKU yang kosong dibuat otomatis. update → Item_SKU = produk induk · Item_SKU + SubItem_SKU = varian.",
   "lang_lv_1_change_n_unchanged": "Perubahan 1 · Tidak ada perubahan {n}",
   "lang_lv_1_change_saved": "Disimpan · Perubahan 1",
   "lang_lv__count_changes_n_unchanged": "Perubahan {count} · Tidak ada perubahan {n}",
@@ -6523,5 +6523,8 @@
   "lang_sl_pending": "Pencetakan tertunda. Periksa printer dan antrean sebelum mencetak lagi.",
   "lang_po_converted_copy": "PDF hingga 20 halaman. Hanya salinan hasil konversi yang disimpan. Simpan berkas asli.",
   "lang_purchase_stock_hint": "Hapus centang jika barang ini sudah ditambahkan di Quick Stock atau Inventaris.",
-  "lang_purchase_stock_separate": "Stok dicatat terpisah"
+  "lang_purchase_stock_separate": "Stok dicatat terpisah",
+  "lang_register_close_unconfirmed": "Penutupan belum dikonfirmasi. Periksa kasir sebelum mencoba lagi.",
+  "lang_register_count_precision": "Masukkan jumlah nol atau lebih. Jumlah maksimum angka desimal",
+  "lang_register_count_unconfirmed": "Penghitungan belum dikonfirmasi. Muat ulang kasir dan periksa jumlah tersimpan."
 }

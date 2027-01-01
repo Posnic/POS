@@ -28,7 +28,7 @@
   "lang_record_sale": "记录销售",
   "lang_quick_default_name": "默认商品名称",
   "lang_quick_default_method": "默认付款方式",
-  "lang_lv_subitems": "添加 action 和 group_sku 列。每行使用唯一的 SubItem_SKU。系统会忽略主商品的编码和条码。称重销售时，请在 unit 列填写 kg 或 g。删除空行。",
+  "lang_lv_subitems": "create → 自动生成缺失的 SKU. update → Item_SKU = 父商品 · Item_SKU + SubItem_SKU = 变体.",
   "lang_lv_1_change_n_unchanged": "变更 1 · 没有变化 {n}",
   "lang_lv_1_change_saved": "已保存 · 变更 1",
   "lang_lv__count_changes_n_unchanged": "变更 {count} · 没有变化 {n}",
@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "打印任务正在等待。请先检查打印机和打印队列，再重新打印。",
   "lang_po_converted_copy": "PDF 文件最多 20 页。系统仅保存转换后的副本。请保留原件。",
   "lang_purchase_stock_hint": "如果已通过 Quick Stock 或库存管理添加这些商品，请取消勾选。",
-  "lang_purchase_stock_separate": "库存已单独记录"
+  "lang_purchase_stock_separate": "库存已单独记录",
+  "lang_register_close_unconfirmed": "未确认关账。请先检查收银机，再重试。",
+  "lang_register_count_precision": "请输入非负金额。最大小数位数",
+  "lang_register_count_unconfirmed": "清点结果未确认。请重新加载收银机并核对已保存的金额。"
 }

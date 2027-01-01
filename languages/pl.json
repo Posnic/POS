@@ -28,7 +28,7 @@
   "lang_record_sale": "Zarejestruj sprzedaż",
   "lang_quick_default_name": "Domyślna nazwa towaru",
   "lang_quick_default_method": "Domyślna metoda płatności",
-  "lang_lv_subitems": "Dodaj action i group_sku. Każdy wiersz wymaga unikalnego SubItem_SKU. Kody i kody kreskowe produktu głównego są pomijane. Przy sprzedaży na wagę wpisz kg lub g w unit. Usuń puste wiersze.",
+  "lang_lv_subitems": "create → Brakujące SKU są generowane automatycznie. update → Item_SKU = produkt główny · Item_SKU + SubItem_SKU = wariant.",
   "lang_lv_1_change_n_unchanged": "Zmiany 1 · Bez zmian {n}",
   "lang_lv_1_change_saved": "Zapisane · Zmiany 1",
   "lang_lv__count_changes_n_unchanged": "Zmiany {count} · Bez zmian {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Zadanie drukowania oczekuje. Przed ponownym wydrukiem sprawdź drukarkę i kolejkę.",
   "lang_po_converted_copy": "Pliki PDF do 20 stron. Zapisywana jest tylko kopia po konwersji. Zachowaj oryginał.",
   "lang_purchase_stock_hint": "Odznacz, jeśli te pozycje zostały już dodane w Quick Stock lub w magazynie.",
-  "lang_purchase_stock_separate": "Stan magazynowy zapisano osobno"
+  "lang_purchase_stock_separate": "Stan magazynowy zapisano osobno",
+  "lang_register_close_unconfirmed": "Nie potwierdzono zamknięcia. Sprawdź kasę przed ponowną próbą.",
+  "lang_register_count_precision": "Wpisz kwotę nieujemną. Maksymalna liczba miejsc po przecinku",
+  "lang_register_count_unconfirmed": "Nie potwierdzono przeliczenia. Odśwież kasę i sprawdź zapisaną kwotę."
 }

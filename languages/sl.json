@@ -28,7 +28,7 @@
   "lang_record_sale": "Zabeleži prodajo",
   "lang_quick_default_name": "Privzeto ime izdelka",
   "lang_quick_default_method": "Privzeti način plačila",
-  "lang_lv_subitems": "Dodajte action in group_sku. Za vsako vrstico uporabite enoličen SubItem_SKU. Šifre in črtne kode glavnega izdelka se prezrejo. Pri prodaji po teži v unit vnesite kg ali g. Odstranite prazne vrstice.",
+  "lang_lv_subitems": "create → Manjkajoče SKU se ustvarijo samodejno. update → Item_SKU = glavni izdelek · Item_SKU + SubItem_SKU = različica.",
   "lang_lv_1_change_n_unchanged": "Spremembe 1 · Brez sprememb {n}",
   "lang_lv_1_change_saved": "Shranjeno · Spremembe 1",
   "lang_lv__count_changes_n_unchanged": "Spremembe {count} · Brez sprememb {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Tiskalno opravilo čaka. Pred ponovnim tiskanjem preverite tiskalnik in čakalno vrsto.",
   "lang_po_converted_copy": "Datoteke PDF z največ 20 stranmi. Shrani se samo pretvorjena kopija. Obdržite izvirnik.",
   "lang_purchase_stock_hint": "Odstranite kljukico, če ste te artikle že dodali prek Quick Stock ali v zalogah.",
-  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej"
+  "lang_purchase_stock_separate": "Zaloga je zabeležena posebej",
+  "lang_register_close_unconfirmed": "Zaprtje ni potrjeno. Pred ponovnim poskusom preverite blagajno.",
+  "lang_register_count_precision": "Vnesite nenegativen znesek. Največje število decimalnih mest",
+  "lang_register_count_unconfirmed": "Štetje ni potrjeno. Znova naložite blagajno in preverite shranjeni znesek."
 }

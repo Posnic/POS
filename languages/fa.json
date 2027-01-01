@@ -28,7 +28,7 @@
   "lang_record_sale": "ثبت فروش",
   "lang_quick_default_name": "نام پیش‌فرض کالا",
   "lang_quick_default_method": "روش پرداخت پیش‌فرض",
-  "lang_lv_subitems": "ستون‌های action و group_sku را اضافه کنید. برای هر ردیف یک SubItem_SKU یکتا وارد کنید. کد و بارکد کالای اصلی نادیده گرفته می‌شود. برای فروش وزنی در unit مقدار kg یا g بنویسید. ردیف‌های خالی را حذف کنید.",
+  "lang_lv_subitems": "create → کدهای خالی به صورت خودکار ساخته می‌شوند. update → Item_SKU = محصول اصلی · Item_SKU + SubItem_SKU = گونه.",
   "lang_lv_1_change_n_unchanged": "تغییرات 1 · بدون تغییر {n}",
   "lang_lv_1_change_saved": "ذخیره شده · تغییرات 1",
   "lang_lv__count_changes_n_unchanged": "تغییرات {count} · بدون تغییر {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "چاپ در انتظار است. پیش از چاپ دوباره، چاپگر و صف چاپ را بررسی کنید.",
   "lang_po_converted_copy": "فایل‌های PDF تا ۲۰ صفحه. فقط نسخهٔ تبدیل‌شده ذخیره می‌شود. اصل فایل را نگه دارید.",
   "lang_purchase_stock_hint": "اگر قبلاً این اقلام را در Quick Stock یا انبار اضافه کرده‌اید، علامت را بردارید.",
-  "lang_purchase_stock_separate": "موجودی جداگانه ثبت شد"
+  "lang_purchase_stock_separate": "موجودی جداگانه ثبت شد",
+  "lang_register_close_unconfirmed": "بسته شدن تأیید نشد. پیش از تلاش دوباره صندوق را بررسی کنید.",
+  "lang_register_count_precision": "مبلغ صفر یا بیشتر وارد کنید. حداکثر تعداد رقم اعشار",
+  "lang_register_count_unconfirmed": "شمارش تأیید نشد. صندوق را دوباره بارگیری کنید و مبلغ ذخیره‌شده را بررسی کنید."
 }

@@ -28,7 +28,7 @@
   "lang_record_sale": "Skrá sölu",
   "lang_quick_default_name": "Sjálfgefið vöruheiti",
   "lang_quick_default_method": "Sjálfgefinn greiðslumáti",
-  "lang_lv_subitems": "Bættu við action og group_sku. Notaðu sérstakt SubItem_SKU fyrir hverja röð. Vörunúmer og strikamerki aðalvöru eru hunsuð. Fyrir þyngd skaltu setja kg eða g í unit. Fjarlægðu tómar raðir.",
+  "lang_lv_subitems": "create → SKU sem vantar eru búin til sjálfkrafa. update → Item_SKU = aðalvara · Item_SKU + SubItem_SKU = afbrigði.",
   "lang_lv_1_change_n_unchanged": "Breytingar 1 · Engin breyting {n}",
   "lang_lv_1_change_saved": "Vistað · Breytingar 1",
   "lang_lv__count_changes_n_unchanged": "Breytingar {count} · Engin breyting {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Prentverk bíður. Athugaðu prentarann og prentröðina áður en þú prentar aftur.",
   "lang_po_converted_copy": "PDF-skrár með allt að 20 síðum. Aðeins umbreytt afrit er vistað. Geymdu frumritið.",
   "lang_purchase_stock_hint": "Taktu hakið af ef þú hefur þegar bætt þessum vörum við í Quick Stock eða birgðum.",
-  "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega"
+  "lang_purchase_stock_separate": "Birgðir skráðar sérstaklega",
+  "lang_register_close_unconfirmed": "Lokun var ekki staðfest. Athugaðu kassann áður en þú reynir aftur.",
+  "lang_register_count_precision": "Sláðu inn núll eða jákvæða upphæð. Hámarksfjöldi aukastafa",
+  "lang_register_count_unconfirmed": "Talning var ekki staðfest. Endurhladdu kassanum og athugaðu vistuðu upphæðina."
 }

@@ -1338,6 +1338,10 @@ PosnicPro = {
                 sec.rows.forEach(function (r) { cols = Math.max(cols, r.cells.length); });
                 if (!cols) { return; }
                 var tableW = W - M * 2;
+                var registerHistory = elId === '#registerreport_new' || elId === 'registerreport_new';
+                // The register table ends with float, expected, counted, difference and card.
+                // Currency codes and unknown counts make numeric guessing unreliable.
+                var registerMoney = function (c) { return registerHistory && cols === 9 && c >= 4; };
 
                 var fs = 8.3, maxW = [], numCount = [], bodyRows = 0;
                 for (var attempt = 0; attempt < 6; attempt++) {
@@ -1349,6 +1353,10 @@ PosnicPro = {
                         r.cells.forEach(function (cell, c) {
                             var measured = doc.getTextWidth(ex._pdfText(cell)) + padX * 2 + 2;
                             var w = (ri === 0 && sec.rows.length > 1) ? Math.min(measured, 22) : Math.min(measured, 70);
+                            if (registerHistory) {
+                                if (ri === 0) w = Math.max(w, 12);
+                                else if (registerMoney(c)) w = Math.min(w, 24);
+                            }
                             if (w > maxW[c]) { maxW[c] = w; }
                             if (ri > 0 && ex._isNum(cell)) { numCount[c] += 1; }
                         });
@@ -1359,7 +1367,7 @@ PosnicPro = {
                 }
                 var lineH = fs * 0.47;
                 var rightCol = maxW.map(function (_, c) {
-                    return bodyRows > 0 && numCount[c] >= bodyRows * 0.6;
+                    return registerMoney(c) || (bodyRows > 0 && numCount[c] >= bodyRows * 0.6);
                 });
                 var wSum = maxW.reduce(function (a, b) { return a + b; }, 0);
                 var scaleW = wSum > tableW ? tableW / wSum : 1;
@@ -1392,7 +1400,8 @@ PosnicPro = {
                             if (doc.getTextWidth(ln) <= wAvail) { lines.push(ln); }
                             else { chunkFit(ln, wAvail).forEach(function (p2) { lines.push(p2); }); }
                         });
-                        return lines.slice(0, 3);
+                        // A translated missing-currency label can wrap before the value.
+                        return registerMoney(c) ? lines : lines.slice(0, 3);
                     });
                     var maxLines = 1;
                     linesPer.forEach(function (l) { maxLines = Math.max(maxLines, l.length); });
@@ -1428,15 +1437,28 @@ PosnicPro = {
             if (typeof doc.putTotalPages === 'function') { doc.putTotalPages(totalAlias); }
             return doc;
         },
-        _withPdf: function (elId, meta, use) {
+        _withPdf: function (elId, meta, use, cancel) {
+            // The picker, date or outlet can change while the PDF bundle loads.
+            var register = elId === '#registerreport_new' || elId === 'registerreport_new';
+            var ready = register && PosnicPro.registerreport?.listReady;
+            function failed() {
+                if (cancel) cancel();
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_pdf_tools_not_loaded_refresh_and_retry', 'PDF tools not loaded - refresh and retry.'));
+            }
             PosnicPro.lazy.load('jspdf').then(function () {
+                if (register && (!ready || ready !== PosnicPro.registerreport?.listReady || !ready())) {
+                    if (cancel) cancel();
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.'));
+                    return;
+                }
                 var C = (window.jspdf && typeof window.jspdf.jsPDF === 'function') ? window.jspdf.jsPDF
                     : (typeof window.jsPDF === 'function') ? window.jsPDF
                     : (typeof window.jspdf === 'function') ? window.jspdf : null;
-                if (!C) { PosnicPro.alert('error', PosnicPro.i18n.t('lang_pdf_tools_not_loaded_refresh_and_retry', 'PDF tools not loaded - refresh and retry.')); return; }
+                if (!C) return failed();
                 var doc = PosnicPro.reportExport._buildDoc(elId, meta, C);
-                if (doc) { use(doc); }
-            });
+                if (doc) use(doc);
+                else if (cancel) cancel();
+            }, failed);
         },
         pdf: function (elId, meta) {
             PosnicPro.reportExport._withPdf(elId, meta, function (doc) {
@@ -1646,7 +1668,7 @@ PosnicPro = {
      * shows. runAsync(done) MUST call done() when the export has finished
      * reading the DOM; a failsafe restores the view after 25s regardless.
      */
-    _fullExportRun: function (cfg, runAsync, fallback) {
+    _fullExportRun: function (cfg, runAsync, fallback, cancel) {
         var spec = null;
         (cfg.full || []).forEach(function (f) {
             if (!spec && (!f.when || $(f.when).hasClass('active'))) { spec = f; }
@@ -1654,6 +1676,7 @@ PosnicPro = {
         if (!spec) { fallback(); return; }
         var register = spec.table === '#view_registerreport' ? PosnicPro.registerreport : null;
         function unavailable() {
+            if (cancel) cancel();
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_every_report_row_for_export', 'Could not load every report row for export. Please try again.'));
         }
         if (register && !register.listReady?.()) { unavailable(); return; }
@@ -1678,6 +1701,8 @@ PosnicPro = {
             restored = true;
             $opt.remove();
             $per.val(perBefore);
+            // Do not send the previous outlet's page number to a replacement report.
+            if (register && register.listRequest !== registerRequest) return;
             $table.data('current_page', pageBefore);
             loader.call(owner);
         };
@@ -1730,12 +1755,20 @@ PosnicPro = {
         if (kind === 'email') {
             // the email modal builds its PDF at Send-click; the full-load
             // wrap rides the builder so the send also carries every row
+            var registerEmail = cfg.root === '#registerreport_new';
+            var selected = registerEmail && PosnicPro.registerreport?.listReady;
             ex.email(cfg.root, meta, cfg.full ? function (cb) {
+                function cancelEmail() { $('#report_email_send').prop('disabled', false); }
+                if (registerEmail && (!selected || selected !== PosnicPro.registerreport?.listReady || !selected())) {
+                    cancelEmail();
+                    PosnicPro.alert('warning', PosnicPro.i18n.t('lang_run_the_report_first_then_export_it', 'Run the report first, then export it.'));
+                    return;
+                }
                 PosnicPro._fullExportRun(cfg, function (done) {
-                    ex._withPdf(cfg.root, meta, function (doc) { cb(doc); done(); });
+                    ex._withPdf(cfg.root, meta, function (doc) { cb(doc); done(); }, function () { done(); cancelEmail(); });
                 }, function () {
-                    ex._withPdf(cfg.root, meta, cb);
-                });
+                    ex._withPdf(cfg.root, meta, cb, cancelEmail);
+                }, cancelEmail);
             } : undefined);
             return false;
         }
@@ -1744,7 +1777,7 @@ PosnicPro = {
                 ex._withPdf(cfg.root, meta, function (doc) {
                     doc.save((meta.filename || 'report') + '.pdf');
                     done();
-                });
+                }, done);
             }, function () { ex.pdf(cfg.root, meta); });
             return false;
         }
@@ -1946,7 +1979,7 @@ PosnicPro = {
             var $dd = $('#dropdown-notification');
             if (!$dd.length) return;
             if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.init();
-            var counterBox = $('<section class="px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
+            var counterBox = $('<section class="counter-inbox px-3 py-2" hidden></section>').insertBefore('#bell_feed_list');
             var generation = 0, currentSession, lastCheck = 0, lastRequest = 0;
             var transientStatuses = [0, 500, 502, 503, 504];
             var quiet = transientStatuses.concat([403, 404]);
@@ -1994,48 +2027,107 @@ PosnicPro = {
                 generation++;
                 counterBox.empty().prop('hidden', true);
             }
-            function loadInbox(before) {
+            function loadInbox(before, keyboardPage, unanswered, session) {
                 if (!PosnicPro.counterInboxEnabled || !counterBox.length) return;
                 var version = ++generation;
+                function focusPage(target) {
+                    // A cashier may have moved back to the scanner during the request.
+                    if (keyboardPage && document.activeElement === document.body) target.trigger('focus');
+                }
                 function pageButton(label, cursor) {
-                    $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
+                    var button = $('<button type="button" class="btn btn-sm btn-light">').text(label).appendTo(counterBox).one('click', function (event) {
                         event.stopPropagation();
                         $(this).remove();
-                        if (version === generation) loadInbox(cursor);
+                        if (version === generation) loadInbox(cursor, event.detail === 0, unanswered, session || currentSession);
                     });
+                    focusPage(button);
                 }
-                PosnicPro.get({url:'registers/counterMessages', data:before ? {before:before,session:currentSession} : {}, quietStatuses:quiet, timeout:15000}, function (reply) {
+                var query = {};
+                if (session) query.session = session;
+                if (before) query.before = before;
+                if (unanswered) query.unanswered = '1';
+                PosnicPro.get({url:'registers/counterMessages', data:query, quietStatuses:quiet, timeout:15000}, function (reply) {
                     if (version !== generation) return;
                     var data = reply.data;
-                    if (!data || !Array.isArray(data.messages) || (before && currentSession !== data.session)) return clearInbox();
+                    if (!data || !Array.isArray(data.messages) || (session && session !== data.session) ||
+                        (unanswered && !data.canFilter)) return clearInbox();
                     currentSession = data.session;
-                    if (!before) counterBox.empty().append($('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')));
-                    if (!before && data.asOf) $('<small class="d-block">').text(PosnicPro.i18n.t('lang_last_updated', 'Last updated')+' '+new Date(data.asOf).toLocaleString()).appendTo(counterBox);
-                    counterBox.prop('hidden', !before && !data.messages.length);
-                    data.messages.forEach(function (message) {
-                        var row = $('<div class="py-2 border-bottom">').appendTo(counterBox);
-                        $('<p class="mb-1">').css({whiteSpace:'pre-wrap',overflowWrap:'anywhere'}).text(message.text).appendTo(row);
-                        var state = $('<small class="d-block">').appendTo(row);
-                        state.text(new Date(message.createdAt).toLocaleString() +
-                            (message.acknowledgedAt ? ' · ' + PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged') : message.closedAt ? ' · ' + PosnicPro.i18n.t('lang_closed', 'Closed') : ' · ' + PosnicPro.i18n.t('lang_mark_new', 'New')));
+                    var now = new Date();
+                    function compactTime(value) {
+                        var date = new Date(value);
+                        var today = date.toDateString() === now.toDateString();
+                        var format = today ? {hour:'numeric', minute:'2-digit'} : {day:'numeric', month:'short'};
+                        if (date.getFullYear() !== now.getFullYear()) format.year = 'numeric';
+                        return $('<time>').attr('title', date.toLocaleString()).text(date.toLocaleString(undefined, format));
+                    }
+                    if (!before) {
+                        var heading = $('<header>').appendTo(counterBox.empty());
+                        $('<strong>').text(PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(heading);
+                        if (data.asOf) {
+                            var updated = PosnicPro.i18n.t('lang_last_updated', 'Last updated');
+                            $('<span>').text(updated + ' ').append(compactTime(data.asOf)).appendTo(heading);
+                        }
+                    }
+                    if (!before && data.canFilter && (unanswered || data.messages.length)) {
+                        var filters = $('<div class="counter-filters" role="group">')
+                            .attr('aria-label', PosnicPro.i18n.t('lang_counter_messages', 'Counter messages')).appendTo(counterBox);
+                        function option(label, onlyNew) {
+                            var active = onlyNew === !!unanswered;
+                            var choice = $('<button type="button">').attr('aria-pressed', String(active))
+                                .text(label).appendTo(filters).on('click', function (event) {
+                                    event.stopPropagation();
+                                    if (active || currentSession !== data.session) return;
+                                    $('<small role="status">').text(PosnicPro.i18n.t('lang_loading_4', 'Loading ...'))
+                                        .appendTo(counterBox.empty());
+                                    loadInbox(null, event.detail === 0, onlyNew, data.session);
+                                });
+                            if (active) focusPage(choice);
+                        }
+                        option(PosnicPro.i18n.t('lang_report_all', 'All'), false);
+                        option(PosnicPro.i18n.t('lang_mark_new', 'New'), true);
+                        if (!data.messages.length) {
+                            $('<small role="status">').text(PosnicPro.i18n.t('lang_no_records', 'No Records')).appendTo(counterBox);
+                        }
+                    }
+                    counterBox.prop('hidden', !before && !unanswered && !data.messages.length);
+                    data.messages.forEach(function (message, index) {
+                        var row = $('<div class="counter-note" role="group">').appendTo(counterBox);
+                        row.prop('hidden', !before && index >= 3);
+                        var subject = $('<p dir="auto">').text(message.text).appendTo(row);
+                        subject.attr('id', 'counter-note-' + counterBox.children('.counter-note').length);
+                        row.attr('aria-labelledby', subject.attr('id'));
+                        compactTime(message.createdAt).appendTo(row);
+                        if (keyboardPage && index === 0) focusPage(row.attr('tabindex', '-1'));
+                        var state = $('<small role="status" tabindex="-1">').appendTo(row);
+                        if (message.acknowledgedAt) state.text(PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                        else if (message.closedAt) state.text(PosnicPro.i18n.t('lang_closed', 'Closed'));
+                        else if (!message.queued) {
+                            row.addClass('is-new');
+                            state.addClass('sr-only').text(PosnicPro.i18n.t('lang_mark_new', 'New'));
+                        }
                         function action(label, verb) {
-                            $('<button type="button" class="btn btn-sm btn-light mr-1">').text(label).appendTo(row).on('click', function (event) {
+                            $('<button type="button">').addClass('counter-' + verb).text(label).appendTo(row).on('click', function (event) {
                                 event.stopPropagation();
+                                var keyboard = event.detail === 0;
+                                var control = this;
                                 row.find('button').prop('disabled', true);
                                 function failed(xhr) {
                                     if (currentSession !== data.session) return;
                                     if (xhr && !isTemporary(xhr)) return denyInbox();
                                     row.find('button').prop('disabled', false);
-                                    state.text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
+                                    state.removeClass('sr-only').text(PosnicPro.i18n.t('lang_desktop_retry', 'Try again'));
+                                    if (keyboard && document.activeElement === document.body) control.focus();
                                 }
                                 PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,
                                     data:JSON.stringify({id:message.id,session:data.session,action:verb})}, function (answer) {
                                     if (currentSession && currentSession !== data.session) return;
                                     if (!answer.data || (!answer.data.recorded && !answer.data.queued)) return failed();
-                                    row.find('button').remove();
+                                    row.removeClass('is-new').find('button').remove();
+                                    state.removeClass('sr-only');
                                     lastCheck = 0;
                                     feed.checkCounters(false);
                                     state.text(answer.data.queued ? PosnicPro.i18n.t('lang_branch_request_queued', 'Queued on this till. It will send when sync is online.') : verb === 'close' ? PosnicPro.i18n.t('lang_closed', 'Closed') : PosnicPro.i18n.t('lang_counter_acknowledged', 'Acknowledged'));
+                                    if (keyboard && document.activeElement === document.body) state.trigger('focus');
                                 },failed);
                             });
                         }
@@ -2045,7 +2137,36 @@ PosnicPro = {
                             if (!message.closedAt) action(PosnicPro.i18n.t('lang_close', 'Close'),'close');
                         }
                     });
-                    if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
+                    // Only confirm rows revealed by this inbox. A failed receipt can
+                    // wait for the next open without interrupting the cashier.
+                    function confirmDelivery(messages) {
+                        if (version !== generation || document.hidden || currentSession !== data.session) return;
+                        var ids = messages.filter(function (message) {
+                            return message.confirmDelivery === true;
+                        }).map(function (message) { return message.id; });
+                        if (!ids.length) return;
+                        PosnicPro.request({url:'registers/counterMessages',method:'POST',quietStatuses:quiet,timeout:5000,
+                            data:JSON.stringify({session:data.session,action:'deliver',ids:ids})}, function () {}, function (xhr) {
+                            if (version === generation && xhr && !isTemporary(xhr)) denyInbox();
+                        });
+                    }
+                    confirmDelivery(before ? data.messages : data.messages.slice(0, 3));
+                    function olderPage() {
+                        if (data.next) pageButton(PosnicPro.i18n.t('lang_load_more', 'Load more'), data.next);
+                    }
+                    if (!before && data.messages.length > 3) {
+                        var more = $('<button type="button" class="counter-more">')
+                            .text(PosnicPro.i18n.t('lang_load_more', 'Load more')).appendTo(counterBox);
+                        more.one('click', function (event) {
+                            event.stopPropagation();
+                            if (version !== generation) return;
+                            var hidden = counterBox.children('.counter-note[hidden]').prop('hidden', false);
+                            more.remove();
+                            confirmDelivery(data.messages.slice(3));
+                            olderPage();
+                            if (event.detail === 0) hidden.first().attr('tabindex', '-1').trigger('focus');
+                        });
+                    } else olderPage();
                 }, function (xhr) {
                     if (version !== generation) return;
                     if (!isTemporary(xhr)) return denyInbox();
@@ -2232,18 +2353,38 @@ PosnicPro = {
         if (!Array.isArray(rows) || !rows.length) return false;
         var fields = Object.keys(rows[0]).filter(field => field !== '_id');
         if (!fields.length) return false;
-        function cell(value) {
+        var itemFile = ReportTitle === 'items';
+        if (itemFile && fields.indexOf('stock_locations') < 0 &&
+            rows.some(function (row) { return Array.isArray(row.stock_locations) && row.stock_locations.length; })) {
+            fields.push('stock_locations');
+        }
+        function cell(value, field, escaped) {
             if (value == null) return '';
             if (typeof value === 'number' && Number.isFinite(value)) return String(value);
             var text = typeof value === 'object' ? JSON.stringify(value) : String(value);
             // Keep spreadsheet formulas inert while retaining signed numeric amounts.
-            if (/^\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) text = "'" + text;
+            var dangerous = /^\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text);
+            if (dangerous || (itemFile && escaped && /^'+\s*[=+@-]/.test(text))) {
+                if (itemFile && escaped) escaped.push(field.toLowerCase());
+                text = "'" + text;
+            }
             return '"' + text.replace(/"/g, '""') + '"';
         }
-        var lines = [fields.map(cell).join(',')];
+        var escapes = [];
+        var lines = [fields.map(function (field) { return cell(field); }).join(',')];
         rows.forEach(function (row) {
-            lines.push(fields.map(field => cell(row[field])).join(','));
+            var escaped = [];
+            lines.push(fields.map(function (field) {
+                var value = row[field];
+                if (itemFile && field === 'stock_locations' && Array.isArray(value)) value = value.join('\n');
+                return cell(value, field, escaped);
+            }).join(','));
+            escapes.push(escaped.join('|'));
         });
+        if (escapes.some(Boolean)) {
+            lines[0] += ',posnic_csv_escapes';
+            escapes.forEach(function (keys, i) { lines[i + 1] += ',' + (keys ? 'v1:' + keys : ''); });
+        }
         var blob = new Blob(['\ufeff', lines.join('\r\n')], {type: 'text/csv;charset=utf-8;'});
         PosnicPro.reportExport._download(blob, ReportTitle.replace(/ /g, '_') + '.csv');
         return true;
@@ -4995,7 +5136,7 @@ PosnicPro = {
             customercategory: ['name', 'description'],
             // hsncode/hsndescription/tax_name are accepted by the server import;
             // they were missing here, which silently dropped them on re-import.
-            items: ['name', 'itemid', 'barcode_id', 'supplier_name', 'category_name', 'discount_amount', 'discount_percentage', 'tax', 'tax_type', 'tax_name', 'hsncode', 'hsndescription', 'mrp_price', 'company_price', 'selling_price', 'available_quantity', 'unit', 'sort_order'],
+            items: ['name', 'itemid', 'barcode_id', 'supplier_name', 'category_name', 'discount_amount', 'discount_percentage', 'tax', 'tax_type', 'tax_name', 'hsncode', 'hsndescription', 'mrp_price', 'company_price', 'selling_price', 'available_quantity', 'unit', 'sort_order', 'stock_locations'],
             expenses: ['amount', 'type', 'category', 'recipientname', 'approvedby', 'description'],
             employees: ['Id', 'Name', 'Phone', 'Email', 'Address', 'Country', 'State', 'City']
         };
@@ -5028,6 +5169,9 @@ PosnicPro = {
                 'unit': 'unit', 'uom': 'unit', 'units': 'unit', 'measure': 'unit', 'unit of measure': 'unit',
                 'discount_amount': 'discount_amount', 'discount amount': 'discount_amount', 'discount': 'discount_amount', 'disc': 'discount_amount', 'disc amount': 'discount_amount',
                 'discount_percentage': 'discount_percentage', 'discount %': 'discount_percentage', 'discount percent': 'discount_percentage', 'discount percentage': 'discount_percentage', 'disc %': 'discount_percentage',
+                'stock locations': 'stock_locations', 'stock location': 'stock_locations', 'stock_location': 'stock_locations',
+                'item location': 'stock_locations', 'item_location': 'stock_locations', 'item locations': 'stock_locations', 'item_locations': 'stock_locations',
+                'location': 'stock_locations', 'locations': 'stock_locations',
                 'sort_order': 'sort_order', 'sort order': 'sort_order', 'sort': 'sort_order', 'order': 'sort_order'
             }
         };
@@ -5823,11 +5967,15 @@ $(".files").on('change', function (e) {
                     // "MRP", "Rate", "SKU"...) land on the right field instead of
                     // being dropped.
                     var importAliasMap = PosnicPro.importHeaderAlias(PosnicPro.importAction);
-                    var mappedHeaders = headers.map(function (header) {
+                    var escapeIndex = PosnicPro.importAction === 'items'
+                        ? headers.findIndex(function (h) { return String(h).trim().toLowerCase() === 'posnic_csv_escapes'; }) : -1;
+                    function canonicalHeader(header) {
                         var lookup = String(header).trim().toLowerCase();
                         var index = normalizedTableHead.indexOf(lookup);
                         return index !== -1 ? TableHead[index] : (importAliasMap[lookup] || null);
-                    }).filter(Boolean);
+                    }
+                    var columnKeys = headers.map(canonicalHeader);
+                    var mappedHeaders = columnKeys.filter(Boolean);
                     if (new Set(mappedHeaders).size !== mappedHeaders.length) {
                         PosnicPro.alert('error', PosnicPro.i18n.t('lang_two_csv_columns_map_to_the_same_field_keep', 'Two CSV columns map to the same field. Keep only one column for each field.'));
                         return false;
@@ -5836,30 +5984,19 @@ $(".files").on('change', function (e) {
                     for (var i = 1; i < lines.length; i++) {
                         var obj = {};
                         var currentline = lines[i];
+                        var marker = currentline[escapeIndex] || '';
+                        var escapedFields = marker.startsWith('v1:') ? marker.slice(3).split('|').map(canonicalHeader) : [];
 
                         for (var j = 0; j < headers.length; j++) {
                             if (typeof (currentline[j]) !== 'undefined' && currentline[j] !== '') {
-                                // Clean up the header cell: remove CR, BOM, trim spaces.
-                                var rawHeader = String(headers[j] || '');
-                                var headTitle = rawHeader
-                                    .replace(/\r/g, "")
-                                    .replace(/^\uFEFF/, '')
-                                    .trim();
-
-                                if (!headTitle) {
-                                    continue;
-                                }
-
-                                var lookupTitle = headTitle.toLowerCase();
-                                var headerIndex = $.inArray(lookupTitle, normalizedTableHead);
-                                // Exact header match first; if that misses, fall back to
-                                // the smart alias map so common variants still map.
-                                var keyName = headerIndex !== -1
-                                    ? TableHead[headerIndex]
-                                    : (importAliasMap[lookupTitle] || null);
-
+                                var keyName = columnKeys[j];
                                 if (keyName) {
-                                    obj[keyName] = String(currentline[j]);
+                                    var cellText = String(currentline[j]);
+                                    // Remove only one spreadsheet escape, never a normal leading apostrophe.
+                                    if (escapedFields.indexOf(keyName) !== -1 && /^'+\s*[=+@-]/.test(cellText)) {
+                                        cellText = cellText.slice(1);
+                                    }
+                                    obj[keyName] = cellText;
                                 } else {
                                     // Unknown / extra column - ignored gracefully; the server
                                     // validates required fields and reports issues row-by-row.
@@ -7153,9 +7290,25 @@ PosnicPro.listDoc = {
 PosnicPro.listExport = {
     CAP: 5000,
     save: function (rows, filename) {
-        var csv = rows.map(function (r) {
-            return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
-        }).join('\n');
+        var escapes = [];
+        var lines = rows.map(function (r, index) {
+            var escaped = [];
+            var line = r.map(function (c, column) {
+                var text = String(c == null ? '' : c);
+                if (filename === 'items.csv' && index && /^'*\s*[=+@-]/.test(text) && !/^[+-]\d+(\.\d+)?$/.test(text)) {
+                    escaped.push(String(rows[0][column]).trim().toLowerCase());
+                    text = "'" + text;
+                }
+                return '"' + text.replace(/"/g, '""') + '"';
+            }).join(',');
+            if (index) escapes.push(escaped.join('|'));
+            return line;
+        });
+        if (escapes.some(Boolean)) {
+            lines[0] += ',posnic_csv_escapes';
+            escapes.forEach(function (keys, i) { lines[i + 1] += ',' + (keys ? 'v1:' + keys : ''); });
+        }
+        var csv = lines.join('\n');
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob);

@@ -66,6 +66,11 @@ function tally(session, money) {
 // The detail report and reprint share the close snapshot. Historical shifts
 // without tender snapshots retain their stored cash figures when available.
 function reconciliation(session) {
+  // A reprint must show the original close, including the count and all tenders.
+  // Older shifts have only individual closing fields or the journal itself.
+  if (session.register_status === 'Closed' && session.closing_summary?.rows?.length) {
+    return session.closing_summary;
+  }
   const money = snapshot(session);
   const units = (value) => toMinor(value, money);
   const major = (value) => fromMinor(value, money);
@@ -140,6 +145,7 @@ function movements(session) {
 function rangeSummary(sessions) {
   if (!sessions.length) return { common_details: {}, cash_details: [], sale_details: [] };
   const money = snapshot(sessions[0]);
+  if (sessions.length > 1 && !money.currencyCode) throw currencyConflict('Missing currency');
   const units = (value) => toMinor(value, money);
   const major = (value) => fromMinor(value, money);
   let expected = 0,
@@ -184,6 +190,7 @@ function rangeSummary(sessions) {
       ...(collections ? { collections: major(collections) } : {}),
       transactions,
       refunds: major(refunds),
+      currencyCode: money.currencyCode,
       digits: money.currencyDigits,
     },
     cash_details: [{ cashin_amount: major(cashIn), cashout_amount: major(cashOut) }],

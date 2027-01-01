@@ -28,7 +28,7 @@
   "lang_record_sale": "Registrer salg",
   "lang_quick_default_name": "Standard varenavn",
   "lang_quick_default_method": "Standard betalingsmåte",
-  "lang_lv_subitems": "Legg til action og group_sku. Bruk en unik SubItem_SKU per rad. Hovedvarens koder og strekkoder ignoreres. Ved vektsalg skriver du kg eller g i unit. Fjern tomme rader.",
+  "lang_lv_subitems": "create → Manglende SKU-er opprettes automatisk. update → Item_SKU = hovedvare · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Endringer 1 · Ingen endring {n}",
   "lang_lv_1_change_saved": "Lagret · Endringer 1",
   "lang_lv__count_changes_n_unchanged": "Endringer {count} · Ingen endring {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Utskriftsjobben venter. Kontroller skriveren og køen før du skriver ut på nytt.",
   "lang_po_converted_copy": "PDF-filer på opptil 20 sider. Bare en konvertert kopi lagres. Behold originalen.",
   "lang_purchase_stock_hint": "Fjern merket hvis du allerede har lagt til disse varene i Quick Stock eller på lageret.",
-  "lang_purchase_stock_separate": "Lagerbeholdning registrert separat"
+  "lang_purchase_stock_separate": "Lagerbeholdning registrert separat",
+  "lang_register_close_unconfirmed": "Stenging er ikke bekreftet. Sjekk kassen før du prøver igjen.",
+  "lang_register_count_precision": "Skriv inn et beløp på null eller mer. Maksimalt antall desimaler",
+  "lang_register_count_unconfirmed": "Opptellingen er ikke bekreftet. Last inn kassen på nytt og sjekk det lagrede beløpet."
 }

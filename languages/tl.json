@@ -28,7 +28,7 @@
   "lang_record_sale": "Itala ang benta",
   "lang_quick_default_name": "Default na pangalan ng item",
   "lang_quick_default_method": "Default na paraan ng pagbabayad",
-  "lang_lv_subitems": "Idagdag ang action at group_sku. Gumamit ng natatanging SubItem_SKU sa bawat hilera. Hindi isasama ang code at barcode ng pangunahing produkto. Para sa timbang, ilagay ang kg o g sa unit. Alisin ang mga blangkong hilera.",
+  "lang_lv_subitems": "create → Awtomatikong ginagawa ang mga nawawalang SKU. update → Item_SKU = pangunahing produkto · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Mga Pagbabago 1 · Walang pagbabago {n}",
   "lang_lv_1_change_saved": "Naka-save · Mga Pagbabago 1",
   "lang_lv__count_changes_n_unchanged": "Mga Pagbabago {count} · Walang pagbabago {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Nakabinbin ang pag-print. Suriin ang printer at pila bago mag-print muli.",
   "lang_po_converted_copy": "Mga PDF na hanggang 20 pahina. Ang na-convert na kopya lang ang sine-save. Itago ang orihinal.",
   "lang_purchase_stock_hint": "Alisin ang tsek kung naidagdag mo na ang mga item na ito sa Quick Stock o Imbentaryo.",
-  "lang_purchase_stock_separate": "Hiwalay na naitala ang stock"
+  "lang_purchase_stock_separate": "Hiwalay na naitala ang stock",
+  "lang_register_close_unconfirmed": "Hindi nakumpirma ang pagsasara. Suriin ang kaha bago subukang muli.",
+  "lang_register_count_precision": "Maglagay ng halagang zero o higit pa. Pinakamaraming puwesto ng desimal",
+  "lang_register_count_unconfirmed": "Hindi nakumpirma ang bilang. I-reload ang kaha at suriin ang naitalang halaga."
 }

@@ -678,8 +678,9 @@ PosnicPro.settings = {
             var editedBranch = target || PosnicPro.local.get('branch_id_set');
             var registers = {};
             var rows = $('#be_register_rows');
-            if (rows.length) {
-                var before = rows.data('before');
+            var before = rows.data('before');
+            // An uninitialized editor must not submit an empty drawer list.
+            if (Array.isArray(before)) {
                 var ids = [];
                 registers.register = [];
                 rows.find('.be-register').each(function () {
@@ -690,7 +691,7 @@ PosnicPro.settings = {
                         ids.push(id);
                     }
                 });
-                if (before && before.every(function (item) { return !!item[0]; })) {
+                if (before.every(function (item) { return !!item[0]; })) {
                     registers.register_ids = ids;
                     registers.register_before = before;
                 }
@@ -943,14 +944,16 @@ PosnicPro.settings = {
         if (!method.length || !editable) return;
         const request = {};
         method.data('request', request);
-        PosnicPro.get('setting/getPaymentAll?quick_sale=1', function (response) {
+        PosnicPro.get({url:'setting/getPaymentAll?quick_sale=1', quietStatuses:[403]}, function (response) {
             if (method.data('request') !== request || !method[0].isConnected || response.type !== 'success') return;
             const config = response.data;
             if (String(PosnicPro.local.get('branch_id_set')) !== config.branch) return;
             name.val(config.name).data('saved', config.name).prop('disabled', false);
             PosnicPro.quickSaleMethods(method, config, method.parent());
             method.data('saved', method.val());
-        }, function () {
+        }, function (xhr) {
+            // Core refresh also runs on tills without access to Quick Sale defaults.
+            if (method.data('request') !== request || !method[0].isConnected || xhr?.status === 403) return;
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_captain_payment_settings_failed', 'Could not load payment settings. Please retry.'));
         });
     },
@@ -6601,8 +6604,15 @@ PosnicPro.features = {
         }
         if (hasWanted) {
             el.val(wanted);
+        } else if (selector === '#feature_intro_currency') {
+            // An ISO code can be stored instead of the full currency label.
+            // A symbol alone cannot distinguish USD from CAD, for example.
+            var match = el.find('option').filter(function () {
+                return /^[A-Z]{3}$/.test(wanted) && $(this).attr('data-currency-text') === wanted;
+            }).first();
+            el.val(match.length ? match.val() : null);
         }
-        if (!el.val() && el.find('option').length) {
+        if (selector !== '#feature_intro_currency' && !el.val() && el.find('option').length) {
             el.prop('selectedIndex', 0);
         }
         PosnicPro.features.enhanceIntroSelect(selector);
@@ -6669,7 +6679,7 @@ PosnicPro.features = {
     },
 
     loadIntroCurrencies: function () {
-        var selected = PosnicPro.features._value($('#currency_setting').val(), PosnicPro.local.get('currency_setting'));
+        var selected = PosnicPro.features._value(PosnicPro.local.get('currency_setting'), $('#currency_setting').val());
         if (PosnicPro.features.copyIntroOptions('#currency_setting', '#feature_intro_currency', selected)) {
             return;
         }
@@ -6719,9 +6729,14 @@ PosnicPro.features = {
         PosnicPro.features.loadIntroCurrencies();
         PosnicPro.features.loadIntroTimezones();
         PosnicPro.features.loadIntroDates();
-        window.setTimeout(function () {
-            PosnicPro.features._introLocaleSnapshot = JSON.stringify(PosnicPro.features.readIntroLocale());
-        }, 0);
+        // Reference lists finish asynchronously. A populated option is not an edit.
+        PosnicPro.features._introLocaleEdited = false;
+        PosnicPro.features._introCurrencyEdited = false;
+        $('#feature_intro_country, #feature_intro_state, #feature_intro_currency, #feature_intro_timezone, #feature_intro_date')
+            .off('change.introLocale').on('change.introLocale', function () {
+                PosnicPro.features._introLocaleEdited = true;
+                if (this.id === 'feature_intro_currency') PosnicPro.features._introCurrencyEdited = true;
+            });
     },
 
     readIntroLocale: function () {
@@ -6798,12 +6813,16 @@ PosnicPro.features = {
         PosnicPro.features.saveIntroLocaleFields(done, fail);
     },
     saveIntroLocaleFields: function (done, fail) {
-        var locale = PosnicPro.features.readIntroLocale();
-        var snapshot = JSON.stringify(locale);
-        if (!locale.setting_country || !locale.currency_setting || !locale.time_zone ||
-            snapshot === PosnicPro.features._introLocaleSnapshot) {
+        if (!PosnicPro.features._introLocaleEdited) {
             done();
             return;
+        }
+        var locale = PosnicPro.features.readIntroLocale();
+        if (!PosnicPro.features._introCurrencyEdited) {
+            delete locale.currency_setting;
+            delete locale.currencyText;
+            delete locale.currencyTextname;
+            delete locale.currency_type;
         }
         PosnicPro.put({
             url: 'setting/starterLocale',
@@ -6811,7 +6830,8 @@ PosnicPro.features = {
         }, function (response) {
             if (response.type === 'success') {
                 PosnicPro.features.applyIntroLocale(response.data, locale);
-                PosnicPro.features._introLocaleSnapshot = snapshot;
+                PosnicPro.features._introLocaleEdited = false;
+                PosnicPro.features._introCurrencyEdited = false;
                 done();
             } else {
                 fail(response.message || 'Could not save starter settings');
@@ -8263,7 +8283,11 @@ PosnicPro.settings.demoProgress = {
            mid-way, which reads as a crash. */
         window.setTimeout(function () {
             $('#demo_progress_modal').modal('hide');
-            if (message) { PosnicPro.alert(ok ? 'success' : 'error', message); }
+            if (message) {
+                // Sample removal finishes after setup and replaces its confirmation.
+                PosnicPro.alert(ok ? 'success' : 'error', message, undefined,
+                    PosnicPro.counterInboxEnabled ? 'bottom-right' : 'top-right');
+            }
         }, 450);
     }
 };
@@ -8625,19 +8649,17 @@ PosnicPro.settings.syncDemoDataAfterSave = function (nowOnArg) {
 
 PosnicPro.settings.installIntroSamples = function (options) {
     PosnicPro.settings.demoProgress.open(options.title, options);
-    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({keepExisting: true}) }, function (response) {
+    // Older servers return 400 for an existing pack. Let this callback handle
+    // validation errors once, before the shared request handler shows a toast.
+    PosnicPro.post({ url: 'items/demo', data: JSON.stringify({keepExisting: true}), quietStatuses: [400] }, function (response) {
         PosnicPro.settings.demoProgress.close(response.message, response.type === 'success');
     }, function (xhr) {
-        var resp = {};
-        try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
-        /*
-         * "Already here" is the ordinary case - the switch only hides, so the
-         * rows are usually still there. Closing quietly is right: the shop
-         * asked to see the samples and they are about to, which is the answer
-         * they wanted.
-         */
-        var msg = resp.message || '';
-        var harmless = /already/i.test(msg);
+        var resp = xhr.responseJSON;
+        if (!resp) {
+            try { resp = JSON.parse(xhr.responseText); } catch (e) { /* plain */ }
+        }
+        var msg = (resp && resp.message) || '';
+        var harmless = xhr.status === 400 && msg === 'The sample data is already here - switch Demo Data on to see it.';
         PosnicPro.settings.demoProgress.close(harmless ? null : (msg || 'Could not add the sample data'), harmless);
     });
 };

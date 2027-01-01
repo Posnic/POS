@@ -846,9 +846,9 @@ class SalesController extends BaseController {
       roundOff: true,
       branchSettings: {},
       branchState: '',
+      counterCheckout: true,
       salesTeamCounter: true,
       seatingProtocol: true,
-      counterCheckout: true,
     });
   }
 
@@ -991,6 +991,11 @@ class SalesController extends BaseController {
         if (coupon?.error) return this.error(res, coupon.error, 409);
         if (coupon?.quantityCoupon) context.quantityCoupon = coupon.quantityCoupon;
         if (coupon?.singleUseCoupon) context.singleUseCoupon = coupon.singleUseCoupon;
+      }
+
+      // Quick Sale never grants credit. Let processSale check the original request
+      // before rejecting partial or unpaid tenders with its definitive outcome.
+      if (processValue !== 'Hold' && !payload.quick_sale) {
         let creditCheck;
         if (
           payload.customer_id &&
@@ -1153,9 +1158,19 @@ class SalesController extends BaseController {
             );
           }
         }
+        const attempt = req.headers?.['idempotency-key'];
+        // A conflicting transport ID cannot release either pending Quick Sale.
+        if (
+          payload.quick_sale &&
+          result.data?.submission_outcome === 'not_saved' &&
+          (typeof payload.idempotencyKey !== 'string' ||
+            !payload.idempotencyKey.trim() ||
+            result.data.request_id !== payload.idempotencyKey ||
+            (attempt !== undefined && attempt !== payload.idempotencyKey))
+        )
+          return this.error(res, 'Check Sales History before retrying checkout.', 409);
         // Preserve the Classic shortage array. This identifies only the refused
         // attempt and cannot settle a previous submission with an unknown outcome.
-        const attempt = req.headers?.['idempotency-key'];
         if (
           result.stockRejected === true &&
           Array.isArray(result.data) &&
@@ -1308,8 +1323,8 @@ class SalesController extends BaseController {
       // Delegate Edit business logic to salesService.processSale (PHP
       // salesInsertUpdate parity for $process = 'Edit').
       // Enrich the context with branch-specific settings via the service
-      context = await salesService.enrichSaleContext(context);
       context.counterCheckout = true;
+      context = await salesService.enrichSaleContext(context);
       context.salesTeamCounter = true;
       context.allowCounterPriceOverride = this.canOverrideCounterPrice(req, payload);
 
@@ -6409,6 +6424,12 @@ class SalesController extends BaseController {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
 
+      // Preview is an internal calculation. A client flag must never consume
+      // manager approval or create a completed-refund audit entry.
+      if (req.body?.preview !== undefined && req.body.preview !== false) {
+        return this.error(res, 'This endpoint only accepts confirmed returns', 400);
+      }
+
       // Refund enforcement (mirrors the void gate). Require a valid manager
       // approval token when this user can't refund on their own; fails open for
       // unconfigured users so existing tills keep working.
@@ -6465,6 +6486,7 @@ class SalesController extends BaseController {
       };
       const result = await salesService.returnSalesOrder(data, {
         mobileReviewId: req.mobileReviewId,
+        reviewDevice: req.handsetDevice,
         tillReturnRequestId: req.tillReturnRequestId,
         expectedRefund: req.assistExpectedRefund,
         expectedVersion: req.assistRefundVersion,

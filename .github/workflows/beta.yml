@@ -1,39 +1,23 @@
-# Test builds, straight from main.
-#
-# Every push to main produces installers and publishes them as a GitHub
-# pre-release. An installation whose update channel is set to "Test builds"
-# picks them up on its next check; every other installation cannot see them at
-# all, because electron-updater with allowPrerelease false does not merely
-# decline a pre-release, it never learns one exists.
-#
-# That is the whole safety mechanism, and it is worth being clear about why it
-# is enough: the separation between a tester and a shop is enforced by the
-# updater rather than by anyone remembering which build went where. There is no
-# step here that could accidentally offer a shop a build from main - it would
-# take changing the channel on that machine, by hand, on the Updates screen,
-# past a warning.
-#
-# Releases are the other pipeline. This one never writes a v* tag that
-# release.yml would recognise, and never publishes anything that is not a
-# pre-release.
 name: Test build (main)
 
 on:
   push:
     branches: [main]
-    # Documentation and licence changes do not need three installers built.
+    # Keep verification on code pushes. Packaging requires an approved dispatch.
     paths-ignore:
       - "**/*.md"
       - "docs/**"
       - "LICENSE"
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
 
-# Two pushes to main in quick succession should produce the newer build, not
-# race each other to publish. The in-progress one is cancelled rather than
-# left to finish and overwrite.
 concurrency:
-  group: beta-build
-  cancel-in-progress: true
+  group: beta-build-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: write
@@ -50,12 +34,25 @@ jobs:
   version:
     name: Work out the version
     needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    environment: posnic-beta-approval
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify the approved main revision
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - id: v
         run: |
           set -euo pipefail
@@ -83,7 +80,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           submodules: recursive
+      - name: Verify the approved main revision
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
 
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
@@ -240,6 +247,17 @@ jobs:
       artifact-metadata: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify the approved main revision
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - uses: actions/download-artifact@v8
         with: { path: artifacts }
 
@@ -255,11 +273,23 @@ jobs:
 
       # Test builds are downloadable executables too. Attest only the exact
       # package subjects already named by the published checksum file.
+      - name: Recheck main immediately before attestation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Attest test-build artifact provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: release/SHA256SUMS.txt
 
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.version.outputs.tag }}

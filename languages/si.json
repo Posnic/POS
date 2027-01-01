@@ -28,7 +28,7 @@
   "lang_record_sale": "විකිණීම සටහන් කරන්න",
   "lang_quick_default_name": "පෙරනිමි අයිතම නම",
   "lang_quick_default_method": "පෙරනිමි ගෙවීම් ක්‍රමය",
-  "lang_lv_subitems": "action සහ group_sku එක් කරන්න. එක් එක් පේළියට වෙනස් SubItem_SKU යොදන්න. ප්‍රධාන භාණ්ඩයේ කේතය සහ තීරු කේතය නොසලකා හරියි. බර අනුව විකිණීමට unit යටතේ kg හෝ g යොදන්න. හිස් පේළි ඉවත් කරන්න.",
+  "lang_lv_subitems": "create → හිස් SKU ස්වයංක්‍රීයව ජනනය වේ. update → Item_SKU = ප්‍රධාන භාණ්ඩය · Item_SKU + SubItem_SKU = ප්‍රභේදය.",
   "lang_lv_1_change_n_unchanged": "වෙනස්කම් 1 · වෙනසක් නැත {n}",
   "lang_lv_1_change_saved": "සුරකින · වෙනස්කම් 1",
   "lang_lv__count_changes_n_unchanged": "වෙනස්කම් {count} · වෙනසක් නැත {n}",
@@ -6523,5 +6523,8 @@
   "lang_sl_pending": "මුද්‍රණය පොරොත්තුවේ ඇත. නැවත මුද්‍රණය කිරීමට පෙර මුද්‍රණ යන්ත්‍රය සහ පෝලිම පරීක්ෂා කරන්න.",
   "lang_po_converted_copy": "PDF ගොනු සඳහා උපරිම පිටු 20 කි. සුරැකෙන්නේ පරිවර්තනය කළ පිටපතක් පමණි. මුල් ගොනුව තබා ගන්න.",
   "lang_purchase_stock_hint": "මෙම අයිතම දැනටමත් Quick Stock හෝ ඉන්වෙන්ටරියට එක් කර ඇත්නම් සලකුණ ඉවත් කරන්න.",
-  "lang_purchase_stock_separate": "තොගය වෙනම සටහන් කර ඇත"
+  "lang_purchase_stock_separate": "තොගය වෙනම සටහන් කර ඇත",
+  "lang_register_close_unconfirmed": "වසා දැමීම තහවුරු වී නැත. නැවත උත්සාහ කිරීමට පෙර මුදල් ලේඛනය පරීක්ෂා කරන්න.",
+  "lang_register_count_precision": "බිංදුව හෝ ඊට වැඩි මුදලක් ඇතුළත් කරන්න. උපරිම දශම ස්ථාන ගණන",
+  "lang_register_count_unconfirmed": "ගණනය තහවුරු වී නැත. මුදල් ලේඛනය නැවත පූරණය කර සුරැකි මුදල පරීක්ෂා කරන්න."
 }

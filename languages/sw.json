@@ -28,7 +28,7 @@
   "lang_record_sale": "Rekodi mauzo",
   "lang_quick_default_name": "Jina chaguomsingi la bidhaa",
   "lang_quick_default_method": "Njia chaguomsingi ya malipo",
-  "lang_lv_subitems": "Ongeza action na group_sku. Tumia SubItem_SKU ya kipekee kwa kila safu mlalo. Misimbo na misimbopau ya bidhaa kuu hupuuzwa. Kwa mauzo ya uzani, andika kg au g katika unit. Ondoa safu mlalo tupu.",
+  "lang_lv_subitems": "create → SKU zinazokosekana hutengenezwa kiotomatiki. update → Item_SKU = bidhaa kuu · Item_SKU + SubItem_SKU = aina.",
   "lang_lv_1_change_n_unchanged": "Mabadiliko 1 · Hakuna mabadiliko {n}",
   "lang_lv_1_change_saved": "Imeokowa · Mabadiliko 1",
   "lang_lv__count_changes_n_unchanged": "Mabadiliko {count} · Hakuna mabadiliko {n}",
@@ -6523,5 +6523,8 @@
   "lang_sl_pending": "Kazi ya uchapishaji inasubiri. Angalia kichapishi na foleni kabla ya kuchapisha tena.",
   "lang_po_converted_copy": "Faili za PDF za hadi kurasa 20. Nakala iliyobadilishwa umbizo pekee ndiyo huhifadhiwa. Hifadhi faili asili.",
   "lang_purchase_stock_hint": "Ondoa tiki ikiwa tayari umeongeza bidhaa hizi kupitia Quick Stock au kwenye orodha ya hisa.",
-  "lang_purchase_stock_separate": "Idadi ya bidhaa imerekodiwa kando"
+  "lang_purchase_stock_separate": "Idadi ya bidhaa imerekodiwa kando",
+  "lang_register_close_unconfirmed": "Kufungwa hakujathibitishwa. Kagua rejista ya pesa kabla ya kujaribu tena.",
+  "lang_register_count_precision": "Weka kiasi cha sifuri au zaidi. Idadi ya juu ya nafasi za desimali",
+  "lang_register_count_unconfirmed": "Hesabu haijathibitishwa. Pakia upya rejista ya pesa na ukague kiasi kilichohifadhiwa."
 }

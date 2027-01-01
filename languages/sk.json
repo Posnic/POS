@@ -28,7 +28,7 @@
   "lang_record_sale": "Zaznamenať predaj",
   "lang_quick_default_name": "Predvolený názov položky",
   "lang_quick_default_method": "Predvolený spôsob platby",
-  "lang_lv_subitems": "Pridajte action a group_sku. Každý riadok musí mať jedinečný SubItem_SKU. Kódy a čiarové kódy nadradenej položky sa ignorujú. Pri predaji podľa hmotnosti zadajte do unit kg alebo g. Odstráňte prázdne riadky.",
+  "lang_lv_subitems": "create → Chýbajúce SKU sa vygenerujú automaticky. update → Item_SKU = hlavný produkt · Item_SKU + SubItem_SKU = variant.",
   "lang_lv_1_change_n_unchanged": "Zmeny 1 · Žiadna zmena {n}",
   "lang_lv_1_change_saved": "Uložené · Zmeny 1",
   "lang_lv__count_changes_n_unchanged": "Zmeny {count} · Žiadna zmena {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Tlačová úloha čaká. Pred opakovaním tlače skontrolujte tlačiareň a tlačový front.",
   "lang_po_converted_copy": "Súbory PDF do 20 strán. Ukladá sa iba skonvertovaná kópia. Originál si ponechajte.",
   "lang_purchase_stock_hint": "Zrušte začiarknutie, ak ste už tieto položky pridali cez Quick Stock alebo v sklade.",
-  "lang_purchase_stock_separate": "Zásoby zaznamenané samostatne"
+  "lang_purchase_stock_separate": "Zásoby zaznamenané samostatne",
+  "lang_register_close_unconfirmed": "Uzavretie nebolo potvrdené. Pred ďalším pokusom skontrolujte pokladnicu.",
+  "lang_register_count_precision": "Zadajte nezápornú sumu. Najvyšší počet desatinných miest",
+  "lang_register_count_unconfirmed": "Prepočítanie nebolo potvrdené. Znova načítajte pokladnicu a skontrolujte uloženú sumu."
 }

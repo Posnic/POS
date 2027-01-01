@@ -1312,6 +1312,54 @@ function receiptLines(row, allowedToReturn) {
 
 // Receipt lookup is scoped to the signed-in cashier and branch, including owners.
 // It cannot expose another cashier's receipts through a client-supplied identity.
+// Older handsets can leave a cash return in progress after an interrupted reply.
+// Surface the existing check-at-till warning without granting return authority,
+// changing the review, or treating a merchandise return as proof of a payout.
+async function pendingCashReviews(req, c, page) {
+  const result = new Map();
+  if (req.query?.digital !== '1' || !allowed(req.user, 'pos', 'refund')) return result;
+  const owned = page.filter(
+    (row) =>
+      row.sale.payment.method === 'cash' &&
+      row.serverId &&
+      row._id === hash([id(c.license), id(c.branchId), req.handsetDevice, row.sale.id].join(':'))
+  );
+  if (!owned.length) return result;
+  const claims = await req.db
+    .collection('mobile_return_reviews')
+    .find(
+      {
+        license: c.license,
+        branchId: c.branchId,
+        userId: c.userId,
+        device: req.handsetDevice,
+        journal: { $in: owned.map((row) => row._id) },
+        state: 'processing',
+        transfer: null,
+        replacement: null,
+      },
+      { projection: { journal: 1, amount: 1, 'payload.sales_id': 1 } }
+    )
+    .toArray();
+  for (const row of owned) {
+    const matches = claims.filter((claim) => claim.journal === row._id);
+    if (matches.length !== 1) continue;
+    const [claim] = matches;
+    const amount = Math.round(claim.amount * 100);
+    if (
+      claim.payload?.sales_id !== id(row.serverId) ||
+      !/^[a-f0-9]{24}$/.test(id(claim._id)) ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      amount / 100 !== claim.amount ||
+      amount > row.sale.total
+    )
+      continue;
+    result.set(row._id, { review: id(claim._id), amount, cash: amount, digital: 0 });
+  }
+  return result;
+}
+
 async function receipts(req) {
   const c = await context(req);
   if (!req.handsetDevice || !allowed(req.user, 'sales', 'read'))
@@ -1421,6 +1469,7 @@ async function receipts(req) {
       sale: 1,
       timeZone: 1,
       mobileReviews: 1,
+      serverId: 1,
       seller: 1,
       exchangeFor: 1,
       exchangeReturn: 1,
@@ -1473,6 +1522,9 @@ async function receipts(req) {
   const pending = new Map(
     refunds.filter((r) => r.outcome || r.recovery).map((r) => [r.journal, r.outcome || r.recovery])
   );
+  for (const [journal, value] of await pendingCashReviews(req, c, page)) {
+    if (!pending.has(journal)) pending.set(journal, value);
+  }
   return {
     shopId: c.shopId,
     branchId: id(c.branchId),
@@ -1483,7 +1535,9 @@ async function receipts(req) {
         ? { exchangeFor: row.exchangeFor, exchangeReturn: row.exchangeReturn }
         : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
-      ...(canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+      ...(!pending.has(row._id) &&
+      canReturn(row) &&
+      require('./mobile-returns').eligible(req.user, c.branch)
         ? {
             canExchange: true,
             returnJournal: row._id,

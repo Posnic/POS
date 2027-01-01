@@ -283,3 +283,42 @@ describe('CouponService.reverse (DB)', () => {
     expect(r.data.reversed).toBe(0);
   });
 });
+
+test('a branch offer is checked at validation and redemption', async () => {
+  const branchId = String(new ObjectId()),
+    other = String(new ObjectId());
+  const coupons = makeCollection([baseCoupon({ branch_id: new ObjectId(branchId) })]);
+  const redemptions = makeCollection([]);
+  const original = BaseModel.getDb,
+    prior = BaseModel.license;
+  BaseModel.license = 'lic-test';
+  BaseModel.getDb = jest
+    .fn()
+    .mockResolvedValue(makeDb({ coupons, coupon_redemptions: redemptions }));
+  try {
+    const service = new CouponService();
+    expect((await service.validate('SAVE10', { branchId, billTotal: 100 })).valid).toBe(true);
+    for (const branch of [undefined, other]) {
+      expect((await service.validate('SAVE10', { branchId: branch, billTotal: 100 })).valid).toBe(
+        false
+      );
+      expect(
+        (
+          await service.apply('SAVE10', {
+            ctx: { branchId: branch },
+            saleId: SALE_ID,
+            discount: 10,
+          })
+        ).status
+      ).toBe(false);
+    }
+    expect(redemptions._docs).toHaveLength(0);
+    expect(
+      (await service.apply('SAVE10', { ctx: { branchId }, saleId: SALE_ID, discount: 10 })).status
+    ).toBe(true);
+    expect(redemptions._docs).toHaveLength(1);
+  } finally {
+    BaseModel.getDb = original;
+    BaseModel.license = prior;
+  }
+});

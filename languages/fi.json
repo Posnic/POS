@@ -28,7 +28,7 @@
   "lang_record_sale": "Kirjaa myynti",
   "lang_quick_default_name": "Tuotteen oletusnimi",
   "lang_quick_default_method": "Oletusmaksutapa",
-  "lang_lv_subitems": "Lisää action ja group_sku. Anna jokaiselle riville yksilöllinen SubItem_SKU. Päätuotteen koodeja ja viivakoodeja ei käytetä. Kirjoita punnittavan tuotteen unit-kenttään kg tai g. Poista tyhjät rivit.",
+  "lang_lv_subitems": "create → Puuttuvat SKU:t luodaan automaattisesti. update → Item_SKU = päätuote · Item_SKU + SubItem_SKU = versio.",
   "lang_lv_1_change_n_unchanged": "Muutokset 1 · Ei muutosta {n}",
   "lang_lv_1_change_saved": "Tallennettu · Muutokset 1",
   "lang_lv__count_changes_n_unchanged": "Muutokset {count} · Ei muutosta {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Tulostustyö odottaa. Tarkista tulostin ja tulostusjono ennen uutta tulostusta.",
   "lang_po_converted_copy": "Enintään 20-sivuiset PDF-tiedostot. Vain muunnettu kopio tallennetaan. Säilytä alkuperäinen.",
   "lang_purchase_stock_hint": "Poista valinta, jos lisäsit nämä nimikkeet jo Quick Stockissa tai varastossa.",
-  "lang_purchase_stock_separate": "Varastosaldo kirjattu erikseen"
+  "lang_purchase_stock_separate": "Varastosaldo kirjattu erikseen",
+  "lang_register_close_unconfirmed": "Sulkemista ei vahvistettu. Tarkista kassa ennen uutta yritystä.",
+  "lang_register_count_precision": "Anna nolla tai positiivinen summa. Desimaalien enimmäismäärä",
+  "lang_register_count_unconfirmed": "Laskentaa ei vahvistettu. Lataa kassa uudelleen ja tarkista tallennettu summa."
 }

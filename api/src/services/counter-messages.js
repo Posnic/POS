@@ -64,6 +64,34 @@ module.exports = async function counterMessages(model, req) {
   if (rows.dbName !== db) return null;
   if (req.method === 'POST') {
     const { action, id, session } = req.body || {};
+    if (action === 'deliver') {
+      const { ids } = req.body;
+      if (
+        session !== String(matches[0]._id) ||
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 20 ||
+        !ids.every((v) => typeof v === 'string' && valid(v))
+      )
+        return null;
+      // Delivery is independent of a staff response. Preserve the first receipt.
+      await rows.updateMany(
+        {
+          _id: { $in: ids.map((v) => new ObjectId(v)) },
+          recipients: {
+            $elemMatch: {
+              key,
+              deliveredAt: { $exists: false },
+              acknowledgedAt: { $exists: false },
+              closedAt: { $exists: false },
+            },
+          },
+        },
+        { $set: { 'recipients.$.deliveredAt': new Date() } },
+        { maxTimeMS: 2000 }
+      );
+      return { received: true };
+    }
     if (
       typeof id !== 'string' ||
       !valid(id) ||
@@ -88,19 +116,17 @@ module.exports = async function counterMessages(model, req) {
   }
   const session = String(matches[0]._id);
   if (req.query?.session !== undefined && req.query.session !== session) return null;
+  const unanswered = {
+    recipients: {
+      $elemMatch: { key, acknowledgedAt: { $exists: false }, closedAt: { $exists: false } },
+    },
+  };
   if (req.query?.pending === '1') {
     // Count only this counter's unanswered entries. Never preload message text.
-    const pending = await rows.countDocuments(
-      {
-        recipients: {
-          $elemMatch: { key, acknowledgedAt: { $exists: false }, closedAt: { $exists: false } },
-        },
-      },
-      { limit: 100, maxTimeMS: 2000 }
-    );
+    const pending = await rows.countDocuments(unanswered, { limit: 100, maxTimeMS: 2000 });
     return { session, pending };
   }
-  const query = { 'recipients.key': key };
+  const query = req.query?.unanswered === '1' ? unanswered : { 'recipients.key': key };
   const before = req.query?.before;
   if (before !== undefined) {
     if (typeof before !== 'string' || !valid(before)) return null;
@@ -114,11 +140,17 @@ module.exports = async function counterMessages(model, req) {
     .toArray();
   return {
     session,
+    canFilter: true,
     next: page.length > 20 ? String(page[19]._id) : null,
     messages: page.slice(0, 20).map((r) => ({
       id: String(r._id),
       text: r.text,
       createdAt: r.createdAt,
+      confirmDelivery: !(
+        r.recipients[0].deliveredAt ||
+        r.recipients[0].acknowledgedAt ||
+        r.recipients[0].closedAt
+      ),
       acknowledgedAt: r.recipients[0].acknowledgedAt,
       closedAt: r.recipients[0].closedAt,
     })),

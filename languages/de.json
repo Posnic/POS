@@ -28,7 +28,7 @@
   "lang_record_sale": "Verkauf erfassen",
   "lang_quick_default_name": "Standardartikelname",
   "lang_quick_default_method": "Standardzahlungsart",
-  "lang_lv_subitems": "Ergänzen Sie action und group_sku. Verwenden Sie pro Zeile eine eindeutige SubItem_SKU. Artikelnummer und Barcode des Hauptartikels werden ignoriert. Bei Gewichtsware unter unit kg oder g eintragen. Leere Zeilen entfernen.",
+  "lang_lv_subitems": "create → Fehlende SKUs werden automatisch erzeugt. update → Item_SKU = Hauptartikel · Item_SKU + SubItem_SKU = Variante.",
   "lang_lv_1_change_n_unchanged": "Änderungen 1 · Keine Änderung {n}",
   "lang_lv_1_change_saved": "Gespeichert · Änderungen 1",
   "lang_lv__count_changes_n_unchanged": "Änderungen {count} · Keine Änderung {n}",
@@ -6523,5 +6523,8 @@
   "lang_sl_pending": "Druckauftrag ausstehend. Prüfen Sie vor dem erneuten Drucken den Drucker und die Warteschlange.",
   "lang_po_converted_copy": "PDF-Dateien mit bis zu 20 Seiten. Nur eine konvertierte Kopie wird gespeichert. Bewahren Sie das Original auf.",
   "lang_purchase_stock_hint": "Haken entfernen, wenn diese Artikel bereits über Quick Stock oder im Lager erfasst wurden.",
-  "lang_purchase_stock_separate": "Bestand separat erfasst"
+  "lang_purchase_stock_separate": "Bestand separat erfasst",
+  "lang_register_close_unconfirmed": "Abschluss nicht bestätigt. Prüfen Sie die Kasse vor dem nächsten Versuch.",
+  "lang_register_count_precision": "Geben Sie einen Betrag ab null ein. Maximale Anzahl an Nachkommastellen",
+  "lang_register_count_unconfirmed": "Zählung nicht bestätigt. Laden Sie die Kasse neu und prüfen Sie den gespeicherten Betrag."
 }

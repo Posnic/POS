@@ -28,7 +28,7 @@
   "lang_record_sale": "વેચાણ નોંધો",
   "lang_quick_default_name": "વસ્તુનું ડિફૉલ્ટ નામ",
   "lang_quick_default_method": "ચુકવણીની ડિફૉલ્ટ રીત",
-  "lang_lv_subitems": "action અને group_sku ઉમેરો. દરેક પંક્તિમાં અલગ SubItem_SKU આપો. મુખ્ય વસ્તુના કોડ અને બારકોડ અવગણવામાં આવશે. વજન માટે unit માં kg અથવા g લખો. ખાલી પંક્તિઓ દૂર કરો.",
+  "lang_lv_subitems": "create → ખૂટતા SKU આપમેળે બને છે. update → Item_SKU = મુખ્ય વસ્તુ · Item_SKU + SubItem_SKU = પ્રકાર.",
   "lang_lv_1_change_n_unchanged": "ફેરફારો 1 · કોઈ ફેરફાર નથી {n}",
   "lang_lv_1_change_saved": "સાચવેલું · ફેરફારો 1",
   "lang_lv__count_changes_n_unchanged": "ફેરફારો {count} · કોઈ ફેરફાર નથી {n}",
@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "પ્રિન્ટનું કામ બાકી છે. ફરીથી પ્રિન્ટ કરતાં પહેલાં પ્રિન્ટર અને પ્રિન્ટ કતાર તપાસો.",
   "lang_po_converted_copy": "વધુમાં વધુ 20 પાનાંની PDF. માત્ર રૂપાંતરિત નકલ સાચવવામાં આવે છે. મૂળ ફાઇલ રાખી મૂકો.",
   "lang_purchase_stock_hint": "જો આ વસ્તુઓ Quick Stock અથવા ઇન્વેન્ટરીમાં પહેલેથી ઉમેરી હોય તો ટિક દૂર કરો.",
-  "lang_purchase_stock_separate": "સ્ટોક અલગથી નોંધાયો"
+  "lang_purchase_stock_separate": "સ્ટોક અલગથી નોંધાયો",
+  "lang_register_close_unconfirmed": "બંધ કરવાની પુષ્ટિ થઈ નથી. ફરી પ્રયાસ કરતા પહેલાં કેશ રજિસ્ટર તપાસો.",
+  "lang_register_count_precision": "શૂન્ય અથવા વધુ રકમ દાખલ કરો. દશાંશ પછી મહત્તમ અંકો",
+  "lang_register_count_unconfirmed": "ગણતરીની પુષ્ટિ થઈ નથી. કેશ રજિસ્ટર ફરી લોડ કરો અને સાચવેલી રકમ તપાસો."
 }

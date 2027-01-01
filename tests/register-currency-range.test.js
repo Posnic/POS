@@ -22,3 +22,14 @@ test('currency conflicts in a journal entry have the same report error code', ()
     assert.throws(() => rangeSummary([shift]), { code: 'REGISTER_CURRENCY_CONFLICT' });
   }
 });
+
+test('a single unlabelled legacy shift remains readable without summing unknown currencies', () => {
+  const first = { opening_float: 35 };
+  assert.equal(rangeSummary([first]).common_details.expected_cash, 35);
+  for (const currencyCode of [undefined, null, '', ' ']) {
+    const second = { currencyCode, opening_float: 45 };
+    for (const rows of [[first, second], [second, first]]) {
+      assert.throws(() => rangeSummary(rows), { code: 'REGISTER_CURRENCY_CONFLICT' });
+    }
+  }
+});

@@ -4,6 +4,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { readBusinessOverview } = require('./business-reports');
 const { dayRanges } = require('./business-cloud-reports');
 const { activeCatalog } = require('./ask-posnic-catalog');
+const { quantity } = require('./business-stock-facts');
+
 const ItemRepository = require('../repositories/item.repository');
 const { scope } = require('./stock-transfer');
 const oid = (id) => new ObjectId(id);
@@ -14,6 +16,23 @@ function check(ok, status = 403, code = 'forbidden') {
 const conflict = (ok) => check(ok, 409, 'conflict');
 const input = (ok) => check(ok, 422, 'unsupported');
 const integer = (q) => Number.isSafeInteger(q) && q >= 0;
+
+function measuredUnits(value, signed = false) {
+  try {
+    return quantity(value, signed);
+  } catch {
+    return null;
+  }
+}
+
+// Never round a fraction of a minor currency unit into a book value.
+function measuredValue(milli, cost) {
+  if (!integer(milli) || !integer(cost)) return null;
+  const product = BigInt(milli) * BigInt(cost);
+  if (product % 1000n !== 0n) return null;
+  const amount = Number(product / 1000n);
+  return integer(amount) ? amount : null;
+}
 async function owner(db, identity, context, action, body = {}, verify = async () => {}) {
   const user = identity.user,
     license = user.license,
@@ -278,17 +297,25 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               context,
               { branchId: b.id }
             );
-            row.lowStock = {
-              count: snapshot.lowItemCount,
-              at: snapshot.preparedAt,
-              state: snapshot.freshness.state,
-              items: snapshot.lowItems.map(({ name, unit, availableMilli, thresholdMilli }) => ({
-                name,
-                unit,
-                availableMilli,
-                thresholdMilli,
-              })),
-            };
+            const { verifiedItems: verified, unavailableItems: unavailable } = snapshot.coverage;
+            row.stockCoverage = { verified, unavailable };
+            // No measured quantity means there is no count when all candidates were unknown.
+            row.lowStock =
+              !verified && unavailable
+                ? null
+                : {
+                    count: snapshot.lowItemCount,
+                    at: snapshot.preparedAt,
+                    state: snapshot.freshness.state,
+                    items: snapshot.lowItems.map(
+                      ({ name, unit, availableMilli, thresholdMilli }) => ({
+                        name,
+                        unit,
+                        availableMilli,
+                        thresholdMilli,
+                      })
+                    ),
+                  };
           } catch (e) {
             if (e.status !== 503) throw e;
             row.lowStock = null;
@@ -347,6 +374,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
       };
     }
     input(typeof body.q === 'string' && body.q.trim() && body.q.length <= 80);
+    input(body.quantityScale === undefined || body.quantityScale === '1000');
+    const measured = body.quantityScale === '1000';
     const q = String(body.q).trim(),
       items = await db
         .collection('items')
@@ -354,6 +383,15 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
         .limit(51)
         .maxTimeMS(900)
         .toArray();
+    const defaults =
+      measured && items.some((item) => item.reorder_point == null)
+        ? await db
+            .collection('branches')
+            .findOne(
+              { _id: oid(id), license },
+              { projection: { notification_range: 1 }, maxTimeMS: 250 }
+            )
+        : null;
     const permitted = rights
       .filter(
         (g) =>
@@ -411,11 +449,23 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           integer(p.available_quantity) && !p.pending_stock_journals?.length
             ? p.available_quantity
             : null;
-        const cost =
-          grant(id, 'cost') &&
-          integer(v?.costMinor) &&
-          onHand !== null &&
-          integer(onHand * v.costMinor);
+        const availableMilli =
+          measured &&
+          (p.pending_stock_journals == null ||
+            (Array.isArray(p.pending_stock_journals) && p.pending_stock_journals.length === 0))
+            ? measuredUnits(p.available_quantity, true)
+            : null;
+        const thresholdMilli = measured
+          ? measuredUnits(p.reorder_point ?? defaults?.notification_range)
+          : null;
+        const valueMinor =
+          !grant(id, 'cost') || !integer(v?.costMinor)
+            ? null
+            : measured
+              ? measuredValue(availableMilli, v.costMinor)
+              : onHand !== null && integer(onHand * v.costMinor)
+                ? onHand * v.costMinor
+                : null;
         return {
           itemId: String(p._id),
           variantId: v ? String(v._id) : null,
@@ -426,16 +476,20 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           onHand,
           incoming: v && integer(incoming) ? incoming : null,
           observedAt: p.updated_date ?? null,
-          ...(cost
+          ...(valueMinor !== null
+            ? { basis: 'approved standard', unitCostMinor: v.costMinor, valueMinor }
+            : {}),
+          ...(measured
             ? {
-                basis: 'approved standard',
-                unitCostMinor: v.costMinor,
-                valueMinor: onHand * v.costMinor,
+                availableMilli,
+                thresholdMilli,
+                ...(availableMilli !== null && thresholdMilli !== null
+                  ? { low: availableMilli <= thresholdMilli }
+                  : {}),
               }
-            : {}),
-          ...(integer(p.reorder_point) && onHand !== null
-            ? { threshold: p.reorder_point, low: onHand <= p.reorder_point }
-            : {}),
+            : integer(p.reorder_point) && onHand !== null
+              ? { threshold: p.reorder_point, low: onHand <= p.reorder_point }
+              : {}),
         };
       }),
     };
@@ -447,6 +501,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
         grant(id, a)?.companyId === t.companyId &&
         branch(id)?.currency === t.currency
     );
+  const canAct = (t, action) =>
+    allowed(t, action) && !(action === 'approve' && t.requester === String(userId));
   const stages = {
     requested: ['approve', 'cancel'],
     approved: ['dispatch', 'cancel'],
@@ -471,9 +527,7 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           : 0,
       })),
       timeline: t.timeline,
-      actions: (stages[t.status] || []).filter(
-        (a) => allowed(t, a) && !(a === 'approve' && t.requester === String(userId))
-      ),
+      actions: (stages[t.status] || []).filter((a) => canAct(t, a)),
     };
   };
   const ops = db.collection('owner_operations');
@@ -602,14 +656,14 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
           } else {
             input(valid(body.id));
             t = await orders.findOne({ _id: oid(body.id), license }, options);
-            check(t && view(t).actions.includes(action));
+            check(t);
           }
           check(
             t.companyId &&
-              allowed(t, action) &&
+              canAct(t, action) &&
               [t.from, t.to].every((id) => grant(id, action).singleWriter === true)
           );
-          conflict(t.version === body.version);
+          // Check branch access before distinguishing a stale version from an invalid stage.
           const ctx = { license, userId, branch: oid(t.from), userName: user.username };
           const assigned = await scope(db, ctx, options);
           check(
@@ -617,6 +671,8 @@ async function owner(db, identity, context, action, body = {}, verify = async ()
               assigned.some((b) => String(b._id) === id && b.stock_management_log === true)
             )
           );
+          conflict(t.version === body.version);
+          if (action !== 'request') check(stages[t.status]?.includes(action));
           if (action === 'request' || action === 'receive') {
             input(
               Array.isArray(body.lines) &&

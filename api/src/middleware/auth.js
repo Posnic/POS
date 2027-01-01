@@ -77,6 +77,8 @@ function observeDenials(req, res, user) {
   });
 }
 
+const logoutOnly = Symbol('verified browser sign-out');
+
 const continueWithTenant = async (req, res, next, currentUser, registration) => {
   if (currentUser.activate === false || currentUser.isActive === false) {
     return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
@@ -149,8 +151,13 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
     }
 
     const tenant = req.tenantContext || {};
-    if (process.env.POSNIC_COUNTER_MESSAGES_DB && tenant.validated)
-      res.set('X-Posnic-Counters', '1');
+    const counters = process.env.POSNIC_COUNTER_MESSAGES_DB;
+    if (tenant.validated && /^posnic_t_[a-z0-9_-]+$/.test(counters || '')) {
+      // A shared process must only advertise polling to the configured shop.
+      // A standalone till checks its local assignment when reading the inbox.
+      const shop = require('../db/tenant-context').currentTenant();
+      if (!shop || shop.db.databaseName === counters) res.set('X-Posnic-Counters', '1');
+    }
     observeDenials(req, res, currentUser);
     return runWithRequestContext(
       {
@@ -170,6 +177,18 @@ const continueWithTenant = async (req, res, next, currentUser, registration) => 
         .json({ error: { code: error.code || 'CAPTAIN_PERMISSION', message: error.message } });
     }
     if (error instanceof TenantContextError) {
+      // A verified Web POS registration can outlive its working branch.
+      // Only the logout route supplies a terminal handler. Never continue
+      // to a branch operation or silently switch to another outlet.
+      if (
+        error.code === 'BRANCH_UNAVAILABLE' &&
+        req.webPosRegistration &&
+        !req.handsetDevice &&
+        !req.captainSession &&
+        req[logoutOnly]
+      ) {
+        return req[logoutOnly](req, res);
+      }
       return res.status(error.statusCode).json({
         ...(error.code ? { code: error.code } : {}),
         type: 'error',
@@ -535,6 +554,11 @@ async function revalidateOperator(req) {
   return fresh;
 }
 
+const protectLogout = (req, res, next, logout) => {
+  req[logoutOnly] = logout;
+  return protect(req, res, next);
+};
+
 const protect = async (req, res, next) => {
   try {
     /*
@@ -827,6 +851,7 @@ module.exports = {
   protect,
   revalidateOperator,
   operatorLogin,
+  protectLogout,
   optionalProtect,
   isLoggedIn,
   restrictTo,

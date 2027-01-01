@@ -25,7 +25,7 @@ test('Return all submits the receipt line once and excludes the empty cart messa
     request: params => { request = params; },
     sales: {
       refundSaleAction: true, refundSaleId: 'receipt',
-      EditRecentSaleParams: { payment_pending: 0 }, extraDiscount: { sales_round_off: 0 },
+      EditRecentSaleParams: { payment_pending: 0, expected_return_count: 0 }, extraDiscount: { sales_round_off: 0 },
       saleRegisterId: () => 'register', calculation: { returnDiscoundCalculation() {} }
     }
   };
@@ -44,6 +44,7 @@ test('Return all submits the receipt line once and excludes the empty cart messa
   assert.equal(request.url, 'sales/returnSales');
   const payload = JSON.parse(request.data);
   assert.equal(payload.date, '2025-12-26T02:14:00.000Z');
+  assert.equal(payload.expected_return_count, 0);
   assert.deepEqual(payload.items, []);
   assert.equal(payload.sale_process, 'FullReturn');
   assert.equal(payload.items_return.length, 1);

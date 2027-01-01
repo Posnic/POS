@@ -1,4 +1,3 @@
-const { SerialPort } = require('serialport');
 const { ScaleReader } = require('./scale-parser');
 const { normalizeScaleOptions } = require('./scale-options');
 const { ScaleTcpPort } = require('./scale-tcp-port');
@@ -17,6 +16,21 @@ const printTempFiles = require('./print-temp-files');
    during service turns up on its own. Measured at about two seconds per
    enumeration on a till with eight queues installed. */
 const LIST_CACHE_MS = 15000;
+
+// Loading the native binding at module scope can prevent the entire till from
+// starting. Only serial devices need it. Node caches a successful require.
+class SerialDriverUnavailable extends Error {}
+
+function serialDriver() {
+  try {
+    const { SerialPort } = require('serialport');
+    if (typeof SerialPort !== 'function') throw new Error('Invalid serialport export');
+    return SerialPort;
+  } catch (cause) {
+    console.error('[Hardware] Serial driver load failed:', cause.message);
+    throw new SerialDriverUnavailable('Serial port support is unavailable. Repair or reinstall Posnic to use serial devices.');
+  }
+}
 
 class HardwareManager {
   constructor() {
@@ -52,7 +66,7 @@ class HardwareManager {
 
   async scanSerialPorts(enableSimulation = false) {
     try {
-      const ports = await SerialPort.list();
+      const ports = await serialDriver().list();
       console.log(`Found ${ports.length} serial ports`);
 
       // If no real ports and simulation enabled, return mock ports
@@ -121,7 +135,7 @@ class HardwareManager {
         if (this.mainWindow && !this.mainWindow.isDestroyed()) {
           this.mainWindow.webContents.send('port-error', '');
         }
-      } else {
+      } else if (result?.retryable !== false) {
         this.scheduleReconnect(portPath);
       }
     }, delay);
@@ -146,7 +160,7 @@ class HardwareManager {
       // Not an error worth a dialog: the scale may simply not be plugged in
       // yet. Keep retrying quietly, and the till works without it meanwhile.
       console.warn('[Scale] saved port not available:', result && result.error);
-      this.scheduleReconnect(saved.port);
+      if (result?.retryable !== false) this.scheduleReconnect(saved.port);
     }
     return result;
   }
@@ -170,7 +184,7 @@ class HardwareManager {
       return { success: true, options };
     }
     try {
-      const port = options.transport === 'tcp' ? new ScaleTcpPort(options) : new SerialPort({ path: portPath, baudRate: options.baudRate, dataBits: options.dataBits,
+      const port = options.transport === 'tcp' ? new ScaleTcpPort(options) : new (serialDriver())({ path: portPath, baudRate: options.baudRate, dataBits: options.dataBits,
         stopBits: options.stopBits, parity: options.parity, rtscts: options.rtscts, lock: true, autoOpen: false });
       this.currentPort = port;
       const reader = new ScaleReader(options); this.scaleReader = reader;
@@ -225,6 +239,10 @@ class HardwareManager {
       if (generation === this._scaleGeneration) {
         await this.disconnectPort();
         this.deliberateDisconnect = false;
+      }
+      // Reconnecting a cable cannot repair a missing native dependency.
+      if (error instanceof SerialDriverUnavailable) {
+        return { success: false, error: error.message, retryable: false };
       }
       return { success: false, error: error.message };
     }
@@ -844,7 +862,7 @@ class HardwareManager {
       await new Promise(r => setTimeout(r, 400));
     }
     try {
-      this.cashDrawerPort = new SerialPort({ path: portPath, baudRate: Number(baudRate), lock: true });
+      this.cashDrawerPort = new (serialDriver())({ path: portPath, baudRate: Number(baudRate), lock: true });
       await new Promise((resolve, reject) => {
         this.cashDrawerPort.on('open', resolve);
         this.cashDrawerPort.on('error', reject);

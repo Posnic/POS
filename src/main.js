@@ -1332,12 +1332,26 @@ async function connectVerifiedCloudDevice(activation, base, recovering) {
   // Enrollment must never merge two shops. Staff login itself stays local;
   // this online check only runs when connecting or resuming cloud setup.
   const identityFile = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  // A fresh sign-in must never downgrade a partially restored managed till
+  // to an unrestricted connection or consume an interrupted approval.
+  const enrollment = require('./replica-enrolment');
+  const hadAssignment = enrollment.managedAtStartup(identityFile, CLOUD_CONFIG_FILE);
+  if (!recovering && (fs.existsSync(pendingConnection) ||
+      (hadAssignment && (!fs.existsSync(identityFile) || !fs.existsSync(CLOUD_CONFIG_FILE))))) {
+    throw Object.assign(new Error('This till has an incomplete connection. Resume setup or open a separate profile.'), {code:'LOCAL_SHOP_CONFLICT'});
+  }
   const identityResponse = await fetch(`${gatewayUrl}/v1/device/identity`, {
     headers: { authorization: `Bearer ${deviceToken}` }, redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
   if (!identityResponse.ok) throw new Error('Could not verify which cloud shop this device belongs to. Check your connection and retry.');
   const identity = await identityResponse.json();
   const devicePolicy = require('./replica-enrolment').verifyPolicy(activation, identity);
+  if (hadAssignment && !devicePolicy) {
+    throw Object.assign(new Error('The shop owner must confirm this till’s branch assignment.'), {code:'LOCAL_SHOP_CONFLICT'});
+  }
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop' && process.env.POSNIC_MANAGED_SERVER !== '1') {
+    throw Object.assign(new Error('This assignment requires a branch server.'), {code:'LOCAL_SHOP_CONFLICT'});
+  }
   const existingProfile = profiles.findConnection(gatewayUrl, identity.tenantDb);
   if (existingProfile) throw Object.assign(new Error('This shop is already on this computer. Open ' + existingProfile.name + ' from Shops on this computer.'), { code: 'LOCAL_SHOP_CONFLICT' });
   let savedTenant = null;
@@ -1834,7 +1848,7 @@ async function emptyReplica(db) {
 }
 
 async function freshReplicaCandidate() {
-  if (fs.existsSync(CLOUD_CONFIG_FILE) ||
+  if (fs.existsSync(CLOUD_CONFIG_FILE) || fs.existsSync(pendingConnection) ||
       fs.existsSync(path.join(app.getPath('userData'),'cloud-shop-identity.json'))) return false;
   let client;
   try {
@@ -4059,6 +4073,7 @@ function runOwnerBackup(request) {
   let portable;
   if (request) {
     const binding = JSON.parse(fs.readFileSync(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
+    require('./replica-enrolment').verifySyncProfile(process.env.POSNIC_MANAGED_PROFILE, JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE,'utf8')));
     if (!binding.managed || !binding.tenantDb || binding.tenantDb !== process.env.POSNIC_PORTABLE_BACKUP_DB ||
         binding.deviceId !== request.deviceId || binding.devicePolicy?.revision !== request.revision ||
         binding.devicePolicy.mode !== 'selected') return { success: false };

@@ -61,7 +61,24 @@ PosnicPro.sales = {
             PosnicPro.sales._paymentWarning.remove();
             PosnicPro.sales._paymentWarning = null;
         }
+        PosnicPro.sales._submissionClock = null;
         if (PosnicPro.sales.lineEdit) PosnicPro.sales.lineEdit._priceApprovalToken = null;
+    },
+    saveSubmission: function (params) {
+        var payload = JSON.parse(params.data);
+        var scope = JSON.stringify([API_URL, PosnicPro.local.get('branch_id_set'),
+            PosnicPro.local.get('userid'), payload.idempotencyKey]);
+        var picker = $('#time-format').val();
+        var clock = PosnicPro.sales._submissionClock;
+        // A live timestamp changes on every click. Keep the first instant for
+        // this request only. The journal still compares every submitted field.
+        if (clock && clock.scope === scope && picker === clock.picker) {
+            payload.date = clock.date;
+            params.data = JSON.stringify(payload);
+        }
+        var entry = PosnicPro.sales.submissionJournal().save(payload);
+        PosnicPro.sales._submissionClock = { scope: scope, picker: picker, date: payload.date };
+        return entry;
     },
     submissionJournal: function () {
         return window.PosnicOrderJournal.create(window.localStorage, function () {
@@ -2276,6 +2293,11 @@ PosnicPro.sales = {
             if (PosnicPro.userACL?.customer?.write) hasher.setHash('sales/customers/new');
             else PosnicPro.alert('warning', PosnicPro.i18n.t('lang_select_a_saved_customer_or_use_walk_in', 'Select a saved customer or use Walk-in.'));
             return;
+        }
+        const discountError = PosnicPro.sales.checkBillDiscount?.();
+        if (discountError) {
+            PosnicPro.alert('error', discountError);
+            return false;
         }
         if (!PosnicPro.sales.paymentOnlyMode && PosnicPro.sales.saleProcess !== 'KOT' && PosnicPro.saleExtensions?.dispatch('checkout')) return;
 
@@ -4878,7 +4900,7 @@ PosnicPro.sales.addSale = {
             PosnicPro.sales.guardDiscountApproval(params, function () {
             var savedSubmission;
             try {
-                savedSubmission = PosnicPro.sales.submissionJournal().save(JSON.parse(params.data));
+                savedSubmission = PosnicPro.sales.saveSubmission(params);
                 if (PosnicPro.orderRecovery) PosnicPro.orderRecovery.refresh();
                 if (savedSubmission.state === 'confirmed') {
                     throw new Error(PosnicPro.i18n.t('lang_submission_already_saved', 'This order was already saved. Refresh the sales list.'));
@@ -5305,8 +5327,8 @@ PosnicPro.sales.editSale = {
             SalesDocumentId = (salesAction === 'return') ? PosnicPro.sales.refundSaleId : SalesDocumentId;
             SalesDocumentId = (PosnicPro.sales.salesExchange === true) ? PosnicPro.sales.refundSaleId : SalesDocumentId;
             var data = {
-                expected_return_count: PosnicPro.sales.EditRecentSaleParams.expected_return_count,
                 sale_process: process_status,
+                expected_return_count: PosnicPro.sales.EditRecentSaleParams.expected_return_count,
                 return_register_id: PosnicPro.sales.saleRegisterId(),
                 date: PosnicPro.sales.checkoutDate(),
                 sales_id: SalesDocumentId,
@@ -7841,6 +7863,8 @@ PosnicPro.sales.calculation = {
         outputVal = Math.round(outputVal * scale) / scale;
         $('#sales_new_grand_total').number(outputVal, digits);
         PosnicPro.sales.extraDiscount.sale_new_tot = outputVal;
+        $('#sale_pay_error').prop('hidden', true);
+        PosnicPro.sales.checkBillDiscount?.();
         $('#bill_discount_adjust').prop('hidden', !(outputVal > 0 && PosnicPro.sales.SaleAction === 'add'
             && PosnicPro.sales.saleProcess !== 'KOT' && !PosnicPro.sales.paymentOnlyMode));
         // Update customer display with extra discount
@@ -8076,6 +8100,7 @@ PosnicPro.sales.setDefaults = function () {
 
     // Reset extra discount value and icon state when starting from a clean
     // sale so that "Clear Sale" behaves like a brand new sale screen.
+    $('#sale_pay_error').prop('hidden', true);
     $('#extraDisc').text(0);
     $('#extraDisc').editable('setValue', 0);
     $('#percentIcon').addClass('d-none');
@@ -12139,15 +12164,14 @@ PosnicPro.sales.quickSale = (function () {
         return value > 0 && value <= 1000000 ? value : null;
     }
     // A failed print can only repeat the receipt lookup, never the payment.
-    function receipt(sale, payload) {
-        const modal = $('#quick_sale_modal');
+    function receipt(sale, payload, target) {
         const id = sale.sales_id;
         const owner = scope();
         const payment = payload.payment_mode;
         const money = { currencyCode: payload.quick_sale.currency, currencyDigits: payload.quick_sale.digits };
         const total = window.CaptainMoney?.format(payload.sales_total, money) || payload.sales_total.toFixed(money.currencyDigits);
         const label = [sale.sale_number || id, total, payment].join(' · ');
-        const status = modal.find('#quick_sale_added').empty();
+        const status = target ? $(target) : $('#quick_sale_modal #quick_sale_added').empty();
         const button = $('<button type="button" class="btn btn-link btn-sm">').text(t('lang_reprint_receipt', 'Reprint receipt'));
         status.append($('<strong>').text(label), button);
         async function print() {
@@ -12161,7 +12185,7 @@ PosnicPro.sales.quickSale = (function () {
             } catch (_) {
                 if (scope() !== owner) return;
                 const message = t('lang_print_failed', 'Print failed') + ' · ' + label;
-                if (button[0].isConnected) status.find('strong').text(message);
+                if (button[0].isConnected && !button.closest('dialog:not([open])').length) status.find('strong').text(message);
                 else PosnicPro.alert('warning', message);
             } finally { button.prop('disabled', false); }
         }
@@ -12318,7 +12342,16 @@ PosnicPro.sales.quickSale = (function () {
         modal[0].addEventListener('keydown', function (event) {
             const key = event.key;
             const target = event.target;
-            if (modal.find('.select2-container--open').length || otherDialog()) return;
+            if (otherDialog()) return;
+            if (modal.find('.select2-container--open').length) {
+                // Consume Escape before Bootstrap can dismiss the draft as well as the list.
+                if (key === 'Escape') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    method.select2('close');
+                }
+                return;
+            }
             // Some keyboards report navigation keys for the keypad when Num Lock is off.
             // Leave native text entry (including locale decimal separators) alone.
             if (target === amount[0] && !busy && !event.isComposing && !event.altKey && !event.ctrlKey &&
@@ -13979,6 +14012,29 @@ $('#tendered_amount').on('keyup keydown', function () {
 // Denomination render_mode click handler moved to initDenominationCounter function
 // Bill discount calculator. The sale stores one discount, so preview the
 // equivalent fixed amount and leave validation and approval to checkout.
+// A restored discount can outlive its visible editor. Recheck after cart
+// changes and before tender without silently changing an agreed discount.
+PosnicPro.sales.checkBillDiscount = function () {
+    const sales = PosnicPro.sales;
+    if (sales.SaleAction !== 'add' || sales.paymentOnlyMode || sales.saleProcess === 'KOT') return;
+    const value = Number($('#extraDisc').text().trim());
+    if (!(value > 0)) return;
+    const row = $('.addDisc-hide-show');
+    if (row.css('display') === 'none') {
+        row.show();
+        sales.syncNotesCellSpan?.();
+    }
+    const percent = !$('#percentIcon').hasClass('d-none');
+    const base = Number($('#grand_total').val());
+    const precision = Number(sales.currencyDigits ?? 2);
+    const limit = percent ? 100 : Number(base.toFixed(precision));
+    if (value <= limit || !Number.isFinite(limit) || limit < 0) return;
+    const range = percent ? '0-100%' : '0-' + limit.toFixed(precision);
+    const message = PosnicPro.i18n.t('lang_edit_discount', 'Edit discount') + ' (' + range + ')';
+    $('#sale_pay_error').text(message).prop('hidden', false);
+    return message;
+};
+
 (function () {
     const dialog = document.getElementById('bill_discount_dialog');
     if (!dialog) return;

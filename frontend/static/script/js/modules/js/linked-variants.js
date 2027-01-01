@@ -16,6 +16,9 @@
     'category',
     'sale_mode',
     'unit',
+    'item_sku',
+    'item_barcode',
+    'parent_name',
   ];
   const aliases = {
     itemid: 'sku',
@@ -27,6 +30,8 @@
     cost: 'company_price',
     item_name: 'product',
     sell_by_unit_or_fraction: 'sale_mode',
+    sub_item_sku: 'sku',
+    sub_item_barcode: 'barcode',
     subitem_sku: 'sku',
     subitem_barcode: 'barcode',
     selling_price_subitem: 'selling_price',
@@ -36,7 +41,7 @@
   const example = [
     [
       'create',
-      'TS-01',
+      '',
       'Café shirt',
       'TS-01',
       '001230',
@@ -50,13 +55,16 @@
       '',
       'unit',
       'qty',
+      'TS-PARENT',
+      '',
+      '',
       '青',
       'S',
       'Cotton',
     ],
     [
       'create',
-      'TS-01',
+      '',
       'Café shirt',
       'TS-02',
       '001231',
@@ -70,6 +78,9 @@
       '',
       'unit',
       'qty',
+      'TS-PARENT',
+      '',
+      '',
       'Red',
       'XL',
       'Linen',
@@ -129,6 +140,10 @@
           'lang_lv_choose_each_field_once_and_name_every_attr',
           'Choose each field once and name every attribute.',
         ),
+      );
+    if (targets.includes('item_sku') && !targets.includes('sku'))
+      throw Error(
+        'Map SubItem_SKU. Leave its cells blank only for parent updates or generated codes.',
       );
     return records.map((record) => {
       const row = { attributes: [] };
@@ -263,7 +278,11 @@
         done(r.data);
       }
       P.request(
-        { url: 'items/linkedVariants', method: 'POST', data: JSON.stringify(body) },
+        {
+          url: 'items/linkedVariants',
+          method: 'POST',
+          data: JSON.stringify(body),
+        },
         finish,
         (xhr) => finish(xhr?.responseJSON),
       );
@@ -332,11 +351,13 @@
       showReview();
       return true;
     }
+    let allocationSeed;
     function review() {
       reset();
       try {
         const rows = collect();
-        request({ mode: 'preview', rows }, (data) => {
+        request({ mode: 'preview', rows, allocationSeed }, (data) => {
+          allocationSeed = data.allocationSeed;
           if (errors(data)) return;
           const count = data.rows.filter((r) => r.kind !== 'skip').length;
           status.textContent =
@@ -370,11 +391,13 @@
               }[r.kind],
               r.product,
               r.value,
-              r.sku,
+              r.parentSku ? r.parentSku + ' → ' + r.sku : r.sku,
               r.changes
                 .map(
                   (c) =>
                     ({
+                      parent_name: 'Item_Name',
+                      item_barcode: 'Item_Barcode',
                       barcode_id: P.i18n.t('lang_barcode_title', 'Barcode'),
                       selling_price: P.i18n.t('lang_selling_price_2', 'Selling price'),
                       company_price: P.i18n.t('lang_company_title', 'Cost'),
@@ -539,14 +562,21 @@
         const added = entries.map((entry) => ({
           action: link ? 'create' : 'append',
           group_sku: first.group_sku,
+          item_sku: first.item_sku,
           product: first.product,
-          attributes: schema.map((a) => ({ axis: a.name.value, value: entry.attrs.get(a).value })),
+          attributes: schema.map((a) => ({
+            axis: a.name.value,
+            value: entry.attrs.get(a).value,
+          })),
           ...Object.fromEntries(Object.entries(entry.fields).map(([k, e]) => [k, e.value])),
         }));
         if (link)
           added.unshift({
             ...first,
-            attributes: schema.map((a) => ({ axis: a.name.value, value: a.original.value })),
+            attributes: schema.map((a) => ({
+              axis: a.name.value,
+              value: a.original.value,
+            })),
           });
         return added;
       };
@@ -560,8 +590,8 @@
       'p',
       content,
       P.i18n.t(
-        'lang_lv_use_one_row_per_combination_for_create_rep',
-        'Use one row per combination. For create, repeat the first SKU as group_sku. For append, use a saved group member’s SKU. To update, edit an export. Blank values keep existing data. Enter 0 to set zero.',
+        'lang_lv_subitems',
+        'Set action to create or update. Item_SKU identifies the parent. Create generates missing SKUs. For update, leave SubItem_SKU blank for the parent only, or supply both SKUs for one option. Confirm kg or g for weighed items.',
       ),
     );
     const tools = element('div', content, null, 'lv-tools');
@@ -592,6 +622,7 @@
     const box = element('div', content);
     file.onchange = async () => {
       reset();
+      allocationSeed = undefined;
       collect = null;
       preview.disabled = true;
       $(box).find('.select2-hidden-accessible').select2('destroy');
@@ -625,19 +656,14 @@
           ),
         );
         recordsByRow = records;
-        const subitems = headers.some((h) => /^subitem_/i.test(unquote(h).trim()));
-        if (subitems)
-          element(
-            'p',
-            box,
-            P.i18n.t(
-              'lang_lv_subitems',
-              'Add action and group_sku columns. Use a distinct SubItem_SKU per row. Parent SKUs and barcodes are ignored. For fractional weight, confirm kg or g in a unit column. Remove blank rows.',
-            ),
-          );
+        const subitems = headers.some((h) => /^sub[ _]?item[ _]/i.test(unquote(h).trim()));
+        const hasParent = headers.some((h) => /^item[ _]sku$/i.test(unquote(h).trim()));
         const mapping = headers.map((raw, i) => {
           const title = unquote(raw).trim(),
-            lower = title.toLowerCase();
+            lower = title
+              .toLowerCase()
+              .replace(/ +/g, '_')
+              .replace(/^sub_item_/, 'subitem_');
           const line = element('div', box, null, 'lv-grid');
           element('span', line, title + ' · ' + records[0][i]);
           const select = element('select', line);
@@ -671,9 +697,14 @@
             axis.parentElement.hidden = select.value !== 'attribute';
             reset();
           };
-          if (subitems && ['item_sku', 'item_barcode'].includes(lower)) select.disabled = true;
+
+          if (hasParent && ['item_sku', 'item_barcode'].includes(lower)) select.disabled = true;
           $(select)
-            .select2({ width: '100%', dropdownParent: $(dialog), minimumResultsForSearch: 0 })
+            .select2({
+              width: '100%',
+              dropdownParent: $(dialog),
+              minimumResultsForSearch: 0,
+            })
             .on('change', change);
           change();
           return { select, axis };

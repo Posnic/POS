@@ -28,7 +28,7 @@
   "lang_record_sale": "ਵਿਕਰੀ ਦਰਜ ਕਰੋ",
   "lang_quick_default_name": "ਵਸਤੂ ਦਾ ਡਿਫੌਲਟ ਨਾਮ",
   "lang_quick_default_method": "ਭੁਗਤਾਨ ਦਾ ਡਿਫੌਲਟ ਤਰੀਕਾ",
-  "lang_lv_subitems": "action ਅਤੇ group_sku ਜੋੜੋ। ਹਰੇਕ ਕਤਾਰ ਲਈ ਵੱਖਰਾ SubItem_SKU ਦਿਓ। ਮੁੱਖ ਉਤਪਾਦ ਦੇ ਕੋਡ ਅਤੇ ਬਾਰਕੋਡ ਨੂੰ ਅਣਡਿੱਠਾ ਕੀਤਾ ਜਾਵੇਗਾ। ਭਾਰ ਲਈ unit ਵਿੱਚ kg ਜਾਂ g ਲਿਖੋ। ਖਾਲੀ ਕਤਾਰਾਂ ਹਟਾਓ।",
+  "lang_lv_subitems": "create → ਖਾਲੀ SKU ਆਪਣੇ ਆਪ ਬਣਦੇ ਹਨ. update → Item_SKU = ਮੁੱਖ ਉਤਪਾਦ · Item_SKU + SubItem_SKU = ਵਿਕਲਪ.",
   "lang_lv_1_change_n_unchanged": "ਬਦਲਾਅ 1 · ਕੋਈ ਤਬਦੀਲੀ ਨਹੀਂ {n}",
   "lang_lv_1_change_saved": "ਸੁਰੱਖਿਅਤ · ਬਦਲਾਅ 1",
   "lang_lv__count_changes_n_unchanged": "ਬਦਲਾਅ {count} · ਕੋਈ ਤਬਦੀਲੀ ਨਹੀਂ {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "ਪ੍ਰਿੰਟ ਦਾ ਕੰਮ ਬਾਕੀ ਹੈ। ਦੁਬਾਰਾ ਪ੍ਰਿੰਟ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਪ੍ਰਿੰਟਰ ਅਤੇ ਪ੍ਰਿੰਟ ਕਤਾਰ ਦੀ ਜਾਂਚ ਕਰੋ।",
   "lang_po_converted_copy": "ਵੱਧ ਤੋਂ ਵੱਧ 20 ਪੰਨਿਆਂ ਦੀ PDF। ਸਿਰਫ਼ ਬਦਲੇ ਹੋਏ ਫਾਰਮੈਟ ਦੀ ਕਾਪੀ ਸੰਭਾਲੀ ਜਾਂਦੀ ਹੈ। ਅਸਲ ਫਾਈਲ ਆਪਣੇ ਕੋਲ ਰੱਖੋ।",
   "lang_purchase_stock_hint": "ਜੇ ਇਹ ਆਈਟਮਾਂ Quick Stock ਜਾਂ ਇਨਵੈਂਟਰੀ ਵਿੱਚ ਪਹਿਲਾਂ ਹੀ ਜੋੜੀਆਂ ਹਨ ਤਾਂ ਟਿੱਕ ਹਟਾਓ।",
-  "lang_purchase_stock_separate": "ਸਟਾਕ ਵੱਖਰੇ ਤੌਰ ਤੇ ਦਰਜ ਕੀਤਾ ਗਿਆ"
+  "lang_purchase_stock_separate": "ਸਟਾਕ ਵੱਖਰੇ ਤੌਰ ਤੇ ਦਰਜ ਕੀਤਾ ਗਿਆ",
+  "lang_register_close_unconfirmed": "ਬੰਦ ਹੋਣ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋਈ। ਮੁੜ ਕੋਸ਼ਿਸ਼ ਤੋਂ ਪਹਿਲਾਂ ਕੈਸ਼ ਰਜਿਸਟਰ ਜਾਂਚੋ।",
+  "lang_register_count_precision": "ਸਿਫ਼ਰ ਜਾਂ ਵੱਧ ਰਕਮ ਦਰਜ ਕਰੋ। ਦਸ਼ਮਲਵ ਤੋਂ ਬਾਅਦ ਵੱਧ ਤੋਂ ਵੱਧ ਅੰਕ",
+  "lang_register_count_unconfirmed": "ਗਿਣਤੀ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋਈ। ਕੈਸ਼ ਰਜਿਸਟਰ ਮੁੜ ਲੋਡ ਕਰਕੇ ਸੰਭਾਲੀ ਰਕਮ ਜਾਂਚੋ।"
 }

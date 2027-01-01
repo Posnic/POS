@@ -28,7 +28,7 @@
   "lang_record_sale": "Καταχώριση πώλησης",
   "lang_quick_default_name": "Προεπιλεγμένο όνομα είδους",
   "lang_quick_default_method": "Προεπιλεγμένος τρόπος πληρωμής",
-  "lang_lv_subitems": "Προσθέστε action και group_sku. Χρησιμοποιήστε διαφορετικό SubItem_SKU σε κάθε γραμμή. Οι κωδικοί και τα barcode του κύριου προϊόντος αγνοούνται. Για βάρος βάλτε kg ή g στο unit. Αφαιρέστε τις κενές γραμμές.",
+  "lang_lv_subitems": "create → Αυτόματη δημιουργία SKU που λείπουν. update → Item_SKU = κύριο προϊόν · Item_SKU + SubItem_SKU = παραλλαγή.",
   "lang_lv_1_change_n_unchanged": "Αλλαγές 1 · Καμία αλλαγή {n}",
   "lang_lv_1_change_saved": "Αποθηκεύτηκε · Αλλαγές 1",
   "lang_lv__count_changes_n_unchanged": "Αλλαγές {count} · Καμία αλλαγή {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Η εκτύπωση εκκρεμεί. Ελέγξτε τον εκτυπωτή και την ουρά πριν εκτυπώσετε ξανά.",
   "lang_po_converted_copy": "Αρχεία PDF έως 20 σελίδες. Αποθηκεύεται μόνο ένα αντίγραφο μετά τη μετατροπή. Κρατήστε το πρωτότυπο.",
   "lang_purchase_stock_hint": "Αποεπιλέξτε αν έχετε ήδη προσθέσει αυτά τα είδη στο Quick Stock ή στην Αποθήκη.",
-  "lang_purchase_stock_separate": "Το απόθεμα καταχωρίστηκε ξεχωριστά"
+  "lang_purchase_stock_separate": "Το απόθεμα καταχωρίστηκε ξεχωριστά",
+  "lang_register_close_unconfirmed": "Το κλείσιμο δεν επιβεβαιώθηκε. Ελέγξτε το ταμείο πριν δοκιμάσετε ξανά.",
+  "lang_register_count_precision": "Εισαγάγετε μη αρνητικό ποσό. Μέγιστος αριθμός δεκαδικών ψηφίων",
+  "lang_register_count_unconfirmed": "Η καταμέτρηση δεν επιβεβαιώθηκε. Φορτώστε ξανά το ταμείο και ελέγξτε το αποθηκευμένο ποσό."
 }

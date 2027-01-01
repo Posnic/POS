@@ -28,7 +28,7 @@
   "lang_record_sale": "বিক্রয় নথিভুক্ত করুন",
   "lang_quick_default_name": "পণ্যের ডিফল্ট নাম",
   "lang_quick_default_method": "ডিফল্ট পেমেন্ট পদ্ধতি",
-  "lang_lv_subitems": "action ও group_sku যোগ করুন। প্রতি সারিতে আলাদা SubItem_SKU দিন। মূল পণ্যের কোড ও বারকোড বাদ যাবে। ওজনের জন্য unit ঘরে kg বা g লিখুন। ফাঁকা সারি সরান।",
+  "lang_lv_subitems": "create → অনুপস্থিত SKU স্বয়ংক্রিয়ভাবে তৈরি হয়. update → Item_SKU = মূল পণ্য · Item_SKU + SubItem_SKU = ভ্যারিয়েন্ট.",
   "lang_lv_1_change_n_unchanged": "পরিবর্তন 1 · কোন পরিবর্তন নেই {n}",
   "lang_lv_1_change_saved": "সংরক্ষিত · পরিবর্তন 1",
   "lang_lv__count_changes_n_unchanged": "পরিবর্তন {count} · কোন পরিবর্তন নেই {n}",
@@ -6445,5 +6445,8 @@
   "lang_sl_pending": "প্রিন্টের কাজ অপেক্ষমাণ। আবার প্রিন্ট করার আগে প্রিন্টার ও প্রিন্টের সারি পরীক্ষা করুন।",
   "lang_po_converted_copy": "সর্বোচ্চ ২০ পৃষ্ঠার PDF। শুধু রূপান্তরিত কপি সংরক্ষণ করা হয়। মূল ফাইলটি রেখে দিন।",
   "lang_purchase_stock_hint": "Quick Stock বা ইনভেন্টরিতে আগে থেকেই এই আইটেমগুলি যোগ করে থাকলে টিক সরান।",
-  "lang_purchase_stock_separate": "স্টক আলাদাভাবে নথিভুক্ত হয়েছে"
+  "lang_purchase_stock_separate": "স্টক আলাদাভাবে নথিভুক্ত হয়েছে",
+  "lang_register_close_unconfirmed": "বন্ধ করা নিশ্চিত হয়নি। আবার চেষ্টা করার আগে ক্যাশ রেজিস্টার দেখুন।",
+  "lang_register_count_precision": "শূন্য বা তার বেশি পরিমাণ লিখুন। দশমিকের পর সর্বোচ্চ অঙ্ক",
+  "lang_register_count_unconfirmed": "গণনা নিশ্চিত হয়নি। ক্যাশ রেজিস্টার আবার লোড করে সংরক্ষিত পরিমাণ দেখুন।"
 }

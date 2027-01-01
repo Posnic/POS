@@ -50,7 +50,7 @@ async function prepare(db, sale) {
     if (!itemId || !Number.isFinite(quantity) || quantity <= 0 || seen.has(String(itemId)))
       conflict();
     seen.add(String(itemId));
-    if (totals.get(String(itemId)) !== quantity) conflict();
+    if (totals.get(String(itemId)) !== stockBalance(0, quantity)) conflict();
     const item = await db.collection('items').findOne(
       {
         _id: itemId,

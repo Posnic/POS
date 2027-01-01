@@ -232,3 +232,95 @@ test('register export stops when another till replaces the full-page request',t=
   load();requests.shift().fail({});download();
   assert.equal(downloads,1);
 });
+
+test('range CSV preserves a signed cash shortage independently of card receipts', async t => {
+  const {w,$,requests}=fixture(t);
+  $('body').append(read('modules/registerReport.html'));
+  $('#register_report_value').html('<option value="a" data-register-id="till" selected>Till</option>').val('a');
+  $('.view_register_report_daterange').val('2026/03/08 12:00 AM - 2026/03/08 11:59 PM');
+  $.fn.select2 = function() { return [{element:this.find('option')[0]}]; };
+  $.fn.number = function() { return this; };
+  const source=read('static/script/js/modules/js/report_registers.js');
+  w.eval(source.slice(source.indexOf('PosnicPro.registerproductreport ='),source.indexOf('PosnicPro.registerroot =')));
+  let row;
+  w.PosnicPro.JSONToCSVConvertor = rows => {row=rows[0];};
+  function report(counted, difference) {
+    w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
+    const call=requests.at(-1);
+    assert.equal(call.params.data.register,'till');
+    call.ok({type:'success',data:{
+      common_details:{opening_float:100,expected_cash:138,counted_amount:counted,difference,digits:2,transactions:3,refunds:7},
+      cash_details:[{cashin_amount:5,cashout_amount:12}],
+      sale_details:[{payment_mode:'Cash',sale_total:45},{payment_mode:'CreditCard',sale_total:30}],
+    }});
+  }
+  report(136.50,-1.50);
+  assert.deepEqual([row.expectedAmount,row.actualAmount,row.difference,row.card,row.cash,row.paymentReceived,row.netSale],
+    [138,136.50,-1.50,30,45,82,75]);
+  report(null,null);
+  assert.deepEqual([row.actualAmount,row.difference],['','']);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const converter=core.slice(core.indexOf('    JSONToCSVConvertor: function'),core.indexOf('    /*Import files*/',core.indexOf('    JSONToCSVConvertor: function')));
+  w.eval('Object.assign(PosnicPro,{'+converter+'});');
+  w.Blob = Blob;
+  let download;
+  w.PosnicPro.reportExport = { _download(blob) { download = blob; } };
+  for (const [currencyCode,digits,scale] of [['JPY',0,1],['GBP',2,100],['KWD',3,1000]]) {
+    w.PosnicPro.registerproductreport.registerproductreportTable('CSV');
+    requests.at(-1).ok({type:'success',data:{
+      common_details:{currencyCode,digits,opening_float:0,transactions:3,refunds:1/scale,collections:2/scale},
+      cash_details:[{cashin_amount:0,cashout_amount:0}],
+      sale_details:[{payment_mode:'Cash',sale_total:10/scale},{payment_mode:'CreditCard',sale_total:20/scale},
+        {payment_mode:'Pending',sale_total:5/scale}],
+    }});
+    assert.ok(download instanceof Blob);
+    const [header,values]=(await download.text()).split('\r\n');
+    download = null;
+    const names=header.split(',').map(field=>JSON.parse(field));
+    const cell=name=>JSON.parse(values.split(',')[names.indexOf(name)]);
+    assert.deepEqual(['currency','totalSale','paymentReceived','netSale'].map(cell),
+      [currencyCode,33/scale,31/scale,30/scale]);
+  }
+});
+
+test('register downloads preserve quoted names and amounts after a hash', async t => {
+  const {w}=fixture(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const start=core.indexOf('    JSONToCSVConvertor: function');
+  w.eval('Object.assign(PosnicPro,{'+core.slice(start,core.indexOf('    /*Import files*/',start))+'});');
+  w.Blob=Blob;
+  let saved;
+  w.PosnicPro.reportExport={_download(blob){saved=blob;}};
+  for(const title of ['register-reports','CSV']){
+    saved=null;
+    w.PosnicPro.JSONToCSVConvertor([
+      {name:'Counter #2, "East"',difference:-1.5},
+      {name:'North #3',difference:0}
+    ],title,true);
+    assert.ok(saved instanceof Blob);
+    assert.equal(await saved.text(),'"name","difference"\r\n"Counter #2, ""East""",-1.5\r\n"North #3",0');
+  }
+});
+
+test('the visible history row and its export agree on all four reconciliation amounts',t=>{
+  const {w,load,requests,$,page}=historyList(t);
+  const core=read('static/script/js/core/PosnicPro.js');
+  const header=core.slice(core.indexOf('    appendReportTableBody: function'),core.indexOf('    appendViewDataTableBody: function'));
+  w.PosnicPro.appendReportTableBody=w.eval('({' + header + '}).appendReportTableBody');
+  const data=page('Synthetic');
+  Object.assign(data.data.list[0],{currencyCode:'USD',digits:2,opening_float:100,register_amount:138,
+    counted_cash:136.5,difference:-1.5,tenders:[{method:'card',expected:30}]});
+  load();
+  requests.shift().ok(data);
+  const cells=Array.from($('#view_registerreport tbody tr td'),el=>el.textContent);
+  const headings=Array.from($('#view_registerreport thead th'),el=>el.textContent.trim());
+  assert.equal(headings.length,cells.length);
+  assert.deepEqual(headings.slice(-4),['Register amount','Counted','Difference','Card']);
+  assert.deepEqual(cells.slice(-4),['USD 138.00','USD 136.50','USD -1.50','USD 30.00']);
+  let csv;
+  w.PosnicPro.JSONToCSVConvertor=rows=>{csv=rows[0];};
+  w.PosnicPro.convertDate=value=>value;
+  w.PosnicPro.registerreport.registerreportTable('registerreportexport');
+  requests.shift().ok(data);
+  assert.deepEqual([csv.RegisterAmount,csv.CountedCash,csv.CashDifference,csv.Card],[138,136.50,-1.50,30]);
+});

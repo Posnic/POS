@@ -28,7 +28,7 @@
   "lang_record_sale": "Taifead díolachán",
   "lang_quick_default_name": "Ainm réamhshocraithe na míre",
   "lang_quick_default_method": "Modh íocaíochta réamhshocraithe",
-  "lang_lv_subitems": "Cuir action agus group_sku leis. Úsáid SubItem_SKU ar leith i ngach ró. Déantar neamhaird de chóid agus de bharrachóid an phríomhtháirge. Le haghaidh meáchain, cuir kg nó g in unit. Bain na rónna folmha.",
+  "lang_lv_subitems": "create → Gintear SKUanna ar iarraidh go huathoibríoch. update → Item_SKU = príomhtháirge · Item_SKU + SubItem_SKU = leagan.",
   "lang_lv_1_change_n_unchanged": "Athruithe 1 · Gan aon athrú {n}",
   "lang_lv_1_change_saved": "Sábháilte · Athruithe 1",
   "lang_lv__count_changes_n_unchanged": "Athruithe {count} · Gan aon athrú {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Tá an jab priontála ar feitheamh. Seiceáil an printéir agus an scuaine sula bpriontálann tú arís.",
   "lang_po_converted_copy": "Comhaid PDF suas le 20 leathanach. Ní shábháiltear ach cóip thiontaithe. Coinnigh an bunchomhad.",
   "lang_purchase_stock_hint": "Díthiceáil má chuir tú na hearraí seo le Quick Stock nó le Fardal cheana féin.",
-  "lang_purchase_stock_separate": "Taifeadadh an stoc ar leithligh"
+  "lang_purchase_stock_separate": "Taifeadadh an stoc ar leithligh",
+  "lang_register_close_unconfirmed": "Níor deimhníodh an dúnadh. Seiceáil an scipéad airgid sula ndéanfaidh tú iarracht eile.",
+  "lang_register_count_precision": "Cuir isteach suim nach bhfuil diúltach. Uaslíon na n-ionad deachúlach",
+  "lang_register_count_unconfirmed": "Níor deimhníodh an comhaireamh. Athlódáil an scipéad airgid agus seiceáil an tsuim a sábháladh."
 }

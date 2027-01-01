@@ -591,6 +591,34 @@ function billCalculator(digits = 2) {
   return { dom, $, sales, win, dialog };
 }
 
+test('Pay reveals an invalid bill discount on an AED cart and keeps the bill for correction', () => {
+  for (const percent of [true, false]) {
+    const { dom, $, sales, win, dialog } = billCalculator();
+    try {
+      dialog.close();
+      $('body').append('<small id="sale_pay_error" hidden></small>');
+      $('#extraDisc').wrap('<div class="addDisc-hide-show" style="display:none"></div>');
+      $('#grand_total').val('3653.68');
+      $('#percentIcon').toggleClass('d-none', !percent);
+      $('#extraDisc').text(percent ? '200' : '7307.36');
+      sales.calculation.extraDiscoundCalculation();
+      assert.equal(sales.extraDiscount.sale_new_tot, -3653.68);
+      assert.notEqual($('.addDisc-hide-show').css('display'), 'none');
+      const expected = percent ? 'Edit discount (0-100%)' : 'Edit discount (0-3653.68)';
+      assert.equal($('#sale_pay_error').text(), expected);
+      $('.addDisc-hide-show').hide();
+      assert.equal(sales.openTenderModel(true), false);
+      assert.equal(win.lastError, expected);
+      assert.notEqual($('.addDisc-hide-show').css('display'), 'none');
+      assert.equal($('#grand_total').val(), '3653.68');
+      $('#extraDisc').text('0');
+      sales.calculation.extraDiscoundCalculation();
+      assert.equal($('#sale_pay_error').prop('hidden'), true);
+      assert.equal(sales.extraDiscount.sale_new_tot, 3653.68);
+    } finally { dom.window.close(); }
+  }
+});
+
 test('Add a reduction to a percentage once and retain the combined fixed discount', () => {
   const { dom, $, sales, dialog } = billCalculator();
   try {
@@ -634,3 +662,27 @@ for (const digits of [0, 2, 3]) {
     } finally { dom.window.close(); }
   });
 }
+
+test('single-tender counter payment uses the selected method with tables enabled', () => {
+  const { dom, win, $, sales } = setup();
+  win.PosnicPro.local.get = key => key === 'table_options' ? 'enable' : 'disable';
+  win.PosnicPro.configPaymentType = [{ payment_value: 'Card' }, { payment_value: 'Upi' }];
+  sales.paymentOnlyMode = false;
+  sales.EditRecentSaleParams = {};
+  sales.showPaymentMode();
+  const start = source.indexOf('let payment_mode_val;');
+  const end = source.indexOf('let register_id =', start);
+  assert.ok(start > 0 && end > start);
+  const submit = () => win.eval('(function(payments){' + source.slice(start, end) +
+    'return payment_mode_val;})({})');
+  assert.equal($('#payment_id .payment_mode:checked').attr('id'), 'Cash');
+  assert.equal(submit(), 'Cash');
+  $('#Card').prop('checked', true);
+  assert.equal(submit(), 'Card');
+  $('#unpaid_payment_toggle').prop('checked', false);
+  assert.equal(submit(), '');
+  $('#unpaid_payment_toggle').prop('checked', true);
+  sales.saleProcess = 'KOT';
+  assert.equal(submit(), '');
+  dom.window.close();
+});

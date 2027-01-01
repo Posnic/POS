@@ -182,7 +182,7 @@ class SyncAgentManager {
         }
       } catch { /* Local Backup Manager keeps failure details on the computer. */ }
       finally { busy = false; }
-      if (active()) {
+      if (active() && message.expiresAt > Date.now()) {
         try { child.send({ type: 'local-backup-result-v1', id: message.id, outcome, ...(verifiedAtCreation ? { verifiedAtCreation } : {}), ...(transfer || {}) }, () => {}); }
         catch { /* No acknowledgement means the owner must check this till. */ }
       }

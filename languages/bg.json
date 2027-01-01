@@ -28,7 +28,7 @@
   "lang_record_sale": "Запиши продажбата",
   "lang_quick_default_name": "Име на артикул по подразбиране",
   "lang_quick_default_method": "Начин на плащане по подразбиране",
-  "lang_lv_subitems": "Добавете action и group_sku. Използвайте уникален SubItem_SKU на всеки ред. Кодовете и баркодовете на основния артикул се пропускат. За тегло въведете kg или g в unit. Премахнете празните редове.",
+  "lang_lv_subitems": "create → Автоматично генериране на липсващите SKU. update → Item_SKU = родител · Item_SKU + SubItem_SKU = вариант.",
   "lang_lv_1_change_n_unchanged": "Промени 1 · Без промяна {n}",
   "lang_lv_1_change_saved": "Запазено · Промени 1",
   "lang_lv__count_changes_n_unchanged": "Промени {count} · Без промяна {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Заявката за печат изчаква. Проверете принтера и опашката, преди да печатате отново.",
   "lang_po_converted_copy": "PDF файлове до 20 страници. Запазва се само преобразувано копие. Пазете оригинала.",
   "lang_purchase_stock_hint": "Махнете отметката, ако вече сте добавили тези артикули чрез Quick Stock или в склада.",
-  "lang_purchase_stock_separate": "Наличността е записана отделно"
+  "lang_purchase_stock_separate": "Наличността е записана отделно",
+  "lang_register_close_unconfirmed": "Затварянето не е потвърдено. Проверете касата преди нов опит.",
+  "lang_register_count_precision": "Въведете неотрицателна сума. Максимум знаци след десетичната запетая",
+  "lang_register_count_unconfirmed": "Броенето не е потвърдено. Презаредете касата и проверете записаната сума."
 }

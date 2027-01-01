@@ -28,7 +28,7 @@
   "lang_record_sale": "רישום מכירה",
   "lang_quick_default_name": "שם פריט כברירת מחדל",
   "lang_quick_default_method": "אמצעי תשלום כברירת מחדל",
-  "lang_lv_subitems": "הוסיפו action ו־group_sku. לכל שורה נדרש SubItem_SKU ייחודי. קוד המוצר הראשי והברקוד שלו לא ייובאו. למכירה במשקל הזינו kg או g בשדה unit. הסירו שורות ריקות.",
+  "lang_lv_subitems": "create → קודים חסרים נוצרים אוטומטית. update → Item_SKU = מוצר אב · Item_SKU + SubItem_SKU = גרסה.",
   "lang_lv_1_change_n_unchanged": "שינויים 1 · אין שינוי {n}",
   "lang_lv_1_change_saved": "נשמר · שינויים 1",
   "lang_lv__count_changes_n_unchanged": "שינויים {count} · אין שינוי {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "משימת ההדפסה ממתינה. יש לבדוק את המדפסת ואת תור ההדפסה לפני הדפסה חוזרת.",
   "lang_po_converted_copy": "קובצי PDF עד 20 עמודים. נשמר רק עותק שעבר המרה. יש לשמור את הקובץ המקורי.",
   "lang_purchase_stock_hint": "יש להסיר את הסימון אם הפריטים כבר נוספו דרך Quick Stock או במלאי.",
-  "lang_purchase_stock_separate": "המלאי נרשם בנפרד"
+  "lang_purchase_stock_separate": "המלאי נרשם בנפרד",
+  "lang_register_close_unconfirmed": "הסגירה לא אושרה. יש לבדוק את הקופה לפני ניסיון נוסף.",
+  "lang_register_count_precision": "יש להזין סכום שאינו שלילי. מספר ספרות מרבי אחרי הנקודה",
+  "lang_register_count_unconfirmed": "הספירה לא אושרה. יש לטעון מחדש את הקופה ולבדוק את הסכום שנשמר."
 }

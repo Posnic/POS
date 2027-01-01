@@ -1082,6 +1082,29 @@ describe('SalesService', () => {
       ).rejects.toMatchObject({ code: 'unsupported_discount_currency' });
     });
 
+    test.each([true, false])(
+      'paid checkout without a shift when registers enabled: %s',
+      async (enabled) => {
+        mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
+        const context = makeContext({
+          counterCheckout: true,
+          branchSettings: { cash_register_enable: enabled, register: [{ register_id: 'one' }] },
+        });
+        const result = await salesService.processSale(
+          makeSaleData({ register_id: '' }),
+          '',
+          'Add',
+          context
+        );
+        expect(result.status).toBe(!enabled);
+        if (enabled) {
+          expect(result.data.code).toBe('register_unavailable');
+          expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
+          expect(salesRepository.create).not.toHaveBeenCalled();
+        }
+      }
+    );
+
     test('uses checkout prices without allocating a bill, locking a register, writing stock or notifying the kitchen', async () => {
       mockItemRepositoryInstance.findItemById.mockResolvedValue(makeItemDoc());
       const data = makeSaleData({
@@ -1240,7 +1263,7 @@ describe('SalesService', () => {
         makeSaleData({ ...data, date: '2026-09-28T01:00:00.000Z' }),
         '',
         'Add',
-        makeContext(context)
+        makeContext({ ...context, branchSettings: { currency: 'INR' } })
       );
       const written = salesRepository.create.mock.calls[0][0];
       const { saleContribution } = require('../../../src/services/business-metrics');
@@ -1653,6 +1676,50 @@ describe('SalesService', () => {
       expect(mockItemRepositoryInstance.deductStockIfAvailable).not.toHaveBeenCalled();
       expect(salesRepository.create).not.toHaveBeenCalled();
       expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+    });
+
+    test.each(['planning', 'reservation'])(
+      'recovers a matching sale committed during stock %s',
+      async (phase) => {
+        const submission = require('../../../src/services/desktop-submission');
+        BaseModel.getDb.mockResolvedValue({});
+        submission.lookup
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({ _id: 'matching-sale', sales_id: 'INV-EXISTING' });
+        if (phase === 'planning') {
+          mockItemRepositoryInstance.findItemById
+            .mockResolvedValueOnce(makeItemDoc())
+            .mockResolvedValueOnce(makeItemDoc({ available_quantity: 1 }));
+        } else mockItemRepositoryInstance.deductStockIfAvailable.mockResolvedValueOnce(null);
+
+        const result = await salesService.processSale(
+          makeSaleData({ idempotencyKey: 'overlapping-sale' }),
+          '',
+          'Add',
+          makeContext()
+        );
+        expect(result.status).toBe(true);
+        expect(result.data).toMatchObject({ _id: 'matching-sale', duplicate: true });
+        expect(submission.lookup.mock.calls[2]).toEqual(submission.lookup.mock.calls[0]);
+        expect(salesRepository.create).not.toHaveBeenCalled();
+        expect(mockStockLogsRepositoryInstance.createStockLog).not.toHaveBeenCalled();
+      }
+    );
+
+    test('never turns an uncertain deduction into a successful replay', async () => {
+      const submission = require('../../../src/services/desktop-submission');
+      BaseModel.getDb.mockResolvedValue({});
+      mockItemRepositoryInstance.deductStockIfAvailable.mockRejectedValueOnce(new Error('offline'));
+      const result = await salesService.processSale(
+        makeSaleData({ idempotencyKey: 'unconfirmed-write' }),
+        '',
+        'Add',
+        makeContext()
+      );
+      expect(result).toMatchObject({ status: false, stockUncertain: true });
+      expect(submission.lookup).toHaveBeenCalledTimes(1);
+      expect(salesRepository.create).not.toHaveBeenCalled();
     });
 
     test('rejects a concurrent stock conflict before creating the sale', async () => {

@@ -28,7 +28,7 @@
   "lang_record_sale": "Евидентирај продажба",
   "lang_quick_default_name": "Стандардно име на артикл",
   "lang_quick_default_method": "Стандарден начин на плаќање",
-  "lang_lv_subitems": "Додајте action и group_sku. Користете различен SubItem_SKU за секој ред. Шифрите и баркодовите на главниот производ се игнорираат. За тежина внесете kg или g во unit. Отстранете ги празните редови.",
+  "lang_lv_subitems": "create → Автоматско создавање на SKU што недостасуваат. update → Item_SKU = главен производ · Item_SKU + SubItem_SKU = варијанта.",
   "lang_lv_1_change_n_unchanged": "Промени 1 · Нема промена {n}",
   "lang_lv_1_change_saved": "Зачуван · Промени 1",
   "lang_lv__count_changes_n_unchanged": "Промени {count} · Нема промена {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "Печатењето е на чекање. Проверете ги печатачот и редицата пред повторно печатење.",
   "lang_po_converted_copy": "PDF-датотеки до 20 страници. Се зачувува само конвертирана копија. Задржете го оригиналот.",
   "lang_purchase_stock_hint": "Отштиклирајте ако веќе ги додадовте овие артикли преку Quick Stock или во залихите.",
-  "lang_purchase_stock_separate": "Залихите се евидентирани одделно"
+  "lang_purchase_stock_separate": "Залихите се евидентирани одделно",
+  "lang_register_close_unconfirmed": "Затворањето не е потврдено. Проверете ја касата пред да се обидете повторно.",
+  "lang_register_count_precision": "Внесете ненегативен износ. Максимален број децимални места",
+  "lang_register_count_unconfirmed": "Броењето не е потврдено. Вчитајте ја касата повторно и проверете го зачуваниот износ."
 }

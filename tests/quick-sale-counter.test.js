@@ -8,14 +8,15 @@ const source = file => fs.readFileSync('frontend/static/script/js/' + file, 'utf
 const sales = source('modules/js/sales.js');
 const core = source('core/PosnicPro.js');
 
-function till(t, options = {}) {
+function till(t, options = {}, bootstrap = false) {
   const dom = new JSDOM('<body></body>', { url: 'https://example.test/#/sales/new', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
   const $ = w.$ = w.jQuery = require('jquery')(w);
   w.eval(source('plugins/select2/select2.min.js'));
   $.expr.pseudos.visible = node => node.style.display !== 'none';
-  $.fn.modal = function () { this.addClass('show').trigger('shown.bs.modal'); return this; };
+  if (bootstrap) w.eval(source('bootstrap.min.js'));
+  else $.fn.modal = function () { this.addClass('show').trigger('shown.bs.modal'); return this; };
   const calls = [], prints = [];
   const owner = { server: 'example', user: 'cashier', branch: 'one' };
   const journal = create(w.localStorage, () => owner);
@@ -42,7 +43,7 @@ function till(t, options = {}) {
   quick.open();
   const amount = $('#quick_sale_amount'), method = $('#quick_sale_method_choice'), note = $('#quick_sale_note');
   const key = (control, key = 'Enter', init = {}) => control[0].dispatchEvent(new w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init }));
-  return { $, calls, prints, config, quick, amount, method, note, key, journal, app, owner };
+  return { w, $, calls, prints, config, quick, amount, method, note, key, journal, app, owner };
 }
 
 test('decimal units and keypad are exact, with no partial parse or overflow', t => {
@@ -88,8 +89,9 @@ test('IME, repeats, other dialogs and concurrent touch cannot duplicate a paymen
 });
 
 test('open method search filters a substring, Escape cancels, Enter only selects', async t => {
-  const { $, amount, method, key, calls } = till(t);
+  const { w, $, amount, note, method, key, calls } = till(t, {}, true);
   amount.val('25');
+  note.val('Repair');
   method.select2('open');await new Promise(r => setTimeout(r, 25));
   $('.select2-search__field').val('CHER 11').trigger('input').trigger('keyup');
   await new Promise(r => setTimeout(r, 20));
@@ -100,6 +102,12 @@ test('open method search filters a substring, Escape cancels, Enter only selects
   method.select2('open');
   key($('.select2-search__field'),'Escape',{keyCode:27,which:27});
   assert.equal(method.val(), 'Voucher 11');
+  assert.equal($('.select2-container--open').length, 0);
+  assert.equal($('#quick_sale_modal.show').length, 1);
+  assert.equal(amount.val(), '25');
+  assert.equal(note.val(), 'Repair');
+  assert.equal(calls.length, 0);
+  assert.equal(w.document.activeElement, $('.select2-selection')[0]);
   key($('.select2-selection'));assert.equal(calls.length,1);
 });
 
@@ -118,4 +126,84 @@ test('uncertain submission retains its original journal entry and draft until re
   assert.equal(calls.length,1);assert.equal(journal.pending().length,1);
   assert.equal(amount.val(),'25');assert.equal(note.val(),'Repair');
   assert.match($('#quick_sale_error').text(),/Pending submissions/);
+});
+
+test('retry after timeout reuses the original payment and keeps reprint available inside recovery', async t => {
+  const { w, $, app, amount, key, calls, prints, journal } = till(t);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  app.sales.guardDiscountApproval = (_, next) => next();
+  app.alert = () => {};
+  w.eval(source('modules/js/order-recovery.js'));
+  amount.val('12.50');
+  key(amount);
+  calls[0][2]({status:0});
+  const [entry] = journal.pending();
+  $('#quick_sale_modal').remove();
+  app.orderRecovery.show();
+  app.orderRecovery.retry(entry);
+  app.orderRecovery.retry(entry);
+  assert.equal(calls.length,2);
+  assert.deepEqual(JSON.parse(calls[1][0].data),JSON.parse(calls[0][0].data));
+  const reply = {type:'success',data:{sales_id:'existing',sale_number:'Q100',print:true,duplicate:true}};
+  calls[1][1](reply);
+  calls[1][1](reply);
+  assert.equal(journal.pending().length,0);
+  assert.deepEqual(prints,[]);
+  const status = $('#desktop-order-recovery [role=status]');
+  assert.match(status.text(),/Q100.*12.50.*Cash/);
+  status.find('button').trigger('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(status.text(),/Print failed/);
+  assert.deepEqual(prints,['existing']);
+  assert.equal(calls.length,2);
+});
+
+test('only the matching definitive rejection unlocks a preserved draft', t => {
+  const { amount, note, key, calls, journal } = till(t);
+  amount.val('25'); note.val('Lamp repair'); key(note);
+  const original = JSON.parse(calls[0][0].data);
+  calls[0][2]({responseJSON:{type:'error',message:'Check register',
+    data:{submission_outcome:'not_saved',request_id:original.idempotencyKey}}});
+  assert.equal(journal.pending().length,0);
+  assert.equal(note.val(),'Lamp repair');
+  assert.equal(amount.val(),'25');
+  key(amount);
+  assert.equal(calls.length,2);
+  assert.notEqual(JSON.parse(calls[1][0].data).idempotencyKey,original.idempotencyKey);
+});
+
+test('optional Quick Sale defaults stay disabled on denial without hiding service failures', t => {
+  const dom = new JSDOM('<input id="quick_sale_name"><select id="quick_sale_method"></select>', {runScripts:'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const $ = w.$ = require('jquery')(w);
+  const requests = [], alerts = [];
+  w.PosnicPro = {
+    get(params, success, fail) {
+      assert.equal(params.url,'setting/getPaymentAll?quick_sale=1');
+      assert.deepEqual(Array.from(params.quietStatuses), [403]);
+      requests.push({success,fail});
+    },
+    i18n: {t: (_, fallback) => fallback}, alert: type => alerts.push(type),
+    local: {get: () => 'north'}
+  };
+  w.jQuery = $;
+  w.eval(source('plugins/select2/select2.min.js'));
+  const start = core.indexOf('PosnicPro.quickSaleMethods =');
+  w.eval(core.slice(start, core.indexOf('\n};', start) + 3));
+  const js = source('modules/js/settings.js');
+  const load = w.eval('({' + js.slice(js.indexOf('loadQuickSaleDefaults: function'),js.indexOf('quickSaleChanges: function')) + '}).loadQuickSaleDefaults');
+  load(false);
+  assert.equal(requests.length, 0);
+  load(true);
+  requests[0].fail({status:403});
+  assert.equal($('#quick_sale_name:disabled, #quick_sale_method:disabled').length, 2);
+  assert.deepEqual(alerts, []);
+  load(true);
+  requests[1].fail({status:503});
+  assert.deepEqual(alerts, ['error']);
+  load(true);
+  requests[2].success({type:'success',canEdit:true,data:{branch:'north',name:'Counter',methods:['Cash'],method:'Cash'}});
+  assert.equal($('#quick_sale_name:enabled').val(), 'Counter');
+  assert.equal($('#quick_sale_method:enabled').length, 1);
 });

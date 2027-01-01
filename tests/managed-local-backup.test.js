@@ -131,3 +131,104 @@ test('managed copies detect stock changes, new sales and added collections betwe
   collections.push({ name: 'sales', type: 'collection' });
   await assert.rejects(manager._checkCopySource(db, before), /Data changed/);
 });
+
+test('late or detached owner copies cannot publish an archive', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const before = process.env.POSNIC_PORTABLE_BACKUP_DB;
+  process.env.POSNIC_PORTABLE_BACKUP_DB = 'training';
+  t.after(() => {
+    if (before === undefined) delete process.env.POSNIC_PORTABLE_BACKUP_DB;
+    else process.env.POSNIC_PORTABLE_BACKUP_DB = before;
+  });
+  const replies = [];
+  const child = Object.assign(new EventEmitter(), { connected: true, send: msg => replies.push(msg) });
+  const result = { success: true, verifiedAtCreation: true, portable: {archive: Buffer.from('sample'), envelope: 'sealed'} };
+  const cfg = {deviceId:'till', devicePolicy:{revision:3}};
+  let release;
+  const manager = new Manager({backup: () => new Promise(resolve => { release = resolve; })});
+  manager.child = child;
+  manager._listenForBackup(child, cfg, manager._generation);
+  const job = {type:'local-backup-v1',deviceId:'till',revision:3,publicKey:'test',expiresAt:now+1000};
+  const send = patch => child.emit('message',{...job,id:randomUUID(),...patch});
+  send({revision:4});
+  assert.equal(release,undefined);
+  send();
+  Date.now.mock.mockImplementation(() => now+1000);
+  release(result);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies,[]);
+  Date.now.mock.mockImplementation(() => now);
+  send();
+  child.connected = false;
+  release(result);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies,[]);
+  child.connected = true;
+  send();
+  release(result);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(replies.length,1);
+  assert.equal(replies[0].archive,result.portable.archive.toString('base64'));
+  assert.equal(replies[0].envelope,'sealed');
+});
+
+test('selected managed tills and servers can request local copies through the running agent', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { once } = require('node:events');
+  const { profileBinding } = require('../src/replica-enrolment');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'managed-agent-'));
+  const identity = path.join(dir, 'cloud-shop-identity.json');
+  const previous = process.env.POSNIC_MANAGED_PROFILE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+    else process.env.POSNIC_MANAGED_PROFILE = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  t.mock.method(require('../src/cloud-local-mongo'), 'cloudLocalMongoUri', () => 'mongodb://127.0.0.1');
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'src', 'replica.js'), '');
+  fs.writeFileSync(path.join(dir, 'src', 'index.js'), `
+    if (!process.connected) process.exit(process.env.POSNIC_LOCAL_BACKUP ? 2 : 0);
+    if (process.env.POSNIC_LOCAL_BACKUP !== '1') process.exit(3);
+    const id = require('node:crypto').randomUUID();
+    process.once('message', reply => {
+      process.exit(reply.id === id && reply.outcome === 'completed' ? 0 : 4);
+    });
+    process.send({ type: 'local-backup-v1', id, revision: 1,
+      deviceId: process.env.DEVICE_ID, expiresAt: Date.now() + 30000 });
+  `);
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  for (const type of ['standalone', 'connected_desktop', 'branch_server', 'business_server']) {
+    const managed = type !== 'standalone';
+    const offline = type === 'business_server' ? [a,b] : [a];
+    const devicePolicy = managed ? { version:1, revision:1, mode:'selected',
+      deviceType:type, operating:offline, offline, registers:[] } : undefined;
+    const cfg = { deviceId:'training', deviceToken:'training', gatewayUrl:'https://example.invalid', devicePolicy };
+    const config = path.join(dir, 'posnic-cloud.json');
+    fs.writeFileSync(config, JSON.stringify(cfg));
+    if (managed) {
+      process.env.POSNIC_MANAGED_PROFILE = identity;
+      fs.writeFileSync(identity, JSON.stringify(profileBinding('training', cfg.deviceId, devicePolicy)));
+    } else delete process.env.POSNIC_MANAGED_PROFILE;
+    let copies = 0;
+    const manager = new Manager({
+      app: { getPath: () => dir, getVersion: () => 'test' },
+      backup: async () => { copies++; return { success:true }; }
+    });
+    manager._updatesApplied = true;
+    manager._engine = null;
+    manager._findAgent = () => dir;
+    try {
+      assert.equal(await manager.start(), true);
+      const [code] = await once(manager.child, 'exit', { signal: AbortSignal.timeout(10000) });
+      assert.equal(code, 0, type);
+      assert.equal(copies, managed ? 1 : 0, type);
+      if (managed) {
+        fs.writeFileSync(config, JSON.stringify({...cfg, deviceId:'other'}));
+        assert.equal(await manager.start(), false);
+      }
+    } finally { manager.stop(); }
+  }
+});

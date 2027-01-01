@@ -28,7 +28,7 @@
   "lang_record_sale": "บันทึกการขาย",
   "lang_quick_default_name": "ชื่อสินค้าเริ่มต้น",
   "lang_quick_default_method": "วิธีชำระเงินเริ่มต้น",
-  "lang_lv_subitems": "เพิ่ม action และ group_sku ใช้ SubItem_SKU ที่ไม่ซ้ำกันในแต่ละแถว ระบบจะไม่ใช้รหัสและบาร์โค้ดของสินค้าหลัก หากขายตามน้ำหนักให้ระบุ kg หรือ g ใน unit ลบแถวว่างออก",
+  "lang_lv_subitems": "create → สร้าง SKU ที่ว่างโดยอัตโนมัติ. update → Item_SKU = สินค้าหลัก · Item_SKU + SubItem_SKU = ตัวเลือก.",
   "lang_lv_1_change_n_unchanged": "การเปลี่ยนแปลง 1 · ไม่มีการเปลี่ยนแปลง {n}",
   "lang_lv_1_change_saved": "บันทึกไว้ · การเปลี่ยนแปลง 1",
   "lang_lv__count_changes_n_unchanged": "การเปลี่ยนแปลง {count} · ไม่มีการเปลี่ยนแปลง {n}",
@@ -6523,5 +6523,8 @@
   "lang_sl_pending": "งานพิมพ์รอดำเนินการ ตรวจสอบเครื่องพิมพ์และคิวก่อนพิมพ์อีกครั้ง",
   "lang_po_converted_copy": "ไฟล์ PDF ไม่เกิน 20 หน้า ระบบจะเก็บเฉพาะสำเนาที่แปลงแล้ว โปรดเก็บไฟล์ต้นฉบับไว้",
   "lang_purchase_stock_hint": "เอาเครื่องหมายถูกออกหากเพิ่มรายการเหล่านี้ใน Quick Stock หรือคลังสินค้าแล้ว",
-  "lang_purchase_stock_separate": "บันทึกสต็อกแยกแล้ว"
+  "lang_purchase_stock_separate": "บันทึกสต็อกแยกแล้ว",
+  "lang_register_close_unconfirmed": "ยังไม่ได้รับการยืนยันการปิดกะ โปรดตรวจสอบเครื่องคิดเงินก่อนลองอีกครั้ง",
+  "lang_register_count_precision": "ป้อนจำนวนเงินตั้งแต่ศูนย์ขึ้นไป จำนวนตำแหน่งทศนิยมสูงสุด",
+  "lang_register_count_unconfirmed": "ยังไม่ได้รับการยืนยันยอดนับ โหลดเครื่องคิดเงินใหม่และตรวจสอบยอดที่บันทึกไว้"
 }

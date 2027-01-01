@@ -28,7 +28,7 @@
   "lang_record_sale": "Eladás rögzítése",
   "lang_quick_default_name": "Alapértelmezett terméknév",
   "lang_quick_default_method": "Alapértelmezett fizetési mód",
-  "lang_lv_subitems": "Adja hozzá az action és group_sku oszlopokat. Minden sorhoz egyedi SubItem_SKU kell. A főtermék kódja és vonalkódja kimarad. Súly szerinti eladáskor a unit mezőbe kg vagy g kerüljön. Törölje az üres sorokat.",
+  "lang_lv_subitems": "create → A hiányzó SKU-k automatikusan létrejönnek. update → Item_SKU = főtermék · Item_SKU + SubItem_SKU = változat.",
   "lang_lv_1_change_n_unchanged": "Változások 1 · Nincs változás {n}",
   "lang_lv_1_change_saved": "Mentett · Változások 1",
   "lang_lv__count_changes_n_unchanged": "Változások {count} · Nincs változás {n}",
@@ -6442,5 +6442,8 @@
   "lang_sl_pending": "A nyomtatási feladat várakozik. Újbóli nyomtatás előtt ellenőrizze a nyomtatót és a nyomtatási sort.",
   "lang_po_converted_copy": "Legfeljebb 20 oldalas PDF-fájlok. Csak az átalakított példányt mentjük. Őrizze meg az eredetit.",
   "lang_purchase_stock_hint": "Törölje a jelölést, ha ezeket a tételeket már hozzáadta a Quick Stock vagy a Készlet menüben.",
-  "lang_purchase_stock_separate": "Készlet külön rögzítve"
+  "lang_purchase_stock_separate": "Készlet külön rögzítve",
+  "lang_register_close_unconfirmed": "A zárás nincs megerősítve. Újabb kísérlet előtt ellenőrizze a pénztárat.",
+  "lang_register_count_precision": "Adjon meg nemnegatív összeget. A tizedesjegyek maximális száma",
+  "lang_register_count_unconfirmed": "A számlálás nincs megerősítve. Töltse be újra a pénztárat, és ellenőrizze a mentett összeget."
 }

@@ -4332,6 +4332,7 @@ class SalesRepository {
           'captain_transfer_allocation.currencyDigits': 1,
           multi_payment: 1,
           items_total: 1,
+          payment_status: 1,
           partial_balance: 1,
           payment_pending: 1,
           items_return_total: 1,
@@ -4361,8 +4362,17 @@ class SalesRepository {
 
       for (const doc of docs) {
         const saleTotal = Number(doc.items_total || 0);
-        const partialBalance = Number(doc.partial_balance || 0);
         const paymentPending = Number(doc.payment_pending || 0);
+        // Checkout also stores the full tender in partial_balance for paid sales.
+        // Legacy rows without a status need both a collection and a remaining balance.
+        const status = String(doc.payment_status || '')
+          .trim()
+          .toLowerCase();
+        const collected = Number(doc.partial_balance || 0);
+        const partialBalance =
+          paymentPending > 0 && collected > 0 && !['paid', 'completed', 'unpaid'].includes(status)
+            ? collected
+            : 0;
         const refundTotal = Number(doc.items_return_total || 0);
 
         let multiPaymentArr = null;
@@ -5015,10 +5025,11 @@ class SalesRepository {
     {
       SaleModel,
       deviceId,
-      preview = false,
+      preview: review = false,
       expectedRefund,
       expectedVersion,
       mobileReviewId,
+      reviewDevice,
       tillReturnRequestId,
       recordRefundAudit,
       beforeRefund,
@@ -5026,6 +5037,10 @@ class SalesRepository {
       conflictRetries = 0,
     } = {}
   ) {
+    const preview = review || payload?.preview;
+    if (preview && preview !== true && preview !== 'true') {
+      return { status: false, statusCode: 400, message: 'Invalid refund preview request' };
+    }
     let returnLockContext = null;
     let refundSession;
     const incompleteRefund =
@@ -5140,14 +5155,25 @@ class SalesRepository {
 
       const licenseId = saleDocument.license || BaseModel.license || null;
 
-      const items = require('../utils/order-line').reconcile(
-        Array.isArray(payload.items) ? payload.items : [],
-        saleDocument.items || []
-      );
-      const returnItems = require('../utils/order-line').reconcile(
-        Array.isArray(payload.items_return) ? payload.items_return : [],
-        saleDocument.items || []
-      );
+      let items, returnItems;
+      try {
+        const { reconcile } = require('../utils/order-line');
+        const saved = saleDocument.items || [];
+        items = reconcile(Array.isArray(payload.items) ? payload.items : [], saved);
+        returnItems = reconcile(
+          Array.isArray(payload.items_return) ? payload.items_return : [],
+          saved
+        );
+      } catch (error) {
+        if (
+          error.message !== 'invalid_order_line' &&
+          error.message !== 'order_line_product_changed'
+        ) {
+          throw error;
+        }
+        // Existing server message key. The till translates this exact text.
+        return { status: false, statusCode: 409, data: null, message: 'Invalid item' };
+      }
       const now = new Date();
 
       if (!returnItems.length) {
@@ -5228,9 +5254,6 @@ class SalesRepository {
         record: saleDocument,
       });
 
-      const legacyGuard = versioned
-        ? {}
-        : { 'return_refund_transactions.signature': { $nin: [...legacySignatures] } };
       const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
       const lockToken = new MongooseObjectId().toHexString();
       // A reviewed Assist return can race an outlet transfer, withdrawal or
@@ -5246,9 +5269,68 @@ class SalesRepository {
             require('../utils/refund-version').writeFilter(saleDocument),
           ]
         : [];
+      const changed = () =>
+        Object.assign(new Error('Review the return again before confirming.'), { statusCode: 409 });
+      if (mobileReviewId !== undefined) {
+        if (
+          preview ||
+          !versioned ||
+          typeof mobileReviewId !== 'string' ||
+          !/^[a-f0-9]{24}$/.test(mobileReviewId) ||
+          !reviewDevice ||
+          !Number.isFinite(expectedRefund) ||
+          expectedRefund <= 0 ||
+          !(reviewExpires instanceof Date && reviewExpires.getTime() > Date.now()) ||
+          typeof beforeRefund !== 'function' ||
+          !BaseModel.loggedUser ||
+          !BaseModel.license ||
+          !BaseModel.currentBranch ||
+          String(saleDocument.user_id) !== String(BaseModel.loggedUser) ||
+          require('../utils/refund-version').version(saleDocument) !== expectedVersion ||
+          !['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase())
+        )
+          return { status: false, statusCode: 409, data: null, message: changed().message };
+        reviewedSale.push({
+          user_id: saleDocument.user_id,
+          'return_refund_transactions.mobile_review_id': { $ne: mobileReviewId },
+          $expr: { $gt: [reviewExpires, '$$NOW'] },
+        });
+      }
       const checkRefundAccess = async () => {
         try {
-          await beforeRefund();
+          if ((await beforeRefund()) === false)
+            throw Object.assign(new Error('Refund access changed.'), { statusCode: 403 });
+          if (mobileReviewId !== undefined) {
+            // The approval token is supplied after claiming the immutable selection.
+            const selection = { ...payload };
+            delete selection.approval_token;
+            // Bind every review lookup to the persisted receipt and authenticated scope.
+            const receiptId = (saved, active) => {
+              const hex = String(saved);
+              if (!/^[a-f0-9]{24}$/.test(hex) || hex !== String(active)) throw changed();
+              return new MongooseObjectId(hex);
+            };
+            const claimed = await db.collection('mobile_return_reviews').findOne({
+              _id: new MongooseObjectId(mobileReviewId),
+              license: receiptId(saleDocument.license, BaseModel.license),
+              branchId: receiptId(saleDocument.branch_id, BaseModel.currentBranch),
+              userId: receiptId(saleDocument.user_id, BaseModel.loggedUser),
+              state: 'processing',
+              expires: { $gt: new Date() },
+            });
+            // Compare the submitted selection as data, outside the database filter.
+            const { isDeepStrictEqual } = require('node:util');
+            if (
+              !claimed ||
+              !isDeepStrictEqual(claimed.device, reviewDevice) ||
+              claimed.amount !== expectedRefund ||
+              claimed.version !== expectedVersion ||
+              !isDeepStrictEqual(claimed.expires, reviewExpires) ||
+              !isDeepStrictEqual(claimed.payload, selection)
+            ) {
+              throw changed();
+            }
+          }
         } catch (error) {
           if (![403, 409].includes(error.statusCode)) throw error;
           await releaseReturnLock();
@@ -5260,6 +5342,13 @@ class SalesRepository {
           };
         }
       };
+      // Match again when acquiring the lock and when posting the refund.
+      // Receipts created before the first return may lack items_return.
+      const historyGuard = versioned
+        ? priorCount === 0
+          ? { $or: [{ items_return: { $exists: false } }, { items_return: { $size: 0 } }] }
+          : { items_return: { $size: priorCount } }
+        : { 'return_refund_transactions.signature': { $nin: [...legacySignatures] } };
       if (!preview) {
         const denied = beforeRefund && (await checkRefundAccess());
         if (denied) return denied;
@@ -5280,7 +5369,7 @@ class SalesRepository {
                   { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
                 ],
               },
-              versioned ? { [`items_return.${expectedCount}`]: { $exists: false } } : legacyGuard,
+              historyGuard,
             ],
           },
           {
@@ -5467,6 +5556,7 @@ class SalesRepository {
         );
         const counterAmount =
           originalLine?.item_status === 'instant' &&
+          originalLine.track_inventory === false &&
           String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license);
         const instant =
           counterAmount ||
@@ -5564,7 +5654,6 @@ class SalesRepository {
             ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
             : 0;
         effects.push({ key: normalizeReturnItemKey(item), tracked, restock, damaged });
-        const returnPrefixId = `${returnId}-${itemsReturn.length + 1}`;
 
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
@@ -5604,7 +5693,7 @@ class SalesRepository {
           tax_name: originalLine?.tax_name ?? itemDoc.tax_name,
           tax_amount: taxAmount,
           tax_type: taxType,
-          return_id: returnPrefixId,
+          return_id: returnId,
           return_date: now,
           igst_tax: igst,
           cgst_tax: cgst,
@@ -5905,53 +5994,64 @@ class SalesRepository {
         ));
       let drawerTotals;
       let fullLoyaltyReturn = false;
-      const pushReturnResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-          ...legacyGuard,
-          ...(reviewedSale.length ? { $and: reviewedSale } : {}),
-        },
-        require('../services/business-item-origin').withOriginalItemFacts(
-          saleDocument,
+      const pushReturnResult = await salesCollection
+        .updateOne(
           {
-            $set: {
-              ...(saleDocument.salesperson_credit &&
-              !saleDocument.salesperson_origin &&
-              !saleDocument.items_return?.length
-                ? {
-                    salesperson_origin: require('../services/sales-team-report').original(
-                      saleDocument
-                    ),
-                  }
-                : {}),
-              refund_reconciliation_pending: {
-                return_id: itemsReturnData.returnArray.returnId,
-                started_at: now,
-              },
-            },
-            $push: {
-              items_return: itemsReturnData,
-              return_refund_transactions: {
-                ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
-                ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
-                signature: returnSignature,
-                return_obj_id: returnObjId,
-                return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, currencyDigits),
-                item_count: itemsReturn.length,
-                created_at: now,
-                ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
-                created_by: BaseModel.loggedUser || null,
-                created_by_name: BaseModel.loggedUserName || 'System',
-              },
-            },
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+            ...historyGuard,
+            ...(reviewedSale.length ? { $and: reviewedSale } : {}),
           },
-          now
-        ),
-        refundOptions
-      );
+          require('../services/business-item-origin').withOriginalItemFacts(
+            saleDocument,
+            {
+              $set: {
+                ...(saleDocument.salesperson_credit &&
+                !saleDocument.salesperson_origin &&
+                !saleDocument.items_return?.length
+                  ? {
+                      salesperson_origin: require('../services/sales-team-report').original(
+                        saleDocument
+                      ),
+                    }
+                  : {}),
+                refund_reconciliation_pending: {
+                  return_id: itemsReturnData.returnArray.returnId,
+                  started_at: now,
+                },
+              },
+              $push: {
+                items_return: itemsReturnData,
+                return_refund_transactions: {
+                  ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
+                  ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
+                  signature: returnSignature,
+                  return_obj_id: returnObjId,
+                  return_id: itemsReturnData.returnArray.returnId,
+                  amount: round(returnItemsTotalAmount, currencyDigits),
+                  item_count: itemsReturn.length,
+                  created_at: now,
+                  ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+                  created_by: BaseModel.loggedUser || null,
+                  created_by_name: BaseModel.loggedUserName || 'System',
+                },
+              },
+            },
+            now
+          ),
+          refundOptions
+        )
+        .catch((cause) => {
+          if (refundSession) throw cause;
+          throw Object.assign(
+            new Error(
+              'Refund could not be confirmed. Check the receipt and register before retrying.',
+              { cause }
+            ),
+            { status: 409 }
+          );
+        });
 
       if (!pushReturnResult.modifiedCount) {
         if (drawer) await drawer.cancel();
@@ -5990,6 +6090,7 @@ class SalesRepository {
             ) || {};
           if (
             sourceLine.item_status === 'instant' &&
+            sourceLine.track_inventory === false &&
             String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license)
           )
             continue;
@@ -6069,6 +6170,7 @@ class SalesRepository {
               expectedRefund,
               expectedVersion,
               mobileReviewId,
+              reviewDevice,
               tillReturnRequestId,
               recordRefundAudit,
               beforeRefund,
@@ -6555,7 +6657,13 @@ class SalesRepository {
       await releaseReturnLock();
       return {
         status: false,
-        ...(error.status === 409 ? { statusCode: 409 } : refundSession ? { statusCode: 503 } : {}),
+        ...([403, 409].includes(error.statusCode)
+          ? { statusCode: error.statusCode }
+          : error.status === 409
+            ? { statusCode: 409 }
+            : refundSession
+              ? { statusCode: 503 }
+              : {}),
         data: null,
         message:
           refundSession && error.message === incompleteRefund
@@ -7071,7 +7179,12 @@ class SalesRepository {
         .aggregate([
           { $unwind: '$items_return' },
           { $unwind: '$items_return.returnArray' },
-          { $unwind: '$items_return.returnArray.returnValue' },
+          {
+            $unwind: {
+              path: '$items_return.returnArray.returnValue',
+              includeArrayIndex: 'returnLine',
+            },
+          },
           { $match: filters },
           {
             $group: {
@@ -7082,7 +7195,13 @@ class SalesRepository {
                 // the credit-note rows printed a placeholder GSTIN; carry
                 // the real one so the 9B table shows the actual customer
                 return_customer_gst_number: '$customer_gst_number',
-                return_id: '$items_return.returnArray.returnValue.return_id',
+                returnLine: '$returnLine',
+                return_id: {
+                  $ifNull: [
+                    '$items_return.returnArray.returnId',
+                    '$items_return.returnArray.returnValue.return_id',
+                  ],
+                },
                 return_date: '$items_return.returnArray.returnValue.return_date',
                 return_tax: '$items_return.returnArray.returnValue.tax',
                 return_subtotal: '$items_return_subtotal',
@@ -9828,7 +9947,19 @@ class SalesRepository {
             person_count || 1
           )
         )
-          return { status: false, message: 'Choose a table with enough seats.', data: null };
+          // This refusal precedes seating reservation and ticket insertion.
+          // Never use this signal for a failed update or uncertain write.
+          return {
+            status: false,
+            message: 'Choose a table with enough seats.',
+            data:
+              staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
+                ? {
+                    state: 'table_capacity_exceeded',
+                    capacity: require('../utils/table-details').view(configuredTable).max_capacity,
+                  }
+                : null,
+          };
       }
 
       if (runsTableService && openTableLimit > 0 && wantsTable) {
@@ -11298,80 +11429,16 @@ class SalesRepository {
         };
       }
 
-      const move = orderApproval.transition(sale.order_state, decision);
-      if (!move.allowed) {
-        return {
-          status: false,
-          message: move.reason || 'That order cannot be changed',
-          data: { state: move.state },
-        };
-      }
-
-      const written = await salesCollection.updateOne(
-        { _id: { $eq: _id }, ...tenantFilter },
-        {
-          $set: {
-            order_state: move.state,
-            order_state_at: new Date(),
-            order_state_by: BaseModel.loggedUserName || '',
-            order_state_reason: String(reason || '').slice(0, 300),
-          },
-        }
-      );
-
-      if (move.printKitchenTicket) {
-        /* The printer is in this process. Telling it now rather than letting it
-           find the ticket on its next poll is the whole point of accepting an
-           order by hand: the customer is already waiting. */
-        notifyKotReady({
-          branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
-          saleId: String(saleId),
-          reason: 'approved',
-        });
-      }
-
-      /*
-       * AND THE ALARM STOPS, WHEREVER THE ANSWER CAME FROM.
-       *
-       * An order arriving for approval raises the repeating, escalating alarm
-       * (see helpers/order-attention.js), and the only thing that ever
-       * silenced it from a person's decision was the Online orders PAGE
-       * telling the main process by hand. So an order accepted anywhere else
-       * left the till nagging about an order that had been dealt with:
-       *
-       *   - from the request dock, on any other screen in the till
-       *   - from the captain handset, which never talks to that main process
-       *     at all, and which is exactly what a restaurant answers orders on
-       *
-       * Said from here because this is the one door all three go through, and
-       * the alarm belongs to the order rather than to the screen that
-       * answered it.
-       *
-       * ONLY WHEN THE WRITE MATCHED. This method narrows by whatever tenant
-       * the process was last serving, and reports what it ASKED for rather
-       * than what changed - so on a mismatch it answers success while nothing
-       * moved. Announcing that would stop the alarm for an order still
-       * sitting there, which is the exact failure this whole area exists to
-       * prevent. unanswered-orders.js was reading the order back by hand to
-       * guard against it; matchedCount is the signal it was missing.
-       */
-      if (written && written.matchedCount) {
-        notifyOrderResolved({
-          branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
-          saleId: String(saleId),
-          state: move.state,
-          /* A person unless somebody says otherwise. The shop's own rule says
-             otherwise, and the difference is worth keeping in a log. */
-          by: by ? String(by) : 'person',
-        });
-      }
-
-      return {
-        status: true,
-        message:
-          move.state === orderApproval.ORDER_STATE.ACCEPTED ? 'Order accepted' : 'Order rejected',
-        data: { sale_id: String(saleId), state: move.state, printed: move.printKitchenTicket },
-      };
+      return await require('../services/apply-order-decision').applyOrderDecision({
+        sales: salesCollection,
+        filter: { _id: { $eq: _id }, ...tenantFilter },
+        state: sale.order_state,
+        branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
+        actor: BaseModel.loggedUserName,
+        decision,
+        reason,
+        by,
+      });
     } catch (error) {
       console.error('Error in decideOnOrder:', error);
       return { status: false, message: error.message, data: null };

@@ -233,6 +233,9 @@
   "An error occurred while verifying the token": [
     "src/controllers/auth.controller.js"
   ],
+  "An import is unfinished. Review the original CSV and outlet before retrying.": [
+    "src/repositories/item.repository.js"
+  ],
   "An invoice id is required": [
     "src/repositories/quote.repository.js"
   ],
@@ -354,6 +357,7 @@
     "src/models/branch.model.js"
   ],
   "Branch access required": [
+    "src/models/receiving.model.js",
     "src/routes/wording.routes.js"
   ],
   "Branch added successfully": [
@@ -435,6 +439,12 @@
   ],
   "Branches retrieved successfully": [
     "src/controllers/branches.controller.js"
+  ],
+  "CSV row ": [
+    "src/repositories/item.repository.js"
+  ],
+  "CSV validation failed. Correct the listed fields. Nothing was imported.": [
+    "src/repositories/item.repository.js"
   ],
   "CSV validation failed. Correct the listed required fields and numbers; nothing was imported.": [
     "src/repositories/item.repository.js"
@@ -1590,6 +1600,9 @@
   "Image was deleted": [
     "src/controllers/settings.controller.js"
   ],
+  "Import already completed. ": [
+    "src/repositories/item.repository.js"
+  ],
   "Import interrupted. Resume this approval to check saved rows and finish the remaining products.": [
     "src/services/ai-assist-files.js"
   ],
@@ -1699,7 +1712,8 @@
     "src/repositories/invoice.repository.js"
   ],
   "Invalid item": [
-    "src/repositories/item.repository.js"
+    "src/repositories/item.repository.js",
+    "src/repositories/sale.repository.js"
   ],
   "Invalid knowledge page.": [
     "src/controllers/ask-posnic.controller.js"
@@ -1736,6 +1750,9 @@
   ],
   "Invalid receiving ID": [
     "src/models/receiving.model.js"
+  ],
+  "Invalid refund preview request": [
+    "src/repositories/sale.repository.js"
   ],
   "Invalid return id": [
     "src/models/receiving.model.js",
@@ -1853,6 +1870,9 @@
     "src/routes/items.routes.js"
   ],
   "Items added to this channel": [
+    "src/repositories/item.repository.js"
+  ],
+  "Items changed after import recovery. Review the current items and import a revised CSV. Nothing was written.": [
     "src/repositories/item.repository.js"
   ],
   "Items marked served": [
@@ -2413,10 +2433,13 @@
     "src/models/setting.model.js"
   ],
   "Order accepted": [
-    "src/repositories/sale.repository.js"
+    "src/services/apply-order-decision.js"
   ],
   "Order cancelled": [
     "src/repositories/sale.repository.js"
+  ],
+  "Order changed. Refresh before deciding.": [
+    "src/services/apply-order-decision.js"
   ],
   "Order changed. Refresh before marking items served.": [
     "src/repositories/sale.repository.js"
@@ -2434,7 +2457,7 @@
     "src/repositories/sale.repository.js"
   ],
   "Order rejected": [
-    "src/repositories/sale.repository.js"
+    "src/services/apply-order-decision.js"
   ],
   "Order updated": [
     "src/repositories/sale.repository.js"
@@ -3219,6 +3242,9 @@
   "Session filter debug completed": [
     "src/controllers/dashboard.controller.js"
   ],
+  "Settings permission is required.": [
+    "src/routes/settings.routes.js"
+  ],
   "Settings permission required": [
     "src/services/customer-messaging-options.js"
   ],
@@ -3240,6 +3266,9 @@
   ],
   "Sign in to hold a course.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Sign-out could not be confirmed. Check this device before leaving it.": [
+    "src/controllers/users.controller.js"
   ],
   "Something went wrong!": [
     "src/middleware/errorHandler.js"
