@@ -415,7 +415,9 @@ function navigationSpelling(word, target) {
 }
 
 function stockNavigationVerb(_, prefix, verb) {
-  return prefix + (['check', 'find', 'open', 'view'].find((v) => navigationSpelling(verb, v)) || verb);
+  return (
+    prefix + (['check', 'find', 'open', 'view'].find((v) => navigationSpelling(verb, v)) || verb)
+  );
 }
 
 function stockPageSpelling(original, word) {
@@ -494,7 +496,9 @@ function directionDestination(question) {
   )
     return 'low stock';
   if (
-    /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set(?: up)?|configure) (?:a |the |my )?low stock alerts?(?: for (?:an item|a product))?$/.test(topic) ||
+    /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set(?: up)?|configure) (?:a |the |my )?low stock alerts?(?: for (?:an item|a product))?$/.test(
+      topic
+    ) ||
     /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set|change|edit|adjust|update) (?:the |an? (?:item|product) s )?(?:(?:low )?stock alert level|reorder point)(?: for (?:an item|a product))?$/.test(
       topic
     )

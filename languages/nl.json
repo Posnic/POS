@@ -4772,6 +4772,8 @@
   "lang_sl_type_foot": "Aanvullende details",
   "lang_sl_valid_copies": "Het aantal exemplaren moet tussen 1 en 999 liggen.",
   "lang_sl_wait_loading": "Wacht totdat alle producten zijn geladen.",
+  "lang_slow_moving_stock": "Langzaam verkopende voorraad",
+  "lang_slow_stock_period_note": "Toont maximaal tien producten op voorraad waarvan in de laatste volledige periode de minste stuks zijn verkocht. Ook producten zonder verkopen tellen mee.",
   "lang_slow_moving_products": "Langzaam verkopende producten",
   "lang_small": "Klein",
   "lang_sms": "SMS",

@@ -4337,8 +4337,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         requireLastMessage: true,
       });
       if (req.assistAccess.state === 'community') {
-        if (manualSearchName(req, last))
-          return catalogPresence(req, 'it', prefs, question);
+        if (manualSearchName(req, last)) return catalogPresence(req, 'it', prefs, question);
       } else if (
         req.assistAccess.cloud &&
         (await require('./ai-assist-catalog').pendingCreationName(req, last, prefs))
