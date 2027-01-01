@@ -91,7 +91,7 @@ test('All search opens support for ordinary and restricted staff without submitt
   u.w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   u.w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   u.w.eval(fs.readFileSync(path.join(root, 'frontend/static/script/js/bootstrap.min.js'), 'utf8'));
-  Object.assign(u.w.PosnicPro, { local: { get: () => null }, userACL: {}, i18n: { t: (_key, english) => english } });
+  Object.assign(u.w.PosnicPro, { authority: require('./helpers/ui-authority'), local: { get: () => null }, userACL: {}, i18n: { t: (_key, english) => english } });
   u.w.eval(fs.readFileSync(path.join(root, 'frontend/static/script/js/core/command-palette.js'), 'utf8'));
   for (const acl of [{}, { branch: { write: true } }]) {
     u.w.PosnicPro.userACL = acl;

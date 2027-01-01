@@ -103,6 +103,33 @@ test('header search resolves action wording, settings and role changes through t
   w.PosnicPro.userACL.sales.write = true;
   delete d.documentElement.dataset.receiptDemo;
   w.open = previousOpen;
+  const originalGet = w.PosnicPro.local.get;
+  let enabled = true;
+  let country = 'India';
+  w.PosnicPro.local.get = key => key === 'general_settings' ? JSON.stringify({module_tax_enable:enabled}) :
+    key === 'country_setting' ? country : originalGet(key);
+  const hasReport = (query, name) => {
+    const visible = matches(query).some(row => row.textContent.includes(name));
+    w.PosnicPro.palette.close();
+    return visible;
+  };
+  assert.ok(hasReport('GSTR-2B','Tax Summary'));
+  assert.ok(!hasReport('GST 2.0','GST 2.0 Readiness'));
+  w.PosnicPro.userACL.sales.read = true;
+  assert.ok(hasReport('GST 2.0','GST 2.0 Readiness'));
+  country = 'US';
+  assert.ok(!hasReport('GST 2.0','GST 2.0 Readiness'));
+  country = 'India';
+  enabled = false;
+  assert.ok(!hasReport('Tax Summary','Tax Summary'));
+  assert.ok(!hasReport('GST 2.0','GST 2.0 Readiness'));
+  enabled = true;
+  w.PosnicPro.userACL.report.read = false;
+  assert.ok(!hasReport('Tax Summary','Tax Summary'));
+  assert.ok(!hasReport('GST 2.0','GST 2.0 Readiness'));
+  w.PosnicPro.userACL.report.read = true;
+  delete w.PosnicPro.userACL.sales.read;
+  w.PosnicPro.local.get = originalGet;
   d.body.insertAdjacentHTML('beforeend','<select id="receipt-output-colour"></select>');
   assert.ok(matches('Receipt colour').some(row=>row.textContent.includes('Receipt colour')));
   w.PosnicPro.palette.close();

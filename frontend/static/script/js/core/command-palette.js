@@ -396,13 +396,23 @@
     }
     return true;
   }
+  function taxReportsEnabled() {
+    if (!PosnicPro.local) return false;
+    try {
+      const settings = JSON.parse(PosnicPro.local.get('general_settings') || '{}');
+      const flag = settings.module_tax_enable ?? PosnicPro.local.get('module_tax_enable');
+      return flag == null || [true, 'true', 1, '1'].includes(flag);
+    } catch (_) {
+      return false;
+    }
+  }
   function commands(pagesOnly = false) {
     const list = new Map();
+    const taxEnabled = taxReportsEnabled();
     for (const [name, hash, acl, keywords] of PAGES) {
       if (!aclCan(...acl)) continue;
-      if (hash === 'taxsummaryreport' && (!PosnicPro.local || ![true, 'true', 1, '1'].includes(PosnicPro.local.get('module_tax_enable')))) continue;
-      if (hash === 'gstreadiness' && (!aclCan('sales','read') || !PosnicPro.local ||
-        ![true,'true',1,'1'].includes(PosnicPro.local.get('module_tax_enable')) ||
+      if ((hash === 'taxsummaryreport' || hash === 'gstreadiness') && !taxEnabled) continue;
+      if (hash === 'gstreadiness' && (!aclCan('sales','read') ||
         !['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase()))) continue;
       if (hash === 'billingoutlets' && !document.querySelector('#manage_li_billingoutlets a')) continue;
       const india = hash === 'taxsummaryreport' && ['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase());
