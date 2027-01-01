@@ -9962,6 +9962,9 @@ $(function () {
             if(!unnamed && !matches.length)return false;
             if(stale){line('Recheck the items before changing quantities.');return true;}
             if(bill.bundle_offer){line('This bundle has fixed quantities.');return true;}
+            // The server checks the immediate conversation and bill revision before
+            // applying a correction. Other multi-item bills still use the picker.
+            if(unnamed && matches.length>1 && bill.can_correct_last_item===true)return false;
             const delta=relative && relative[1]==='decrease'?-amount:amount;
             const proposed=row=>relative?(Math.round(Number(row.qty)*1000)+Math.round(delta*1000))/1000:amount;
             const valid=qty=>qty>0 && qty<=100000;

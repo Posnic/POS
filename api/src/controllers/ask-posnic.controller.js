@@ -8754,6 +8754,7 @@ class AskPosnicController {
           message.payload.quoted_price ||
           message.payload.manual_bill_line ||
           message.payload.awaiting_bill_line ||
+          message.payload.bill_line_focus ||
           message.payload.manual_cash_branch ||
           message.payload.manual_sales_day ||
           message.payload.basket_context ||
@@ -8777,6 +8778,7 @@ class AskPosnicController {
           delete payload.assumed_unit_cost;
           delete payload.manual_bill_line;
           delete payload.awaiting_bill_line;
+          delete payload.bill_line_focus;
           delete payload.manual_cash_branch;
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;

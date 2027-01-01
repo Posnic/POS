@@ -2166,9 +2166,23 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
     const target = change.text.toLowerCase();
     const matches = lines.filter((_, index) => keys[index].includes(target));
     const implicit = /^(it|that|this|the quantity|quantity|qty)$/.test(target);
-    if (implicit && lines.length > 1)
+    let focused;
+    if (implicit && lines.length > 1 && req.body.cart_review && req.body.conversation_id) {
+      const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      const focus = previous?.bill_line_focus;
+      if (
+        focus?.branch === String(req.tenantContext.branchId) &&
+        focus.review === req.body.cart_review
+      ) {
+        const selected = lines.filter((row) => row.item_id === focus.item);
+        if (selected.length === 1) focused = selected[0];
+      }
+    }
+    if (implicit && lines.length > 1 && !focused)
       fail('Which item should change? Give its exact name or code and the new quantity.');
-    const line = implicit ? lines[0] : matches.length === 1 ? matches[0] : null;
+    const line = implicit ? (focused ?? lines[0]) : matches.length === 1 ? matches[0] : null;
     if (!line) fail('Choose an item on this bill by its exact name or code.');
     const unit = drafts.sellingUnit(line.unit || '')?.[0];
     if ((change.weight && unit !== 'kg' && unit !== 'g') || (change.unit && unit !== change.unit))
@@ -2746,7 +2760,9 @@ async function reviseFromChat(req, question) {
     correction || customerPrice || plan || discount || itemDeal || change || split || switchMethod;
   // Consume only the immediate reply to a priced-line clarification. The normal
   // checkout path below verifies the displayed lines or cash review revision.
-  if (visible && req.body.conversation_id && !edit && billLineReply(question)) {
+  const countedReply = visible && req.body.conversation_id && !edit && billLineReply(question);
+  let answeredLine = false;
+  if (countedReply) {
     last = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });
@@ -2757,6 +2773,7 @@ async function reviseFromChat(req, question) {
       (req.body.cart_review || last.checkout_draft_active)
     ) {
       change = cartEdit('Add ' + question.trim());
+      answeredLine = !!change?.adding;
       edit = change;
     }
   }
@@ -3020,10 +3037,31 @@ async function reviseFromChat(req, question) {
     }
     throw error;
   }
-  return saveEditedReview(req, question, edited, review.bill.credit || review.bill.priceCustomer);
+  // Bind a short correction to the item just added, even if a duplicate
+  // merged into an earlier row. Never infer the target from display order.
+  let focus;
+  if (answeredLine) {
+    const before = new Map(review.bill.lines.map((row) => [row.item_id, row.qty]));
+    const increased = edited.receipt_summary.lines.filter(
+      (row) => row.qty > (before.get(row.item_id) ?? 0)
+    );
+    if (increased.length === 1)
+      focus = {
+        item: increased[0].item_id,
+        branch: String(req.tenantContext.branchId),
+        review: edited.cash_review + ':' + edited.revision,
+      };
+  }
+  return saveEditedReview(
+    req,
+    question,
+    edited,
+    review.bill.credit || review.bill.priceCustomer,
+    focus
+  );
 }
 
-async function saveEditedReview(req, question, edited, withCustomer) {
+async function saveEditedReview(req, question, edited, withCustomer, focus) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
@@ -3032,6 +3070,7 @@ async function saveEditedReview(req, question, edited, withCustomer) {
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...reply,
     checkoutKey: 'assist-cash-' + cash_review,
+    ...(focus ? { bill_line_focus: focus } : {}),
     ...(withCustomer
       ? {
           customer_id: reply.receipt_summary.customer_id,
@@ -3039,6 +3078,7 @@ async function saveEditedReview(req, question, edited, withCustomer) {
         }
       : {}),
   });
+  if (focus) reply.receipt_summary = { ...reply.receipt_summary, can_correct_last_item: true };
   return { ...reply, cash_review };
 }
 

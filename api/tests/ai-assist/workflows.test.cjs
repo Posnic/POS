@@ -6747,6 +6747,13 @@ test('priced bill clarification accepts the next quantity and product on the sam
  const revised=await follow('one Coke');
  assert.equal(revised.cash_review,review.cash_review,revised.answer);
  assert.equal(revised.receipt_summary.total,180);
+ const correct=(r,question)=>post('ask',{question,cart_review:r.cash_review+':'+r.revision,conversation_id:draft.conversation_id});
+ const corrected=await correct(revised,'Actually make it two instead');
+ assert.equal(corrected.cash_review,revised.cash_review,corrected.answer);
+ assert.equal(corrected.receipt_summary.total,140);
+ assert.equal(revised.bill_line_focus,undefined);
+ assert.deepEqual(corrected.receipt_summary.lines.map(l=>[l.item_name,l.qty]).sort(),[['Coke',2],['Lemonade',2]]);
+ await post('ask',{question:'Make it three',cart_review:corrected.cash_review+':'+corrected.revision,conversation_id:draft.conversation_id},{status:400});
  const next=await ask('Create a bill for 2 Coke.');
  const again=question=>post('ask',{question,checkout_draft,conversation_id:next.conversation_id});
  await again('add Lemonade @40 + tax');
@@ -6766,6 +6773,7 @@ test('priced bill clarification accepts the next quantity and product on the sam
        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
      const send=async question=>{
        await page.type('#ai-assist-chat form textarea',question);
+       assert.equal(await page.evaluate(()=>document.activeElement.value),question);
        const request=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
        await page.keyboard.press('Enter');
        const response=await request;
@@ -6785,6 +6793,13 @@ test('priced bill clarification accepts the next quantity and product on the sam
      const panel=await page.$('#ai-assist-chat');
      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
      await panel.screenshot({path:path.join(process.env.ASSIST_COUNTER_BROWSER,'bill-followup.png')});
+     const fixed=await send('Actually make it two instead');
+     assert.equal(fixed.cash_review,more.cash_review,fixed.answer);
+     assert.equal(fixed.receipt_summary?.total,140,fixed.answer);
+     assert.deepEqual(fixed.receipt_summary.lines.map(l=>[l.item_name,l.qty]).sort(),[['Coke',2],['Lemonade',2]]);
+     assert.match(await panel.evaluate(el=>Array.from(el.querySelectorAll('.assist-sale-review')).at(-1).innerText),/INR 140\.00/);
+     assert.equal(fixed.bill_line_focus,undefined);
+     await panel.screenshot({path:path.join(process.env.ASSIST_COUNTER_BROWSER,'bill-correction.png')});
      assert.deepEqual(errors,[]);
    }finally{await browser.close()}
    assert.equal(await db.collection('sales').countDocuments(scope),0);
