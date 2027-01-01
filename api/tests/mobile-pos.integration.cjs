@@ -3519,6 +3519,19 @@ test('linked exchange validates the replacement, recovers lost stock response an
     await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } })
   ).receipts;
   assert.equal(recoverable.pendingRefund.review, review.review);
+  // A competing result must not start the replacement or reopen the sale.
+  const exchangeReviews = db.collection('mobile_return_reviews');
+  const exchangeKey = { _id: new ObjectId(review.review) };
+  const interrupted = await exchangeReviews.findOne(exchangeKey);
+  const conflict = { ...interrupted, outcome: { amount: 1049, review: review.review } };
+  await exchangeReviews.replaceOne(exchangeKey, conflict);
+  await assert.rejects(confirm(), { status: 409 });
+  assert.deepEqual(await exchangeReviews.findOne(exchangeKey), conflict);
+  const [held] = (await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } })).receipts;
+  assert.equal(held.pendingRefund, undefined);
+  assert.equal(held.returnJournal, undefined);
+  assert.equal(await stock(), before + 1);
+  await exchangeReviews.replaceOne(exchangeKey, interrupted);
   await assert.rejects(
     confirm({
       afterEffects() {

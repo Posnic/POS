@@ -490,7 +490,12 @@ async function finalize(req, row, deps, outcome) {
   // A result may have arrived during recovery. Never overwrite it with
   // another amount, transfer or replacement.
   const existing = Object.hasOwn(row, 'outcome');
-  if (existing && (row.transfer || row.replacement || !require('node:util').isDeepStrictEqual(row.outcome, outcome)))
+  if (
+    existing &&
+    (row.transfer ||
+      row.replacement ||
+      !require('node:util').isDeepStrictEqual(row.outcome, outcome))
+  )
     fail('Check refund history at the till before retrying.', 409);
   const identity = {
     _id: row._id,
