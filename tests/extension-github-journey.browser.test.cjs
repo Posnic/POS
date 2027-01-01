@@ -29,6 +29,10 @@ test('partial delivery reports the missing required package and retries only its
   runJourney(t, 'partial'));
 test('a paired Windows till waits for the local replica before its one automatic check', (t) =>
   runJourney(t, 'replica'));
+test('paired review waits for its full branch inventory before provisioning both outlets', (t) =>
+  runJourney(t, 'paired-inventory'));
+test('one-time provisioning serves each assigned branch as its local record arrives', (t) =>
+  runJourney(t, 'staggered'));
 test('scheduled reconnect waits for branch readiness and reports both installed packages once online', (t) =>
   runJourney(t, 'scheduled'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
@@ -1030,7 +1034,8 @@ async function runJourney(t, paired = false) {
     const offline = paired === 'kit';
     const partial = paired === 'partial';
     const scheduled = paired === 'scheduled';
-    const managed = paired === 'replica' || scheduled;
+    const inventory = paired === 'paired-inventory';
+    const managed = paired === 'replica' || paired === 'staggered' || inventory || scheduled;
     const mixed = managed || offline || paired === 'mixed' || partial;
     const mode = mixed ? 'required' : paired;
     const otherId = 'example.deliveries';
@@ -1110,6 +1115,11 @@ async function runJourney(t, paired = false) {
     const gateway = async (url, options) => {
       gatewayCalls++;
       if (!connected) throw Error('offline');
+      if (inventory && String(url) === base + 'assignments')
+        return Response.json({
+          assignments: [assignment, { ...assignment, branchId: String(sibling) }],
+          review: records,
+        });
       if (String(url) === base + 'assignments')
         return Response.json({
           assignments: [
@@ -1138,6 +1148,16 @@ async function runJourney(t, paired = false) {
           ]
         : releases
     );
+    if (inventory) {
+      const env = process.env;
+      process.env = { ...env, POSNIC_EXTENSIONS_ROOT: root, POSNIC_EXTENSION_POLICY_SYNC: '1' };
+      delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+      t.after(() => { process.env = env; });
+      t.mock.method(review, 'issuerKey', () => publicKey);
+      review.approvals.mock.restore();
+      publish([{ id, version, sha256: releaseId, packageDigest: releases[1].packageDigest,
+        source: 'archive', execution: 'trusted-node-v1', status: 'approved' }]);
+    }
     let watcher, periodic;
     let outbound = 0;
     if (offline) {
@@ -1241,6 +1261,50 @@ async function runJourney(t, paired = false) {
           nextCheck = undefined;
           await check();
         };
+        if (inventory) {
+          await db.collection('branches').deleteOne({ _id: sibling });
+          await fixture.ready([branchId, sibling]);
+          await tick();
+          assert.equal(gatewayCalls, 1);
+          assert.deepEqual(reports, []);
+          assert.deepEqual(requests, []);
+          assert.equal(fs.existsSync(path.join(root, '.kit-review.json')), false);
+          await tick();
+          assert.equal(gatewayCalls, 1);
+          await db.collection('branches').insertOne({ _id: sibling, license });
+          await tick();
+          assert.equal(nextCheck, undefined);
+          assert.equal(fs.existsSync(path.join(root, '.kit-review.json')), true);
+          assert.deepEqual(reports.map(r => r.branchId), [String(branchId), String(sibling)]);
+          assert.deepEqual(reports.map(r => r.state), ['needs-approval', 'needs-approval']);
+          assert.equal(await db.collection('extension_installations').countDocuments({ enabled: true }), 0);
+          for (const outlet of [branchId, sibling])
+            assert.equal(await policy.required(db, { license, branchId: outlet }, id), true);
+          assert.equal(queue.read(root), null);
+          return;
+        }
+        if (paired === 'staggered') {
+          // Only one branch exists when the sync agent marks both ready.
+          await db.collection('branches').deleteOne({ _id: sibling });
+          await fixture.ready([branchId, sibling]);
+          await tick();
+          assert.deepEqual(requests, [id, otherId]);
+          assert.deepEqual(reports.map(r => r.branchId), Array(3).fill(String(branchId)));
+          const before = gatewayCalls;
+          assert.equal(typeof nextCheck, 'function', 'the late branch still needs a startup check');
+          await tick();
+          assert.equal(gatewayCalls, before, 'waiting on a local branch must not poll the gateway');
+          await db.collection('branches').insertOne({ _id: sibling, license });
+          await tick();
+          assert.equal(nextCheck, undefined);
+          assert.equal(gatewayCalls, before + 2, 'one assignment fetch and one new report');
+          assert.deepEqual(reports.map(r => r.branchId), [...Array(3).fill(String(branchId)), String(sibling)]);
+          assert.equal(reports.at(-1).state, 'needs-approval');
+          assert.equal(await policy.required(db, { license, branchId: sibling }, id), true);
+          assert.equal(await policy.required(db, { license, branchId: sibling }, otherId), false);
+          assert.equal(queue.read(root), null);
+          return;
+        }
         await fixture.ready([branchId], 2); // mismatched revision
         await tick();
         await fixture.ready([]);

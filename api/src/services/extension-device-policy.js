@@ -728,11 +728,14 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
   let checked = 0,
     failed = 0;
   for (const row of assignments) {
-    if (
-      scope &&
-      (row?.license !== String(scope.license) || row?.branchId !== String(scope.branchId))
-    )
+    // Startup can discover several newly available outlets together.
+    // Manual checks still require the exact shop and branch.
+    if (scope instanceof Set) {
+      if (!scope.has(row?.branchId)) continue;
+    } else if (scope &&
+      (row?.license !== String(scope.license) || row?.branchId !== String(scope.branchId))) {
       continue;
+    }
     checked++;
     if (counts.get(assignmentKey(row)) !== 1) {
       failed++;
@@ -807,7 +810,7 @@ function watch(
     });
     try {
       if (scope && process.env.POSNIC_MANAGED_PROFILE) {
-        await assertDeviceBranches(db, [scope.branchId]);
+        await assertDeviceBranches(db, scope instanceof Set ? [...scope] : [scope.branchId]);
         if (!handle.active()) throw Error('unavailable');
       }
       return await run(db, scope);
@@ -838,42 +841,71 @@ function watch(
     },
   };
   if (manual) watchers.set(db, handle);
+  const period = Number.isInteger(interval) && interval >= 15 && interval <= 1440
+    ? interval * 60000 : 0;
   let delay = 5000;
+  let waiting;
   async function check() {
-    if (stopped || !active()) return;
+    if (!handle.active()) return;
+    let partial = false;
     try {
+      let scope;
       // A branch-only check cannot replace a scheduled check of every branch.
       do {
         while (busy) await busy;
         if (!handle.active()) return;
         if (!process.env.POSNIC_MANAGED_PROFILE) break;
-        // Replica readiness can change between checks or during a manual retry.
+        partial = true;
         const assignment = await require('../utils/managed-profile').assignmentFor(db);
         if (!handle.active()) return;
-        // A reassigned till can still contain only its former branches.
-        // Keep the startup check pending until an assigned outlet exists.
-        // Each individual assignment is checked again during reconciliation.
         const branches = assignment?.branches || [];
-        const local = branches.length && await db.collection('branches').findOne(
+        if (!branches.length) {
+          scope = new Set();
+          break;
+        }
+        const rows = await db.collection('branches').find(
           { _id: { $in: branches.map(id => new ObjectId(id)) }, license: { $type: 'objectId' } },
           { projection: { _id: 1 } }
-        );
+        ).toArray();
         if (!handle.active()) return;
-        if (!local) {
-          timer = schedule(check, delay);
-          timer.unref?.();
-          delay = Math.min(60000, delay * 2);
-          return;
-        }
+        if (busy) continue;
+        const local = rows.map(row => String(row._id));
+        partial = !local.length || local.length < branches.length;
+        // A local readiness timer is not permission to keep polling the
+        // gateway. Retain the regular refresh deadline for ready branches.
+        const binding = JSON.stringify([assignment?.deviceId, assignment?.revision, branches]);
+        if (!waiting || waiting.binding !== binding || Date.now() >= waiting.refreshAt)
+          waiting = { binding, seen: new Set(), refreshAt: Infinity };
+        const arrived = local.filter(id => !waiting.seen.has(id));
+        waiting.seen = new Set(local);
+        // A signed review covering several outlets can reject the entire
+        // inventory before the last branch arrives. On the next arrival
+        // include every outlet whose check could not run.
+        const pending = arrived.length && waiting.retryAll ? local : arrived;
+        if (partial || pending.length < local.length) scope = new Set(pending);
       } while (busy);
-      delay = 5000;
-      await execute();
+      if (!partial) waiting = undefined;
+      if (!scope || scope.size) {
+        delay = 5000;
+        try {
+          await execute(scope);
+          if (waiting) waiting.retryAll = false;
+        } catch (error) {
+          if (waiting) waiting.retryAll = true;
+          throw error;
+        } finally {
+          if (waiting && period && waiting.refreshAt === Infinity)
+            waiting.refreshAt = Date.now() + period;
+        }
+      }
     } catch {
       warn();
     }
-    if (!stopped && active() && Number.isInteger(interval) && interval >= 15 && interval <= 1440) {
-      timer = schedule(check, interval * 60000);
+    if (!handle.active()) return;
+    if (partial || period) {
+      timer = schedule(check, partial ? delay : period);
       timer.unref?.();
+      delay = partial ? Math.min(60000, delay * 2) : 5000;
     }
   }
   const ready = check();

@@ -260,6 +260,45 @@ test('managed startup stops local readiness checks on shutdown and never calls t
   assert.equal(ready.mock.callCount(), 8);
   assert.deepEqual(calls, []);
 });
+test('a delayed outlet cannot suppress periodic checks or trigger repeated cloud requests', async t => {
+  const previous = process.env;
+  process.env = { ...previous, POSNIC_MANAGED_PROFILE: 'fixture' };
+  t.after(() => { process.env = previous; });
+  const branches = ['a'.repeat(24), 'b'.repeat(24), 'c'.repeat(24)];
+  const profile = require('../api/src/utils/managed-profile');
+  t.mock.method(profile, 'assignmentFor', async () => ({ deviceId: 'test', revision: 1, branches }));
+  let now = 1000, pending, unavailable = true;
+  const local = [branches[0]];
+  const runs = [];
+  t.mock.method(Date, 'now', () => now);
+  const db = { collection: () => ({ find: () => ({ toArray: async () => {
+    if (unavailable) throw Error('local database starting');
+    return local.map(_id => ({ _id }));
+  } }) }) };
+  const watcher = policy.watch(db, {
+    interval: 15,
+    schedule(fn) { pending = fn; return {}; },
+    clear() {}, warn() {},
+    run: async (_, scope) => runs.push(scope ? [...scope] : 'all'),
+  });
+  t.after(() => watcher.stop());
+  await watcher.ready;
+  assert.deepEqual(runs, []);
+  unavailable = false;
+  await pending();
+  assert.deepEqual(runs, [[branches[0]]]);
+  now += 899999;
+  await pending();
+  assert.equal(runs.length, 1);
+  now++;
+  await pending();
+  assert.deepEqual(runs, [[branches[0]], [branches[0]]]);
+  local.push(...branches.slice(1));
+  await pending();
+  assert.deepEqual(runs[2], branches.slice(1));
+  await pending();
+  assert.equal(runs[3], 'all');
+});
 test('recheck after offline boot is opt-in, serialized and stoppable', async () => {
   let attempt = 0,
     pending,
