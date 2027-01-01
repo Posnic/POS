@@ -2774,18 +2774,29 @@ async function manualPriceFollowUp(req, text) {
 }
 
 // Tender is hypothetical. Only the refreshed quote survives this read.
+// A cash question can put the tender before or after the request for
+// change. Require both clauses and a single amount, never a sale reference.
+function spokenTender(phrase) {
+  const question =
+    /^(?:how much (?:change(?: (?:is due|should i give|do i give))?|to return|(?:should|do) i (?:give back|return))|what(?:['’]s| is) (?:the )?change|what change (?:should|do) i give)$/;
+  const payment =
+    /^(?:(?:the )?customer|they|he|she|i) (?:(?:gives?|gave|hands?|handed) (?:me |over )?|(?:pays?|paid) (?:with )?)(.{1,36})$/;
+  const conditional = phrase.split(/,? if /);
+  if (conditional.length === 2 && question.test(conditional[0]))
+    return payment.exec(conditional[1])?.[1];
+  const parts = /^(?:if )?(.{1,80}?),? ((?:how much|what).+)$/.exec(phrase);
+  if (parts && question.test(parts[2])) return payment.exec(parts[1])?.[1];
+}
+
 function changeQuestion(phrase) {
-  const match =
+  const raw =
     /^(?:how much change(?: (?:is due|do i give|should i give))?|what(?:'s| is) (?:the )?change) (?:from|for|on|out of) (.+)$/.exec(
       phrase
-    ) ||
-    /^(?:if )?(?:(?:the )?customer|they|i) (?:gives?|pays?|paid|hands? over) (.+?),? (?:how much (?:change|to return|do i give back)|what(?:'s| is) (?:the )?change)$/.exec(
-      phrase
-    );
-  if (!match) return;
+    )?.[1] || spokenTender(phrase);
+  if (!raw) return;
   const amount =
     /^(?:(₹|rs\.?|inr|usd|eur|gbp)\s*)?(\d{1,12}(?:\.\d{1,6})?)(?:\s*(rs\.?|rupees?|inr|usd|eur|gbp))?(?: (?:in )?cash)?$/.exec(
-      match[1]
+      raw
     );
   if (!amount || (amount[1] && amount[3])) return;
   const code = amount[1] || amount[3];
@@ -4245,7 +4256,13 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         check.quantity +
         ' requested.';
     }
-    if (quotedCash) {
+    if (fragment?.tender) {
+      data.answer =
+        'In New Sale, check the total including tax.\nSubtract the total from ' +
+        (fragment.tender.code ? fragment.tender.code + ' ' : '') +
+        fragment.tender.value +
+        ' in the same currency to find the change.';
+    } else if (quotedCash) {
       data.answer =
         'In an empty New Sale, enter ' +
         cashQuestion[2] +

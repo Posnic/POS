@@ -9256,6 +9256,8 @@ test('counter browser carries sales into default tax creation, reorder watch and
  await send('add Tonic @40 + tax',/tonic.*already exists/i);
  await send('How much for three Coke including tax?',/141[.]60/);
  await send('what if he takes two more?',/236[.]00/);
+ await send('he gives me 500rs how much should i return?',/Change INR 264[.]00/);
+ await send('How much do I give back if she pays with ₹300?',/Change INR 64[.]00/);
  await send('one less?',/188[.]80/);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  const tonic=await items.find({...scope,name:/^tonic$/i}).toArray();
@@ -93847,6 +93849,61 @@ test('a quoted sale asks for a method, requires review, and reconciles partial r
  assert.equal(await db.collection('stocklogs').countDocuments(scope),2);
  assert.match((await ask('Gross profit today')).answer,/30\.56/);
 });
+
+test('cash change questions follow relative quantities and preserve a payment review boundary',async()=>{
+ const {start,items,id}=await discountedQuoteFixture();
+ const before=await items.findOne({_id:id});
+ const chat=await start('How much for three Coke including tax?');
+ assert.match((await chat('what if he takes two more?')).answer,/236\.00/);
+ for(const [question,result] of [
+   ['he gives me 500rs how much should i return?',/Change INR 264\.00/],
+   ['How much do I give back if she pays with ₹300?',/Change INR 64\.00/],
+   ['if the customer hands me 200 in cash, what change should I give?',/Still due INR 36\.00/],
+   ['she paid Rs. 236, how much change?',/Exact cash/],
+   ['how much change if he gives me USD 500?',/outlet currency/],
+   ['he gave me 500, how much do I give back?',/Change INR 264\.00/]
+ ]){
+   const resultData=await chat(question);
+   assert.equal(resultData.intent,'price_estimate',question+' '+resultData.answer);
+   assert.match(resultData.answer,result);
+   assert.match(resultData.answer,/Total INR 236\.00/);
+   assert.ok(!resultData.action&&!resultData.cash_review&&!resultData.refund_request&&!resultData.proposal);
+ }
+ const review=await chat('cash bill please');
+ assert.equal(review.receipt_summary.total,236);
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('transaction').countDocuments(scope),0);
+});
+
+test('cash change without a quote asks for prices and never opens a return',async()=>{
+ const prompt='He gives me 500rs how much should I return?';
+ const first=await ask(prompt);
+ assert.equal(first.intent,'price_estimate_help',first.answer);
+ assert.match(first.answer,/price.*first/i);
+ assert.ok(!first.action&&!first.refund_request&&!first.cash_review&&!first.proposal);
+ const {start}=await discountedQuoteFixture();
+ const chat=await start('How much for 3 Coke including tax?');
+ const split=await chat('He gives me 500rs and 200 by card how much should I return?');
+ assert.doesNotMatch(split.answer,/Change INR|358\.40|558\.40/);
+ assert.ok(!split.cash_review&&!split.action&&!split.proposal);
+ await chat('how to find low stock?');
+ const stale=await chat(prompt);
+ assert.doesNotMatch(stale.answer,/358\.40|141\.60|Sales History/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+
+test('cash change directions in Community explain subtraction without claiming live totals',async()=>{
+ cloud=false;subscriptionState='community';
+ const {conversation_id}=await ask('How much for three Coke including tax?');
+ const guide=await post('ask',{conversation_id,question:'he gives me 500rs how much should i return?'});
+ assert.match(guide.answer,/New Sale.*total.*\nSubtract.*500/i);
+ assert.doesNotMatch(guide.answer,/141\.60|358\.40/);
+ assert.ok(!guide.action&&!guide.proposal&&!guide.cash_review);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 
 test('Cash change is a fresh quote, never an implicit payment or refund',async()=>{
  const {start,id,items}=await discountedQuoteFixture();
