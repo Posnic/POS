@@ -548,6 +548,24 @@ describe('ItemRepository', () => {
         .mockResolvedValue({ status: true, data: { values: {} } });
     });
     afterEach(() => preferences.mockRestore());
+    test('item search keeps modifier group IDs in order for kitchen orders', async () => {
+      const first = 'abc'.repeat(8);
+      const second = 'def'.repeat(8);
+      col.aggregate.mockReturnValue(
+        mkAgg([
+          { _id: FAKE_ID, modifier_group_ids: [{ toString: () => first }, second] },
+          { _id: FAKE_ID },
+        ])
+      );
+      const result = await repo.getOnlineItemsAjaxList(
+        { query: 'Cafe' },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      const pipeline = col.aggregate.mock.calls.at(-1)[0];
+      expect(pipeline.find((stage) => stage.$project).$project.modifier_group_ids).toBe(1);
+      expect(result.data[0].modifier_group_ids).toEqual([first, second]);
+      expect(result.data[1].modifier_group_ids).toEqual([]);
+    });
     test.each([null, ['name'], ['name', 'location']])(
       'location matching respects saved fields and keeps tenant scope (%j)',
       async (fields) => {
