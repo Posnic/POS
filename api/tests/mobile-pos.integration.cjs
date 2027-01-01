@@ -3023,12 +3023,52 @@ test(
         await page.getByTestId('return-open').click({ timeout: 6000 });
         await page.getByTestId('return-qty-0').fill('1');
         await page.getByTestId('return-reason').fill('Wrong size');
+        const originalPreview = page.waitForRequest(
+          (r) => r.url().endsWith('/mobile/v1/returns/preview')
+        );
         await page.getByTestId('return-preview').click();
         await expect(page.getByTestId('return-confirm')).toContainText('10.50');
+        const repeatSelection = page.waitForRequest(
+          (r) => r.url().endsWith('/mobile/v1/returns/confirm')
+        );
         await capture('cash-rows-review');
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
         await capture('cash-rows-return');
+        const confirmed = await repeatSelection;
+        const headers = await confirmed.allHeaders();
+        const { review } = confirmed.postDataJSON();
+        const reviews = db.collection('mobile_return_reviews');
+        const savedReview = await reviews.findOne({ _id: new ObjectId(review) });
+        const bills = db.collection('sales');
+        const key = { _id: sale._id };
+        const posted = await bills.findOne(key);
+        const logs = await db.collection('stocklogs').countDocuments();
+        await bills.replaceOne(key, sale);
+        try {
+          const repeat = await page.request.post(base + '/mobile/v1/returns/preview', {
+            headers: { authorization: headers.authorization },
+            data: (await originalPreview).postDataJSON(),
+          });
+          assert.equal(repeat.status(), 409);
+          for (const digital of ['0', '1']) {
+            const list = await page.request.get(base + '/mobile/v1/receipts', {
+              headers: { authorization: headers.authorization },
+              params: { q: number, multiple: '1', digital, cashRows: '1', cashRecovery: '1' },
+            });
+            assert.equal(list.status(), 200);
+            const [held] = (await list.json()).receipts;
+            assert.equal(held.refundReviewRequired, true);
+            assert.equal(held.returnJournal, undefined);
+            assert.equal(held.lines[0].returnKey, undefined);
+          }
+          assert.deepEqual(await bills.findOne(key), sale);
+          assert.deepEqual(await reviews.findOne({ _id: savedReview._id }), savedReview);
+          assert.equal(await stock(), before);
+          assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+        } finally {
+          await bills.replaceOne(key, posted);
+        }
         assert.equal(await stock(), before);
         assert.equal(
           (await db.collection('sales').findOne({ _id: sale._id })).sale_process,

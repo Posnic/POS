@@ -99,8 +99,8 @@ async function hasUnresolvedReturn(req, filter, journal, current) {
 }
 // A stale handset can submit a selection without reopening the receipt.
 // Do not let a restored bill make a completed cash refund available again.
-async function missingCashPosting(req, filter, journal, bill) {
-  if (bill?.payment_mode !== 'Cash') return false;
+async function missingCashPosting(req, filter, journal, bill, payment) {
+  if (!digital.cashOnly(payment)) return false;
   const postings = bill.return_refund_transactions ?? [];
   if (!Array.isArray(postings)) return true;
   const linked = new Map();
@@ -173,7 +173,7 @@ async function preview(req) {
   if (
     !billAvailable(sale) ||
     !require('./mobile-cash-recovery').consistentCashSource(entry, sale) ||
-    (await missingCashPosting(req, filter, journal, sale)) ||
+    (await missingCashPosting(req, filter, journal, sale, entry.sale.payment)) ||
     (await hasUnresolvedReturn(req, filter, journal))
   )
     fail('Check the original receipt at the till.', 409);
@@ -468,7 +468,7 @@ async function confirm(req, deps = {}) {
         },
       }
     );
-    if (await missingCashPosting(req, filter, row.journal, bill)) return false;
+    if (await missingCashPosting(req, filter, row.journal, bill, entry.sale.payment)) return false;
     return require('./mobile-cash-recovery').consistentCashSource(
       entry,
       bill,

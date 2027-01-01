@@ -1686,6 +1686,39 @@ async function receipts(req) {
         ['upi', 'split'].includes(row.sale.payment.method) &&
         require('./mobile-digital-refunds').refundable(row.sale.payment) &&
         row.sale.payment.gatewayId === c.config.gateway?.id));
+  const cashBaskets = new Map(
+    page
+      .filter(
+        (row) =>
+          row.sale.payment.method === 'multiple' &&
+          require('./mobile-returns').eligible(req.user, c.branch) &&
+          canReturn(row)
+      )
+      .map((row) => [row._id, row])
+  );
+  // A split made entirely of cash uses the multiple-payment bill shape.
+  // Check the whole page together, including clients without digital refunds.
+  if (cashBaskets.size) {
+    const completed = await req.db.collection('mobile_return_reviews').find(
+      {
+        license: c.license,
+        branchId: c.branchId,
+        userId: c.userId,
+        device: req.handsetDevice,
+        journal: { $in: [...cashBaskets.keys()] },
+        state: 'complete',
+        transfer: null,
+      },
+      { projection: { journal: 1 } }
+    ).toArray();
+    for (const review of completed) {
+      const row = cashBaskets.get(review.journal);
+      if (row && !row.mobileReviews?.includes(String(review._id))) {
+        row.refundReviewRequired = true;
+        unresolvedCash.add(row._id);
+      }
+    }
+  }
   const refunds =
     req.query?.digital === '1'
       ? await req.db
