@@ -2,6 +2,14 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const MAX_BYTES = 2 * 1024 * 1024;
+// Legacy planners exit with 1 for a declined operation. Accept only fixed
+// host messages for the matching method. A failed exit can never return data.
+const declines = new Map([
+  ['plan:PAYMENT_IN_PROGRESS', [409, 'Review the pending payment for this basket. Do not take another payment.']],
+  ['plan:PAYMENT_OWNER_REQUIRED', [403, 'Ask the operator who started the payment to finish it.']],
+  ['plan:INSUFFICIENT_STOCK', [409, 'Check the available stock and reduce the quantity.']],
+  ['receipt:NOT_FOUND', [404, 'This receipt is no longer available.']],
+]);
 let active = 0;
 function callWorker(directory, entrypoint, method, payload, { timeout = 10000 } = {}) {
   if (!require('./extension-package').safePath(entrypoint)) return Promise.reject(new Error('extension_worker_path_invalid'));
@@ -49,9 +57,16 @@ function callWorker(directory, entrypoint, method, payload, { timeout = 10000 } 
       clearTimeout(timer);
       active--;
       if (failure) return;
-      if (code !== 0) return reject(new Error('extension_worker_failed'));
+      if (code !== 0 && code !== 1) return reject(new Error('extension_worker_failed'));
       try {
         const answer = JSON.parse(Buffer.concat(output).toString('utf8'));
+        const reason = answer?.error?.code;
+        const decline = answer?.ok === false && typeof reason === 'string' && declines.get(method + ':' + reason);
+        if (decline) {
+          const [status, message] = decline;
+          return reject(Object.assign(new Error(message), { code: reason, status }));
+        }
+        if (code !== 0) return reject(new Error('extension_worker_failed'));
         if (answer?.ok === false) {
           // Never forward worker-provided free text, paths or arbitrary codes.
           const fixture = answer.error?.code === 'fixture_invalid';
@@ -62,7 +77,7 @@ function callWorker(directory, entrypoint, method, payload, { timeout = 10000 } 
         }
         if (answer?.ok !== true || !Object.hasOwn(answer, 'result')) return reject(new Error('extension_worker_invalid_reply'));
         resolve(answer.result);
-      } catch { reject(new Error('extension_worker_invalid_reply')); }
+      } catch { reject(new Error(code === 0 ? 'extension_worker_invalid_reply' : 'extension_worker_failed')); }
     });
     child.stdin.end(input);
   });

@@ -10,8 +10,13 @@ test('reviewed worker resource limits, permissions and diagnostic privacy', asyn
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'worker limits '));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   fs.writeFileSync(path.join(root, 'run.cjs'), `
-    const { method } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+    const { method, payload } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
     switch (method) {
+      case 'plan':
+      case 'receipt':
+        process.exitCode = 1;
+        console.log(JSON.stringify({ok:false,error:{code:payload.reason,message:'PRIVATE'}}));
+        break;
       case 'wait': setTimeout(() => {}, 10000); break;
       case 'large': process.stdout.write('a'.repeat(2097153)); break;
       case 'noisy': process.stderr.write('b'.repeat(65537)); break;
@@ -41,6 +46,15 @@ test('reviewed worker resource limits, permissions and diagnostic privacy', asyn
   }
   await assert.rejects(run('error'), e => e.code === 'extension_worker_failed' &&
     e.status === 422 && e.message === 'Extension planning failed.');
+  for (const [method, reason, status] of [
+    ['plan', 'PAYMENT_IN_PROGRESS', 409], ['plan', 'PAYMENT_OWNER_REQUIRED', 403],
+    ['plan', 'INSUFFICIENT_STOCK', 409], ['receipt', 'NOT_FOUND', 404],
+  ]) {
+    await assert.rejects(callWorker(root, 'run.cjs', method, { reason }),
+      e => e.code === reason && e.status === status && !e.message.includes('PRIVATE'));
+  }
+  for (const reason of ['PRIVATE', 'NOT_FOUND', ['PAYMENT_IN_PROGRESS']])
+    await assert.rejects(callWorker(root, 'run.cjs', 'plan', { reason }), /^Error: extension_worker_failed$/);
   await assert.rejects(run('invalid'), /extension_worker_invalid_reply/);
   await assert.rejects(run('exit'), /extension_worker_failed/);
   for (const method of ['large', 'noisy']) await assert.rejects(run(method), /extension_worker_output_too_large/);
