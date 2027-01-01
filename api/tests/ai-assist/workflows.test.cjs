@@ -7156,6 +7156,47 @@ test('customer payable follows the last item or quote and keeps explicit tax cha
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Spoken listing checks and final GST prices after a counter creation use one saved item',async()=>{
+ const {read,items}=await taxCorrectionFixture();
+ const {conversation_id}=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{conversation_id,question});
+ const added=await chat('add coke to the items price 40rs plus tax');
+ assert.match(added.answer,/40 plus 18% default tax/i);
+ const before=await read();
+ assert.ok(before);
+ for(const q of ['we have coke already ?','already got coke?','coke is there or no?','coke already added ah?','do we sell coke yet','coke is already there right?','did coke get saved?','is coke on our item list?','coke added or not?','is coke in my shop?','is there coke already?']){
+  const r=await chat(q);
+  assert.equal(r.intent,'item_availability',q+' '+r.answer);
+  assert.match(r.answer,/coke .*already exists/i);
+  assert.ok(!r.action&&!r.proposal&&r.answer.split('\n').length<=3);
+ }
+ for(const q of ['what is the final price of coke with gst?','what is coke rate incl gst','how much do i collect for coke including tax?']){
+  const r=await chat(q);
+  assert.equal(r.intent,'price_estimate',q+' '+r.answer);
+  assert.match(r.answer,/47\.20/);
+  assert.ok(!r.proposal&&!r.action);
+ }
+ assert.match((await chat('coke item available?')).answer,/coke .*not tracked/i);
+ assert.deepEqual(await read(),before);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+test('Spoken listing checks distinguish zero quantity, full product names and outlet scope',async()=>{
+ await setMode('read');
+ await item('S1',{name:'Peach Soda',available_quantity:0});
+ await item('S2',{name:'Peach Soda Item',available_quantity:7});
+ await item('S3',{name:'Lemon Cola',available_quantity:5,branch_access:[{branch_id:otherBranch}]});
+ const present=await ask('did Peach Soda get saved?');
+ assert.match(present.answer,/Peach Soda .*already exists/i);
+ assert.match((await ask('Peach Soda item available?')).answer,/Peach Soda Item.*7/i);
+ const missing=await ask('is Lemon Cola on our product list?');
+ assert.doesNotMatch(missing.answer,/already exists|5 on hand/i);
+ for(const q of ['did Peach Soda get saved yesterday?','did the invoice get saved?','have we added Peach Soda to the cart yet?','did Peach Soda get saved at another outlet?']){
+  const r=await ask(q);
+  assert.doesNotMatch(r.answer,/already exists/i,q);
+  assert.ok(!r.action&&!r.proposal);
+ }
+});
 test('Saved price and applied tax follow a catalog check without saving a quote or retaining an unrelated subject',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const {conversation_id}=await ask('what is the sales today ?');

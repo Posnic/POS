@@ -27,6 +27,12 @@ function productPriceQuestion(input) {
     return;
   // A selling price can exclude tax. Show the catalog basis and the payable total.
   const selling =
+    (!/^(?:(?:what is |show (?:me )?)?(?:(?:its|the) )?(?:final|selling|retail|purchase|cost|tax|gst|vat) (?:price|rate)|how |what is (?:the )?(?:price|rate) )/i.test(
+      text
+    ) &&
+      /^(?:what is |show (?:me )?)?(?:the )?(.+?) (?:price|rate) (?:with|including|incl\.?|after) (?:tax|gst|vat)$/i.exec(
+        text
+      )) ||
     /^(?:(?:what(?:['’]?s| is)|show(?: me)?|check) (?:the )?)?(?:selling|retail) price (?:of|for) (.+?)(?: (?:with|including) (?:tax|gst|vat))?$/i.exec(
       text
     );
@@ -60,7 +66,7 @@ function productPriceQuestion(input) {
       text
     );
   const final =
-    /^(?:(?:what is )?(?:(?:its|the) )?final (?:price|rate)(?: (?:for|of) (.+))?|how much (?:do (?:i|we) collect|(?:will|does) (?:the )?customer pay) for (.+))$/i.exec(
+    /^(?:(?:what is )?(?:(?:its|the) )?final (?:price|rate)(?: (?:for|of) (.+?))?|how much (?:do (?:i|we) collect|(?:will|does) (?:the )?customer pay) for (.+?))(?: (?:with|including|incl\.?|after) (?:tax|gst|vat))?$/i.exec(
       text
     );
   const quoted =

@@ -2159,7 +2159,24 @@ function listingSubject(input, question) {
   const prefix = /^(?:check|confirm|tell me|find out|see) (?:if|whether) /i;
   const checked = prefix.test(input);
   const text = input.replace(prefix, '');
+  const asking = checked || /\?\s*$/.test(question);
+  // Spoken confirmations can put the product before the verb. Restrict
+  // short forms to questions and leave stock quantities to availability.
+  const confirmation =
+    asking &&
+    !/\b(?:available|stock|on hand|left)\b/i.test(text) &&
+    (/^(?:already got|is there) (.+?) (?:already|yet)$/i.exec(text) ||
+      /^already got (.+)$/i.exec(text) ||
+      /^(?:is )?(.+?) (?:is )?(?:already )?there (?:or no|right|ah)$/i.exec(text) ||
+      /^(.+?) (?:is )?(?:already )?(?:added|saved|listed|created) (?:or not|or no|ah|right)$/i.exec(
+        text
+      ));
   const match =
+    confirmation ||
+    /^did (.+?) get (?:added|created|saved|listed)$/i.exec(text) ||
+    /^is (.+?) (?:already )?(?:on (?:our |the |my )?(?:item|product) list|in (?:our|my|this) (?:shop|store))$/i.exec(
+      text
+    ) ||
     /^is (it|this|that|this item|that item) (?:already )?there now$/i.exec(text) ||
     (!/ (?:in stock|available|on hand) or not$/i.test(text) &&
       /^(?:do )?(?:i|we|you) (?:already )?have (.+?) or not$/i.exec(text)) ||
@@ -2236,7 +2253,7 @@ function productQuestion(text, question, missingAvailability = false) {
         input
       )) ||
     (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
-    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+?)(?: already)?)$/i.exec(
+    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+?)(?: already| yet)?)$/i.exec(
       input
     ) ||
     /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there(?: in (?:my|our|this|the) (?:shop|store|outlet))?|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
@@ -4717,10 +4734,12 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         !selected &&
         !follow &&
         typeof lines === 'string' &&
-        /^(?:please |(?:can|could) you )*how much (?!stock (?:of|for|is|do) ).+ stock (?:do|is)\b/i.test(
-          text
-        ) &&
-        /^1 x (.+) stock$/i.exec(lines);
+        ((/ (?:item|product) (?:available|in stock)$/i.test(originalText) &&
+          /^1 x (.+) (?:item|product)$/i.exec(lines)) ||
+          (/^(?:please |(?:can|could) you )*how much (?!stock (?:of|for|is|do) ).+ stock (?:do|is)\b/i.test(
+            text
+          ) &&
+            /^1 x (.+) stock$/i.exec(lines)));
       let snapshotItems;
       try {
         // An exact name such as "Salt and Pepper" takes priority over splitting the request.
