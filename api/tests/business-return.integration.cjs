@@ -802,13 +802,12 @@ for (const versioned of [false, true]) {
 
         // A receipt update arrives between the local lock and the final write.
         proto.updateOne = async function (filter, update, ...args) {
-          if (this.collectionName === 'sales' && update.$push?.return_refund_transactions) {
+          const result = await write.call(this, filter, update, ...args);
+          const lock = update.$set?.return_refund_lock;
+          if (this.collectionName === 'sales' && lock && result.modifiedCount) {
             proto.updateOne = write;
-            assert.notEqual(update.$push.return_refund_transactions.signature, signature);
-            const key = {
-              _id: filter._id,
-              'return_refund_lock.token': filter['return_refund_lock.token'],
-            };
+            assert.notEqual(lock.signature, signature);
+            const key = { _id: filter._id, 'return_refund_lock.token': lock.token };
             const entry = { signature, return_id: 'other-till' };
             const change = await write.call(this, key, {
               $push: {
@@ -820,7 +819,7 @@ for (const versioned of [false, true]) {
             competing = await this.findOne(key);
             delete competing.return_refund_lock;
           }
-          return write.call(this, filter, update, ...args);
+          return result;
         };
         return repository.returnSalesOrder(
           versioned ? { ...payload, expected_return_count: 0 } : payload,
@@ -833,7 +832,7 @@ for (const versioned of [false, true]) {
     assert.equal(f.item.available_quantity, 10);
     assert.equal(await db.collection('stocklogs').countDocuments({ view_item_id: f.item._id }), 0);
     const till = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
-    assert.equal(till.refund_locks.length, 0);
+    assert.equal(till.refund_locks?.length ?? 0, 0);
     assert.equal(till.refund_postings?.length ?? 0, 0);
     assert.equal(till.register_sales?.length ?? 0, 0);
   });
