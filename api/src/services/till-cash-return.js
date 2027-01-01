@@ -473,7 +473,18 @@ module.exports = async function tillCashReturn(req, res, context) {
       });
       return res.status(result.state === 'done' ? 200 : 409).json(result);
     }
-    return res.json({ ...context.replacement, exchangeReview });
+    const canConfirm =
+      context.canCashExchange &&
+      !sale._syncMeta?.src &&
+      req.body.extra_discount === 0 &&
+      !context.replacement.discountPolicy?.needsApproval;
+    return res.json({
+      ...context.replacement,
+      exchangeReview,
+      ...(canConfirm
+        ? { cashExchangeReference: require('../utils/order-request-fingerprint')(req.body) }
+        : {}),
+    });
   }
   const allocation = allocate && allocate(quote.return_amount);
   if (operation === 'review') {

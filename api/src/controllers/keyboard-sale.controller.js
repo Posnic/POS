@@ -535,6 +535,14 @@ async function keyboardSale(req, res, next, operation, confirmation) {
       });
     }
     const canReturn = refundAccess(req.user);
+    const canCashExchange = Boolean(
+      process.env.POSNIC_DEMO_CASH_EXCHANGE === '1' &&
+      canReturn &&
+      register &&
+      scope.deviceId &&
+      scope.stockManagement &&
+      (!process.env.POSNIC_SYNC_PAIRED || process.env.POSNIC_SYNC_PAIRED === '0')
+    );
     if (confirmation) {
       if (!canReturn) return res.sendStatus(403);
       if (
@@ -1568,6 +1576,7 @@ async function keyboardSale(req, res, next, operation, confirmation) {
         canCreate,
         customerFields,
         canReturn,
+        ...(canCashExchange ? { canCashExchange: true } : {}),
         canHold: canReadSales,
         ...(canCollectCredit ? { canCollectCredit } : {}),
         ...(canReadSales && kind === 'tiles' && start === 0
@@ -1815,6 +1824,7 @@ async function keyboardSale(req, res, next, operation, confirmation) {
         canFind,
         currentRefundAccess,
         confirmation,
+        canCashExchange,
         checkout: confirmation && exchangeContext(scope),
         selection: {
           ...exchange,
@@ -1884,12 +1894,34 @@ module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
 // read-only even if a client sends extra fields or retries a lost response.
 module.exports.exchange = (req, res, next) => {
   if (!isDemoMode() || process.env.POSNIC_DEMO_CASH_EXCHANGE !== '1') return res.sendStatus(404);
-  const { draft, confirmation } = req.body || {};
+  const { draft, confirmation, reference } = req.body || {};
+  // Recovery from a reload has only the review reference. It cannot
+  // contain a basket, or be routed to a financial write.
+  const lookup = reference !== undefined;
+  if (
+    lookup &&
+    (confirmation?.action !== 'recover' ||
+      typeof reference !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(reference) ||
+      !draft?.exchangeReturn ||
+      Object.keys(draft.exchangeReturn).some((k) => !['id', 'method'].includes(k)) ||
+      Object.keys(draft).some(
+        (k) =>
+          ![
+            'expectedBranch',
+            'expectedUser',
+            'counter_money',
+            'register_id',
+            'exchangeReturn',
+          ].includes(k)
+      ))
+  )
+    return res.sendStatus(400);
   if (
     req.method !== 'POST' ||
     !draft?.exchangeReturn ||
     !confirmation ||
-    Object.keys(req.body).some((k) => !['draft', 'confirmation'].includes(k)) ||
+    Object.keys(req.body).some((k) => !['draft', 'confirmation', 'reference'].includes(k)) ||
     !['confirm', 'recover'].includes(confirmation.action) ||
     typeof confirmation.request !== 'string' ||
     !/^[a-f0-9]{24}$/.test(confirmation.request) ||
@@ -1924,25 +1956,27 @@ module.exports.exchange = (req, res, next) => {
           'exchangeReturn',
         ].includes(k)
     ) ||
-    draft.extra_discount !== 0 ||
-    draft.extra_discount_type !== 'price' ||
-    draft.customer_id !== '' ||
-    !draft.register_id ||
-    !Array.isArray(draft.items) ||
-    !draft.items.length ||
-    draft.items.some(
-      (i) =>
-        !i ||
-        Object.keys(i).some(
-          (k) => !['item_id', 'item_quantity', 'item_unit', 'counter_pack', 'line_id'].includes(k)
-        )
-    )
+    (!lookup &&
+      (draft.extra_discount !== 0 ||
+        draft.extra_discount_type !== 'price' ||
+        draft.customer_id !== '' ||
+        !Array.isArray(draft.items) ||
+        !draft.items.length ||
+        draft.items.some(
+          (i) =>
+            !i ||
+            Object.keys(i).some(
+              (k) =>
+                !['item_id', 'item_quantity', 'item_unit', 'counter_pack', 'line_id'].includes(k)
+            )
+        ))) ||
+    !draft.register_id
   )
     return res.sendStatus(400);
   req.body = draft;
   return keyboardSale(req, res, next, 'sale', {
     ...confirmation,
-    draftFingerprint: require('../utils/order-request-fingerprint')(draft),
+    draftFingerprint: reference ?? require('../utils/order-request-fingerprint')(draft),
   });
 };
 module.exports.creditMinimum = (req, res, next) => keyboardSale(req, res, next, 'creditMinimum');

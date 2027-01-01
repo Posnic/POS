@@ -210,7 +210,17 @@ async function reconcile(db, command) {
         { _id, state: 'started' },
         { $set: { state: 'done' }, $currentDate: { finished_at: true } }
       );
-  return { state: 'done', receipt };
+  return {
+    state: 'done',
+    receipt,
+    ...(plan.draftFingerprint
+      ? {
+          request: plan.request,
+          reference: plan.draftFingerprint,
+          replacementId: String(plan.replacement),
+        }
+      : {}),
+  };
 }
 async function settle(
   db,

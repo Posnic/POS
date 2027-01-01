@@ -142,7 +142,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         dialog.setAttribute('aria-busy',String(value));
         basket.inert=value;
         if(get('#exchange-cash'))get('#exchange-cash').disabled=value;
-        back.disabled=value || state==='unknown';
+        back.disabled=value || (state==='unknown'&&!client.readPendingExchange);
         const checks=get('.exchange-terminal');
         if(checks)checks.disabled=value||(state!=='review'&&!checks.classList.contains('return-checks'));
         next.disabled=value || !!get('.return-checks input:not(:checked)') || (state==='edit'&&!lines.size) || (state==='review'&&card()&&!verified());
@@ -380,6 +380,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }else if((info.manualCard===true)!==(original.manualCard===true))throw Error();
             command={...draft,exchangeReturn:request,exchangeRevision:info.revision,originalNumber:original.number,
                 ...(info.split?{exchangeSplit:info.split}:{}),
+                ...(info.reference?{exchangeReference:info.reference}:{}),
                 exchangeCredit:info.credit,
                 direction:info.direction,difference:info.difference,sales_total:info.price,idempotencyKey:crypto.randomUUID()};
             price=priced;
@@ -451,7 +452,11 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
             rewards(result);
             heading.textContent=t('lang_exchange_done','Exchange recorded');
-            get('.origin').textContent=reference(original.number)+' → '+reference(result.sale_number);
+            const origin=get('.origin');
+            origin.replaceChildren();
+            add(origin,'bdi',reference(original.number)).className='bill-number';
+            origin.append(' → ');
+            add(origin,'bdi',reference(result.sale_number)).className='bill-number';
             showBuyer(original);
             if(split()){
                 get('.exchange-terminal')?.remove();
@@ -459,9 +464,9 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }else if(card()){
                 get('.exchange-terminal')?.remove();
                 alert.textContent=terminalWarning;
-            }else if(check){
+            }else if(check||client.readPendingExchange){
                 get('.difference bdi').textContent=recordedLabel[result.direction];
-                alert.textContent=t('lang_exchange_verify_cash','Already recorded. Check cash handed over before moving any money.');
+                if(check)alert.textContent=t('lang_exchange_verify_cash','Already recorded. Check cash handed over before moving any money.');
             }
             next.hidden=true;
             back.textContent=close;
@@ -471,6 +476,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         }catch(error){
             if(error.uncertain || (check && error.uncertain!==false)){
                 state='unknown';
+                if(client.readPendingExchange)back.textContent=close;
                 if(card())get('.exchange-terminal')?.remove();
                 if(split()&&split().cash.direction!=='even'&&get('.cash-change bdi'))
                     get('.cash-change bdi').textContent=recordedLabel[split().cash.direction];
@@ -531,6 +537,9 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             }
         }
     }
+    on(dialog,'keydown',event=>{
+        if(event.repeat && (event.key==='Enter'||event.key===' '))event.preventDefault();
+    });
     on(next,'click',()=>{
         if(busy)return;
         if(state==='edit')return review();
@@ -573,18 +582,22 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
         else authorize();
     });
     on(back,'click',()=>{if(state==='review'&&split()&&!split().wallet){allocate(price.exchangeReview);get('#exchange-cash').focus();}
-        else if(state==='allocate'||state==='review')edit();else if(!busy&&state!=='unknown')dialog.close();});
-    on(dialog,'cancel',event=>{if(busy||state==='unknown')event.preventDefault();});
+        else if(state==='allocate'||state==='review')edit();else if(!busy&&(state!=='unknown'||client.readPendingExchange))dialog.close();});
+    on(dialog,'cancel',event=>{if(busy||(state==='unknown'&&!client.readPendingExchange))event.preventDefault();});
     on(dialog,'close',()=>{
         if(dialog.open)return;
         clearTimeout(timer);
         sequence++;
         if(result)finished(result);
+        else if(state==='unknown'&&client.readPendingExchange)client.onUnresolved?.();
     });
     return {dialog,get pending(){return busy;},recover(payload){
         state='unknown';
         returnReview=null;
         command=payload;
+        result=price=selection=null;
+        summary.replaceChildren();
+        next.hidden=false;
         delete next.dataset.recovery;
         original={number:payload.originalNumber,manualCard:payload.exchangeReturn.method==='Card'};
         heading.textContent=title;

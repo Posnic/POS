@@ -45,7 +45,14 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         input.focus();
         input.select();
     }
+    function checkPendingExchange(){
+        const pending=client.readPendingExchange?.();
+        if(!pending||!exchange)return false;
+        exchange.recover(pending);
+        return true;
+    }
     on(find,'click',()=>{
+        if(checkPendingExchange())return;
         dialog.showModal();
         lookup();
     });
@@ -58,12 +65,13 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         approvalDialog(label,accepted,heading);
     }
     const previewOnly=!client.exchange && typeof client.previewExchange==='function';
-    const exchange=(client.exchange||previewOnly) && mountExchange(root,{on,t,money,locale,digits,client,approve,pickUnit,measure,
+    const exchange=(client.exchange||previewOnly) && mountExchange(root,{on,t,money,locale,digits,client:client.readPendingExchange ? {...client,onUnresolved(){if(dialog.open)dialog.close();resumeScan?.();}} : client,approve,pickUnit,measure,
         finished(result){
             attempted=true;
             refresh();
             exchanged?.(result);
             if(dialog.open)dialog.close();
+            if(!root.querySelector('dialog[open]'))resumeScan?.();
         }
     });
     if(exchange && client.pendingExchange)queueMicrotask(()=>{
@@ -78,7 +86,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         swap.setAttribute('aria-haspopup','dialog');
         // Starting the review temporarily disables this button, so native
         // dialog restoration may have no focused opener to return to.
-        if(previewOnly)on(exchange.dialog,'close',()=>{
+        on(exchange.dialog,'close',()=>{
             if(dialog.open&&!exchange.dialog.open&&!busy&&!swap.hidden&&
                 (document.activeElement===document.body||document.activeElement===dialog))swap.focus();
         });
@@ -674,7 +682,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         attempted=false;
     });
     function open(sale,afterAttempt,itemQuery=''){
-        if(busy || dialog.open)return;
+        if(busy || dialog.open || checkPendingExchange())return;
         saved=sale;
         attempted=false;
         get('h2').textContent=title+' · ';

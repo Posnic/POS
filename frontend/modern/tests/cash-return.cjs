@@ -405,6 +405,7 @@ module.exports=async function cashReturn(page,{db},session){
         if(process.argv.includes('--exchange-launcher')){
             const url=new URL(page.url());
             url.searchParams.set('exchangeReview','1');
+            if(process.argv.includes('--exchange-ui'))process.env.POSNIC_DEMO_CASH_EXCHANGE='1';
             await page.goto(url.href);
             await wait('#find-return');
             await page.focus('#find-return');
@@ -430,6 +431,79 @@ module.exports=async function cashReturn(page,{db},session){
             const text=await page.$eval('#exchange .summary',el=>el.innerText);
             assert.match(text,/Cinnamon Roll/);
             assert.match(text,/₹20.00/);
+            if(process.argv.includes('--exchange-ui')){
+                assert.equal(await page.$eval('#exchange .primary',b=>b.hidden),false);
+                assert.equal(await page.$eval('#exchange-heading',el=>document.activeElement===el),true);
+                assert.deepEqual(await snapshot(),beforeReview);
+                await capture('confirm');
+                const requests=[];
+                page.on('request',r=>{
+                    if(new URL(r.url()).pathname==='/sales/keyboard-exchange')
+                        requests.push(JSON.parse(r.postData()));
+                });
+                const lost=process.argv.includes('--exchange-lost');
+                if(lost)await page.evaluate(()=>{
+                    const post=window.PosnicPro.post;
+                    window.PosnicPro.post=function(params,done,fail){
+                        if(params.url!=='sales/keyboard-exchange')return post.call(this,params,done,fail);
+                        return post.call(this,params,()=>fail({status:0}),fail);
+                    };
+                });
+                await page.focus('#exchange .primary');
+                await page.keyboard.down('Enter');
+                await page.keyboard.down('Enter');
+                await page.keyboard.up('Enter');
+                const marker=()=>page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('posnic.till.exchange.v1.')));
+                if(lost){
+                    await page.waitForFunction(()=>document.querySelector('#exchange .primary').textContent==='Check exchange',{timeout:12000});
+                    const stored=await marker();
+                    assert.equal(stored.length,1);
+                    assert.deepEqual(Object.keys(JSON.parse(stored[0][1])).sort(),['confirmation','id','reference']);
+                    assert.doesNotMatch(stored[0][1],/item_id|Cinnamon|customer|items|lines/);
+                    await capture('check');
+                    await key('Escape');
+                    await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                    await page.focus('#find-return');
+                    await key('Enter');
+                    await wait('#exchange[open] .primary:focus');
+                    assert.deepEqual(await marker(),stored);
+                    const restart=new URL(page.url());
+                    restart.searchParams.delete('exchangeReview');
+                    await page.goto(restart.href);
+                    await wait('#exchange[open] .primary:focus');
+                    await page.setViewport({width:320,height:568});
+                    await capture('recovered');
+                    assert.equal(await page.$eval('#exchange',el=>el.scrollWidth<=el.clientWidth),true);
+                    await key('Enter');
+                }
+                await page.waitForFunction(()=>document.querySelector('#exchange-heading').textContent==='Exchange recorded',{timeout:12000});
+                await capture('done');
+                assert.equal(await page.$$eval('#exchange .bill-number',nodes=>nodes.length===2&&
+                    nodes.every(el=>el.clientHeight<32)),true);
+                assert.match(await page.$eval('#exchange .difference',el=>el.innerText),/Net cash in/);
+                assert.deepEqual(await marker(),[]);
+                assert.deepEqual(requests.map(r=>r.confirmation.action),lost?['confirm','recover']:['confirm']);
+                if(lost){
+                    assert.equal(requests[1].confirmation.request,requests[0].confirmation.request);
+                    assert.equal(requests[1].draft.items,undefined);
+                    assert.equal(await request('sales/keyboard-exchange',{...requests[1],draft:requests[0].draft}),400);
+                    assert.equal(await request('sales/keyboard-exchange',{...requests[1],confirmation:requests[0].confirmation}),400);
+                    assert.equal(await request('sales/keyboard-exchange',{...requests[1],reference:'0'.repeat(64)}),409);
+                }
+                const after=await snapshot();
+                assert.equal(after[0].length,2);
+                assert.equal(after[1].length,beforeReview[1].length+2);
+                assert.equal(after[2][0].register_sales.reduce((sum,row)=>sum+row.register_amount,0),140);
+                assert.equal(await stock(),before-2);
+                assert.equal((await products.findOne({_id:roll._id})).available_quantity,roll.available_quantity-1);
+                assert.equal(await db.collection('sale_exchange_commands').countDocuments({state:'done'}),1);
+                assert.equal(await db.collection('audit_log').countDocuments({event:'sale_refund'}),1);
+                await key('Enter');
+                await page.waitForFunction(()=>!document.querySelector('#exchange').open);
+                await wait('#product-query:focus');
+                console.log('PASS cashier exchange keyboard, lost reply',lost,'one refund, net 140, one audit');
+                return;
+            }
             assert.match(text,/Proposed amounts only/);
             assert.equal(await page.$eval('#exchange .primary',b=>b.hidden),true);
             await capture('returns-exchange');

@@ -201,6 +201,7 @@ async function start(client) {
           quietStatuses:
             url === "sales/keyboard-receipt" ||
             url === "sales/keyboard-return-review" ||
+            url === "sales/keyboard-exchange" ||
             url.startsWith("sales/keyboard-credit-")
               ? [0, 400, 403, 404, 408, 409, 410, 422, 500, 502, 503, 504]
               : [400, 403, 404, 409, 410, 422, 500],
@@ -809,7 +810,11 @@ async function start(client) {
   async function recordReturn(input) {
     check();
     const { id, requestId, confirm } = input;
-    if (pendingReturn(id)) throw Error("Check refund history.");
+    if (
+      pendingReturn(id) ||
+      (exchangeEnabled && readExchange()?.exchangeReturn.id === id)
+    )
+      throw Error("Check refund history.");
     localStorage.setItem(
       returnKey(id),
       JSON.stringify({
@@ -838,6 +843,174 @@ async function start(client) {
       if ([403, 404, 409, 422].includes(error.status))
         acknowledge(id, requestId);
       throw error;
+    }
+  }
+  // Store only a scoped lookup reference. No product lines, customer,
+  // credentials or resubmittable payment command survive a reload.
+  const exchangeScope = {
+    ...shift,
+    expectedBranch: session.branch,
+    expectedUser: session.user,
+    counter_money: { currency: session.currency, digits: session.digits },
+  };
+  const exchangeKey = [
+    "posnic.till.exchange.v1",
+    session.branch,
+    session.user,
+    session.registerId,
+    session.currency,
+    session.digits,
+  ].join(".");
+  const exchangeEnabled = session.canCashExchange === true;
+  function exchangeDraft(selection, draft) {
+    return {
+      customer_id: "",
+      extra_discount: draft.extra_discount,
+      extra_discount_type: "price",
+      items: draft.items.map(({ item_name, ...item }) => item),
+      ...exchangeScope,
+      exchangeReturn: {
+        id: selection.id,
+        revision: selection.revision,
+        count: selection.count,
+        lines: selection.lines,
+        method: "Cash",
+      },
+    };
+  }
+  function readExchange() {
+    const raw = localStorage.getItem(exchangeKey);
+    if (!raw) return;
+    const { id, reference, confirmation: c } = JSON.parse(raw);
+    if (
+      !/^[a-f0-9]{24}$/.test(id) ||
+      !/^[a-f0-9]{64}$/.test(reference) ||
+      !/^[a-f0-9]{24}$/.test(c?.request) ||
+      typeof c.number !== "string" ||
+      !c.number ||
+      typeof c.revision !== "string" ||
+      !c.revision ||
+      !["collect", "refund", "even"].includes(c.direction) ||
+      ![c.price, c.credit, c.difference].every(Number.isFinite)
+    )
+      throw Error("Check Sales history.");
+    return {
+      exchangeReturn: { id, method: "Cash" },
+      items: [],
+      originalNumber: c.number,
+      idempotencyKey: c.request,
+      exchangeReference: reference,
+      exchangeRevision: c.revision,
+      exchangeCredit: c.credit,
+      sales_total: c.price,
+      direction: c.direction,
+      difference: c.difference,
+    };
+  }
+  function pendingExchange() {
+    try {
+      return readExchange();
+    } catch {
+      return undefined;
+    } // Corrupt storage cannot authorize a new write.
+  }
+  // Serialize confirmations from two tabs using the same local drawer.
+  async function cashExchange(command, credentials, recover) {
+    const run = () => submitExchange(command, credentials, recover);
+    return navigator.locks?.request
+      ? navigator.locks.request(exchangeKey, run)
+      : run();
+  }
+  async function submitExchange(command, credentials, recover) {
+    check();
+    const id = command.exchangeReturn.id,
+      reference = command.exchangeReference;
+    const request = command.idempotencyKey.replaceAll("-", "").slice(0, 24);
+    if (!/^[a-f0-9]{24}$/.test(request) || !/^[a-f0-9]{64}$/.test(reference))
+      throw Error("Check exchange.");
+    const confirmation = {
+      request,
+      number: command.originalNumber,
+      revision: command.exchangeRevision,
+      price: command.sales_total,
+      credit: command.exchangeCredit,
+      direction: command.direction,
+      difference: command.difference,
+    };
+    const pending = readExchange();
+    if (recover) {
+      if (
+        pending?.idempotencyKey !== request ||
+        pending.exchangeReference !== reference
+      )
+        throw Object.assign(Error("Check exchange."), { uncertain: true });
+    } else {
+      if (
+        pending ||
+        pendingReturn(id) ||
+        !reference ||
+        command.extra_discount !== 0 ||
+        Object.values(credentials).some(Boolean)
+      )
+        throw Error("Check exchange.");
+      localStorage.setItem(
+        exchangeKey,
+        JSON.stringify({ id, reference, confirmation }),
+      );
+    }
+    try {
+      if (readExchange()?.idempotencyKey !== request) throw Error();
+      const response = await post("sales/keyboard-exchange", {
+        confirmation: {
+          ...confirmation,
+          action: recover ? "recover" : "confirm",
+        },
+        ...(recover
+          ? {
+              reference,
+              draft: {
+                ...exchangeScope,
+                exchangeReturn: { id, method: "Cash" },
+              },
+            }
+          : { draft: exchangeDraft(command.exchangeReturn, command) }),
+      });
+      check();
+      const receipt = response?.receipt;
+      if (
+        response?.state !== "done" ||
+        response.request !== request ||
+        response.reference !== reference ||
+        !/^[a-f0-9]{24}$/.test(response.replacementId) ||
+        !receipt?.replacement ||
+        receipt.original !== confirmation.number ||
+        receipt.currencyCode !== session.currency ||
+        receipt.currencyDigits !== session.digits ||
+        !/^RFS[a-f0-9]{24}$/.test(receipt.returnId) ||
+        ["price", "credit", "difference", "direction"].some(
+          (k) => receipt[k] !== confirmation[k],
+        )
+      )
+        throw Error();
+      if (readExchange()?.idempotencyKey === request)
+        localStorage.removeItem(exchangeKey);
+      return {
+        _id: response.replacementId,
+        sale_number: receipt.replacement,
+        direction: receipt.direction,
+        return_id: receipt.returnId,
+      };
+    } catch (error) {
+      if (
+        !recover &&
+        [400, 403, 404, 409, 422].includes(error.status) &&
+        error.response?.state !== "review"
+      ) {
+        if (readExchange()?.idempotencyKey === request)
+          localStorage.removeItem(exchangeKey);
+        throw error;
+      }
+      throw Object.assign(error, { uncertain: true });
     }
   }
   async function refundRequest(input, record = false) {
@@ -982,39 +1155,53 @@ async function start(client) {
       ? {
           refundClient: {
             cashOnly: true,
-            // Opt-in demo comparison. Never attach a settlement handler.
+            // Comparison stays read-only unless the demo server also permits cash exchanges.
             ...(new URL(location.href).searchParams.get("exchangeReview") ===
-            "1"
+              "1" ||
+            (exchangeEnabled && pendingExchange())
               ? {
                   replacements: async (query) =>
                     (await fetchPage({ kind: "search", query })).catalog,
+                  ...(exchangeEnabled
+                    ? {
+                        exchange: cashExchange,
+                        pendingExchange: pendingExchange(),
+                        readPendingExchange: pendingExchange,
+                      }
+                    : {}),
                   async previewExchange(selection, draft) {
                     check();
-                    const result = await post("sales/keyboard-preview", {
-                      ...draft,
-                      ...shift,
-                      expectedBranch: session.branch,
-                      expectedUser: session.user,
-                      counter_money: {
-                        currency: session.currency,
-                        digits: session.digits,
-                      },
-                      exchangeReturn: {
-                        id: selection.id,
-                        revision: selection.revision,
-                        count: selection.count,
-                        lines: selection.lines,
-                        method: "Cash",
-                      },
-                    });
+                    const result = await post(
+                      "sales/keyboard-preview",
+                      exchangeDraft(selection, draft),
+                    );
                     check();
                     if (result.exchangeReview?.reviewOnly !== true)
                       throw Error();
+                    if (
+                      exchangeEnabled &&
+                      result.cashExchangeReference &&
+                      draft.extra_discount === 0
+                    )
+                      result.exchangeReview = {
+                        ...result.exchangeReview,
+                        reviewOnly: false,
+                        reference: result.cashExchangeReference,
+                      };
                     return result;
                   },
                 }
               : {}),
-            review: (input) => refundRequest(input),
+            async review(input) {
+              const result = await refundRequest(input);
+              if (
+                exchangeEnabled &&
+                result.canPreviewExchange &&
+                !pendingReturn(input.id)
+              )
+                result.canExchange = true;
+              return result;
+            },
             finishWallet: (input) => refundRequest(input, true),
             record: recordReturn,
             pendingReturn,
