@@ -70,6 +70,10 @@ A successful connection can have no installable files. Posnic checks up to 20 re
 
 If only prereleases are visible, a private pilot needs its approved version lock. Disconnect, add the lock and reconnect. If a stable release has no eligible ZIP, ask the publisher to attach the signed extension ZIP within the 24 MB limit. Repository access never grants Posnic approval. An empty refresh clears prior selections.
 
+Posnic checks publication status when listing files, resolving a locked tag and verifying the selected ZIP after download. A stable release must explicitly report both draft and prerelease as false. A private pilot must report draft as false and prerelease as true. Incomplete status, missing files or a changed digest stops installation. Refresh the release list after the publisher corrects it. Keep the installed version in place.
+
+Removing GitHub access stops future imports through that connection. A previously submitted review copy or a centrally published package has its own approval record. To stop distribution, withdraw the release in central administration and coordinate emergency disable for installed copies.
+
 ## Configure a pilot
 
 1. Register a GitHub App with device flow enabled. Limit it to read-only Contents plus required repository metadata. Have the repository owner install it on selected repositories only. Set the public client ID in `POSNIC_EXTENSIONS_GITHUB_CLIENT_ID`. Keep private keys and access tokens out of the client, configuration files and URLs.

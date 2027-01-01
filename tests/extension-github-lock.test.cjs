@@ -50,7 +50,7 @@ async function fixture(t, version = '1.0.1', posnicVersions) {
     root,
     calls: [],
     reviews: [approval],
-    release: { tag_name: approval.tag, assets: [file] },
+    release: { draft: false, prerelease: false, tag_name: approval.tag, assets: [file] },
     recent: [],
     history: [],
   };
@@ -268,7 +268,7 @@ test('manifest warnings never stage and a missing match clears prior choices', a
   const f = await fixture(t);
   f.manifest.extensions[id] = { repository, version: '^1.0.0', asset: f.file.name };
   const other = {
-    tag_name: 'v1.2.0',
+    draft: false, prerelease: false, tag_name: 'v1.2.0',
     assets: [{ ...f.file, id: 21 }, { ...f.file, name: 'unrelated.zip', id: 22 }],
   };
   f.recent = [other, f.release];
@@ -293,6 +293,18 @@ test('manifest warnings never stage and a missing match clears prior choices', a
   await f.disconnect();
 });
 
+test('stable listings require explicit publication state and complete asset metadata', async t => {
+  const f = await fixture(t);
+  const review = require('../api/src/services/extension-release-review');
+  const list = release => review.releases('example/orders', [release], f.reviews);
+  assert.equal(list(f.release)[0].status, 'approved');
+  for (const change of [
+    { draft: undefined }, { prerelease: undefined }, { draft: null }, { prerelease: 0 },
+    { assets: null }, { assets: [null] }, { assets: [{ ...f.file, size: String(f.file.size) }] },
+    { assets: [{ ...f.file, id: 0 }] },
+  ]) assert.deepEqual(list({ ...f.release, ...change }), []);
+});
+
 test('the final tag lookup blocks a withdrawn or replaced download before staging', async (t) => {
   const f = await fixture(t);
   const good = f.release;
@@ -300,6 +312,11 @@ test('the final tag lookup blocks a withdrawn or replaced download before stagin
   await f.list();
   for (const release of [
     { ...good, draft: true },
+    { ...good, draft: undefined },
+    { ...good, prerelease: undefined },
+    { ...good, prerelease: null },
+    { ...good, assets: null },
+    { ...good, assets: [null] },
     { ...good, prerelease: true },
     { ...good, tag_name: 'other' },
     { ...good, assets: [] },
@@ -370,6 +387,11 @@ test('missing, withdrawn, draft, changed and ambiguous tag replies invalidate pr
   for (const release of [
     { ...good, tag_name: 'different' },
     { ...good, draft: true },
+    { ...good, draft: undefined },
+    { ...good, prerelease: undefined },
+    { ...good, prerelease: null },
+    { ...good, assets: null },
+    { ...good, assets: [null] },
     { ...good, prerelease: true },
     { ...good, assets: [{ ...f.file, id: 13 }] },
     { ...good, assets: [{ ...f.file, digest: 'sha256:' + 'f'.repeat(64) }] },
@@ -534,7 +556,7 @@ test('mixed manifests resolve a shared tag once and use recent releases for rang
   });
   f.recent = [
     {
-      tag_name: ranged.tag,
+      draft: false, prerelease: false, tag_name: ranged.tag,
       assets: [{ ...f.file, id: 15, name: ranged.asset, digest: 'sha256:' + ranged.sha256 }],
     },
   ];

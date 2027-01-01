@@ -140,7 +140,7 @@ test('configured GitHub Apps bind private release checks to selected read-only i
   const sha256 = AssetUpdater.hash(bytes);
   const entry = { repository: 'example/orders', tag: 'v1.0.1', asset: 'orders.zip',
     assetId: 12, id, version, status: 'approved', sha256 };
-  const release = { tag_name: entry.tag, assets: [{ name: entry.asset, digest: 'sha256:' + sha256,
+  const release = { draft: false, prerelease: false, tag_name: entry.tag, assets: [{ name: entry.asset, digest: 'sha256:' + sha256,
     id: 12, state: 'uploaded', size: bytes.length }] };
   const selected = { account: { id: 17 }, id: 10, app_slug: 'posnic-example', suspended_at: null,
     repository_selection: 'selected', permissions: { contents: 'read', metadata: 'read' } };
@@ -477,7 +477,7 @@ test('disconnect cancels GitHub work and ignores redirects from the old connecti
           await held; // Simulate a transport delivering a late response after cancellation.
         }
         if (step === 'authorization') return Response.json({ access_token: 'fixture' });
-        if (step === 'releases') return Response.json([{ tag_name: entry.tag, assets: [{
+        if (step === 'releases') return Response.json([{ draft: false, prerelease: false, tag_name: entry.tag, assets: [{
           name: entry.asset, digest: 'sha256:' + sha256, id: 12, state: 'uploaded', size: bytes.length,
         }] }]);
         if (step === 'redirect') return new Response(null, {
@@ -551,10 +551,10 @@ test('GitHub authorization and release approval are independent and a new digest
       size: bytes.length,
     };
     if (url === 'https://api.github.com/repos/example/orders/releases/tags/' + entry.tag)
-      return Response.json({ tag_name: entry.tag, assets: [file] });
+      return Response.json({ draft: false, prerelease: false, tag_name: entry.tag, assets: [file] });
     assert.equal(url, 'https://api.github.com/repos/example/orders/releases?per_page=20');
     return Response.json([
-      { tag_name: entry.tag, assets: [file] },
+      { draft: false, prerelease: false, tag_name: entry.tag, assets: [file] },
       { draft: true, assets: [file] },
       { prerelease: true, assets: [file] },
     ]);

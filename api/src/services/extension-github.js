@@ -562,15 +562,15 @@ function createSource({
     const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
     check(key, s);
     if (
-      release?.tag_name !== tag ||
-      release.draft ||
-      (pilot ? release.prerelease !== true || release.draft !== false : release.prerelease)
+      !review.publishedRelease(release) ||
+      release.tag_name !== tag ||
+      release.prerelease !== pilot
     )
       changed('The selected GitHub release is no longer available.');
-    const assets = release.assets.filter((file) => ids.has(file.id));
+    const assets = release.assets.filter((file) => ids.has(file?.id));
     if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
       changed('The selected GitHub release files changed. Review the release again.');
-    return { tag_name: tag, assets, prerelease: pilot };
+    return { tag_name: tag, assets, draft: false, prerelease: pilot };
   }
   async function listAssets(key, s) {
     const base = 'https://api.github.com/repos/' + s.repo + '/releases';
@@ -600,7 +600,7 @@ function createSource({
     if (!s.manifest) {
       if (recent.length) return { assets: recent };
       // Describe only the visible feed. Never expose draft names or assets.
-      const published = releases.filter((release) => !release.draft);
+      const published = releases.filter(review.publishedRelease);
       const emptyReason = !published.length
         ? 'unpublished'
         : published.every((release) => release.prerelease)
