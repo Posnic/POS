@@ -55814,6 +55814,45 @@ test('low stock row questions follow the original item while rechecking balances
   assert.deepEqual(await items.find(scope).sort({_id:1}).toArray(),snapshot);
 });
 
+test('spoken requests after Low Stock directions reload current balances and keep the selected threshold',async()=>{
+ await item('T1',{name:'Tea',available_quantity:2,reorder_point:2});
+ await item('B1',{name:'Bread',available_quantity:0,reorder_point:4});
+ await item('S1',{name:'Sugar',available_quantity:30,reorder_point:3});
+ await item('X1',{name:'Private',available_quantity:0,reorder_point:3,branch_access:[{branch_id:otherBranch}]});
+ const rows=(r,q,expected)=>{
+   assert.equal(r.intent,'low_stock',q+' '+r.answer);
+   assert.deepEqual(r.presentation.rows.map(row=>row[0]).sort(),expected,q);
+   assert.ok(!r.proposal&&!r.action&&!r.schedule_setup);
+   assert.doesNotMatch(JSON.stringify(r),/Private/);
+ };
+ for(const q of ['which items are going to run out?', 'what are we about to run out of?',
+    'do i need to order more stock?', 'which products are about to run out of stock?']){
+   rows(await ask(q),q,['Bread','Tea']);
+ }
+ const guide=await ask('how to find low stock?');
+ assert.equal(guide.intent,'help');
+ const next=question=>post('ask',{question,conversation_id:guide.conversation_id});
+ rows(await next('OK, show me the list'),'guide',['Bread','Tea']);
+ await db.collection('items').updateOne({...scope,itemid:'B1'},{$set:{available_quantity:9}});
+ rows(await next('can you show me here?'),'current',['Tea']);
+ await db.collection('items').updateOne({...scope,itemid:'S1'},{$set:{available_quantity:1}});
+ rows(await next('show me now'),'fresh',['Sugar','Tea']);
+ rows(await next('which products are below their reorder points?'),'strict',['Sugar']);
+ rows(await next('could you please show them here now?'),'still strict',['Sugar']);
+ rows(await next('which are they?'),'pronoun',['Sugar']);
+ await next('what is the sales today?');
+ assert.notEqual((await next('show me now')).intent,'low_stock');
+ const snapshot=require('../../src/services/ai-assist-stock-snapshot');
+ for(const q of ['which products are going to run out in 7 days?', 'what have we run out of?',
+   'which products are about to run out at East?', 'do i need to order more stock for Tea?'])
+   assert.ok(!snapshot.snapshot(q),q);
+ for(const q of ['ok, show me the list for yesterday','show me now and buy more','show me only Tea','ok, order them now'])
+   assert.ok(!snapshot.refinement(q)?.repeat,q);
+ const employee=await post('ask',{question:'Show low stock'},{bearer:staffToken});
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+ await post('ask',{question:'OK, show me the list',conversation_id:employee.conversation_id},{bearer:staffToken,status:403});
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('low stock language separates directions, current warnings and sold-out products',async()=>{
  await item('T1',{name:'Tea',available_quantity:2,reorder_point:2});
  await item('B1',{name:'Bread',available_quantity:0,reorder_point:4});

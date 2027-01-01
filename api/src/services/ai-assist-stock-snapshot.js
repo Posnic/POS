@@ -363,20 +363,23 @@ function refinement(question) {
   )
     return { directions: true };
   if (/^(?:yes|yes please|yes, please|sure|ok|okay)$/.test(text)) return { offer: true };
+  // Courtesy words may surround a request to display the last report. Only
+  // strip them for a complete list request, never for edits or extra filters.
+  const list = text
+    .replace(/^(?:ok(?:ay)?|yes|sure),? /, '')
+    .replace(/^(?:can|could|would) you /, '')
+    .replace(/^please /, '')
+    .replace(/,? please$/, '')
+    .replace(/ (?:here(?: now)?|(?:right )?now)$/, '');
   if (
-    /^(?:(?:which|what) ones(?: are they)?|(?:show (?:me )?(?:them|those|the list)|list (?:them|those))(?: here)?|how many(?: are there)?)(?: please)?$/.test(
-      text
+    /^(?:(?:which|what) (?:ones(?: are they)?|are they)|how many(?: are there)?)$/.test(list) ||
+    /^(?:show me|show (?:me )?(?:them|those|these|(?:the |those |these )?(?:items|products|list))|list (?:them(?: all)?|those)|let me see(?: them)?)$/.test(
+      list
     )
   )
     return { repeat: true, explicitList: true };
   if (/^(?:which|what) ones are (?:running )?low(?: (?:now|right now))?$/.test(text))
     return { repeat: true, explicitList: true, lowOnly: true };
-  if (
-    /^(?:show me|show (?:me )?(?:the )?(?:items|products|list)|let me see(?: them)?|list them all)(?: please)?$/.test(
-      text
-    )
-  )
-    return { repeat: true, explicitList: true };
   if (
     /^(?:show (?:me )?)?(?:only |just )(?:the )?(?:(?:ones|items|products) (?:that |which )?(?:are )?)?(?:ran out|have run out|sold out|out of stock)$/.test(
       text
@@ -637,6 +640,16 @@ function comparisonChoice(question) {
 // Page lookup and live reporting share the same stock vocabulary. Only
 // match whole conditions so a product, outlet or exception stays in scope.
 function stockCondition(subject) {
+  // Without a time horizon, show current reorder alerts. Never treat a
+  // dated stock forecast or a completed stockout as the same question.
+  if (
+    /^(?:which|what) (?:items|products|skus|goods) are (?:about|going) to run out(?: of stock)?$/.test(
+      subject
+    ) ||
+    /^what (?:are we|am i) (?:about|going) to run out of$/.test(subject) ||
+    /^do (?:i|we) need to (?:order|buy) more stock$/.test(subject)
+  )
+    return { below: false };
   const available = positiveWatchlist(subject);
   if (available) return available;
   const phrase = subject.replace(
