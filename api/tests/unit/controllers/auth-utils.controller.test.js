@@ -6,7 +6,7 @@
  *   getTokenFromRequest, createAndSendToken
  *
  * Mocked dependencies:
- *   jsonwebtoken  (jwt.sign / jwt.verify)
+ *   jsonwebtoken  (jwt.sign / jwt.verify / jwt.decode)
  *   mongodb       (ObjectId — dynamic require inside createAndSendToken)
  *
  * Notes:
@@ -23,6 +23,7 @@
 
 jest.mock('jsonwebtoken', () => ({
   sign: jest.fn(() => 'mock.jwt.token'),
+  decode: jest.fn(),
   verify: jest.fn(),
 }));
 
@@ -123,6 +124,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   // Restore default jwt implementations after each clear
   jwt.sign.mockReturnValue(MOCK_TOKEN);
+  jwt.decode.mockReturnValue({ exp: 2000000000 });
   jwt.verify.mockImplementation((token, secret, callback) => {
     callback(null, { id: VALID_ID, iat: Math.floor(Date.now() / 1000) });
   });
@@ -389,6 +391,21 @@ describe('getTokenFromRequest', () => {
 // =============================================================================
 
 describe('createAndSendToken — response and cookie', () => {
+  test('binds the restored login to the issued token and expiry without retaining the bearer value', async () => {
+    const req = mockReq();
+    const user = baseUser({ authVersion: 3 });
+    await createAndSendToken(user, 200, mockRes(), req);
+
+    expect(jwt.decode).toHaveBeenCalledWith(MOCK_TOKEN);
+    expect(req.session.authVersion).toBe(3);
+    expect(req.session.restoredLogin).toEqual({
+      user: String(user._id),
+      digest: require('crypto').createHash('sha256').update(MOCK_TOKEN).digest('hex'),
+      expires: 2000000000,
+    });
+    expect(JSON.stringify(req.session)).not.toContain(MOCK_TOKEN);
+  });
+
   test("calls res.cookie with name 'jwt' and the generated token", async () => {
     const user = baseUser();
     const res = mockRes();
