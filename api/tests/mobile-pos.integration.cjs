@@ -1753,6 +1753,29 @@ test('handset receipts flag an interrupted damaged cash refund without offering 
     await change(mismatch);
     assert.deepEqual(await read(), plain);
   }
+  // A damaged or incomplete amount is never proof that a refund settled.
+  for (const amount of [0, -1, 10.501, 99, '10.50', null, NaN]) {
+    await change({ amount });
+    const snapshot = await snapshotDb();
+    const flagged = await read('digital=1&cashRecovery=1');
+    assert.equal(flagged.refundReviewRequired, true);
+    assert.equal(flagged.pendingRefund, undefined);
+    assert.equal(flagged.cashStatus, undefined);
+    assert.equal(flagged.returnJournal, undefined);
+    assert.equal(flagged.lines[0].returnKey, undefined);
+    assert.deepEqual(await read(), plain);
+    assert.ok(snapshot === (await snapshotDb()));
+  }
+  for (const foreign of [
+    { device: 'another-phone' },
+    { branchId: new ObjectId() },
+    { license: new ObjectId() },
+    { userId: new ObjectId() },
+    { payload: { sales_id: String(new ObjectId()) } },
+  ]) {
+    await change({ amount: 0, ...foreign });
+    assert.deepEqual(await read('digital=1&cashRecovery=1'), plain);
+  }
   await change({});
   const other = { ...claim, _id: new ObjectId() };
   await reviews.insertOne(other);
