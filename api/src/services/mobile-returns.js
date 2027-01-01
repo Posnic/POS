@@ -292,13 +292,28 @@ async function confirm(req, deps = {}) {
     if (c.config.gateway?.id !== row.transfer.gatewayId || req.body.destination !== 'original')
       fail('Review the original payment before refunding.', 409);
   }
-  if (row.expires <= new Date() || row.state !== 'ready')
+  if (
+    row.expires <= new Date() ||
+    row.state !== 'ready' ||
+    ['outcome', 'recovery', 'refundKey'].some((key) => Object.hasOwn(row, key))
+  )
     fail('Check refund history at the till before retrying.', 409);
   if (
     row.payload.items_return.some((l) => l.refund_condition === 'damaged') &&
     !allowed(req.user, 'item')
   )
     fail('Stock permission required.', 403);
+  // Match the original preview even if the replacement is repriced below.
+  const exact = {
+    ...identity,
+    journal: row.journal,
+    amount: row.amount,
+    version: row.version,
+    payload: { $eq: row.payload },
+    transfer: { $eq: row.transfer ?? null },
+    replacement: { $eq: row.replacement ?? null },
+    outcome: { $exists: false },
+  };
   const sourceAvailable = async () => {
     const entry = await req.db.collection('mobile_sales').findOne(
       {
@@ -356,6 +371,21 @@ async function confirm(req, deps = {}) {
   // Persist once, in the same claim that prevents another submitter from
   // starting the return. Recovery and exchange completion reuse this key.
   if (row.transfer?.digital) row.refundKey = randomUUID();
+  const recovery = {
+    review,
+    amount: Math.round(row.amount * 100),
+    cash: row.transfer?.cash ?? Math.round(row.amount * 100),
+    digital: row.transfer?.digital ?? 0,
+    ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
+  };
+  const processing = {
+    ...exact,
+    state: 'processing',
+    expires: row.expires,
+    replacement: { $eq: row.replacement ?? null },
+    refundKey: row.refundKey ? { $eq: row.refundKey } : { $exists: false },
+    recovery: { $eq: recovery },
+  };
   let claimedHere = false;
   let postingPossible = false;
   // Use the same controller and audit path as Sales History. No handset amount or price is accepted.
@@ -372,13 +402,13 @@ async function confirm(req, deps = {}) {
       let permitted = false;
       try {
         await scope(req);
-        permitted = await sourceAvailable();
+        permitted =
+          (await sourceAvailable()) &&
+          row.expires > new Date() &&
+          !!(await db.findOne(processing, { projection: { _id: 1 } }));
       } finally {
         if (!permitted && !postingPossible) {
-          await db.updateOne(
-            { ...identity, state: 'processing', 'recovery.review': review },
-            { $set: { state: 'rejected' }, $unset: { recovery: 1 } }
-          );
+          await db.updateOne(processing, { $set: { state: 'rejected' }, $unset: { recovery: 1 } });
         }
       }
       if (!permitted) return false;
@@ -389,18 +419,18 @@ async function confirm(req, deps = {}) {
     if (!(await sourceAvailable())) return false;
     await checkReceipt();
     const claimed = await db.updateOne(
-      { ...identity, state: 'ready', expires: { $gt: new Date() } },
+      {
+        ...exact,
+        state: 'ready',
+        expires: { $eq: row.expires, $gt: new Date() },
+        recovery: { $exists: false },
+        refundKey: { $exists: false },
+      },
       {
         $set: {
           state: 'processing',
           ...(row.refundKey ? { refundKey: row.refundKey } : {}),
-          recovery: {
-            review,
-            amount: Math.round(row.amount * 100),
-            cash: row.transfer?.cash ?? Math.round(row.amount * 100),
-            digital: row.transfer?.digital ?? 0,
-            ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
-          },
+          recovery,
           ...(row.replacement ? { replacement: row.replacement } : {}),
           ...(approval ? { approvedBy: approval.manager } : {}),
         },
@@ -425,10 +455,7 @@ async function confirm(req, deps = {}) {
         (message === 'This bill is unavailable for refund. Review Sales History.' ||
           message === 'This review expired. Check Sales History before retrying.')
       ) {
-        await db.updateOne(
-          { ...identity, state: 'processing' },
-          { $set: { state: 'rejected' }, $unset: { recovery: 1 } }
-        );
+        await db.updateOne(processing, { $set: { state: 'rejected' }, $unset: { recovery: 1 } });
         fail('Refresh the receipt and review the return again.', 409);
       }
       fail('Check return status at the till.', 409);

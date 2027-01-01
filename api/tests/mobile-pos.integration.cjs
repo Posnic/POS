@@ -2170,6 +2170,19 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   const journals = db.collection('mobile_sales');
   const source = await journals.findOne({ _id: body.journal });
   const unchangedBeforeHold = await state();
+  // A ready preview must never replace a prior settlement or payment plan.
+  for (const extra of [
+    { outcome: { review: quote.review, amount: 1050 } },
+    { recovery: { review: quote.review, amount: 1050, cash: 1050, digital: 0 } },
+    { refundKey: 'existing-attempt' },
+  ]) {
+    const conflict = { ...ready, ...extra };
+    await reviews.replaceOne(review, conflict);
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.deepEqual(await reviews.findOne(review), conflict);
+    assert.equal(await state(), unchangedBeforeHold);
+  }
+  await reviews.replaceOne(review, ready);
   for (const marker of [{ policyReview: true }, { policyReview: false }, { drawer: null }]) {
     await journals.updateOne({ _id: body.journal }, { $set: marker });
     assert.equal((await read())?.returnJournal, undefined);
@@ -2236,6 +2249,25 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   // Simulate a competing till taking the receipt lock immediately after the claim.
   const proto = Object.getPrototypeOf(reviews);
   const update = proto.updateOne;
+  // A changed plan must neither be posted nor cleared by this writer.
+  for (const timing of ['before', 'after']) {
+    const stale = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {
+      const claim = this.collectionName === 'mobile_return_reviews' && change.$set?.state === 'processing';
+      const alter = () => update.call(reviews, review, { $set: { recovery: { cash: 1049 } } });
+      if (claim && timing === 'before') await alter();
+      const result = await update.call(this, query, change, ...rest);
+      if (claim && timing === 'after') await alter();
+      return result;
+    });
+    await assert.rejects(callConfirm(), { status: 409 });
+    stale.mock.restore();
+    const held = await reviews.findOne(review);
+    assert.equal(held.recovery.cash, 1049);
+    assert.equal(held.state, timing === 'before' ? 'ready' : 'processing');
+    await assert.rejects(callConfirm(), { status: 409 });
+    assert.equal(await state(), unchangedBeforeHold);
+    await reviews.replaceOne(review, ready);
+  }
   const hook = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {
     const result = await update.call(this, query, change, ...rest);
     if (this.collectionName === 'mobile_return_reviews' && change.$set?.state === 'processing') {
