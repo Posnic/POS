@@ -74511,6 +74511,24 @@ test('one personal coupon across two competing tills',async()=>{
  if(process.env.COUPON_RACE)fs.writeFileSync(process.env.COUPON_RACE,JSON.stringify({requests,calls,sales,ledger,stock,available,entries},null,2));
 });
 
+test('spoken quantity coupon requests preserve item scope and require approval',async t=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
+ await item('C-500',{name:'Coke 500ml',selling_price:40});
+ await setMode('auto');
+ const coupons=db.collection('coupons'),before=await coupons.countDocuments(scope);
+ for(const q of ['Give one free for every two Coke 500ml','Make Coke 500ml buy 2 get 1 free','Can you do a buy 2 get 1 free offer for Coke 500ml?','Could we give one free for every two SKU C-500?']){
+   const r=await ask(q);
+   assert.equal(r.intent,'catalog_review',q+' '+r.answer);
+   assert.deepEqual(r.presentation.rows.slice(0,3),[['Checkout code','BUY2GET1'],['Offer','Buy 2, get 1 free'],['Products','Coke 500ml · SKU C-500']]);
+   await post('reviews/'+r.proposal+'/cancel');
+ }
+ for(const q of ['Cancel Make Coke 500ml buy 2 get 1 free','Give one free for every two Coke 500ml only today','Make Coke 500ml and Tea buy 2 get 1 free','Do not give one free for every two Coke 500ml']){
+   const r=await ask(q);
+   assert.ok(!r.proposal&&!r.purchase_review,q);
+ }
+ assert.equal(await coupons.countDocuments(scope),before);
+});
+
 test('quantity discount setup routes spoken offers to review and discounts qualifying SKU units at checkout',async t=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
  const coke=await item('C-500',{name:'Coke 500ml',selling_price:40,tax_type:'inclusive',available_quantity:30});

@@ -4,10 +4,35 @@ const moment = require('moment-timezone');
 const CouponService = require('./coupon.service');
 const platform = require('./ask-posnic-platform.service');
 
+// Keep the entire product phrase so a qualifier cannot silently widen an offer.
+function spokenOffer(input) {
+  if (input.length > 260) return input;
+  const request = input.replace(/^(?:can|could) we /i, '');
+  const reverse = /^give ([a-z]+|\d+) free for every ([a-z]+|\d+) (.+)$/i.exec(request);
+  const first = /^make (.{1,160}) (buy (?:[a-z]+|\d+) get (?:[a-z]+|\d+) free)$/i.exec(request);
+  const deal =
+    /^do (?:a )?(buy (?:[a-z]+|\d+) get (?:[a-z]+|\d+) free(?: offer| deal| promotion)?) (?:for|on) (.+)$/i.exec(
+      request
+    );
+  const product = reverse?.[3] || first?.[1] || deal?.[2];
+  if (
+    !product ||
+    /^(?:it|that|this|them|the (?:deal|offer|coupon|promotion))$/i.test(product) ||
+    /\b(?:and|or|not|cancel|disable|without|unless|if|except|exclude|for|on|after|before|limit|per|all|any)\b|[,&;]/i.test(
+      product
+    )
+  )
+    return input;
+  const rule = reverse
+    ? 'buy ' + reverse[2] + ' get ' + reverse[1] + ' free'
+    : first?.[2] || deal[1];
+  return rule + ' on ' + product;
+}
+
 // Split the rule from the product without normalizing numbers inside a name.
 // Both the price break and the free unit must use the same selling unit.
 function quantityTerms(command) {
-  const input = command.trim().replace(/\s+/g, ' ');
+  const input = spokenOffer(command.trim().replace(/\s+/g, ' '));
   const prefix =
     /^(?:create|launch|set up|add|make|issue|generate|run|start) (?:a )?(?:(?:coupon|promotion|offer|promo code) (?:called |named )?(?!(?:buy|for|with|giving) )([a-z0-9_-]{2,32}) (?:(?:for|with|giving) )?)?(?:quantity discount )?/i.exec(
       input
