@@ -549,3 +549,146 @@ for (const typed of [true,false]) test('resolved capacity protects draft '+(type
   assert.equal(h.calls.filter(c=>c.method==='post').length,1);
  }finally{setup.failure=false;setup.failureResponse=null;h.close();}
 });
+
+async function modifierDraft(h) {
+    h.sale.dine_type = 'Take away';
+    h.sale.takeaway_number = 8;
+    h.sale.token_id = '8';
+    h.app.showDataTablePage();
+    await flush();
+    h.app.state.selected = h.sale._id;
+    await h.app.refresh();
+    await h.click('add');
+    h.w.$.fn.modal = function (action) { return this.toggle(action === 'show'); };
+    // Load the sales methods without installing the sale page's global handlers.
+    const sales = fs.readFileSync('frontend/static/script/js/modules/js/sales.js', 'utf8');
+    h.w.eval(sales.slice(0, sales.indexOf('\n};') + 3));
+    h.w.PosnicPro.sales._loadModifierDefs = cb => cb([{
+        id: 'milk', name: 'Milk', min: 1, max: 1,
+        options: [{ name: 'Almond', price_delta: 3 }, { name: 'Oat', price_delta: 2 }],
+    }]);
+    return { item_id: 'coffee', item_name: 'Cafe creme', selling_price: 10, modifier_group_ids: ['milk'] };
+}
+
+test('takeaway edits require an option and send the selected surcharge and kitchen note once', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        h.search()(product, 2, () => {});
+        const $ = h.w.$;
+        $('#mod_pick_confirm').click();
+        assert.equal(h.app.state.draft.items.length, 0);
+        $('.mod-pick').prop('checked', true);
+        $('#mod_pick_confirm').click();
+        assert.equal(h.app.state.draft.items.length, 0);
+        $('.mod-pick').last().prop('checked', false);
+        $('#mod_pick_confirm').click().click();
+        assert.equal(h.app.state.draft.items.length, 1);
+        assert.match($('.kv2-draft-name').text(), /26/);
+        await h.click('send');
+        const item = h.calls.find(c => c.url === 'sales/updateOrder').body.items.at(-1);
+        assert.equal(item.price, 13);
+        assert.equal(item.item_description, 'Almond');
+        assert.equal(item.modifiers[0].name, 'Almond');
+        assert.equal(item.modifiers[0].price_delta, 3);
+    } finally { h.close(); }
+});
+
+test('new takeaway variable price keeps the entered base separate from the modifier', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        const d = h.app.state.draft;
+        delete d.saleId;
+        d.dineType = 'Take away';
+        d.table = '';
+        h.search()({ ...product, open_price: true }, 1, () => {});
+        const form = h.w.document.querySelector('dialog form');
+        form.querySelector('[name=price]').value = '15';
+        form.dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+        await flush();
+        h.w.$('.mod-pick').last().prop('checked', true);
+        h.w.$('#mod_pick_confirm').click();
+        assert.match(h.w.$('.kv2-draft-name').text(), /17/);
+        await h.click('send');
+        const item = h.calls.find(c => c.url === 'sales/qrOrder').body.items[0];
+        assert.equal(item.item_price, 15);
+        assert.equal(item.modifiers[0].name, 'Oat');
+        assert.equal(item.item_description, 'Oat');
+    } finally { h.close(); }
+});
+
+test('missing options and late picks cannot silently add an unconfigured dish', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        h.search()({ ...product, modifier_group_ids: ['milk', 'missing'] }, 1, () => {});
+        assert.equal(h.app.state.draft.items.length, 0);
+        assert.equal(h.w.$('#sale_modifier_modal').length, 0);
+        h.search()(product, 1, () => {});
+        h.app.state.draft.key = 'another-order';
+        h.w.$('.mod-pick').first().prop('checked', true);
+        h.w.$('#mod_pick_confirm').click();
+        assert.equal(h.app.state.draft.items.length, 0);
+    } finally { h.close(); }
+});
+
+test('catalogue keeps kitchen instructions and distinct choices for the same dish', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        h.app.state.catalogueLoaded = true;
+        h.app.state.catalogue = [product];
+        await h.app.refresh();
+        await h.click('pick');
+        const dialog = h.w.document.querySelector('.kv2-product-dialog');
+        dialog.querySelector('[name=note]').value = 'Less sugar';
+        dialog.querySelector('form').dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+        await flush();
+        const $ = h.w.$;
+        $('.mod-pick').first().prop('checked', true);
+        $('#mod_pick_confirm').click();
+        h.search()(product, 1, () => {});
+        $('.mod-pick').last().prop('checked', true);
+        $('#mod_pick_confirm').click();
+        const [first, second] = h.app.state.draft.items;
+        assert.notEqual(first.line_id, second.line_id);
+        assert.equal(first.item_description, 'Less sugar, Almond');
+        assert.equal(first.price, 13);
+        assert.equal(second.item_description, 'Oat');
+        assert.equal(second.price, 12);
+        assert.equal(h.calls.some(c => c.method === 'post'), false);
+    } finally { h.close(); }
+});
+
+for (const action of ['again', 'editLine']) {
+    test(action + ' repeats the entered price without charging an open-price extra twice', async () => {
+        const h = setup();
+        try {
+            const item = h.sale.items[0];
+            item.item_price = 18;
+            item.modifiers = [{ group: 'Milk', name: 'Almond', price_delta: 3 }];
+            item.pricing = { version: 1, selling_price: 18, source: 'variable', modifier_delta: 3 };
+            const kot = fs.readFileSync('frontend/static/script/js/modules/js/kot.js', 'utf8');
+            const bind = h.w.PosnicPro.kot.bindProductSearch;
+            h.w.eval(kot.slice(0, kot.indexOf('    showDataTablePage:')) + '};');
+            h.w.PosnicPro.kot.bindProductSearch = bind;
+            h.app.showDataTablePage();
+            await flush();
+            h.app.state.selected = h.sale._id;
+            await h.app.refresh();
+            await h.click(action);
+            const form = h.w.document.querySelector('dialog form');
+            form.querySelector('[name=qty]').value = action === 'again' ? '1' : '3';
+            form.dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+            await flush();
+            assert.match(h.w.$('.kv2-draft-name').text(), /18/);
+            await h.click('send');
+            const lines = h.calls.find(c => c.url === 'sales/updateOrder').body.items;
+            assert.equal(lines[0].price, 18);
+            assert.equal(lines[1].price, 15);
+            assert.equal(lines[1].modifiers[0].name, 'Almond');
+            assert.equal(lines[1].draftExtras, undefined);
+        } finally { h.close(); }
+    });
+}
