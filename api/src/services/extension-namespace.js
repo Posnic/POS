@@ -84,6 +84,14 @@ function versionFilter(version) {
     : { $expr: { $eq: ['$data.version', { $literal: version }] } };
 }
 
+// A restored backup can have the same schema and revision but different
+// records. Compare the original state atomically at claim and decision time.
+function stateFilter(data) {
+  return data === undefined
+    ? { data: { $exists: false } }
+    : { $expr: { $eq: ['$data', { $literal: data }] } };
+}
+
 async function readNamespace(db, scope, descriptor, actor) {
   if (!actor.permissions?.includes('read')) fail('extension_read_forbidden', 403);
   const key = identity(scope, descriptor.id);
@@ -169,6 +177,8 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       fail('extension_recovery_required');
     }
     if (row.revision !== input.expectedRevision) fail('extension_revision_conflict');
+    // A planner may mutate the state object it receives.
+    const originalData = structuredClone(row.data);
     const resources = descriptor.contextNeeds?.[command.type] || [];
     const selection =
       resources.length && descriptor.readContext
@@ -256,7 +266,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       {
         ...key,
         revision: row.revision,
-        ...versionFilter(originalVersion),
+        ...stateFilter(originalData),
         pending: { $exists: false },
         'lifecycle.enabled': { $ne: false },
         'lifecycle.generation':
@@ -272,6 +282,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
             operationId,
             digest,
             phase: 'planned',
+            originalStateDigest: fingerprint({ data: originalData }),
             actorId,
             permissions: actor.permissions.filter((permission) =>
               ['read', 'write', 'manage'].includes(permission)
@@ -289,8 +300,11 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     );
     row = await namespaces.findOne(key);
     assertStateVersion(row.data, descriptor, originalVersion);
-    if (locked.modifiedCount !== 1 && row.pending?.operationId !== operationId)
+    if (locked.modifiedCount !== 1 && row.pending?.operationId !== operationId) {
+      if (!row.pending && !isDeepStrictEqual(originalData, row.data))
+        fail('extension_revision_conflict');
       fail('extension_operation_in_progress');
+    }
     if (row.pending?.digest !== digest) fail('extension_request_conflict');
   }
   // Older plans predate package pins. Preserve their existing version check,
@@ -306,6 +320,12 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   if (row.pending.phase === 'planned') {
     if (Object.hasOwn(row.pending, 'receipt')) fail('extension_recovery_required');
     assertStateVersion(row.pending.plan.state, descriptor, row.data?.version);
+    // Preserve recovery of plans created before this field existed.
+    if (
+      Object.hasOwn(row.pending, 'originalStateDigest') &&
+      row.pending.originalStateDigest !== fingerprint({ data: row.data })
+    )
+      fail('extension_recovery_required');
     // Keep the compare-and-set input independent of any in-place changes
     // made by a host effect or finalizer.
     const claim = structuredClone(row.pending);
@@ -338,7 +358,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       await namespaces.updateOne(
         {
           ...key,
-          ...versionFilter(row.data?.version),
+          ...stateFilter(row.data),
           revision: input.expectedRevision,
           pending: { $eq: claim },
         },
@@ -367,7 +387,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       await namespaces.updateOne(
         {
           ...key,
-          ...versionFilter(row.data?.version),
+          ...stateFilter(row.data),
           revision: input.expectedRevision,
           pending: { $eq: claim },
         },

@@ -66,6 +66,7 @@ async function versionedBranch() {
   return {
     descriptor,
     get: () => collection.findOne(key),
+    restore: (records) => collection.updateOne(key, { $set: { 'data.records': records } }),
     migrate: (version) => collection.updateOne(key, { $set: { 'data.version': version } }),
     read: () => readNamespace(db, scope, descriptor, actor),
     run: (executeEffect) => executeNamespace(db, scope, descriptor, actor, input, { executeEffect }),
@@ -74,6 +75,100 @@ async function versionedBranch() {
     scope,
   };
 }
+
+test('same-schema restore during planning preserves restored records without claiming the command', async () => {
+  const f = await versionedBranch();
+  const plan = f.descriptor.plan;
+  f.descriptor.plan = async args => {
+    await f.restore([{ id: 'restored' }]);
+    return plan(args);
+  };
+  await assert.rejects(f.run(assert.fail), { code: 'extension_revision_conflict' });
+  const row = await f.get();
+  assert.deepEqual(row.data.records, [{ id: 'restored' }]);
+  assert.equal(row.pending, undefined);
+  assert.equal(row.revision, 0);
+});
+
+test('same-schema restore after debit holds the journal without overwriting restored records', async () => {
+  const f = await versionedBranch();
+  const item = { _id: new ObjectId(), license: f.scope.license, branch_id: f.scope.branchId,
+    track_inventory: true, item_status: 'regular', available_quantity: 5 };
+  const items = db.collection('items');
+  await items.insertOne(item);
+  const debit = ({ operationId, sequence }) =>
+    require('../src/services/extension-stock-effects').applyStockEffect(db, f.scope, {
+      itemId: String(item._id), operationId, deltaMilli: -1000,
+      stream: { id: f.descriptor.id, sequence },
+    });
+  const held = { code: 'extension_recovery_required' };
+  await assert.rejects(f.run(async ctx => {
+    const result = await debit(ctx);
+    await f.restore([{ id: 'restored' }]);
+    return result;
+  }), held);
+  const row = await f.get();
+  assert.deepEqual(row.data.records, [{ id: 'restored' }]);
+  assert.equal(row.pending.phase, 'planned');
+  assert.equal(row.revision, 0);
+  await assert.rejects(f.recover(assert.fail), held);
+  assert.deepEqual(await f.get(), row);
+  assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
+  const receipts = db.collection('extension_command_receipts');
+  assert.equal(await receipts.countDocuments({ _id: row.pending.operationId }), 0);
+  // Simulate reconciliation restoring the exact pre-command state.
+  await f.restore([]);
+  await f.recover(debit);
+  const saved = await f.get();
+  assert.equal(saved.pending, undefined);
+  assert.equal(saved.data.records.length, 1);
+  assert.equal(saved.data.records[0].id, row.pending.operationId);
+  assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
+  assert.equal(await receipts.countDocuments({ _id: row.pending.operationId }), 1);
+});
+
+test('same-schema restore blocks replay of a previously interrupted plan', async () => {
+  const f = await versionedBranch();
+  await assert.rejects(f.run(async () => { throw Error('offline'); }), /offline/);
+  await f.restore([{ id: 'restored' }]);
+  const before = await f.get();
+  await assert.rejects(f.recover(assert.fail), { code: 'extension_recovery_required' });
+  assert.deepEqual(await f.get(), before);
+});
+
+test('same-schema restore during a refusal does not finalize the wrong state', async () => {
+  const f = await versionedBranch();
+  const refusal = { rejected: true, failureCode: 'extension_out_of_stock' };
+  await assert.rejects(f.run(async () => {
+    await f.restore([{ id: 'restored' }]);
+    return refusal;
+  }), { code: 'extension_recovery_required' });
+  const held = await f.get();
+  assert.equal(held.pending.phase, 'planned');
+  assert.deepEqual(held.data.records, [{ id: 'restored' }]);
+  await assert.rejects(f.recover(assert.fail), { code: 'extension_recovery_required' });
+  await f.restore([]);
+  await assert.rejects(f.recover(async () => refusal), { code: refusal.failureCode });
+  const saved = await f.get();
+  assert.equal(saved.pending, undefined);
+  assert.equal(saved.revision, 0);
+  assert.deepEqual(saved.data.records, []);
+});
+
+test('a legacy plan without an original state digest still resumes exactly once', async () => {
+  const f = await versionedBranch();
+  await assert.rejects(f.run(async () => { throw Error('offline'); }), /offline/);
+  const held = await f.get();
+  assert.match(held.pending.originalStateDigest, /^[a-f0-9]{64}$/);
+  await db.collection('extension_namespaces').updateOne(
+    { _id: held._id }, { $unset: { 'pending.originalStateDigest': '' } }
+  );
+  let calls = 0;
+  const result = await f.recover(async () => { calls++; return { applied: true }; });
+  assert.deepEqual(await f.run(assert.fail), result);
+  assert.equal(calls, 1);
+  assert.equal((await f.get()).data.records.length, 1);
+});
 
 const incompatible = { code: 'extension_state_version_incompatible', status: 409 };
 
