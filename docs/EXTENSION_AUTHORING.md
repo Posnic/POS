@@ -211,6 +211,8 @@ During recovery keep the original refund reference and export journal. Resolve t
 
 ### QuickBooks sandbox transport
 
+If a settlement changes during a receipt lookup, leave the original claim in the journal. Check the sale and any earlier refunds against the provider before resuming. Reconnecting the same company does not clear a pending claim. Retry the original event only after resolving the discrepancy. The connector checks for the existing receipt before acknowledging the till. A changed settlement also invalidates a reconciliation in progress. Run the report again after the records agree.
+
 The optional supervisor module `examples/extensions/quickbooks-sandbox.cjs` exports `sandboxOutbox({ db, shop, company, realmId, readEvent, authorization, checkAccess, fetcher })`. Keep it outside the signed ZIP. The existing practice page and local simulator have no authority to submit sandbox transactions. Live use requires separate Intuit sandbox consent and a reviewed supervisor connection. No live connection is configured by this example.
 
 Run `node --test tests/extension-quickbooks.test.cjs` with `MONGOMS_SYSTEM_BINARY` pointing to a local MongoDB test binary. The transport case uses synthetic responses and skips without that binary. It exercises an interrupted sale from one till, a second till finding the receipt and simultaneous refund submissions. Confirm exactly one POST per event. Keep the existing practice tests for settlement, partial refunds and disconnect behavior.

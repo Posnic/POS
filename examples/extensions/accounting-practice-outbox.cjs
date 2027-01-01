@@ -162,11 +162,12 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
     }
     // A lost reply can leave a provider write without a journal revision.
     // Reject stale evidence instead of reporting a reconciled balance.
+    requireDemo(same(records, await readReceipts()), 'Practice receipts changed during reconciliation');
+    if (till) requireDemo((await tillRevision()) === revision, 'Till changed during reconciliation');
+    // A provider scan can span a local payment correction.
     for (const [eventId, source] of evidence) {
       requireDemo(same(source, await readEvent(eventId)), 'Practice events changed during reconciliation');
     }
-    requireDemo(same(records, await readReceipts()), 'Practice receipts changed during reconciliation');
-    if (till) requireDemo((await tillRevision()) === revision, 'Till changed during reconciliation');
     const unchanged = await journal.findOne(
       { ...scope, connected: true, revision: current.revision },
       { projection: { _id: 1 } }
@@ -234,6 +235,9 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         const confirmed = await match(prior);
         if (!confirmed) return 'uncertain';
         requireDemo(confirmed === receiptId, 'Receipt conflict');
+        // The final remote lookup can outlast the settlement it verifies.
+        // Keep the reservation open if the sale or earlier credits changed.
+        await verifySettlements(prior);
         if (!prior.posted) {
           const result = await updateJournal(
             { ...expected, 'jobs.jobId': jobId },
@@ -266,6 +270,16 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         const latest = await journal.findOne(scope);
         if (latest?.jobs.some((entry) => entry.jobId === jobId)) continue;
         throw Error('Receipt without a journal entry');
+      }
+      async function verifySettlements(target) {
+        if (saleId) {
+          for (const entry of current.jobs) {
+            if (entry.jobId === jobId) break;
+            if (entry.jobId === saleId || entry.document.saleId === saleId)
+              await verifyOriginal(entry);
+          }
+        }
+        await verifyOriginal(target);
       }
       async function checkBalance() {
         if (!saleId) return;
@@ -312,13 +326,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         );
         // Access and till reads can both wait. Verify the original settlement
         // and earlier credits again before checking the exact live reservation.
-        if (saleId) {
-          for (const entry of current.jobs) {
-            if (entry.jobId === saleId || entry.document.saleId === saleId)
-              await verifyOriginal(entry);
-          }
-        }
-        await verifyOriginal({ jobId, document, request });
+        await verifySettlements({ jobId, document, request });
         const live = await journal.findOne({
           ...scope,
           connected: true,

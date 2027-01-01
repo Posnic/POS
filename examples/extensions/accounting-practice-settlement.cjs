@@ -1,7 +1,13 @@
 'use strict';
 // Supervisor-side example only. Only synthetic branch and practice receipt data.
 // The supervisor fixes both record IDs. The signed page can only name an event.
-const { liveSale } = require('../../api/src/helpers/reportable-sales');
+// Keep the example usable on hosts without the newer reporting helper.
+// Unknown flag encodings, including arrays, require review before export.
+function liveSale(row) {
+  return ['deleted', 'is_deleted', 'training', 'is_training'].every(
+    key => [undefined, null, false, 0, '0', 'false'].includes(row[key])
+  );
+}
 const day = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/New_York',
   year: 'numeric',

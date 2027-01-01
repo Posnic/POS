@@ -196,6 +196,15 @@ async function exerciseTransport(t, pressure) {
     .settlementReader(ledger, branch, saleId, returnId);
   const source = await readEvent('demo-sale-1');
   assert.equal(source.amountMinor, 2500);
+  for (const flag of ['deleted', 'is_deleted', 'training', 'is_training']) {
+    for (const value of [true, 1, 'true', 'unknown', [false]]) {
+      await records.updateOne({ _id: saleId }, { $set: { [flag]: value } });
+      assert.equal(await readEvent('demo-sale-1'), null);
+    }
+    await records.updateOne({ _id: saleId }, { $set: { [flag]: '0' } });
+    assert.deepEqual(await readEvent('demo-sale-1'), source);
+    await records.updateOne({ _id: saleId }, { $unset: { [flag]: '' } });
+  }
   const job = { jobId:company + ':' + source.eventId, document:{
     kind:'SalesReceipt', amountMinor:2500, currency:'USD', item:'demo-item', account:'demo-account',
   } };
@@ -280,9 +289,19 @@ async function exerciseTransport(t, pressure) {
     t.after(() => { process.env = saved; });
     delete process.env.POSNIC_EXTENSION_UPDATE_FEED;
     delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
-    t.mock.method(require('../api/src/services/extension-release-review'), 'approvals', () => [
-      { id: descriptor.id, version: descriptor.version, sha256: staged.sha256, packageDigest: staged.packageDigest, execution: 'trusted-node-v1', status: 'approved' },
-    ]);
+    // Substitute only the test issuer and envelope source. Check the real
+    // review signature, expiration and exact archive binding on each read.
+    const review = require('../api/src/services/extension-release-review');
+    const signed = await require('../scripts/sign-extension-reviews.cjs').signReviews({
+      document: {
+        kind: 'posnic-extension-reviews-v2',
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        releases: [{ id: descriptor.id, version: descriptor.version, source: 'archive',
+          sha256: staged.sha256, execution: 'trusted-node-v1', status: 'approved' }],
+      },
+      privateKey, publicKey, loadArchive: () => bytes,
+    });
+    t.mock.method(review, 'approvals', () => review.verifyReview(signed, publicKey, Date.now()));
     const registry = require('../api/src/services/extension-runtime');
     t.after(() => registry.clear());
     const app = require('express')();
@@ -791,6 +810,7 @@ async function delayedTransport(database) {
       const [, entity, number] = /FROM (\w+) WHERE DocNumber = '([^']+)'/.exec(query);
       if (f.beforeRefund && f.row.jobs.length === 2) f.pause = f.beforeRefund;
       const row = f.visible && f.receipts.get(number);
+      if (row && f.onReceipt) await f.onReceipt(entity);
       return Response.json({ QueryResponse: row ? { [entity]: [row] } : {} });
     },
   });
@@ -869,6 +889,49 @@ test('disconnect after acceptance preserves the uncertain claim across renewed c
   assert.deepEqual(f.acknowledgements, []);
   f.visible = true;
   assert.equal(await replay(), 'posted');
+  assert.deepEqual(f.writes, [request.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101']);
+});
+
+for (const event of [source, credit]) {
+  test('corrected settlement during final ' + event.kind + ' lookup preserves the claim', async () => {
+    const f = await delayedTransport();
+    const replay = () => f.open().replay(f.till, event.eventId);
+    if (event === credit) {
+      assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
+      assert.equal(await f.open().replay(f.till, source.eventId), 'posted');
+    }
+    assert.equal(await replay(), 'uncertain');
+    const claims = structuredClone(f.row.jobs);
+    const writes = [...f.writes];
+    const acknowledgements = [...f.acknowledgements];
+    let seen = 0;
+    f.onReceipt = entity => {
+      if (entity === claims.at(-1).document.kind && ++seen === 2) f.corrected = true;
+    };
+    await assert.rejects(replay(), /settled demo event|settlement changed/);
+    assert.equal(seen, 2);
+    assert.deepEqual(f.row.jobs, claims);
+    assert.deepEqual(f.acknowledgements, acknowledgements);
+    delete f.onReceipt;
+    f.corrected = false;
+    await f.open().disconnect();
+    await assert.rejects(replay(), /disconnected/);
+    await f.connect();
+    assert.equal(await replay(), 'posted');
+    assert.deepEqual(f.writes, writes);
+    assert.deepEqual(f.acknowledgements, [...acknowledgements, event === source ? '101' : '102']);
+  });
+}
+
+test('reconciliation refuses a settlement correction during its last provider read', async () => {
+  const f = await delayedTransport();
+  assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
+  assert.equal(await f.open().replay(f.till, source.eventId), 'posted');
+  let seen = 0;
+  f.onReceipt = () => { if (++seen === 2) f.corrected = true; };
+  await assert.rejects(f.open().reconcile(f.till), /events changed/);
+  assert.equal(seen, 2);
   assert.deepEqual(f.writes, [request.requestId]);
   assert.deepEqual(f.acknowledgements, ['101']);
 });
