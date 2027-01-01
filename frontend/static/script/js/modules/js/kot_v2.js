@@ -613,6 +613,19 @@
             },
         });
     }
+    function repeatLine(original, quantity) {
+        const line = P.kot.editLine(original, quantity);
+        // Existing lines retain the agreed gross price. A new open-price line
+        // is priced again by the server, which adds the configured extras.
+        const pricing = original.pricing;
+        const extra = Number(pricing?.modifier_delta);
+        if (pricing?.version === 1 && ['variable', 'quick_item'].includes(pricing.source) &&
+            line.modifiers?.length && Number.isFinite(extra) && extra !== 0) {
+            line.price = Number((line.price - extra).toFixed(8));
+            line.draftExtras = extra;
+        }
+        return line;
+    }
     function draftPrice(line) {
         return Number(line.price) + (line.draftExtras || 0);
     }
@@ -1148,7 +1161,7 @@ default: return text; } };
                 if (cancelling && qty >= line.quantity) throw new Error('Reduce the quantity to cancel an item.');
                 if (qty > line.quantity) {
                     addLine({
-                        ...P.kot.editLine(original, qty - line.quantity),
+                        ...repeatLine(original, qty - line.quantity),
                         name: line.name,
                         item_description: note,
                     });
@@ -1451,7 +1464,7 @@ default: return text; } };
                 dialog(
                     'Add again · ' + l.name,
                     '<label>Additional quantity<input name="qty" type="number" min="1" value="1" required></label>',
-                    (f) => addLine({ ...P.kot.editLine(original, Number(f.get('qty'))), name: l.name }),
+                    (f) => addLine({ ...repeatLine(original, Number(f.get('qty'))), name: l.name }),
                     'Add to round',
                 );
             } else if (a === 'serve') await serveFeedback(b, () => serve(b.dataset.line));

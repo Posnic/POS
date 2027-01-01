@@ -660,3 +660,35 @@ test('catalogue keeps kitchen instructions and distinct choices for the same dis
         assert.equal(h.calls.some(c => c.method === 'post'), false);
     } finally { h.close(); }
 });
+
+for (const action of ['again', 'editLine']) {
+    test(action + ' repeats the entered price without charging an open-price extra twice', async () => {
+        const h = setup();
+        try {
+            const item = h.sale.items[0];
+            item.item_price = 18;
+            item.modifiers = [{ group: 'Milk', name: 'Almond', price_delta: 3 }];
+            item.pricing = { version: 1, selling_price: 18, source: 'variable', modifier_delta: 3 };
+            const kot = fs.readFileSync('frontend/static/script/js/modules/js/kot.js', 'utf8');
+            const bind = h.w.PosnicPro.kot.bindProductSearch;
+            h.w.eval(kot.slice(0, kot.indexOf('    showDataTablePage:')) + '};');
+            h.w.PosnicPro.kot.bindProductSearch = bind;
+            h.app.showDataTablePage();
+            await flush();
+            h.app.state.selected = h.sale._id;
+            await h.app.refresh();
+            await h.click(action);
+            const form = h.w.document.querySelector('dialog form');
+            form.querySelector('[name=qty]').value = action === 'again' ? '1' : '3';
+            form.dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+            await flush();
+            assert.match(h.w.$('.kv2-draft-name').text(), /18/);
+            await h.click('send');
+            const lines = h.calls.find(c => c.url === 'sales/updateOrder').body.items;
+            assert.equal(lines[0].price, 18);
+            assert.equal(lines[1].price, 15);
+            assert.equal(lines[1].modifiers[0].name, 'Almond');
+            assert.equal(lines[1].draftExtras, undefined);
+        } finally { h.close(); }
+    });
+}
