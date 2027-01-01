@@ -597,7 +597,7 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   await panel.getByRole('button').press('Enter');
   await panel.getByText(/Do not take another payment/).waitFor();
   assert.equal(await panel.evaluate(node => node === document.activeElement), true);
-  for (const lang of ['de', 'ar', 'zh-TW']) {
+  for (const lang of ['de', 'nl', 'ar', 'zh-TW']) {
     const strings = JSON.parse(fs.readFileSync(require('node:path').resolve(__dirname, '../../languages', lang + '.json')));
     const labels = Object.fromEntries(Object.entries(strings).filter(([name]) => name.startsWith('lang_extension_cash_')));
     labels.lang_refresh = strings.lang_refresh;
