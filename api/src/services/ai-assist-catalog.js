@@ -721,6 +721,26 @@ function parse(question) {
       taxSuffix[1] || taxSuffix[2]
     );
   let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
+  // Treat a terminal @ amount as a shelf price only with catalog or tax context.
+  // A checkout line can also use @ for the price of each unit.
+  if (/^(?:add|create) /i.test(itemText) && /\s@/.test(itemText)) {
+    const marker = itemText.indexOf('@');
+    const subject = itemText.slice(0, marker).trim();
+    const amount = itemText.slice(marker + 1).trim();
+    if (
+      !/^(?:(?:rs\.?|inr|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?)|\/-)?[.!]?$/i.test(
+        amount
+      ) ||
+      /\b(?:cart|basket|bill|invoice|sale|order|ticket|kot|checkout|table|purchase|cost|buying|mrp|qty|quantity|stock|price|rate)\b/i.test(
+        subject
+      ) ||
+      /(?:^|\s)(?:\d+(?:\.\d+)?(?:[x×])?|[x×]\d+|and|or)(?:\s|$)|[,+;]/i.test(subject) ||
+      /^(?:rs\.?|inr|[₹$€£]).*(?:rs\.?|inr|rupees?)[.!]?$/i.test(amount) ||
+      (!taxSuffix && !/\b(?:items?|products?|catalog(?:ue)?)\b/i.test(subject))
+    )
+      return null;
+    itemText = subject + ' price ' + amount;
+  }
   // A spoken currency amount after an explicit price marker belongs to
   // the price. Never convert numbers in the product name or a cart line.
   if (

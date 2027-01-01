@@ -6696,6 +6696,31 @@ test('counter creation checks cost access before showing a combined review, in h
 });
 
 
+test('counter shorthand keeps @ prices separate from cart lines, quantities and purchase costs',async()=>{
+ const {items,standard}=await taxCorrectionFixture();
+ const {parse}=require('../../src/services/ai-assist-catalog');
+ const first=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const [q,name,amount,basis] of [
+   ['add Coke @40 + tax','Coke',40,'exclusive'],
+   ['create item Lime 500ml @ ₹40.50 incl GST','Lime 500ml',40.5,'inclusive'],
+   ['add Tonic to the items @ 40/- plus GST','Tonic',40,'exclusive'],
+   ['new product Soda @Rs.40','Soda',40,'inclusive']
+ ]){
+   const result=await chat(q);
+   assert.equal(result.intent,'catalog_created',q+' '+result.answer);
+   assert.match(result.answer,/18% default tax/);
+   const row=await items.findOne({...scope,name});
+   assert.deepEqual([row.selling_price,row.tax,row.tax_type,String(row.tax_id)],[amount,18,basis,String(standard)]);
+ }
+ assert.equal((await chat('add Coke @40 + tax')).intent,'catalog_existing');
+ for(const q of ['add 2 Coke @40 + tax','add Coke to the cart @40 + tax','add Coke @40','add item Coke cost @40','add bottle @30 @40 + tax','create item Mint price 10 @40','add Coke 2 pcs @40 + tax','add item coffee 2 @40','add item A @40 and B @50','add Coke and Sprite @40 + tax','add 2x Coke @40 + tax','create item Coke @₹40rs']){
+   const op=parse(q);
+   assert.ok(op?.kind!=='create'||op.setup,q+' '+JSON.stringify(op));
+ }
+ assert.equal(await items.countDocuments(scope),4);
+});
+
 test('counter creation separates buying costs and stock counts from selling prices in the outlet currency', async()=>{
  const {items,read,standard}=await taxCorrectionFixture();
  const {parse}=require('../../src/services/ai-assist-catalog');
@@ -9005,6 +9030,11 @@ test('counter browser carries sales into default tax creation, reorder watch and
    assert.ok(result.answer.trim().split('\n').length<=3);
    assert.equal(result.citations,undefined);
  }
+ await send('add Tonic @40 + tax',/tonic created at INR 40 plus 18% default tax/i);
+ await send('add Tonic @40 + tax',/tonic.*already exists/i);
+ const tonic=await items.find({...scope,name:/^tonic$/i}).toArray();
+ assert.equal(tonic.length,1);
+ assert.deepEqual([tonic[0].selling_price,tonic[0].tax,tonic[0].tax_type],[40,18,'exclusive']);
  assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
