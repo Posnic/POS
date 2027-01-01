@@ -51,15 +51,20 @@ async function workbookRows(buffer, extension) {
     sheet.columnCount > fields.length + 1
   )
     catalog.fail('Use one worksheet with headers and up to 500 item rows.');
+  // Match only explicit field names. "Price" could be cost, MRP or selling price.
+  const aliases = new Map([
+    ['sku', 'itemid'],
+    ['item_id', 'itemid'],
+    ['item_name', 'name'],
+    ['barcode', 'barcode_id'],
+  ]);
   const headers = sheet
     .getRow(1)
     .values.slice(1)
-    .map((h) =>
-      String(h)
-        .replace(/^\uFEFF/, '')
-        .trim()
-        .toLowerCase()
-    );
+    .map((value) => {
+      const key = String(value).trim().toLowerCase().replace(/\s+/g, '_');
+      return aliases.get(key) || key;
+    });
   const priceOnly =
     headers.length === 2 && headers.includes('itemid') && headers.includes('selling_price');
   const template = headers.includes('stock_locations') ? [...fields, 'stock_locations'] : fields;

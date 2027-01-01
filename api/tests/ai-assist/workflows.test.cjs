@@ -10806,6 +10806,39 @@ async function excelPreview(book, status=200){
   const data=Buffer.from(await book.xlsx.writeBuffer()).toString('base64');
   return post('files/preview',{extension:'xlsx',data},{status});
 }
+test('supplier spreadsheet headings map reordered prices and full item rows without guessing costs',async()=>{
+  const items=db.collection('items');
+  await item('003',{selling_price:50});
+  await item('3',{selling_price:45});
+  const book=new (require('exceljs').Workbook)(),sheet=book.addWorksheet('Prices');
+  sheet.addRow([' Selling  Price ','SKU']);sheet.addRow([65,'003']);
+  const preview=await excelPreview(book);
+  assert.equal(preview.kind,'prices');
+  const price=async itemid=>(await items.findOne({...scope,itemid})).selling_price;
+  assert.equal(await price('003'),50);
+  await confirm(preview.review);
+  assert.equal(await price('003'),65);
+  assert.equal(await price('3'),45);
+  for(const bad of ['Price','Cost Price','Purchase Price','Supplier Price','MRP','Stock']){
+    sheet.getCell('A1').value=bad;
+    await excelPreview(book,400);
+  }
+  sheet.getCell('A1').value='Selling Price';
+  sheet.getCell('C1').value='itemid';sheet.getCell('C2').value='3';
+  await excelPreview(book,400);
+  const source=fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),'utf8');
+  const [header,phone]=source.trim().split(/\r?\n/);
+  const labels=header.replace('name,','Item Name,').replace('itemid','Item ID').replace('barcode_id','Barcode').replaceAll('_',' ');
+  const catalog=await upload([labels,phone].join('\n'));
+  assert.equal(await items.countDocuments({...scope,itemid:'V23-128'}),0);
+  assert.equal(catalog.changes[0].sku,'V23-128');
+  await confirm(catalog.review);
+  const saved=await items.findOne({...scope,itemid:'V23-128'});
+  assert.equal(saved.selling_price,23499);
+  assert.equal(saved.barcode_id,'8901234567890');
+  assert.deepEqual(saved.stock_locations,['Rack 5 / Shelf 2']);
+});
+
 test('Excel stock location changes require review and preserve intervening shelf edits',async()=>{
   const book=new (require('exceljs').Workbook)();
   const sheet=await book.csv.readFile(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),{map:v=>v});
@@ -14768,7 +14801,7 @@ if(process.env.EXCEL_REVIEW_DIR)for(const width of [390,768,1280]){
     const calls=[];
     page.on('response',r=>{if(r.url().includes('/ask-posnic/files/'))calls.push([new URL(r.url()).pathname,r.status()]);});
     const book=new (require('exceljs').Workbook)(), sheet=book.addWorksheet('Prices');
-    sheet.addRow(['itemid','selling_price']);
+    sheet.addRow(stage==='valid'?['SKU','Selling Price']:['itemid','selling_price']);
     sheet.getCell('B3').font={bold:true};
     sheet.getCell('A8').value=stage==='masked'?3:'003';
     sheet.getCell('A8').numFmt=stage==='masked'?'000':'@';

@@ -7169,7 +7169,12 @@ $(function () {
         return {rows,rowNumbers,invalid,styledNumbers,percentages,unlabelledRow,importable:sheets.length===1&&source.length<=501};
     }
     function spreadsheetActions(card,sheet,revision){
-        const {rows}=sheet,headers=(rows[0]||[]).map(value=>value.trim().toLowerCase());
+        // Keep these explicit names aligned with ai-assist-files. Never infer a selling price from "Price".
+        const aliases=new Map([['sku','itemid'],['item_id','itemid'],['item_name','name'],['barcode','barcode_id']]);
+        const {rows}=sheet,headers=(rows[0]||[]).map(value=>{
+            const key=value.trim().toLowerCase().replace(/\s+/g,'_');
+            return aliases.get(key)||key;
+        });
         if(!sheet.importable||rows.length<2||rows.length>501){
             $('<small>').text(i18n.t('lang_for_import_use_one_worksheet_with_a_header', 'For import, use one worksheet with a header and 1 to 500 data rows.')).appendTo(card);return;
         }
