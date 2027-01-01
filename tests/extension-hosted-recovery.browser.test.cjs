@@ -150,6 +150,17 @@ test('dashboard-independent emergency stop checks browser, actor, branch and sav
   }
   assert.deepEqual(await inspect({ ...original, packageDigest: 'a'.repeat(64) }),
     { version: '1.2.0', packageDigest: 'a'.repeat(64), mismatch: false });
+  // Restored installations lose grants. Pending work must stay visible
+  // without permitting another transaction or a change of package.
+  const installations = db.collection('extension_installations');
+  await installations.updateOne(key, { $set: { enabled: false } });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).press('Enter');
+  await page.getByText('Version 1.2.0 · Disabled').waitFor({ timeout: 5000 });
+  await page.getByText(/Unfinished operation/).waitFor();
+  assert.equal(await page.locator('article button').count(), 0);
+  assert.equal(await page.getByText('a'.repeat(64), { exact: true }).count(), 1);
+  assert.doesNotMatch(await page.locator('article').innerText(), /PRIVATE_COMMAND/);
+  await installations.updateOne(key, { $set: { enabled: true } });
   assert.deepEqual(await inspect({ extensionVersion: '1.1.0' }), { version: '1.1.0', mismatch: true });
   await click('Refresh');
   await page.getByText(/Only the version was saved/).waitFor();

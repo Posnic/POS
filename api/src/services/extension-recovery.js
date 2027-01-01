@@ -59,7 +59,10 @@ function requiredPackage(state, row) {
 async function list(db, scope, actor) {
   const rows = await db
     .collection('extension_installations')
-    .find({ license: scope.license, branch_id: scope.branchId, enabled: true })
+    .find(
+      { license: scope.license, branch_id: scope.branchId, enabled: { $in: [true, false] } },
+      { projection: { extensionId: 1, version: 1, packageDigest: 1, enabled: 1 } }
+    )
     .toArray();
   const states = await db
     .collection('extension_namespaces')
@@ -76,12 +79,14 @@ async function list(db, scope, actor) {
   return rows.flatMap((row) => {
     const state = states.find((entry) => entry.extensionId === row.extensionId) || {};
     const { lifecycle, busy } = state;
-    if (lifecycle?.installed === false) return [];
+    // Restore strips grants and disables installations. Keep unfinished
+    // work visible as read-only evidence without offering a recovery action.
+    if (lifecycle?.installed === false || (!row.enabled && !busy)) return [];
     return [
       {
         id: row.extensionId,
         version: row.version,
-        enabled: lifecycle?.enabled !== false,
+        enabled: row.enabled === true && lifecycle?.enabled !== false,
         ...(busy ? { busy: true, ...requiredPackage(state, row) } : {}),
         ...(actor && !busy ? { confirmation: confirmation(scope, actor, row, lifecycle) } : {}),
       },

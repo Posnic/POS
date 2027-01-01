@@ -28,8 +28,8 @@ async function fixture(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = client.db('source_' + new ObjectId());
   const target = client.db('target_' + new ObjectId());
-  function manager(db) {
-    const m = new BackupManager({ userDataPath: root, dbName: db.databaseName, getMongoUri: () => mongo.getUri() });
+  function manager(db, server = mongo) {
+    const m = new BackupManager({ userDataPath: root, dbName: db.databaseName, getMongoUri: () => server.getUri() });
     m.grantBackupPath(root);
     m.saveConfig({ path: root });
     return m;
@@ -86,6 +86,90 @@ test('separate restore preserves a lost stock acknowledgement, payment evidence 
   assert.equal(restored.enabled, false);
   assert.equal(restored.accessConsent, undefined);
   assert.equal(restored.pendingAccessConsent, undefined);
+});
+
+test('restore and restart expose unfinished stock work without granting access or replaying it', async t => {
+  const { source, target, manager, installation, sale, scope, key } = await fixture(t);
+  const namespace = require('../api/src/services/extension-namespace');
+  const recovery = require('../api/src/services/extension-recovery');
+  const access = require('../api/src/services/extension-access');
+  const actor = { userId: String(scope.actorId), permissions: ['read', 'write', 'manage'] };
+  const descriptor = {
+    id: key.extensionId, version: installation.version, packageDigest: installation.packageDigest,
+    initialState: { version: 1, records: [] }, commands: { add: ['write'] },
+    plan: async ({ command, operationId }) => ({
+      state: { version: 1, records: [command.description] },
+      effects: [{ kind: 'stock.debit', reference: operationId }],
+      result: { recordId: operationId },
+    }),
+  };
+  const input = { requestKey: 'restore-lost-stock-ack', expectedRevision: 0,
+    command: { type: 'add', description: 'Private synthetic order' } };
+  const item = { _id: new ObjectId(), license: key.license, branch_id: key.branch_id,
+    track_inventory: true, item_status: 'regular', available_quantity: 5 };
+  await source.collection('items').insertOne(item);
+  const debit = (db, { operationId, sequence }) => applyStockEffect(db, scope, {
+    itemId: String(item._id), operationId, deltaMilli: -1000, stream: { id: descriptor.id, sequence },
+  });
+  await assert.rejects(namespace.executeNamespace(source, scope, descriptor, actor, input, {
+    async executeEffect(context) {
+      await debit(source, context);
+      throw Error('lost stock acknowledgement');
+    },
+  }), /lost stock acknowledgement/);
+  await source.collection('extension_installations').insertOne({
+    ...key, extensionId: 'example.idle', enabled: true, version: '1.0.0',
+  });
+  const original = await source.collection('extension_namespaces').findOne(key);
+  assert.equal(original.pending.phase, 'planned');
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+
+  // Only restart the independent, disposable destination. Keep the source online.
+  const server = await MongoMemoryServer.create({
+    binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+  });
+  t.after(() => server.stop());
+  const restore = manager(target, server);
+  const write = restore._writeRestore.bind(restore);
+  restore._writeRestore = async (db, ...args) => {
+    assert.equal(db.collection('extension_namespaces').writeConcern.j, true);
+    return write(db, ...args);
+  };
+  const result = await restore.restoreBackup(saved.path, { dropExisting: true });
+  assert.equal(result.success, true, result.error);
+  const dbPath = server.instanceInfo.dbPath;
+  assert.equal(await server.stop({ doCleanup: false }), true);
+  await server.start();
+  assert.equal(server.instanceInfo.dbPath, dbPath);
+  const reopened = await MongoClient.connect(server.getUri());
+  try {
+    const db = reopened.db(target.databaseName);
+    const quantity = async () => (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+    assert.equal(await quantity(), 4);
+    assert.deepEqual(await db.collection('sales').find().toArray(), [sale]);
+    assert.deepEqual(await db.collection('extension_namespaces').findOne(key), original);
+    const restored = await db.collection('extension_installations').findOne(key);
+    assert.equal(restored.enabled, false);
+    assert.equal(restored.accessConsent, undefined);
+    const guarded = access.guardedExecutor({ executeEffect: assert.fail }, db, {
+      scope, descriptor: { ...descriptor, accessPolicy: { commands: { add: ['stock.write'] } } },
+    });
+    await assert.rejects(namespace.recoverNamespace(db, scope, descriptor, actor, guarded),
+      { code: 'extension_access_revoked' });
+    await assert.rejects(recovery.recover(db, scope, actor.userId, { id: descriptor.id, action: 'previous' }),
+      { code: 'extension_recovery_unavailable' });
+    assert.deepEqual(await recovery.list(db, { ...scope, branchId: new ObjectId() }), []);
+    assert.deepEqual(await recovery.list(db, scope, actor.userId), [{
+      id: descriptor.id, version: descriptor.version, enabled: false, busy: true,
+      requiredPackage: { version: descriptor.version, packageDigest: descriptor.packageDigest, mismatch: false },
+    }]);
+    assert.deepEqual(await db.collection('extension_namespaces').findOne(key), original);
+    assert.equal(await quantity(), 4);
+    assert.equal(await db.collection('extension_command_receipts').countDocuments(), 0);
+  } finally {
+    await reopened.close();
+  }
 });
 
 test('restoring an unbound deduction preserves its evidence but requires reconciliation', async t => {

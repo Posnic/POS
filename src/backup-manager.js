@@ -879,7 +879,11 @@ class BackupManager {
       await client.connect();
       
       try {
-        const db = client.db(this.dbName);
+        // An immediate restart must not lose a restored sale, stock fence or
+        // pending command after we tell the operator the restore succeeded.
+        const db = client.db(this.dbName, restoringExtensions
+          ? { writeConcern: { journal: true } }
+          : undefined);
         await this._checkPendingWork(db);
         // A restored command history cannot be combined with a different set of sales.
         const replace = !!options.dropExisting && !restoringExtensions;
