@@ -304,14 +304,6 @@
         ]
       },
       {
-        "from": "builds/sync-agent",
-        "to": "sync-agent",
-        "filter": [
-          "**/*",
-          "!.env"
-        ]
-      },
-      {
         "from": "src/server.js",
         "to": "server.js"
       },

@@ -31,6 +31,21 @@ CycloneDX SBOMs, `WINDOWS-RELEASE.json` and checksums. Do not sign the finished
 EXE again: that would invalidate its updater hashes. This command does not
 push, tag, upload or publish anything.
 
+The public build ignores sibling checkouts and `SYNC_AGENT_DIR`. If
+`builds/sync-agent` contains anything besides the generated placeholder,
+preparation stops without deleting it. Inspect the staging area before
+continuing. To compare collection names separately, use
+`node scripts/prepare-sync-agent.js --check-config <sync-config.json>`
+with an authorized configuration. This reads the list without staging code.
+
+The post-pack check rejects known private package paths, extension manifests,
+local credentials files and unexpected archives in unpacked resources,
+`app.asar` and the API dependency ZIP. It checks entry names. It cannot identify
+renamed private code or sensitive data embedded in an otherwise allowed file.
+Before distribution, inspect the exact final installers, extracted contents
+and nested archives. Record the artifact digest, inspection outcome and
+approved audience. Keep private extensions in authenticated delivery.
+
 A private Gateway checkout is neither needed nor bundled. Cloud activation
 uses separately authenticated, signed component delivery. Existing cloud
 components must also be rolled out before password-refresh fixes are called
@@ -43,7 +58,6 @@ npm ci
 npm ci --prefix api
 npm ci --prefix frontend
 .\src\download-mongodb.bat
-$env:SYNC_AGENT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 npm run build -- --publish never
 ```
 

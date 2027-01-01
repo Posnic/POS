@@ -45,6 +45,7 @@ const EXCLUDE = [
   '-xr!LICENSE', '-xr!LICENCE', '-xr!LICENSE.*', '-xr!LICENCE.*',
   '-xr!CHANGELOG*', '-xr!AUTHORS', '-xr!CONTRIBUTING*',
   '-xr!.github',
+  '-xr!.env', '-xr!.env.*', // Local settings and dependency environment templates.
   /*
    * Binaries for the Bare runtime (bare-fs, bare-path, ...), dragged in by
    * whatsapp-web.js's tar stack. The api runs under Node, which never loads

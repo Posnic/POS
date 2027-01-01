@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { checkEntry, checkResources } = require('./check-extension-distribution.cjs');
 
 const runtimeCopies = [
   { from: 'src/cloud-activation.js', to: 'src/cloud-activation.js' },
@@ -16,6 +17,7 @@ const runtimeCopies = [
 async function verifyArchive(archive, files) {
   const asar = await import('@electron/asar');
   const entries = new Set(asar.listPackage(archive).map(p => p.replace(/\\/g, '/').replace(/^\//, '')));
+  for (const entry of entries) checkEntry(entry);
   const missing = files.filter(p => !entries.has(p));
   if (missing.length) throw new Error('Packaged runtime modules missing from app.asar: ' + missing.join(', '));
 }
@@ -28,6 +30,7 @@ async function verifyPackagedRuntime(context) {
     ? path.join(context.appOutDir, context.packager.appInfo.productFilename + '.app', 'Contents', 'Resources')
     : path.join(context.appOutDir, 'resources');
   const files = config.build.files.filter(p => typeof p === 'string' && p.startsWith('src/') && p.endsWith('.js'));
+  await checkResources(resources);
   await verifyArchive(path.join(resources, 'app.asar'), files);
   // These modules are also used by the separately launched API/server. Copy
   // AFTER packaging: listing the same source as extraResources can exclude it
