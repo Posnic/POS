@@ -4402,6 +4402,22 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const logs = await db.collection('stocklogs').countDocuments();
   const drawers = await db.collection('cashregister').find().toArray();
   assert.equal(recorded.return_refund_transactions.length, 1);
+  // The same cashier may reopen this bill on a replacement phone after a lost reply.
+  const replacementPhone = async (actor, cashRecovery = '1') =>
+    (await mobile.receipts({
+      ...req,
+      user: actor,
+      handsetDevice: 'new-mobile-device',
+      query: { q: paid.receipt, digital: '1', cashRecovery },
+    })).receipts[0];
+  const actor = await users.findOne({ _id: user._id });
+  const originalReceipt = await replacementPhone(actor, '0');
+  assert.equal(originalReceipt.receipt, paid.receipt);
+  assert.equal(originalReceipt.refundReviewRequired, undefined);
+  assert.deepEqual(await replacementPhone(actor), { ...originalReceipt, refundReviewRequired: true });
+  const restricted = { ...actor, usertype: 'staff', access: { sales: { read: true } } };
+  assert.deepEqual(await replacementPhone(restricted), originalReceipt);
+  assert.deepEqual(await bills.findOne(key), recorded);
   const legacy = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
   assert.equal(legacy.data.receipts[0].returnJournal, undefined);
   const status = async () =>

@@ -1354,6 +1354,14 @@ async function pendingCashReviews(req, c, page) {
       row.serverId &&
       row._id === hash([id(c.license), id(c.branchId), req.handsetDevice, row.sale.id].join(':'))
   );
+  // A replacement phone can see the cashier's receipt, but cannot verify
+  // another device's handover. Expose only a warning from the linked bill.
+  if (req.query.cashRecovery === '1') {
+    for (const row of page) {
+      if (row.hasRefund && row.sale.payment.method === 'cash' && !owned.includes(row))
+        row.refundReviewRequired = true;
+    }
+  }
   if (!owned.length) return result;
   const claims = await req.db
     .collection('mobile_return_reviews')
@@ -1511,6 +1519,7 @@ async function receipts(req) {
                   in: '$$r.returnArray.returnId',
                 },
               },
+              hasRefund: { $ne: [{ $ifNull: ['$return_refund_transactions', []] }, []] },
             },
           },
         ],
@@ -1524,6 +1533,7 @@ async function receipts(req) {
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
         remainingItems: { $arrayElemAt: ['$bill.items', 0] },
         returnIds: { $arrayElemAt: ['$bill.returnIds', 0] },
+        hasRefund: { $arrayElemAt: ['$bill.hasRefund', 0] },
       },
     },
   ];
@@ -1549,6 +1559,7 @@ async function receipts(req) {
     $project: {
       sale: 1,
       timeZone: 1,
+      hasRefund: 1,
       state: 1,
       policyReview: 1,
       drawer: 1,
