@@ -17,6 +17,8 @@
   "lang_extension_stock_open": "檢查庫存同步",
   "lang_extension_stock_empty": "此收銀機沒有待處理的擴充功能庫存異動。",
   "lang_extension_stock_waiting": "庫存異動等待確認。",
+  "lang_extension_stock_branch_changed": "分店已變更。請重新開啟目前分店的庫存檢查。",
+  "lang_extension_stock_approval_unknown": "尚未確認核准結果。請先重新整理庫存再試一次。",
   "lang_extension_stock_unknown": "開啟庫存檢查以查看同步狀態。",
   "lang_extension_stock_intro": "即使已移除擴充功能，仍可檢查此收銀機待處理的庫存異動。",
   "lang_extension_recovery_disable": "停用並保留資料",

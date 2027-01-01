@@ -17,6 +17,8 @@
   "lang_extension_stock_open": "Voorraadsynchronisatie controleren",
   "lang_extension_stock_empty": "Op deze kassa zijn er geen openstaande voorraadwijzigingen van extensies.",
   "lang_extension_stock_waiting": "Voorraadwijzigingen wachten op bevestiging.",
+  "lang_extension_stock_branch_changed": "Het filiaal is gewijzigd. Open de voorraadcontrole opnieuw voor het huidige filiaal.",
+  "lang_extension_stock_approval_unknown": "De goedkeuring is niet bevestigd. Vernieuw de voorraad voordat u het opnieuw probeert.",
   "lang_extension_stock_unknown": "Open de voorraadcontrole om de synchronisatiestatus te bekijken.",
   "lang_extension_stock_intro": "Controleer openstaande voorraadwijzigingen op deze kassa, ook nadat een extensie is verwijderd.",
   "lang_extension_recovery_disable": "Uitschakelen en gegevens behouden",

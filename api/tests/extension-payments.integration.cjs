@@ -434,6 +434,19 @@ test('stock review keeps branch edits local and only requests a retry of existin
   await choose.click();
   await page.keyboard.press('Enter');
   assert.equal((await names.findOne({ _id: local._id })).status, 'waiting');
+  // A concurrent update invalidates the displayed revision. Distinguish this
+  // from a failure to load the overall stock summary.
+  await names.updateOne({ _id: local._id }, { $set: { revision: 'e'.repeat(64) } });
+  await page.evaluate(labels => {
+    globalThis.PosnicPro.i18n.t = (key, fallback) => labels[key] || fallback;
+  }, { lang_extension_stock_unknown: 'Summary unavailable', lang_extension_stock_approval_unknown: 'Approval unconfirmed' });
+  await choose.click();
+  await page.getByRole('button', { name: 'Discard local name' }).press('Enter');
+  await page.getByText('Approval unconfirmed', { exact: true }).waitFor();
+  assert.equal((await names.findOne({ _id: local._id })).status, 'waiting');
+  assert.deepEqual(await items.findOne({ _id: local._id }), local);
+  await names.updateOne({ _id: local._id }, { $set: { revision: review.revision } });
+  await page.getByRole('button', { name: 'Refresh stock' }).press('Enter');
   await choose.click();
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
   await capture('name-review');
@@ -458,8 +471,49 @@ test('stock review keeps branch edits local and only requests a retry of existin
   const beforeCount = await markers.countDocuments();
   await page.evaluate(() => { globalThis.PosnicPro.local.get = () => 'different-shop'; });
   await page.getByRole('button', { name: /Request sync/ }).click();
-  await page.getByText(/Sync request unconfirmed/).waitFor();
+  const changed = page.getByText('The branch changed. Reopen stock review for the current branch.');
+  await changed.waitFor({ timeout: 1500 });
+  assert.equal(await page.locator('.px-stock-row').count(), 0);
   assert.equal(await markers.countDocuments(), beforeCount);
+
+  await page.getByRole('button', { name: 'Back to Recovery' }).press('Enter');
+  await page.getByRole('button', { name: 'Review stock sync' }).press('Enter');
+  await page.getByText(batch[0].name).waitFor();
+  await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')));
+  assert.equal(await page.locator('.px-stock-row').count(), 25);
+  await page.evaluate(() => {
+    globalThis.PosnicPro.local.get = () => 'practice';
+    globalThis.dispatchEvent(new Event('storage'));
+  });
+  await changed.waitFor({ timeout: 1500 });
+  assert.equal(await changed.evaluate(element => element === document.activeElement), true);
+  assert.equal(await page.locator('.px-stock-row').count(), 0);
+  assert.equal(await page.getByRole('button', { name: /Request sync/ }).count(), 0);
+  assert.equal(await markers.countDocuments(), beforeCount);
+
+  // Hold the response until a branch switch and return to the original branch.
+  await page.getByRole('button', { name: 'Back to Recovery' }).press('Enter');
+  await page.getByText('Stock changes are waiting for confirmation.').waitFor();
+  await page.evaluate(() => {
+    const api = globalThis.PosnicPro;
+    const request = api.request.bind(api);
+    api.request = (params, done, fail) => request(params, result => {
+      globalThis.finishStock = () => done(result);
+    }, fail);
+  });
+  await page.getByRole('button', { name: 'Review stock sync' }).press('Enter');
+  await page.waitForFunction(() => typeof globalThis.finishStock === 'function');
+  await page.evaluate(() => {
+    const api = globalThis.PosnicPro;
+    api.local.get = () => 'different-shop';
+    globalThis.dispatchEvent(new Event('pageshow'));
+    api.local.get = () => 'practice';
+    globalThis.finishStock();
+  });
+  await changed.waitFor({ timeout: 1500 });
+  assert.equal(await page.locator('.px-stock-row').count(), 0);
+  assert.equal(await markers.countDocuments(), beforeCount);
+  await capture('stock-branch-changed');
 });
 
 async function interruptedCapture(capture = true) {

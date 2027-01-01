@@ -211,9 +211,32 @@
     const pending = t("pending", "Waiting for confirmation");
     const refresh = t("refresh", "Refresh stock");
     let view = 0;
+    let invalidated = false;
+    function checkBranch() {
+      if (invalidated || !body.isConnected) return false;
+      try {
+        current();
+        return true;
+      } catch {
+        invalidated = true;
+        ++view;
+        const notice = el("p", t("branch_changed", "The branch changed. Reopen stock review for the current branch."), "px-stock-tip");
+        notice.setAttribute("role", "alert");
+        notice.dir = "auto";
+        notice.tabIndex = -1;
+        body.replaceChildren(notice, button(t("back", "Back to Recovery"), back));
+        notice.focus();
+        return false;
+      }
+    }
     async function load(after) {
       const version = ++view;
-      if (!body.isConnected) return;
+      if (!checkBranch()) return;
+      if (version === 1) {
+        recoveryEvents ??= new AbortController();
+        for (const event of ["storage", "focus", "pageshow"])
+          window.addEventListener(event, checkBranch, { signal: recoveryEvents.signal });
+      }
       const heading = el("h5", t("heading", "Stock sync"));
       heading.tabIndex = -1;
       const message = el("p", t("checking", "Checking this till…"), "px-stock-tip");
@@ -223,10 +246,9 @@
       body.replaceChildren(heading, message, exit);
       heading.focus();
       try {
-        current();
+        if (view !== version || !checkBranch()) return;
         const data = await request(endpoint + (after ? "?after=" + encodeURIComponent(after) : ""));
-        current();
-        if (!body.isConnected || view !== version) return;
+        if (view !== version || !checkBranch()) return;
         const items = data.items;
         const header = el("div", "", "px-stock-head");
         const title = el("div", "");
@@ -274,13 +296,14 @@
                 if (confirm.disabled || !row.isConnected || view !== version) return;
                 confirm.disabled = cancel.disabled = true;
                 try {
-                  current();
+                  if (view !== version || !checkBranch()) return;
                   const reply = await request(endpoint, { action: "use_cloud_name", id: edit.id, revision: edit.revision });
-                  current();
+                  if (view !== version || !checkBranch()) return;
                   if (!reply.approved) throw new Error();
                   state.textContent = waiting;
                 } catch {
-                  state.textContent = t("unknown", "Approval unconfirmed. Refresh stock before trying again.");
+                  if (view !== version || !checkBranch()) return;
+                  state.textContent = t("approval_unknown", "Approval unconfirmed. Refresh stock before trying again.");
                 }
                 state.tabIndex = -1;
                 state.focus();
@@ -315,12 +338,13 @@
               if (sync.disabled || !row.isConnected) return;
               sync.disabled = true;
               try {
-                current();
+                if (view !== version || !checkBranch()) return;
                 const reply = await request(endpoint, { id: item.id, revision: item.revision });
-                current();
+                if (view !== version || !checkBranch()) return;
                 if (reply.queued !== true) throw new Error();
                 state.textContent = t("requested", "Sync requested. Refresh stock to check for confirmation.");
               } catch {
+                if (view !== version || !checkBranch()) return;
                 state.textContent = t("changed", "Sync request unconfirmed. Refresh stock and check the branch before trying again.");
               }
             }, true);
@@ -331,7 +355,7 @@
         }
         if (data.more) controls.prepend(button(t("next", "Next items"), () => load(items.at(-1).id)));
       } catch {
-        if (!body.isConnected || view !== version) return;
+        if (view !== version || !checkBranch()) return;
         message.textContent = t("failed", "Stock review unavailable. Check the branch, connection and item permissions.");
         exit.before(button(refresh, () => load(after)));
       }

@@ -17,6 +17,8 @@
   "lang_extension_stock_open": "مراجعة مزامنة المخزون",
   "lang_extension_stock_empty": "لا توجد تغييرات مخزون معلّقة للامتدادات على هذا الجهاز.",
   "lang_extension_stock_waiting": "تغييرات المخزون بانتظار التأكيد.",
+  "lang_extension_stock_branch_changed": "تغيّر الفرع. أعد فتح مراجعة المخزون للفرع الحالي.",
+  "lang_extension_stock_approval_unknown": "لم يتم تأكيد الموافقة. حدّث المخزون قبل المحاولة مجددًا.",
   "lang_extension_stock_unknown": "افتح مراجعة المخزون للتحقق من حالة المزامنة.",
   "lang_extension_stock_intro": "راجع تغييرات المخزون المعلّقة على هذا الجهاز حتى بعد إزالة الامتداد.",
   "lang_extension_recovery_disable": "تعطيل مع الاحتفاظ بالبيانات",

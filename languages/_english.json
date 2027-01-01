@@ -17,6 +17,8 @@
   "lang_extension_stock_open": "Review stock sync",
   "lang_extension_stock_empty": "No pending extension stock changes on this till.",
   "lang_extension_stock_waiting": "Stock changes are waiting for confirmation.",
+  "lang_extension_stock_branch_changed": "The branch changed. Reopen stock review for the current branch.",
+  "lang_extension_stock_approval_unknown": "Approval unconfirmed. Refresh stock before trying again.",
   "lang_extension_stock_unknown": "Open stock review to check sync status.",
   "lang_extension_stock_intro": "Review pending stock changes on this till, even after an extension is removed.",
   "lang_extension_recovery_disable": "Disable and retain data",

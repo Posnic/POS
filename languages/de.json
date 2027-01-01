@@ -17,6 +17,8 @@
   "lang_extension_stock_open": "Bestandsabgleich prüfen",
   "lang_extension_stock_empty": "Auf dieser Kasse stehen keine Bestandsänderungen durch Erweiterungen aus.",
   "lang_extension_stock_waiting": "Bestandsänderungen warten auf Bestätigung.",
+  "lang_extension_stock_branch_changed": "Die Filiale hat sich geändert. Öffnen Sie die Bestandsprüfung für die aktuelle Filiale erneut.",
+  "lang_extension_stock_approval_unknown": "Freigabe nicht bestätigt. Aktualisieren Sie den Bestand vor einem erneuten Versuch.",
   "lang_extension_stock_unknown": "Öffnen Sie die Bestandsprüfung, um den Abgleich zu prüfen.",
   "lang_extension_stock_intro": "Prüfen Sie ausstehende Bestandsänderungen auf dieser Kasse auch nach dem Entfernen einer Erweiterung.",
   "lang_extension_recovery_disable": "Deaktivieren und Daten behalten",
