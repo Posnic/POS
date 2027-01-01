@@ -1483,6 +1483,10 @@ async function receipts(req) {
               _id: 0,
               sales_id: 1,
               payment_status: 1,
+              payment_mode: 1,
+              paid_amount: 1,
+              sales_total: 1,
+              multi_payment: 1,
               cashregister_id: 1,
               payment_correction_pending: 1,
               refund_reconciliation_pending: 1,
@@ -1570,6 +1574,7 @@ async function receipts(req) {
     !unresolvedCash.has(row._id) &&
     require('./mobile-returns').ownsPayment(req, c, row) &&
     require('./mobile-returns').billAvailable(row.sourceBill) &&
+    require('./mobile-cash-recovery').consistentCashSource(row, row.sourceBill) &&
     (row.sale.payment.method === 'cash' ||
       (row.sale.payment.method === 'multiple' &&
         req.query?.cashRows === '1' &&

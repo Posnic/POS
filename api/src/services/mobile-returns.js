@@ -106,7 +106,11 @@ async function preview(req) {
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });
-  if (!billAvailable(sale) || (await hasUnresolvedReturn(req, filter, journal)))
+  if (
+    !billAvailable(sale) ||
+    !require('./mobile-cash-recovery').consistentCashSource(entry, sale) ||
+    (await hasUnresolvedReturn(req, filter, journal))
+  )
     fail('Check the original receipt at the till.', 409);
   if (req.body.count !== (sale.items_return || []).length)
     fail('Refresh the receipt and check previous returns.', 409);
@@ -276,11 +280,17 @@ async function confirm(req, deps = {}) {
           'items.item_status': 1,
           'items.item_name': 1,
           'items.item_price': 1,
+          payment_mode: 1,
+          paid_amount: 1,
+          sales_total: 1,
+          multi_payment: 1,
           return_refund_transactions: 1,
           items_return: 1,
         },
       }
     );
+    if (!require('./mobile-cash-recovery').consistentCashSource(entry, sale))
+      fail('Check the original payment at the till.', 409);
     const posted = require('./mobile-cash-recovery').recordedRefund(
       sale,
       filter,
@@ -334,9 +344,31 @@ async function confirm(req, deps = {}) {
         serverId: new ObjectId(row.payload.sales_id),
         state: 'complete',
       },
-      { projection: { 'sale.id': 1, state: 1, drawer: 1, policyReview: 1 } }
+      {
+        projection: {
+          'sale.id': 1,
+          'sale.payment': 1,
+          'sale.total': 1,
+          state: 1,
+          drawer: 1,
+          policyReview: 1,
+        },
+      }
     );
-    return ownsPayment(req, filter, entry);
+    if (!ownsPayment(req, filter, entry) || !entry.sale.payment) return false;
+    // Repeat the tender check under the return lock before posting.
+    const bill = await req.db.collection('sales').findOne(
+      {
+        _id: new ObjectId(row.payload.sales_id),
+        license: filter.license,
+        branch_id: filter.branchId,
+        user_id: filter.userId,
+        billing_transaction_id: 'mobile:' + row.journal,
+        payment_status: 'Paid',
+      },
+      { projection: { payment_mode: 1, paid_amount: 1, sales_total: 1, multi_payment: 1 } }
+    );
+    return require('./mobile-cash-recovery').consistentCashSource(entry, bill);
   };
   if (!(await sourceAvailable())) fail('Check the payment at the original till.', 409);
   if (row.replacement) {
