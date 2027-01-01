@@ -30,9 +30,9 @@ PosnicPro.gstrTwob = {
 
     },
     gsttworeportTable: function () {
-        var gstn_number = PosnicPro.local.get('branchgstin') || '';
-        $('#gstr_twob .company_gstin').text(gstn_number);
-        PosnicPro.purchaseRegister('twob', 'twob', gstn_number);
+        PosnicPro.purchaseRegister('twob', function (gstn_number) {
+            $('#gstr_twob .company_gstin').text(gstn_number);
+        });
     },
     gstrJson: function () {
         PosnicPro.downloadPurchaseRegister('twob');

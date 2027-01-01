@@ -1,5 +1,5 @@
 // Both legacy routes read the local register. Only imported statements can establish GSTR-2B status.
-PosnicPro.purchaseRegister = function (name, end, gstn_number) {
+PosnicPro.purchaseRegister = function (name, showRegistration) {
     var page = $('#gstr_' + name);
     var fields = page.find('input[id^="gst_form_"]');
     var body = page.find('tbody');
@@ -10,6 +10,7 @@ PosnicPro.purchaseRegister = function (name, end, gstn_number) {
         page.removeData('register').removeData('request');
         page.find('.loadingSpinner').remove();
         page.find('.period').empty();
+        showRegistration('—');
         button.prop('disabled', true);
         body.empty();
         message.empty();
@@ -17,7 +18,7 @@ PosnicPro.purchaseRegister = function (name, end, gstn_number) {
     fields.off('.purchaseRegister').on('input.purchaseRegister change.purchaseRegister', clear);
     clear();
     var first = page.find('#gst_form_' + name + '_daterange_one').val();
-    var last = page.find('#gst_form_' + name + '_daterange_' + end).val();
+    var last = page.find('#gst_form_' + name + '_daterange_' + name).val();
     var start = moment(first, 'MMMM-YYYY', 'en', true);
     var finish = moment(last, 'MMMM-YYYY', 'en', true).endOf('month');
     if (!start.isValid() || !finish.isValid() || start.isAfter(finish)) {
@@ -40,6 +41,8 @@ PosnicPro.purchaseRegister = function (name, end, gstn_number) {
         }
         page.find('.loadingSpinner').remove();
         page.find('.period').text(first + ' – ' + last);
+        var gstn_number = response.data.branch_gstin_number || '';
+        showRegistration(gstn_number || '—');
         var keys = ['item_receiving_id', 'supplier_invoice_number', 'item_date', 'item_supplier_gst_number',
             'supplier_gst_type', 'item_tax', 'item_subtotal', 'item_igst_tax', 'item_cgst_tax', 'item_sgst_tax', 'item_total'];
         var purchases = response.data.sales_data.map(function (row) {
@@ -107,9 +110,9 @@ PosnicPro.gstrTwo = {
 
     },
     gsttworeportTable: function () {
-        var gstn_number = PosnicPro.local.get('branchgstin') || '';
-        $('#gstr_two .company_gstin').text(gstn_number);
-        PosnicPro.purchaseRegister('two', 'two', gstn_number);
+        PosnicPro.purchaseRegister('two', function (gstn_number) {
+            $('#gstr_two .company_gstin').text(gstn_number);
+        });
     },
     gstrJson: function () {
         PosnicPro.downloadPurchaseRegister('two');

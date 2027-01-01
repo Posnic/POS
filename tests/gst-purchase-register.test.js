@@ -16,7 +16,7 @@ for (const name of ['two', 'twob']) {
       const label = '<i>synthetic</i>';
       window.PosnicPro = {
         timeZone: () => 'Asia/Kolkata',
-        local: { get: () => label },
+        local: { get: () => 'previous branch' },
         get: (params, ok, fail) => requests.push({ params, ok, fail }),
       };
       for (const file of ['jquery.min', 'moment', 'modules/js/report_gstrtwo', 'modules/js/report_gstrtwob']) {
@@ -38,7 +38,7 @@ for (const name of ['two', 'twob']) {
       };
       const result = (id) => ({
         type: 'success',
-        data: { sales_data: [{ item_receiving_id: id, supplier_invoice_number: label,
+        data: { branch_gstin_number: label, sales_data: [{ item_receiving_id: id, supplier_invoice_number: label,
           supplier_gst_type: 'composite', item_total: 118, item_cgst_tax: 0 }] },
       });
       const old = load('January-2024');
@@ -63,6 +63,8 @@ for (const name of ['two', 'twob']) {
       };
       report.gstrJson();
       assert.equal(json.purchases[0].item_receiving_id, 'P2');
+      assert.equal(json.gstin, label);
+      assert.equal(page.find('.company_gstin').text(), label);
       assert.equal(json.period.ending_date, '02/29/2024');
       inputs.first().data('datepicker').selectDate(new window.Date(2024, 0, 1));
       assert.equal(inputs.first().val(), 'January-2024');
@@ -85,6 +87,7 @@ for (const name of ['two', 'twob']) {
       assert.match(page.find('[data-register-status]').text(), /Could not load/);
       load('April-2024').ok({ type: 'success', data: { sales_data: [] } });
       assert.match(page.find('[data-register-status]').text(), /No purchases/);
+      assert.equal(page.find('.company_gstin').text(), '—');
       assert.equal(load('invalid'), undefined);
       assert.equal(button.prop('disabled'), true);
     } finally {
