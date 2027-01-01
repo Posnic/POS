@@ -36,6 +36,11 @@ function files() {
     .replaceAll("'practice.reconcile'", "'sandbox.reconcile'")
     .replace('Posted to the practice company through the local connector.',
       'Receipt verified in the connected Intuit sandbox company.')
+    .replace("row.jobId + ' · ' + row.status",
+      "row.jobId + ' · ' + (row.status === 'orphan' ? 'Missing from the shared journal' : row.status)")
+    .replace("message = issues.length", `message = report.some(row => row.status === 'orphan')
+        ? 'Pause exports for this company on every till. Do not resend the receipt. Check the journal backup and reconcile each till before resuming. ' + issues.join(', ')
+        : issues.length`)
     .replace('Export through connector', 'Export to QuickBooks sandbox')
     .replace('Connect demo company', 'Use sandbox mapping')
     .replace("'Disconnect'", "'Disconnect this till'")
@@ -48,6 +53,7 @@ function files() {
     .replaceAll('practice receipt', 'sandbox receipt');
   if (!html.includes('Export sends approved receipts') || html.includes('No connection to Intuit') ||
       !script.includes("'sandbox.export'") || !script.includes("'sandbox.reconcile'") ||
+      !script.includes('Pause exports') || !script.includes('Missing from the shared journal') ||
       !script.includes('Export to QuickBooks sandbox') || script.includes("'practice."))
     throw Error('Review the sandbox page and permission labels before packaging');
   return new Map([
@@ -56,7 +62,7 @@ function files() {
     ['worker.cjs', sandboxWorker(read('worker.cjs').replace(/\r\n/g, '\n'))],
     ['index.html', html],
     ['review.js', script],
-    ['review.css', read('review.css')],
+    ['review.css', read('review.css') + '\n#message { overflow-wrap: anywhere; }\n'],
   ]);
 }
 

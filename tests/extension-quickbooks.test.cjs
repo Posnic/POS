@@ -258,6 +258,7 @@ async function exerciseTransport(t, pressure) {
   const bytes = await buildSandboxArchive(privateKey);
   assert.ok(bytes.equals(await buildSandboxArchive(privateKey)));
   const zip = await require('jszip').loadAsync(bytes);
+  assert.equal(JSON.parse(await zip.file('extension.json').async('string')).version, '1.0.0-pilot.3');
   assert.deepEqual(Object.keys(zip.files).sort(), [
     'extension.json', 'index.html', 'manifest.json', 'review.css', 'review.js', 'state.json', 'worker.cjs',
   ]);
@@ -716,6 +717,42 @@ async function exerciseTransport(t, pressure) {
     if (process.env.PRINT_EVIDENCE_DIR) await page.screenshot({
       path: path.join(process.env.PRINT_EVIDENCE_DIR, 'QuickBooks-sandbox.png'), fullPage:true,
     });
+    if (!retried) {
+      const complete = await journal.findOne();
+      const selector = { _id: complete._id };
+      const writesBefore = [...writes];
+      try {
+        await journal.replaceOne(selector, { ...complete, jobs: complete.jobs.slice(0, 1) });
+        await frame.getByRole('button', { name: 'Reconcile receipts' }).press('Enter');
+        const status = frame.getByRole('status');
+        await status.filter({ hasText: 'demo-refund-2' }).waitFor();
+        const warning = await status.innerText();
+        assert.match(warning, /Missing from the shared journal/);
+        assert.match(warning, /Pause exports/);
+        assert.match(warning, /every till/);
+        assert.match(warning, /Do not resend/);
+        assert.doesNotMatch(warning, /orphan|receipts matched/);
+        // Keep the recovery message readable in a narrow till window.
+        const fits = await status.evaluate(element => {
+          const original = element.style.cssText;
+          try {
+            element.style.width = '280px';
+            element.style.fontSize = '200%';
+            element.dir = 'rtl';
+            return element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight;
+          } finally {
+            element.style.cssText = original;
+            element.removeAttribute('dir');
+          }
+        });
+        assert.equal(fits, true);
+        assert.deepEqual(writes, writesBefore);
+      } finally {
+        await journal.replaceOne(selector, complete);
+      }
+      await action('Reconcile receipts', '2 sandbox receipts matched.');
+      assert.deepEqual(writes, writesBefore);
+    }
   }
   const beforeDisconnect = calls.length;
   await oauth.disconnect();

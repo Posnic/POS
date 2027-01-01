@@ -58,7 +58,7 @@ function sandboxManifest(metadata) {
     ...variant,
     id: 'example.quickbooks-sandbox',
     displayName: 'QuickBooks Online sandbox',
-    version: '1.0.0-pilot.2',
+    version: '1.0.0-pilot.3',
     commands,
     connectorOperations: sandboxOperations,
     accessPolicy: {
