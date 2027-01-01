@@ -1794,7 +1794,11 @@ async function receipts(req) {
     await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
     for (const row of page) {
       // A locked or corrected bill can retain unverified cash transactions.
-      if (!row.recordedCash?.length && row.cashHistory?.some((r) => completedCashReview(row, r)))
+      if (
+        !row.recordedCash?.length &&
+        !row.recordedExchanges?.length &&
+        row.cashHistory?.some((r) => completedCashReview(row, r))
+      )
         row.refundReviewRequired = true;
       if (!row.refundReviewRequired) continue;
       pending.delete(row._id);
