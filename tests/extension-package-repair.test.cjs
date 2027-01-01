@@ -236,7 +236,7 @@ test(
         }),
       );
     const paired = () => repair({ paired: true, bytes: undefined });
-    let mode, requests;
+    let mode, requests, replaceDevice;
     const reset = (name) => {
       mode = name;
       requests = [];
@@ -246,6 +246,7 @@ test(
       assert.equal(options.redirect, "error");
       assert.equal(options.headers.authorization, "Bearer synthetic");
       requests.push(url);
+      if (replaceDevice && requests.length === mode) await replaceDevice();
       if (url === bundle) {
         if (mode === "rotated") pair("other-till");
         return new Response(
@@ -324,6 +325,43 @@ test(
           false,
         );
       }
+      const branches = shops.map((shop) => shop.branch_id);
+      const device = require("./helpers/extension-managed-fixture.cjs")(root, db, branches);
+      const profile = process.env.POSNIC_MANAGED_PROFILE;
+      const binding = JSON.parse(fs.readFileSync(profile, "utf8"));
+      replaceDevice = async () => {
+        const deviceId = "replacement-till";
+        fs.writeFileSync(profile, JSON.stringify({ ...binding, deviceId }));
+        await db.collection("_posnic_sync").updateOne(
+          { _id: "__status" },
+          { $set: { "replicaReady.deviceId": deviceId } },
+        );
+      };
+      try {
+        // Both devices have the same branch list. The original repair must
+        // stop after a switch during discovery, transfer or renewal.
+        for (const phase of [1, 2, 3]) {
+          fs.writeFileSync(profile, JSON.stringify(binding));
+          await device.ready(branches);
+          reset(phase);
+          await assert.rejects(paired(), { code: "extension_assignment_changed" });
+          assert.deepEqual(requests, [catalogue, bundle, catalogue].slice(0, phase));
+          assert.equal(fs.readFileSync(worker, "utf8"), "damaged");
+          assert.deepEqual(await records(), before);
+          assert.equal(fs.readdirSync(root).some(name => name.startsWith(".staging-")), false);
+        }
+        // A new repair on a stable managed till can still restore the exact archive.
+        fs.writeFileSync(profile, JSON.stringify(binding));
+        await device.ready(branches);
+        reset("stable");
+        assert.equal((await paired()).repaired, true);
+        assert.deepEqual(fs.readFileSync(worker), original);
+        assert.deepEqual(await records(), before);
+        fs.writeFileSync(worker, "damaged");
+      } finally {
+        replaceDevice = undefined;
+        device.restore();
+      }
       reset("revoked");
       await installs.updateOne(shops[1], {
         $set: { "accessConsent.revoked": true },
@@ -398,6 +436,31 @@ test(
       fetcher.mock.restore();
       delete process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
     }
+    // An offline archive also needs a current device assignment until the
+    // last local consent check, even without a cloud configuration.
+    const offlineRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repair-device-"));
+    t.after(() => fs.rmSync(offlineRoot, { recursive: true, force: true }));
+    const branchIds = shops.map((shop) => shop.branch_id);
+    const offline = require("./helpers/extension-managed-fixture.cjs")(offlineRoot, db, branchIds);
+    const policy = require("../api/src/services/extension-device-policy");
+    const assertPinned = policy.assertPinned;
+    let checked = 0;
+    const move = t.mock.method(policy, "assertPinned", async (...args) => {
+      await assertPinned(...args);
+      if (++checked === shops.length) await offline.ready([branchIds[0]]);
+    });
+    try {
+      await offline.ready(branchIds);
+      await assert.rejects(repair(), { code: "extension_assignment_changed" });
+      assert.equal(checked, shops.length);
+      assert.equal(fs.readFileSync(worker, "utf8"), "damaged");
+      assert.deepEqual(await records(), before);
+      assert.equal(fs.readdirSync(root).some(name => name.startsWith(".staging-")), false);
+    } finally {
+      move.mock.restore();
+      offline.restore();
+    }
+    t.diagnostic("Managed repair refused a replacement till during discovery, download and renewal, and late branch removal during offline repair.");
     const assignments = db.collection("extension_device_assignments");
     const assigned = await assignments.insertOne({
       ...shops[1],

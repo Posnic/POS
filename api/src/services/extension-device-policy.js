@@ -989,5 +989,6 @@ module.exports = {
   assertPinned,
   assertAssignment,
   assertDeviceBranches,
+  deviceGuard,
   verifyStartup,
 };

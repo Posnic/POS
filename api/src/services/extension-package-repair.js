@@ -109,12 +109,12 @@ async function checkBranches(db, descriptor, sha256, receipt) {
   }
   requireMatch(await scopesCurrent(db, scopes));
   requireMatch(JSON.stringify(rows) === JSON.stringify(await read()));
-  return sources;
+  return { sources, scopes };
 }
 
 // Only the paired gateway can supply a private repair. Never accept a URL,
 // bearer token, local ZIP or cached catalogue as evidence of entitlement.
-async function pairedArchive(db, identity, publicKey, check) {
+async function pairedArchive(db, identity, publicKey, check, checkDevice) {
   const feed = require('../../../src/extension-update-feed');
   const semver = require('semver');
   const { id, version } = identity;
@@ -129,6 +129,7 @@ async function pairedArchive(db, identity, publicKey, check) {
     );
   };
   const listing = async (url = source.url) => {
+    await checkDevice();
     pairing();
     const signal = AbortSignal.timeout(5000);
     const { envelope } = await feed.read({
@@ -137,6 +138,7 @@ async function pairedArchive(db, identity, publicKey, check) {
       publicKey,
       fetcher: (url, options) => fetch(url, { ...options, signal }),
     });
+    await checkDevice();
     pairing();
     return envelope;
   };
@@ -185,10 +187,12 @@ async function pairedArchive(db, identity, publicKey, check) {
   const entry = inspect(catalogue, pinned);
   // Compare the selected ZIP with local grants before transferring private bytes.
   // The full permission policy can only be checked after the signed ZIP is read.
-  await checkDelivery(db, identity, entry.sha256, check(entry.sha256));
+  const { scopes } = await checkDelivery(db, identity, entry.sha256, check(entry.sha256));
+  await checkDevice(scopes);
   pairing();
   inspect(catalogue, entry.sha256);
   const bytes = await feed.download(entry.url, MAX_ARCHIVE_BYTES, undefined, source.authorization);
+  await checkDevice(scopes);
   requireMatch(crypto.createHash('sha256').update(bytes).digest('hex') === entry.sha256);
   return {
     bytes,
@@ -214,6 +218,11 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes, pa
   );
   root = path.resolve(root);
   assertRealDirectory(root);
+  // A replacement till may have exactly the same branch list. Keep the
+  // original device and policy revision through transfer and local repair.
+  const guard = policy.deviceGuard(await policy.assertDeviceBranches(db, []));
+  const checkDevice = async (scopes = []) =>
+    guard(await policy.assertDeviceBranches(db, scopes.map((scope) => scope.branchId)));
   const lock = await acquireRuntimeLock(root);
   try {
     const directory = path.join(root, id);
@@ -241,7 +250,7 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes, pa
       return receipt;
     };
     requireMatch(paired ? bytes === undefined : Buffer.isBuffer(bytes));
-    const delivery = paired ? await pairedArchive(db, identity, publicKey, check) : null;
+    const delivery = paired ? await pairedArchive(db, identity, publicKey, check, checkDevice) : null;
     if (delivery) bytes = delivery.bytes;
     const verified = await readExtensionArchive(bytes, {
       publicKey,
@@ -263,12 +272,13 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes, pa
         const loaded = loadVerifiedDirectory(staging, publicKey);
         const confirm = await delivery?.renew();
         const receipt = check(sha256);
-        const sources = await checkBranches(
+        const { sources, scopes } = await checkBranches(
           db,
           { ...loaded.descriptor, packageDigest },
           sha256,
           receipt
         );
+        await checkDevice(scopes);
         if (confirm) confirm();
         else check(sha256);
         for (const source of sources) queue.assertSource(id, source, review.approvals());
