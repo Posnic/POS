@@ -3897,6 +3897,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     /^(?:(?:please )?(?:show|find|recommend|suggest) (?:an? |some )?)?(?:in-stock )?(?:substitutes?|alternatives?) (?:to|for) (.+)$/i.exec(
       text
     );
+  const explicitBasket =
+    /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
   if (!req.assistAccess.cloud) {
     // Let the controller keep the branch context for a follow-up like "just two".
     if (req.assistAccess.state === 'community' && communityCashRequest(question)) return;
@@ -3956,6 +3958,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       return null;
     const { price, unit, includesTax } = priceReference(text);
     const stock =
+      explicitBasket ||
       target ||
       check ||
       remainingStock(text) ||
@@ -3985,6 +3988,9 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     if (estimate) {
       data.answer =
         'Open Items and check each selling price and tax.\nMultiply by the requested quantities and add the line totals. No bill was started.';
+    } else if (explicitBasket) {
+      data.answer =
+        'Open Inventory → Items for this branch.\nSearch for each product and compare its quantity on hand with the amount requested.';
     } else if (coverage) {
       data.answer =
         'Open Items and check the quantity available at this branch.\nCompare it with the requested ' +
@@ -4183,8 +4189,6 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         estimate ||
         basket(detail || taxQuestion || quoted || question);
   if (!query && !follow && !combinedQuote) return null;
-  const explicitBasket =
-    /^(?:check|show) (?:stock )?availability (?:of|for) \d+(?:\.\d+)?\s+/i.test(text);
   if (
     !selected &&
     availability &&

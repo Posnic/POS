@@ -41065,9 +41065,11 @@ test('replacement prices recheck sales permission on the next turn',async()=>{
 if(process.env.ASSIST_VARIANT_TOTAL)for(const width of [390,1280])
 test('replacement prices in the widget keep quantity and basket at '+width,async t=>{
  const dir=process.env.ASSIST_VARIANT_TOTAL;
- await setMode('read');
- const {prompt,b}=await replacementBasket();
- const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false);
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const {prompt,b,balances}=await replacementBasket();
+ const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,null,false);
  await page.click('#ai-assist-launch');
  const send=q=>sendTillQuestion(page,q);
  await send(prompt);
@@ -41079,6 +41081,35 @@ test('replacement prices in the widget keep quantity and basket at '+width,async
  const picked=await send('Use Lime Fizz instead');
  assert.deepEqual(picked.presentation.rows,[['Lime Fizz',2,4,'Available'],['Bread',1,10,'Available']]);
  await audit('chosen');
+ await send('Sell them for cash');
+ await page.waitForSelector('.assist-cash-tender input',{visible:true});
+ await page.type('.assist-cash-tender input','100');
+ await waitText('.assist-cash-tender','28.00');
+ const id=await page.$eval('.assist-sale-review',el=>window.jQuery(el).data('review'));
+ assert.deepEqual(await balances(),[1,6,4,10]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await (await page.waitForSelector('::-p-text(Confirm cash received)')).click();
+ await page.waitForSelector('.assist-sale-saved',{visible:true});
+ const replay=await post('cash-sales/'+id+'/confirm',{revision:0,cash_received:'100'});
+ assert.equal(replay.duplicate,true);
+ const bills=await db.collection('sales').find(scope).toArray();
+ assert.equal(bills.length,1);
+ assert.equal(bills[0].sales_total,72);
+ assert.equal(bills[0].change_due,28);
+ assert.deepEqual(await balances(),[1,6,2,9]);
+ await audit('receipt');
+ await panel.screenshot({path:path.join(dir,'receipt-'+width+'.png')});
+});
+
+test('Community counted availability requests give short inventory guidance without live figures',async()=>{
+ cloud=false;subscriptionState='community';
+ await replacementBasket();
+ for(const q of ['Check availability for 2 Pear Fizz and 1 Bread','show stock availability of 3 Pear Fizz']){
+   const reply=await ask(q);
+   assert.match(reply.answer,/Open Inventory.*Items.*\n.*quantit/i);
+   assert.doesNotMatch(reply.answer,/Short by|in stock|operations|What can you do/i);
+   assert.ok(reply.answer.split('\n').length<=2&&!reply.presentation&&!reply.cash_review&&!reply.action);
+ }
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
