@@ -59741,11 +59741,18 @@ if (process.env.SUPPLIER_BROWSER_DIR || process.env.SETTLEMENT_PROOF) for(const 
   const audit=await assistAccessibility(page,dir,width);
   await page.evaluate(({width,proof})=>{window.alterReview=proof;window.dropConfirm=proof&&width!==320;window.dropStatus=proof&&width===768;},{width,proof});
   await page.click('#ai-assist-launch');
-  await page.type('#ai-assist-chat textarea','Show pending supplier payments');
+  const opening=width===320?'Can you show all outstanding balances we owe to vendors?':
+    width===768?'வெண்டர்களுக்கு நாங்கள் செலுத்த வேண்டிய தொகை என்ன?':'Show pending supplier payments';
+  await page.type('#ai-assist-chat textarea',opening);
   await page.keyboard.press('Enter');
   const panel=await page.$('#ai-assist-chat');
   const click=async name=>(await panel.waitForSelector('button::-p-text('+name+')',{visible:true})).click();
   const capture=async name=>{await panel.screenshot({path:path.join(dir,prefix+name+'.png')});await audit('settle-'+name);};
+  await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('INR 150.00'));
+  const answer=await panel.evaluate(el=>el.innerText);
+  assert.match(answer,width===768?/செலுத்த வேண்டிய தொகை.*INR 150\.00/:/Due INR 150\.00/);
+  assert.equal((await invoices.findOne({_id:insertedId})).payment_history?.length??0,0);
+  await capture('before-payment');
   await click('Download full CSV');
   await page.waitForFunction(()=>window.exported);
   const csv=await page.evaluate(()=>window.exported);
