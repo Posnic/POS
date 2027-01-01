@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Hóa đơn điện tử B2B ngoại tuyến",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Hoàn tất hoặc tạm giữ giao dịch trước khi đổi chi nhánh.",
   "lang_branch_request_queued": "Đang chờ trên máy này. Sẽ gửi khi đồng bộ trực tuyến trở lại.",
   "lang_counter_acknowledge": "Xác nhận đã nhận",

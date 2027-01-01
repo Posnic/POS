@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "離線 B2B 電子發票",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "切換分店前，請先完成銷售或掛單。",
   "lang_branch_request_queued": "已在本機排入佇列，同步恢復連線後會自動送出。",
   "lang_counter_acknowledge": "確認收到",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline elektronická faktúra B2B",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Pred zmenou pobočky dokončite alebo odložte predaj.",
   "lang_branch_request_queued": "V poradí na tejto pokladni. Odošle sa po obnovení synchronizácie.",
   "lang_counter_acknowledge": "Potvrdiť prijatie",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Електронний рахунок B2B офлайн",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Завершіть або відкладіть продаж перед зміною філії.",
   "lang_branch_request_queued": "У черзі на цій касі. Надсилання після відновлення синхронізації.",
   "lang_counter_acknowledge": "Підтвердити отримання",

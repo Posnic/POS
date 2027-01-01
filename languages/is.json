@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Rafrænn B2B-reikningur án nettengingar",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Ljúktu sölu eða settu hana í bið áður en þú skiptir um útibú.",
   "lang_branch_request_queued": "Í biðröð á þessum kassa. Sent þegar samstilling hefst aftur.",
   "lang_counter_acknowledge": "Staðfesta móttöku",

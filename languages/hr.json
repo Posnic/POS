@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Izvanmrežni B2B e-račun",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Dovršite prodaju ili je stavite na čekanje prije promjene poslovnice.",
   "lang_branch_request_queued": "Na čekanju na ovoj blagajni. Slanje nakon nastavka sinkronizacije.",
   "lang_counter_acknowledge": "Potvrdi primitak",

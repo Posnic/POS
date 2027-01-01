@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Faturë elektronike B2B pa internet",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Përfundoni shitjen ose vendoseni në pritje para se të ndërroni degën.",
   "lang_branch_request_queued": "Në radhë në këtë arkë. Dërgohet kur të rifillojë sinkronizimi.",
   "lang_counter_acknowledge": "Konfirmo marrjen",

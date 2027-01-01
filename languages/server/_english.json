@@ -1411,6 +1411,9 @@
     "src/services/campaign.service.js",
     "src/utils/messaging-access.js"
   ],
+  "Missing or changed seller registration. Check the original tax invoice.": [
+    "src/services/einvoice/offline.js"
+  ],
   "Missing receipt setting": [
     "src/models/setting.model.js"
   ],
@@ -1500,6 +1503,9 @@
   ],
   "No documents found for restoration": [
     "src/models/setting.model.js"
+  ],
+  "No e-invoice needed for a walk-in or consumer bill.": [
+    "src/services/einvoice/offline.js"
   ],
   "No expense IDs provided": [
     "src/services/expense.service.js"
@@ -2117,6 +2123,9 @@
   ],
   "Return sales value is null": [
     "src/repositories/sale.repository.js"
+  ],
+  "Review ": [
+    "src/services/einvoice/export.js"
   ],
   "Review payment in checkout.": [
     "src/services/sale.service.js"

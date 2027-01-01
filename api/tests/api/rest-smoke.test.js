@@ -248,6 +248,89 @@ describeIfDb('the REST API, against a real database', () => {
     ).toBe(403);
   }, 30000);
 
+  it('reviews a synthetic B2B invoice offline without changing sale or print evidence', async () => {
+    const { ObjectId } = require('mongodb');
+    const db = client.db(DB_NAME);
+    const license = new ObjectId(),
+      branch = new ObjectId(),
+      userId = new ObjectId();
+    const headers = {
+      authorization:
+        'Bearer ' +
+        require('jsonwebtoken').sign({ id: String(userId) }, process.env.JWT_SECRET, {
+          expiresIn: '5m',
+        }),
+      'x-branch-id': String(branch),
+    };
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'offline-invoice-synthetic',
+      email: 'offline-invoice-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true }, sales: { read: true } },
+    });
+
+    const f = require('../fixtures/einvoice');
+    const seller = f.branch({ _id: branch, license });
+    await db.collection('branches').insertOne(seller);
+    const sale = f.sale({
+      _id: new ObjectId(),
+      branch_id: branch,
+      license,
+      date: new Date(),
+      currencyCode: 'INR',
+      place_of_supply: 'Tamil Nadu',
+      einvoice_seller: require('../../src/services/einvoice/offline').sellerAtIssue(seller),
+      customer_pincode: '',
+    });
+    await db.collection('sales').insertOne(sale);
+    const route = '/sales/offlineInvoice';
+    const check = async (data) =>
+      request(
+        'POST',
+        route,
+        { prepareOffline: true, number: sale.sales_id, windowApplies: true, ...data },
+        headers
+      );
+    expect((await check({ prepareOffline: false })).status).toBe(422);
+    expect((await check({ number: 'UNKNOWN' })).status).toBe(404);
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { indian_gst: 'gst_off' } });
+    const disabled = await check({ number: 'UNKNOWN' });
+    expect(disabled.status).toBe(403);
+    expect(disabled.body.code).toBe('GST_OFFLINE_UNAVAILABLE');
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { indian_gst: 'gst_on' } });
+    const preview = await check({});
+    expect(preview.status).toBe(200);
+    expect(preview.body.data.status).toBe('blocked');
+    const confirm = {
+      confirm: true,
+      revision: preview.body.data.revision,
+      corrections: { customer_pincode: '600002' },
+    };
+    const download = await check(confirm);
+    expect(download.body.data.status).toBe('ready');
+    expect(JSON.parse(download.body.data.json).ValDtls.TotInvVal).toBe(12325);
+    expect((await check(confirm)).body.data.json).toBe(download.body.data.json);
+    expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual(sale);
+    expect(
+      (
+        await request(
+          'POST',
+          route,
+          { number: sale.sales_id },
+          { ...headers, 'x-branch-id': String(new ObjectId()) }
+        )
+      ).status
+    ).toBe(403);
+    await db
+      .collection('sales')
+      .updateOne({ _id: sale._id }, { $set: { payment_status: 'Cancelled' } });
+    expect((await check(confirm)).status).toBe(409);
+    expect((await check({})).body.data.json).toBeNull();
+  }, 30000);
+
   it('answers at all', async () => {
     const res = await request('GET', '/settings/getJSONCountry');
     expect(res.status).toBe(200);
