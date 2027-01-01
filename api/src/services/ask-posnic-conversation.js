@@ -999,7 +999,9 @@ function resolve(question, previous, { community = false } = {}) {
   const purchasing = require('./ai-assist-purchase-budget');
   const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
   if (purchasing.costQuestion(question) || purchasing.spendingReply(question)) {
-    if (lowGuide && (community || purchasing.spendingReply(question)))
+    const filteredGuide =
+      previous?.intent === 'help' && ['positive', 'below', 'exact'].includes(previous.stock_guide);
+    if ((lowGuide || filteredGuide) && (community || purchasing.spendingReply(question)))
       return { intent: 'purchase_budget' };
     const stockCost =
       previous?.intent === 'low_stock'

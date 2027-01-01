@@ -72870,6 +72870,22 @@ test('purchase budget guidance explains corrections without inventing balances',
   }
 });
 
+test('Filtered alert spending guidance stays on topic without inventing Cloud totals',async()=>{
+  for(const state of ['community','unknown']){
+    cloud=false;subscriptionState=state;
+    const start=await ask('show low stock');
+    const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+    await next('hide out of stock items');
+    for(const [q,pattern] of [['what will that cost?',/purchase cost/i],['i only have 100rs',/budget/i],['make it 150rs',/budget/i],['can i afford all of it?',/budget/i]]){
+      const r=await next(q);
+      assert.equal(r.intent,'help',q+' '+r.answer);
+      assert.match(r.answer,pattern,state+' '+q+' '+r.answer);
+      assert.doesNotMatch(r.answer,/INR|₹|100|150/);
+      assert.ok(r.answer.split('\n').length<=3);
+      assert.ok(!r.action&&!r.presentation&&!r.proposal&&!r.budget_review);
+    }
+  }
+});
 test('Filtered alert spending keeps live shortages through the quote, cap, revision and order review',async t=>{
   const {products}=await budgetFixture(t);
   const items=db.collection('items');
