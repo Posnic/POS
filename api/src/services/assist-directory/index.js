@@ -47,7 +47,8 @@ function stockNavigation(text) {
       '$1 can i $2 low stock'
     )
     .replace(/^(how|where) (i|we) (can|do) /, '$1 $3 $2 ')
-    .replace(/^how (find|see|check|view|open) /, 'how to $1 ');
+    .replace(/^how (find|see|check|view|open) /, 'how to $1 ')
+    .replace(/\blow ([a-z]{4,6})\b/, stockPageSpelling);
   return (
     /^(?:(?:how|where) (?:to|(?:can|do) (?:i|we)) (?:find|see|check|view|open)|where is) (?:the |my )?low ?stock(?: items| products| list| report| page)?$/.test(
       destination
@@ -61,9 +62,15 @@ function stockNavigation(text) {
 function directionQuestion(question) {
   // Strip courtesy phrases only around a question. "Show me low stock" still
   // asks for live data, and a branch or product name remains part of the query.
-  const request = words(question).replace(/^please /, '');
-  if (!/[^\p{ASCII}]/u.test(question) && stockNavigation(request.replace(/ please$/, '')))
-    return 'how to find low stock';
+  // Keep product and outlet qualifiers in every script. Directory indexing
+  // folds to ASCII, which would turn "low stock 茶" into a page request.
+  const request = String(question)
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/^please /, '');
+  if (stockNavigation(request.replace(/ please$/, ''))) return 'how to find low stock';
   return (
     request
       .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
@@ -396,6 +403,10 @@ function navigationSpelling(word, target) {
   return false;
 }
 
+function stockPageSpelling(original, word) {
+  return word !== 'sock' && navigationSpelling(word, 'stock') ? 'low stock' : original;
+}
+
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
@@ -501,8 +512,7 @@ function directionDestination(question) {
     // Limit typo correction to the stock page, never product names or SKUs.
     .replace(
       /^low ([a-z]{4,6})(?= (?:list|report|alerts?|option|items|products)$|$)/,
-      (original, word) =>
-        word !== 'sock' && navigationSpelling(word, 'stock') ? 'low stock' : original
+      stockPageSpelling
     )
     .replace(/^low stock (?:option|menu|button|tab)$/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')

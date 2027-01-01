@@ -8925,7 +8925,8 @@ test('menu visibility lists explicit exclusions independently of selling channel
 test('short stock directions preserve access and leave scoped questions for reports',()=>{
  const dir=require('../../src/services/assist-directory');
  const staff=read=>({usertype:'employee',access:{item:{read,write:false},receiving:{write:false}}});
- for(const q of ['where i can see low stock items','how find low stock','low stock where can i see it']){
+ for(const q of ['where i can see low stock items','how find low stock','low stock where can i see it',
+    'how find low stock？','how find low stcok','where i can see low stok']){
    assert.ok(dir.needsDirections(q),q);
    assert.match(dir.pageDirections(q,staff(false)),/admin for access to Low Stock/,q);
    const guide=dir.pageDirections(q,staff(true));
@@ -8935,7 +8936,8 @@ test('short stock directions preserve access and leave scoped questions for repo
  for(const q of ['show low stock','we have coke already ?','which items are running low',
     'how do i see low stock yesterday','where can i see low stock for outlet 2',
     'how find low stock for Coke','low stock where can i see it for Acme',
-    'how find low stock in another outlet','how find low stock 2026']){
+    'how find low stock in another outlet','how find low stock 2026',
+    'how to find low stock 茶','how to find low stock பால்','how to find low stock १२','how find low sock']){
    assert.doesNotMatch(dir.pageDirections(q)||'',/Open Low Stock/,q);
  }
 });
@@ -8969,6 +8971,7 @@ test('catalog questions after sales and creation distinguish an existing listing
  for(const question of [
    'How to see all low stock products?', 'Where can I find low stock items?', 'How to find low stock?',
    'how find low stock', 'how i can find low stock', 'where i can see low stock items',
+   'how find low stcok','where i can see low stok','how find low stock？',
    'where is low stock in this branch', 'low stock where can i see it',
    'how can i see low stock for this outlet', 'how to check low stock for my shop',
    'how do i know which items to reorder',
