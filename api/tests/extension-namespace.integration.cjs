@@ -72,7 +72,7 @@ async function versionedBranch() {
     run: (executeEffect) => executeNamespace(db, scope, descriptor, actor, input, { executeEffect }),
     recover: (executeEffect) => recoverNamespace(db, scope, descriptor, actor, { executeEffect }),
     enable: (enabled) => setEnabled(db, scope, descriptor, actor, enabled),
-    scope,
+    scope, actor, input,
   };
 }
 
@@ -247,6 +247,66 @@ test('schema change after stock debit preserves the journal until compatible rec
   assert.equal(saved.data.records.length, 1);
   assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
 });
+
+for (const route of ['retry', 'activation']) {
+  test('legacy receipt holds across interrupted schema migration during ' + route, async () => {
+    const { terminalCleanup } = require('../src/services/extension-namespace');
+    const { applyStockEffect } = require('../src/services/extension-stock-effects');
+    const f = await versionedBranch();
+    f.descriptor.packageDigest = 'e'.repeat(64);
+    const { scope, descriptor } = f;
+    const item = { _id: new ObjectId(), license: scope.license, branch_id: scope.branchId,
+      track_inventory: true, item_status: 'regular', available_quantity: 5 };
+    const items = db.collection('items');
+    await items.insertOne(item);
+    const interrupted = {
+      collection(name, options) {
+        const col = db.collection(name, options);
+        const update = col.updateOne.bind(col);
+        col.updateOne = async (filter, change, opts) => {
+          if (change.$unset?.pending !== undefined) throw Error('interrupted before unlock');
+          return update(filter, change, opts);
+        };
+        return col;
+      },
+    };
+    const debit = operationId => applyStockEffect(db, scope, {
+      itemId: String(item._id), operationId, deltaMilli: -1000,
+    });
+    await assert.rejects(executeNamespace(interrupted, scope, descriptor, f.actor, f.input, {
+      executeEffect: ({ operationId }) => debit(operationId),
+    }), /interrupted before unlock/);
+    const saved = await f.get();
+    assert.equal(saved.pending.phase, 'applied');
+    assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
+    const receiptKey = { _id: saved.pending.operationId };
+    const receipts = db.collection('extension_command_receipts');
+    const original = await receipts.findOne(receiptKey);
+    assert.equal(original.status, 'completed');
+    // Older backups only retain the indexed receipt. The installation
+    // inventory may have been read before the migration started.
+    await db.collection('extension_namespaces').updateOne({ _id: saved._id }, { $unset: {
+      'pending.committedStateDigest': '', 'pending.originalStateDigest': '', 'pending.receipt': '',
+    } });
+    const inventory = await f.get();
+    await f.migrate(2);
+    await debit('later-stock-movement-001');
+    const migrated = await f.get();
+    if (route === 'retry') await assert.rejects(f.recover(assert.fail), incompatible);
+    else await assert.rejects(terminalCleanup(db, scope, descriptor, inventory), incompatible);
+    assert.deepEqual(await f.get(), migrated);
+    assert.deepEqual(await receipts.findOne(receiptKey), original);
+    await f.migrate(1);
+    if (route === 'activation') await (await terminalCleanup(db, scope, descriptor, inventory))();
+    assert.deepEqual(await f.run(assert.fail), original.result);
+    const result = await f.get();
+    assert.equal(result.pending, undefined);
+    assert.deepEqual(result.data, saved.data);
+    assert.equal(result.revision, saved.revision);
+    assert.equal((await items.findOne({ _id: item._id })).available_quantity, 3);
+    assert.deepEqual(await receipts.findOne(receiptKey), original);
+  });
+}
 
 test('database restarts at dispatch and completion retain the plan, stock debit and receipt', async t => {
   const { scope, descriptor, actor, input } = fixture();

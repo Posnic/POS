@@ -136,6 +136,9 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       { projection: { pending: 1, revision: 1, data: 1 } }
     );
     if (active) {
+      // An indexed receipt can outlive a partial restore. Older journals
+      // have no state digest, so check compatibility before unlocking.
+      assertStateVersion(active.data, descriptor);
       const receipt = decisionReceipt(key, active, previous.completedAt);
       if (!receipt || !isDeepStrictEqual(previous, { _id: operationId, ...receipt }))
         fail('extension_recovery_required');
@@ -504,6 +507,8 @@ async function terminalCleanup(db, scope, descriptor, row) {
   const match = { ...key, revision: row.revision, pending: { $eq: p } };
   const current = await namespaces.findOne(match, { projection: { data: 1 } });
   if (!current) return;
+  // The projected inventory may predate a migration at the same revision.
+  assertStateVersion(current.data, descriptor);
   const receipt = decisionReceipt(
     key, { ...row, data: current.data }, indexed ? indexed.completedAt : p.receipt?.completedAt
   );
