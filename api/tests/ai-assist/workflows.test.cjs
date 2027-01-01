@@ -57967,6 +57967,21 @@ test('supplier price comparisons reconcile received costs, ties, historical chan
       lines:r.items.map(i=>({sku:i.item_sku,qty:i.item_quantity,received:i.qty_received,unit:i.item_unit,price:i.item_price}))}))},null,2));
 });
 
+test('supplier debt wording keeps named, dated and payment history questions out of all-outlet totals',async()=>{
+  const balances=require('../../src/services/ai-assist-supplier-balances');
+  for(const question of ['How much do I owe Garden Tea?','Show outstanding balances we owe vendors last month',
+    'Show payments to suppliers','List amounts paid to vendors','What do vendors owe us?',
+    'Record payment to suppliers','வழங்குநர்களுக்கு நேற்று செலுத்திய தொகை என்ன?']){
+    assert.equal(balances.matches(question),false,question);
+  }
+  cloud=false;subscriptionState='community';
+  for(const question of ['Can you show all outstanding balances we owe to vendors?','வெண்டர்களுக்கு நாங்கள் செலுத்த வேண்டிய தொகை என்ன?']){
+    const result=await ask(question);
+    assert.match(result.answer,/Purchases.*\n.*Supplier balance/);
+    assert.ok(!result.presentation&&!result.action&&!result.metrics);
+  }
+});
+
 test('pending supplier balances reconcile paid totals, credits and unknown purchases with authenticated exports',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);
@@ -58008,6 +58023,23 @@ test('pending supplier balances reconcile paid totals, credits and unknown purch
   assert.equal(view.rows.find(r=>r[0]==='INV01')[7],'2026-03-15');
   assert.equal(view.rows.find(r=>r[0]==='INV02')[6],'1.124');
   assert.deepEqual(initial.presentations[1].rows.map(r=>r[0]).sort(),['MISMATCH','STALE','UNKNOWN']);
+  for(const phrasing of [
+    'Can you show all outstanding balances we owe to vendors?',
+    'வெண்டர்களுக்கு நாங்கள் செலுத்த வேண்டிய தொகை என்ன?',
+    'Please list the unpaid amounts due to our suppliers.',
+    'How much do we still owe all our vendors?',
+    'சப்ளையர்களுக்கு எவ்வளவு பாக்கி இருக்கிறது?',
+  ]){
+    const all=await ask(phrasing);
+    assert.equal(all.intent,'supplier_balances',phrasing+' '+all.answer);
+    assert.match(all.answer,/INR 202\.50/);
+    assert.match(all.answer,/KWD 1\.124/);
+    assert.match(all.answer,/[஀-௿]/u.test(phrasing)?/சரிபார்க்க வேண்டிய பில்கள் 3/:/3 excluded pending verification/);
+    assert.ok(all.answer.split('\n').length<=2);
+    assert.deepEqual(all.presentation.rows,view.rows);
+    assert.deepEqual(all.presentations[1].rows,initial.presentations[1].rows);
+    assert.equal(all.action,undefined);
+  }
   assert.deepEqual(await bill(),original);
   const exportRoute='reports/supplier-balances',body={report_branch:String(branch),signature:initial.scope.signature};
   const csv=await post(exportRoute,body);

@@ -31,17 +31,42 @@ const columns = [
   'Due date',
 ];
 
+// Require a plural, unqualified supplier group. A named vendor or a
+// date restriction must never silently expand into the whole outlet.
+function groupBalance(text) {
+  const group = / (?:all )?(?:(?:our|my|the) )?(?:vendors|suppliers)$/.exec(text);
+  if (!group) return false;
+  const request = text.slice(0, group.index);
+  return (
+    /^(?:how much|what) (?:do )?(?:we|i) (?:still )?owe(?: to)?$/.test(request) ||
+    /^(?:unpaid|pending|outstanding|open) (?:balances?|amounts?|dues?|payments?) to$/.test(
+      request
+    ) ||
+    /^(?:(?:unpaid|pending|outstanding|open) )?(?:balances?|amounts?|dues?|payments?) (?:(?:we|i) (?:still )?owe(?: to)?|(?:due|owed|payable) to)$/.test(
+      request
+    )
+  );
+}
+
+function tamilGroupBalance(text) {
+  return /^(?:(?:அனைத்து|எல்லா) )?(?:வெண்டர்களுக்கு|சப்ளையர்களுக்கு|வழங்குநர்களுக்கு) (?:(?:நாங்கள்|நாம்|நான்) )?(?:(?:செலுத்த|கொடுக்க) வேண்டிய (?:தொகை )?(?:என்ன|எவ்வளவு)|எவ்வளவு (?:பாக்கி(?: இருக்கிறது)?|செலுத்த வேண்டும்|கொடுக்க வேண்டும்)|பாக்கி எவ்வளவு)$/.test(
+    text
+  );
+}
+
 function matches(question) {
   const text = question
     .trim()
     .toLowerCase()
     .replace(/[.!?]+$/, '')
+    .trimEnd()
     .replace(/\s+/g, ' ')
     .replace(
-      /^(?:please )?(?:(?:list|show|tell|give|find|display)(?: me)? |what are |which )?(?:(?:the|our|my|all) )*/,
+      /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:(?:list|show|tell|give|find|display)(?: me)? |what are |which )?(?:(?:the|our|my|all) )*/,
       ''
     );
-  return /^(?:(?:pending|unpaid|outstanding|open) (?:supplier|vendor|purchase) (?:payments?|balances?|bills?|invoices?)|(?:supplier|vendor) (?:payments?|balances?|bills?|invoices?) (?:are )?(?:still )?(?:pending|outstanding|unpaid|due)|(?:supplier|vendor) (?:dues|payables|balances)|accounts payable|(?:how much|what) (?:do (?:we|i) |(?:we|i) )(?:still )?owe (?:to )?(?:(?:our|my|the) )?(?:suppliers|vendors))$/.test(
+  if (groupBalance(text) || tamilGroupBalance(text)) return true;
+  return /^(?:(?:pending|unpaid|outstanding|open) (?:supplier|vendor|purchase) (?:payments?|balances?|bills?|invoices?)|(?:supplier|vendor) (?:payments?|balances?|bills?|invoices?) (?:are )?(?:still )?(?:pending|outstanding|unpaid|due)|(?:supplier|vendor) (?:dues|payables|balances)|accounts payable)$/.test(
     text
   );
 }
@@ -165,8 +190,10 @@ function guidance(question, community, user, features) {
     /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (?:check|see|find|view) (?:(?:a|the|my|our) )?(?:supplier|vendor) (?:balances?|dues|payments)[?.!]*$/i.test(
       question.trim()
     );
+  if (community && matches(text) && /\p{Script=Tamil}/u.test(text))
+    return 'Purchases பகுதியில் கொள்முதலைத் திறந்து Supplier invoices and payments என்பதைத் தேர்ந்தெடுக்கவும்.\nமொத்த பாக்கிக்கு Supplier balance, ஒவ்வொரு பில்லுக்கும் Outstanding பார்க்கவும்.';
   const target = community && balanceTarget(question);
-  if (!how && !(target && !target.follow)) return;
+  if (!how && !(target && !target.follow) && !(community && matches(text))) return;
   return 'In Purchases, open the order and expand Supplier invoices and payments.\nCheck Supplier balance for the total and Outstanding for each bill.';
 }
 
@@ -663,15 +690,29 @@ async function fromChat(req, question, prefs, payment, target = payment?.target)
   const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique, supplier } =
     report;
   const totals = stats.map(([label, value]) => label.slice('Due · '.length) + ' ' + value);
-  const summary = supplier
-    ? supplier.name +
-      ' · ' +
-      (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
-      (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
-    : (rows.length
-        ? rows.length + (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
-        : 'No confirmed outstanding supplier balances.') +
-      (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
+  const summary =
+    !supplier && /\p{Script=Tamil}/u.test(question)
+      ? (totals.length
+          ? 'செலுத்த வேண்டிய தொகை: ' + totals.join(' · ')
+          : 'உறுதிப்படுத்தப்பட்ட பாக்கி எதுவும் இல்லை.') +
+        (unknown.length
+          ? '\nசரிபார்க்க வேண்டிய பில்கள் ' +
+            unknown.length +
+            '. இவை மொத்தத்தில் சேர்க்கப்படவில்லை.'
+          : '')
+      : supplier
+        ? supplier.name +
+          ' · ' +
+          (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
+          (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
+        : (rows.length
+            ? 'Due ' +
+              totals.join(' · ') +
+              '\n' +
+              rows.length +
+              (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
+            : 'No confirmed outstanding supplier balances.') +
+          (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
   const view = {
     version: 1,
     title: supplier ? 'Payments due · ' + supplier.name : 'Supplier payments due',
