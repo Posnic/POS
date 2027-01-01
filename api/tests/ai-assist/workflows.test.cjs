@@ -48805,6 +48805,46 @@ test('discounted bundle refunds round cumulative payable at half a paisa and kee
   assert.equal(await db.collection('sales').countDocuments(scope),2);
 });
 
+test('kit creation preserves Hindi quantities and product names until approval',async()=>{
+  const {catalogCommand}=require('../../src/services/ai-assist-catalog-language');
+  for(const text of [
+    'एक Picnic किट मत बनाओ जिसमें 2 Lime Soda और 1 Cotton Cap हो।',
+    'क्या आप Picnic किट बनाएं जिसमें 2 Lime Soda और 1 Cotton Cap हो?',
+    'एक Picnic किट बनाओ जिसमें 2 Lime Soda या 1 Cotton Cap हो।',
+  ]) assert.ok(!catalogCommand(text));
+  const soda=await item('LIME-K',{name:'Lime Soda',selling_price:12});
+  const cap=await item('CAP-K',{name:'Cotton Cap',selling_price:30});
+  const bundles=db.collection('product_bundles');
+  for (const question of [
+    'एक Picnic किट बनाएं जिसमें 2 Lime Soda और 1 Cotton Cap हो।',
+    'कृपया Picnic नाम का बंडल बनाइए जिसमें २ Lime Soda और १ Cotton Cap हों।',
+    'Create a reusable kit named Picnic with 2 Lime Soda and 1 Cotton Cap.',
+    'Make combo Picnic containing two Lime Soda and one Cotton Cap',
+    'Picnic कॉम्बो बनाओ जिसमें दो Lime Soda और एक Cotton Cap हो।',
+  ]) {
+    const review=await ask(question);
+    assert.equal(review.catalog_kind,'bundle',question+' '+review.answer);
+    assert.match(review.answer,/Picnic/);
+    assert.match(review.answer,/2 x Lime Soda, 1 x Cotton Cap/);
+    assert.equal(await bundles.countDocuments(scope),0);
+  }
+  const review=await ask('एक सफर किट बनाओ जिसमें २ Lime Soda और १ Cotton Cap हो।');
+  assert.equal(review.catalog_kind,'bundle',review.answer);
+  assert.match(review.answer,/सफर/);
+  const confirm='reviews/'+review.proposal+'/confirm';
+  await setMode('read');
+  await post(confirm,{},{status:403});
+  assert.equal(await bundles.countDocuments(scope),0);
+  await setMode('ask');
+  const saved=await post(confirm,bundleApproval(review));
+  assert.deepEqual(await post(confirm,bundleApproval(review)),saved);
+  assert.equal(await bundles.countDocuments(scope),1);
+  const bundle=await bundles.findOne(scope);
+  assert.equal(bundle.name,'सफर');
+  assert.deepEqual(bundle.components.map(r=>[r.id,r.qty]),[[String(soda),2],[String(cap),1]]);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('a reviewed product bundle sells its component quantities at current outlet prices',async t=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -78104,6 +78144,9 @@ test('product bundle offer request keeps typed components and discount in the sa
 
 test('Community keeps typed bundle guidance separate from a saved offer',async()=>{
   cloud=false;subscriptionState='community';
+  const kit=await ask('एक Picnic किट बनाएं जिसमें 2 Lime Soda और 1 Cotton Cap हो।');
+  assert.match(kit.answer,/Creating bundles.*Cloud.*No bundle or discount was saved/is);
+  assert.ok(!kit.action&&!kit.proposal);
   const setup=await ask('Create product bundle offers.');
   assert.match(setup.answer,/bundles.*Posnic Cloud/);
   const conversation_id=setup.conversation_id;

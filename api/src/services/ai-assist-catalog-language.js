@@ -8,6 +8,26 @@ function catalogCommand(input) {
     .replace(/[.!?।]+$/u, '')
     .replace(/^(?:(?:so|um|uh|hey|please)[,\s\u2014]+)+/i, '')
     .replace(/^(?:can|could|would)\s+(?:you|we)\b[,\s\u2014]+(?:(?:like|wait)[,\s\u2014]+)?/i, '');
+  const kit =
+    /^(?:कृपया\s+)?(?:एक\s+)?(.+?)(?:\s+नाम\s+(?:का|की))?\s+(?:किट|बंडल|कॉम्बो)\s+(?:बनाओ|बनाएं|बनाएँ|बनाइए|बनाइये|बना दो)[,\s]+जिसमें\s+(.+?)\s+हों?$/u.exec(
+      text
+    );
+  if (kit && !/(?:^|\s)(?:मत|नहीं|बिना|या|क्या)(?:\s|$)/u.test(text)) {
+    // Normalize only leading quantities. A digit or conjunction in a label belongs to the item.
+    const { startsWithQuantity } = require('./ai-assist-order-lines');
+    const count = (part) =>
+      part.replace(/^[०-९]+(?=\s|$)/u, (n) =>
+        n.replace(/[०-९]/gu, (d) => String(d.charCodeAt(0) - 0x966))
+      );
+    const contents = count(kit[2]).replace(
+      /(?:\s+और\s+|,\s*)(\S+)/gu,
+      (match, word, offset, input) => {
+        const next = word + input.slice(offset + match.length);
+        return startsWithQuantity(count(next)) ? ' and ' + count(word) : match;
+      }
+    );
+    return { kind: 'bundle', name: kit[1].trim(), contents };
+  }
   const corrected = text.replace(
     /^(?:add|create|make)[,\s\u2014]+(?:(?:uh|wait|actually)[,\s\u2014]+)+(?:create|add|make)[,\s\u2014]+/i,
     'add '

@@ -597,7 +597,7 @@ function parse(question) {
     };
   const setup = text.replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
   if (
-    /^(?:create|add|define|make|set up) (?:(?:a|new|some) )*(?:(?:item|product) )?(?:bundles?|combos?)(?: offers?)?$/i.test(
+    /^(?:create|add|define|make|set up) (?:(?:a|new|some) )*(?:(?:item|product) )?(?:bundles?|combos?|kits?)(?: offers?)?$/i.test(
       setup
     )
   )
@@ -609,8 +609,8 @@ function parse(question) {
   )
     return { kind: 'branch_share', setup: true };
   const bundle =
-    /^(?:create|add|define|make)\s+(?:a\s+)?(?:product\s+)?bundle\s+(?:offer\s+)?(?:named\s+|called\s+)?(.+?)\s+(?:with|containing|made of)\s+(.+)$/i.exec(
-      text
+    /^(?:create|add|define|make)\s+(?:a\s+)?(?:reusable\s+)?(?:product\s+)?(?:bundle|kit|combo)\s+(?:offer\s+)?(?:named\s+|called\s+)?(.+?)\s+(?:with|containing|made of)\s+(.+)$/i.exec(
+      setupRequest
     );
   if (bundle) {
     const offer =
