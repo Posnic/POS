@@ -55369,6 +55369,31 @@ test('receipt product units keep exact names, periods, exports and permissions s
   assert.deepEqual((await ask('C+ sold today?')).presentation.rows,[['C+',1]]);
 });
 
+test('Weekly item leaders retain Tamil for period follow-ups and honor explicit language',async()=>{
+ const tea=await item('T',{name:'Tea'}),soap=await item('S',{name:'Soap'});
+ const bill={...scope,sale_process:'Add',payment_status:'Paid'};
+ await db.collection('sales').insertMany([
+  {...bill,date:new Date(),items:[{item_id:tea,item_name:'Tea',item_quantity:11}]},
+  {...bill,date:new Date(Date.now()-7*86400000),items:[{item_id:soap,item_name:'Soap',item_quantity:6}]}
+ ]);
+ const start=await ask('இந்த வாரம் அதிகம் விற்ற பொருட்கள் என்ன?');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const [q,period,row,label] of [['கடந்த வாரம்?','last_week',['Soap',6],'கடந்த வாரம்'],['இந்த வாரம் மட்டும்?','week',['Tea',11],'இந்த வாரம்']]){
+  const r=await follow(q);
+  assert.equal(r.intent,'top_items');
+  assert.equal(r.period,period);
+  assert.deepEqual(r.presentation.rows,[row]);
+  assert.ok(r.answer.startsWith(label),r.answer);
+  assert.match(r.presentation.title,/அதிகம்/);
+ }
+ const english=await follow('What about last week?');
+ assert.deepEqual(english.presentation.rows,[['Soap',6]]);
+ assert.match(english.answer,/last week/i);
+ const daily=require('../../src/services/ai-assist-daily-measure');
+ const answer={presentation:{rows:[['Soap',6]]}};
+ daily.summarizeProducts(answer,'கடந்த வாரம்?','top_items','last_week','en',true);
+ assert.match(answer.answer,/Last week/);
+});
 test('Weekly item leaders follow spoken and Tamil questions with complete period and base unit totals',async()=>{
  const tea=await item('T',{name:'Tea'}),soap=await item('S',{name:'Soap'});
  const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};

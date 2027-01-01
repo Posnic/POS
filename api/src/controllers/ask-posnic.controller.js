@@ -7344,7 +7344,14 @@ class AskPosnicController {
               product
             );
         if (!namedMeasure && !category && !product && !stockHours && !sessionWindow)
-          daily.summarizeProducts(answer, question, intent, period, preferences.response_language);
+          daily.summarizeProducts(
+            answer,
+            question,
+            intent,
+            period,
+            preferences.response_language,
+            Boolean(priorRanking)
+          );
         const data = {
           intent,
           period,

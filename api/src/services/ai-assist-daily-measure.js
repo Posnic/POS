@@ -604,10 +604,13 @@ function receiptLanguage(question) {
   return { intent: 'receipt_average', locale: spanish ? 'es' : 'pt' };
 }
 
-function responseLocale(question, intent, preference) {
+function responseLocale(question, intent, preference, periodFollowup = false) {
   if (intent === 'top_items') {
     const ranking = require('./ai-assist-report-language').quantityLeaderScope(question);
-    const locale = ranking?.rankingLocale;
+    // A period-only reply inherits its metric from the branch-scoped conversation.
+    const locale =
+      ranking?.rankingLocale ||
+      (periodFollowup && /\p{Script=Tamil}/u.test(question) ? 'ta' : null);
     // Spoken daily questions are rewritten as English rankings. Keep their original detailed answer.
     if (locale && !(locale === 'en' && ['today', 'yesterday'].includes(ranking.period)))
       return !preference || preference === 'auto'
@@ -712,7 +715,7 @@ const productLabels = {
     check: 'விற்ற பொருட்களை Inventory → Items இல் உள்ள இருப்புடன் ஒப்பிடுங்கள்.',
   },
 };
-function summarizeProducts(answer, question, intent, period, preference) {
+function summarizeProducts(answer, question, intent, period, preference, periodFollowup = false) {
   if (!['top_items', 'no_sale_items'].includes(intent)) return;
   const history =
     intent === 'no_sale_items' && period === 'all_time' && /\p{Script=Devanagari}/u.test(question);
@@ -721,7 +724,7 @@ function summarizeProducts(answer, question, intent, period, preference) {
     ? preference && preference !== 'auto'
       ? preference
       : 'hi'
-    : responseLocale(question, intent, preference);
+    : responseLocale(question, intent, preference, periodFollowup);
   const copy = productLabels[lang];
   const table = answer.presentation;
   if (!copy || !table?.rows || (!history && !Object.hasOwn(copy, period))) return;
