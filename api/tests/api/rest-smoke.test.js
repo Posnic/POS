@@ -140,6 +140,114 @@ describeIfDb('the REST API, against a real database', () => {
     await require('../../src/models/base.model').closeConnection();
   }, 60000);
 
+  it('reviews the selected GST statement without posting credit or reusing stale evidence', async () => {
+    const { ObjectId } = require('mongodb');
+    const { SELLER_GSTIN, BUYER_OTHER_STATE_GSTIN } = require('../fixtures/einvoice');
+    const db = client.db(DB_NAME),
+      license = new ObjectId(),
+      branch = new ObjectId(),
+      userId = new ObjectId();
+    const headers = {
+      authorization:
+        'Bearer ' +
+        require('jsonwebtoken').sign({ id: String(userId) }, process.env.JWT_SECRET, {
+          expiresIn: '5m',
+        }),
+      'x-branch-id': String(branch),
+    };
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'gst-synthetic',
+      email: 'gst-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true } },
+    });
+    await db.collection('branches').insertOne({
+      _id: branch,
+      license,
+      branch_name: 'Synthetic',
+      currency_text: 'INR',
+      time_zone: 'Asia/Kolkata',
+      branch_gstin_number: SELLER_GSTIN,
+    });
+    const purchase = {
+      license,
+      branch_id: branch,
+      registrationId: SELLER_GSTIN,
+      currencyCode: 'INR',
+      date: new Date('2026-04-07T12:00Z'),
+      receiving_status: 'Received',
+      supplier_invoice_date: '2026-04-02',
+      supplier_invoice_number: 'A1',
+      supplier_gst_number: BUYER_OTHER_STATE_GSTIN,
+      total_amount: '118',
+      items: [
+        {
+          item_quantity: '1',
+          total_amount: '118',
+          tax_amount: '18',
+          cgst_tax: '0',
+          sgst_tax: '0',
+          igst_tax: '18',
+          cess_tax: '0',
+        },
+      ],
+    };
+    const purchases = db.collection('receivings');
+    await purchases.insertOne({ ...purchase, branch_id: new ObjectId() });
+    await purchases.insertOne(purchase);
+    const url = '/sales/gstPreparation';
+    const body = {
+      month: '2026-04',
+      statement: JSON.stringify({
+        data: {
+          gstin: SELLER_GSTIN,
+          rtnprd: '042026',
+          docdata: {
+            b2b: [
+              {
+                ctin: BUYER_OTHER_STATE_GSTIN,
+                inv: [
+                  {
+                    inum: 'A1',
+                    dt: '02-04-2026',
+                    val: 118,
+                    itcavl: 'Y',
+                    items: [{ txval: 100, igst: 18, cgst: 0, sgst: 0, cess: 0 }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    };
+    const read = () => request('POST', url, body, headers);
+    expect((await request('POST', url, body)).status).toBe(401);
+    const response = await read();
+    expect(response.status).toBe(200);
+    const { gstr2b, gstr3b } = response.body.data;
+    expect(gstr2b.rows).toHaveLength(1);
+    expect(gstr2b.rows[0].status).toBe('matched');
+    expect(gstr3b.eligibleCredit).toBeNull();
+    body.review = {
+      batch: gstr2b.batch,
+      key: gstr2b.rows[0].key,
+      choice: 'deferred',
+      reason: 'Check invoice',
+    };
+    expect((await read()).body.data.gstr2b.rows[0].decision).toBe('deferred');
+    expect(await purchases.findOne({ _id: purchase._id })).toEqual(purchase);
+    await purchases.updateOne({ _id: purchase._id }, { $set: { supplier_invoice_number: 'A2' } });
+    expect((await read()).status).toBe(409);
+    expect(
+      (await request('POST', url, body, { ...headers, 'x-branch-id': String(new ObjectId()) }))
+        .status
+    ).toBe(403);
+  }, 30000);
+
   it('answers at all', async () => {
     const res = await request('GET', '/settings/getJSONCountry');
     expect(res.status).toBe(200);

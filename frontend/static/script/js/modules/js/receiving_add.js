@@ -498,6 +498,8 @@ PosnicPro.receivings = {
         $('#receiving_expected_date').val(ep.receiving_expected_date ? String(ep.receiving_expected_date).slice(0, 10) : '');
         $('#receiving_invoice_total_declared').val(ep.receiving_invoice_total_declared || '');
         $('#receiving_supplier_invoice_number').val(ep.receiving_supplier_invoice_number || '');
+        $('#receiving_supplier_invoice_date').val(ep.receiving_supplier_invoice_date || '');
+        $('#receiving_supplier_no_cess').prop('checked',ep.receiving_supplier_no_cess === true);
         $('#receiving_charges_rows').empty();
         (ep.receiving_additional_charges || []).forEach(function (c) {
             PosnicPro.receivings.addChargeRow(c.label, c.amount);
@@ -729,6 +731,8 @@ PosnicPro.receivings = {
     },
     clearReceivingForm: function () {
         $('#receiving_supplier_invoice_number').val('');
+        $('#receiving_supplier_invoice_date').val('');
+        $('#receiving_supplier_no_cess').prop('checked',false);
         PosnicPro.receivings.setStockChoice();
         $('#receiving_print tbody').children("tr").remove();
         $("#receiving_print").find("tr:not(:first)").remove();
@@ -1009,6 +1013,8 @@ PosnicPro.receivings = {
                     itc_eligible: $('#receiving_itc_eligible').is(':checked'),
                     expected_date: $('#receiving_expected_date').val(),
                     supplier_invoice_number: $('#receiving_supplier_invoice_number').val(),
+                    supplier_invoice_date: $('#receiving_supplier_invoice_date').val(),
+                    supplier_no_cess: $('#receiving_supplier_no_cess').prop('checked'),
                     invoice_total_declared: $('#receiving_invoice_total_declared').val(),
                     additional_charges: PosnicPro.receivings.collectCharges()
                 })
@@ -1100,6 +1106,8 @@ PosnicPro.receivings = {
                     receiving_itc_eligible: result.itc_eligible,
                     receiving_expected_date: result.expected_date,
                     receiving_supplier_invoice_number: result.supplier_invoice_number,
+                    receiving_supplier_invoice_date: result.supplier_invoice_date,
+                    receiving_supplier_no_cess: result.supplier_no_cess,
                     receiving_invoice_total_declared: result.invoice_total_declared,
                     receiving_additional_charges: result.additional_charges,
                     receiving_image: result.image,
@@ -1292,6 +1300,8 @@ PosnicPro.receivings = {
                     itc_eligible: $('#receiving_itc_eligible').is(':checked'),
                     expected_date: $('#receiving_expected_date').val(),
                     supplier_invoice_number: $('#receiving_supplier_invoice_number').val(),
+                    supplier_invoice_date: $('#receiving_supplier_invoice_date').val(),
+                    supplier_no_cess: $('#receiving_supplier_no_cess').prop('checked'),
                     invoice_total_declared: $('#receiving_invoice_total_declared').val(),
                     additional_charges: PosnicPro.receivings.collectCharges()
             };
@@ -1349,6 +1359,8 @@ PosnicPro.receivings = {
     },
     resetReceivingsForm: function () {
         $('#receiving_supplier_invoice_number').val('');
+        $('#receiving_supplier_invoice_date').val('');
+        $('#receiving_supplier_no_cess').prop('checked',false);
         PosnicPro.receivings.setStockChoice();
         $('#receiving_add_item_name').val('');
         $('#receiving_discount_amount').val(PosnicPro.local.get('setting-discount-amount'));
