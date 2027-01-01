@@ -66784,6 +66784,13 @@ test('inventory reviews reserve pack demand and separate monthly dead stock from
   const users=db.collection('users'),col=db.collection('ask_posnic_schedules');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
   await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const outlets=db.collection('branches');
+  const priorOutlet=await outlets.findOneAndUpdate({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+  const priorUser=await users.findOneAndUpdate({_id:owner},{$set:{'settings.time_zone':'Asia/Kolkata'}});
+  t.after(async()=>{
+    await outlets.replaceOne({_id:branch},priorOutlet);
+    await users.replaceOne({_id:owner},priorUser);
+  });
   const today=require('moment-timezone').tz('Asia/Kolkata').startOf('day');
   const ago=n=>today.clone().subtract(n,'days').toDate();
   const records=[],ids={};
@@ -66816,7 +66823,12 @@ test('inventory reviews reserve pack demand and separate monthly dead stock from
   await post('ask',{question},{bearer:staffToken,status:403});
   const runs=[];
   for (const [prompt,report,frequency] of [['Automatically identify dead stock every month.','dormant_stock','monthly'],
-    ['Recommend clearance promotions every week.','clearance_review','weekly']]){
+    ['Recommend clearance promotions every week.','clearance_review','weekly'],['Check for slow moving items every month','slow_items','monthly']]){
+    if(report==='slow_items'){
+      const previous=today.clone().startOf('month').subtract(1,'month');
+      await db.collection('sales').insertOne({...base,date:previous.clone().add(1,'day').toDate(),items:[sold('Soap',1,1)]});
+      await db.collection('sales').insertOne({...base,date:today.toDate(),items:[sold('Soap',100,1)]});
+    }
     const draft=await ask(prompt);
     assert.equal(draft.schedule_setup?.report,report,JSON.stringify(draft).slice(0,320));
     assert.equal(draft.schedule_setup.frequency,frequency);
@@ -66835,7 +66847,16 @@ test('inventory reviews reserve pack demand and separate monthly dead stock from
     assert.deepEqual(results,[{id:saved._id,status:'sent'}]);
     assert.equal(captures.length,1);
     const view=captures[0].table;
-    if(report==='clearance_review')assert.deepEqual(view.rows,rows);
+    if(report==='slow_items'){
+      const previous=today.clone().startOf('month').subtract(1,'month');
+      assert.equal(+captures[0].range.starting_date,+previous);
+      assert.equal(+captures[0].range.ending_date,+previous.endOf('month'));
+      assert.equal(view.title,'Slow-moving stock');
+      assert.ok(view.rows.some(r=>r[0]==='Soap' && r[1]===1),JSON.stringify(view.rows));
+      assert.ok(view.rows.some(r=>r[1]===0));
+      assert.ok(view.rows.every((r,i)=>!['Coffee','Jam','Old'].includes(r[0])&&(!i||r[1]>=view.rows[i-1][1])));
+    }
+    else if(report==='clearance_review')assert.deepEqual(view.rows,rows);
     else {
       const previous=today.clone().startOf('month').subtract(1,'month');
       assert.equal(+captures[0].range.starting_date,+previous);
@@ -99393,6 +99414,6 @@ test('Spoken recurring tasks keep delivery times and do not discard extra condit
   'Compare my outlets every week except Downtown','Get payment reminders ready every Monday for customers',
   'Let me know as soon as an item runs out at Store B',
   'When stock runs low, prepare a purchase order for me with a cap of 300',
-  'Check for slow moving items every month','Tell me if my sales drop a lot compared to yesterday'
+  'Check for slow moving items every month for vendor XYZ','Tell me if my sales drop a lot compared to yesterday'
  ])assert.equal(setupFromQuestion(q)?.report,undefined,q);
 });

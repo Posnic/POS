@@ -5414,6 +5414,8 @@
   "lang_sl_valid_copies": "Copies must be between 1 and 999.",
   "lang_sl_wait_loading": "Wait for products to finish loading.",
   "lang_sl_was": "Was",
+  "lang_slow_moving_stock": "Slow-moving stock",
+  "lang_slow_stock_period_note": "Shows up to ten stocked products with the fewest units sold in the last complete period. Includes products with no sales.",
   "lang_small": "Small",
   "lang_sms": "SMS",
   "lang_sms_is_sent_through": "SMS is sent through",

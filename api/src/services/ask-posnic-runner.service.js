@@ -566,6 +566,18 @@ async function buildReport(schedule, at, db) {
             at,
             schedule.proposal_limit
           );
+        if (schedule.report === 'slow_items') {
+          const insights = require('./ask-posnic-commerce-insights.service');
+          const data = await insights.read(model, bounds, schedule.report);
+          const report = insights.answer(data, schedule.report, period);
+          return {
+            ...report,
+            branch,
+            range,
+            monitorTitle: monitor.label,
+            tables: [report.presentation],
+          };
+        }
         if (monitor.inventory) {
           const demand = require('./ask-posnic-reorder.service');
           const calendarMonth =

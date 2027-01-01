@@ -396,7 +396,9 @@ PosnicPro.askposnic = {
         });
         $('#ask_schedule_report, #ask_schedule_frequency').trigger('change');
         document.getElementById('ask_schedule_editor').showModal();
-        document.getElementById(draft.stock_target?'ask_schedule_frequency':'ask_schedule_report').focus({preventScroll:true});
+        const report = $('#ask_schedule_report');
+        if (!draft.stock_target && report.data('select2')) report.select2('focus');
+        else document.getElementById(draft.stock_target?'ask_schedule_frequency':'ask_schedule_report').focus({preventScroll:true});
         document.querySelector('#ask_schedule_editor .assist-dialog-body').scrollTop=0;
     },
     // The API stores a currency code and fixed precision. Compare decimal
@@ -440,7 +442,7 @@ PosnicPro.askposnic = {
                 $('<p role="alert">').text(PosnicPro.i18n.t('lang_could_not_load_schedules_refresh_to_try_ag', 'Could not load schedules. Refresh to try again.')).appendTo(list);
                 return;
             }
-            var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
+            var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',slow_items:PosnicPro.i18n.t('lang_slow_moving_stock','Slow-moving stock'),dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
                 product_loss:'Products sold at a loss',register_outliers:'Unusual cash differences',stale_registers:'Open tills needing review',register_variance:'Cash register discrepancies'};
             var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
             if (!rows.length) $('<p class="assist-no-schedules">').text(PosnicPro.i18n.t('lang_no_schedules_yet_add_a_report_and_choose_w', 'No schedules yet. Add a report and choose when to receive it.')).appendTo(list);
@@ -1134,6 +1136,7 @@ PosnicPro.askposnic = {
             var editorForm=$('#ask_posnic_schedule_form');
             editorForm.removeData('schedule-scope schedule-seed schedule-input schedule-request editing');
             editorForm[0].reset();
+            reportPicker.trigger('change.select2');
             $('#ask_schedule_editor-title').html(scheduleTitle);
             scheduleError.prop('hidden',true).empty();
             $('#ask_schedule_editor .assist-dialog-body').scrollTop(0);
@@ -1143,6 +1146,13 @@ PosnicPro.askposnic = {
             $('#ask_schedule_time').prop('disabled',this.value === 'watch').closest('.form-group').prop('hidden',this.value === 'watch');
             $('#ask_schedule_weekday_field').prop('hidden', this.value !== 'weekly');
         }).trigger('change');
+        const reportPicker = $('#ask_schedule_report');
+        if ($.fn.select2 && !reportPicker.data('select2')) {
+            reportPicker.select2({width:'100%', dropdownParent:$('#ask_schedule_editor'), minimumResultsForSearch:0});
+            reportPicker.on('select2:open',function(){
+                $('#ask_schedule_editor .select2-search__field').trigger('focus');
+            });
+        }
         $('#ask_schedule_report').on('change', function () {
             var expiry = this.value === 'stock_expiry';
             var reversal = ['refund_patterns', 'cancellation_patterns', 'reversal_review'].includes(this.value);
@@ -1163,6 +1173,8 @@ PosnicPro.askposnic = {
                 (canFilter?'':' Delivered even when no issues are found.') : '');
             if (this.value === 'stale_registers') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Checks current tills at delivery time. Flags sessions reaching the selected duration and missing or conflicting timestamps. No drawer is closed.');
+            if (this.value === 'slow_items') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                PosnicPro.i18n.t('lang_slow_stock_period_note','Shows up to ten stocked products with the fewest units sold in the last complete period. Includes products with no sales.'));
             if (this.value === 'dormant_stock') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Checks stock without sales in the previous month or seven days. Daily reports review the last 30 complete days.');
             if (this.value === 'clearance_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(

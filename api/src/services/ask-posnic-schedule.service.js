@@ -78,6 +78,17 @@ const monitors = new Map([
     },
   ],
   [
+    'slow_items',
+    {
+      label: 'Slow-moving stock',
+      inventory: true,
+      matches: (text) =>
+        /\bslow[ -](?:moving|selling) (?:stock|inventory|items|products)\b/i.test(text),
+      summary:
+        'Ranks up to ten stocked products by fewest units sold in the last complete period, including products with no sales.',
+    },
+  ],
+  [
     'dormant_stock',
     {
       label: 'Potential dead stock',
@@ -1222,6 +1233,12 @@ function recurringTask(question) {
     .trim()
     .replace(/^(?:please |can you |could you )/i, '');
   if (
+    /^(?:check(?: for)?|list|show(?: me)?|review|find|identify|report on|send(?: me)?|email(?: me)?|monitor|schedule) (?:(?:my|our|the) )?slow[ -](?:moving|selling) (?:stock|inventory|items|products)$/i.test(
+      subject
+    )
+  )
+    return 'review slow-moving stock ' + timing;
+  if (
     /^(?:compare|review) (?:(?:my|our|the|assigned|all) )?(?:outlets|branches|locations|shops|stores)$/i.test(
       subject
     )
@@ -1344,7 +1361,8 @@ function proposalBudget(question) {
 }
 
 function setupFromQuestion(question) {
-  question = recurringTask(question) || question;
+  const recurring = recurringTask(question);
+  question = recurring || question;
   const namedStockout = require('./ai-assist-product-watch').stockoutTarget(question);
   if (namedStockout) return namedStockout;
   const watch = require('./ai-assist-product-watch').parse(question);
@@ -1367,6 +1385,7 @@ function setupFromQuestion(question) {
   question = deliveryRequest(alertRequest(question));
   const expiry = /\b(?:expir(?:ing|es?|y|ation)|best[ -]before|use[ -]by)\b/i.test(question);
   const topics = [...monitors].filter(([, definition]) => definition.matches(question));
+  if (!recurring && topics.some(([key]) => key === 'slow_items')) return null;
   const manage =
     /\b(?:manage|take care of|stay on top of|maintain|handle|replenish|restock|automate)\b/i.test(
       question
