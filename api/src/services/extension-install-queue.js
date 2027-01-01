@@ -95,6 +95,54 @@ function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate
   }
   return persist(root, request);
 }
+// A process exit can leave an unpublished write or a second name for
+// the published request. Never infer abandonment from age alone.
+function recoverQueueWrites(root) {
+  let names;
+  try {
+    if (!fs.lstatSync(root).isDirectory()) return;
+    names = fs.readdirSync(root);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const match =
+      /^\.activation-([1-9]\d{0,9})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.exec(
+        name
+      );
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (pid === process.pid || pid > 0x7fffffff) continue;
+    try {
+      process.kill(pid, 0); // Existence check only. No signal is delivered.
+      continue;
+    } catch (error) {
+      if (error.code !== 'ESRCH') continue;
+    }
+    try {
+      const temporary = path.join(root, name);
+      const info = fs.lstatSync(temporary, { bigint: true });
+      if (!info.isFile() || info.size > 4096n) continue;
+      if (info.nlink !== 1n) {
+        if (info.nlink !== 2n) continue;
+        const published = fs.lstatSync(file(root), { bigint: true });
+        if (
+          !published.isFile() ||
+          !info.ino ||
+          info.dev !== published.dev ||
+          info.ino !== published.ino
+        )
+          continue;
+      }
+      const bytes = readExtensionFile(temporary, 4096);
+      const prefix = Buffer.from('{"sourceVersion":1,"id":"');
+      if (!bytes.subarray(0, prefix.length).equals(prefix.subarray(0, bytes.length))) continue;
+      fs.unlinkSync(temporary);
+    } catch {
+      // Locked or unavailable files can be retried on the next startup.
+    }
+  }
+}
 function persist(root, request) {
   const existing = read(root);
   if (existing) {
@@ -109,7 +157,7 @@ function persist(root, request) {
       return existing;
     throw Object.assign(new Error('extension_install_already_queued'), { status: 409 });
   }
-  const temporary = path.join(root, `.activation-${crypto.randomUUID()}.tmp`);
+  const temporary = path.join(root, `.activation-${process.pid}-${crypto.randomUUID()}.tmp`);
   const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
     try {
@@ -351,6 +399,7 @@ async function checkPausedAssignment(db, root, scope, target) {
   return 'confirmed';
 }
 async function apply({ root, publicKey, db, desktopPolicy }) {
+  recoverQueueWrites(root);
   const request = read(root);
   if (!request) return null;
   validate(request);
