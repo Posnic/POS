@@ -1671,9 +1671,9 @@ test('quote settings hide irrelevant controls and preserve explicit QR dimension
     const { dom, w, $, branch, sale, engine } = setup();
     w.PosnicPro.receiptDesignerEditor.load(branch);
     assert.equal($('.rd-quote-qr-options').prop('hidden'), true);
-    assert.equal($('#rd-quote-list').prop('hidden'), true);
+    assert.equal($('.rd-custom-quotes').prop('hidden'), true);
     $('#rd-quote-source').val('custom').trigger('change');
-    assert.equal($('#rd-quote-list').prop('hidden'), false);
+    assert.equal($('.rd-custom-quotes').prop('hidden'), false);
     sale.receipt_quote = require('../api/src/helpers/receipt-quote').select({ source: 'thirukkural', order: 'sequential', showQr: true }, 'S1');
     for (const size of [18, 22, 26]) {
         sale.receipt_designs.quoteFooter = { source: 'thirukkural', order: 'sequential', quotes: [], qrSizeMm: size };
@@ -2082,5 +2082,103 @@ test('58 and 80 mm item columns wrap long names without overriding saved limits'
         block.nameMaxChars = 12;
         assert.equal(render().find('.rd-item-fixed').first().text(), 'Everyday no…');
     }
+    dom.window.close();
+});
+
+test('quote manager applies numbered multiline rows, cancels edits and persists fixed selection', () => {
+    const { dom, w, $, branch } = setup();
+    let sent;
+    w.PosnicPro.put = (request, done) => { sent = JSON.parse(request.data); done({ type: 'success', data: sent }); };
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    $('#rd-quote-source').val('custom').trigger('change');
+    $('#rd-manage-quotes').trigger('click');
+    const popup = () => $('.rd-quotes-dialog');
+    popup().find('textarea').val('First\nsecond line').trigger('input');
+    popup().find('[data-q="add"]').trigger('click');
+    popup().find('textarea').last().val('Other quote').trigger('input');
+    popup().find('[data-q="up"]').last().trigger('click');
+    assert.equal(popup().find('textarea').first().val(), 'Other quote');
+    popup().find('[data-q="apply"]').trigger('click');
+    assert.equal(popup().length, 0);
+    assert.equal($('#rd-quote-count').text(), '2 / 200 quotes');
+    $('#rd-manage-quotes').trigger('click');
+    popup().find('[data-q="remove"]').first().trigger('click');
+    popup().find('[data-q="cancel"]').first().trigger('click');
+    assert.equal($('#rd-quote-count').text(), '2 / 200 quotes');
+    $('#rd-quote-order').val('fixed').trigger('change');
+    $('#rd-quote-number').val('2').trigger('change');
+    $('[data-action="save"]').trigger('click');
+    assert.deepEqual(sent.receipt_designs.quoteFooter.quotes, ['Other quote', 'First\nsecond line']);
+    assert.equal(sent.receipt_designs.quoteFooter.selectedNumber, 2);
+    w.PosnicPro.receiptDesignerEditor.load({ ...branch, receipt_designs: sent.receipt_designs });
+    assert.equal($('#rd-quote-number').val(), '2');
+    assert.equal($('.rd-fixed-quote').prop('hidden'), false);
+    $('#rd-manage-quotes').trigger('click');
+    popup().find('[data-q="add"]').trigger('click');
+    popup().find('[data-q="apply"]').trigger('click');
+    assert.match(popup().find('[role="alert"]').text(), /Enter a quote/);
+    popup().find('[data-q="remove"]').last().trigger('click');
+    popup().find('[data-q="remove"]').first().trigger('click');
+    popup().find('[data-q="apply"]').trigger('click');
+    assert.equal($('#rd-quote-number').val(), '1');
+    $('[data-action="undo"]').trigger('click');
+    assert.equal($('#rd-quote-count').text(), '2 / 200 quotes');
+    assert.equal($('#rd-quote-number').val(), '2');
+    dom.window.close();
+});
+
+test('fixed quote contract rejects invalid numbers and keeps old policies unchanged', () => {
+    const { dom, design } = setup();
+    const old = { source: 'custom', order: 'sequential', quotes: ['One', 'Two'] };
+    design.quoteFooter = old;
+    assert.deepEqual(contract.normalize(design).quoteFooter, old);
+    for (const selectedNumber of [0, 3, 1.2, '1', undefined]) {
+        design.quoteFooter = { ...old, order: 'fixed', selectedNumber };
+        assert.throws(() => contract.normalize(design), /quote number/);
+    }
+    design.quoteFooter = { ...old, order: 'fixed', selectedNumber: 2 };
+    assert.equal(contract.normalize(design).quoteFooter.selectedNumber, 2);
+    dom.window.close();
+});
+
+test('fixed Kural preview ignores stale responses and uses the selected verse and QR', async () => {
+    const { dom, w, $, branch, design } = setup();
+    const requests = [];
+    w.PosnicPro.post = (req, done) => requests.push({ req, done });
+    design.quoteFooter = { source: 'thirukkural', order: 'fixed', selectedNumber: 51, quotes: [], showQr: true };
+    w.PosnicPro.receiptDesignerEditor.load({ ...branch, receipt_designs: design });
+    assert.equal(requests[0].req.url, 'setting/receiptQuotePreview');
+    assert.equal(JSON.parse(requests[0].req.data).number, 51);
+    $('#rd-quote-number').val('52').trigger('change');
+    const select = require('../api/src/helpers/receipt-quote').select;
+    requests[1].done({ type: 'success', data: select({ ...design.quoteFooter, selectedNumber: 52 }, 'S1') });
+    requests[0].done({ type: 'success', data: select(design.quoteFooter, 'S1') });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const verse = require('../api/src/data/thirukkural/verses.json')[51];
+    const preview = $('<div>').html($('.rd-preview-page iframe').attr('srcdoc'));
+    assert.equal(preview.find('.rd-quote').text(), verse.lines.join('\n'));
+    assert.equal(preview.find('.rd-quote-qr').attr('src'), require('../api/src/data/thirukkural/qr.json')[51]);
+    dom.window.close();
+});
+test('receipt quote manager keeps the last row editable and restores focus after Escape', () => {
+    const { dom, w, $, branch } = setup();
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    $('#rd-quote-source').val('custom').trigger('change');
+    const trigger = $('#rd-manage-quotes');
+    trigger.trigger('focus').trigger('click');
+    const popup = $('.rd-quotes-dialog');
+    popup.find('[data-q="remove"]').trigger('click');
+    const field = popup.find('textarea');
+    assert.equal(field.length, 1);
+    popup.find('[data-q="apply"]').trigger('click');
+    assert.equal(w.document.activeElement, field[0]);
+    assert.equal(field.attr('aria-invalid'), 'true');
+    field.val('Draft').trigger('input');
+    assert.equal(field.attr('aria-invalid'), undefined);
+    assert.equal(popup.find('[role="alert"]').text(), '');
+    popup[0].dispatchEvent(new w.Event('cancel', { cancelable: true }));
+    assert.equal($('.rd-quotes-dialog').length, 0);
+    assert.equal(w.document.activeElement, trigger[0]);
+    assert.equal($('#rd-quote-count').text(), '0 / 200 quotes');
     dom.window.close();
 });
