@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ഓഫ്‌ലൈൻ B2B ഇ-ഇൻവോയ്സ്",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "ശാഖ മാറ്റുന്നതിന് മുമ്പ് വിൽപ്പന പൂർത്തിയാക്കുക അല്ലെങ്കിൽ താൽക്കാലികമായി നിർത്തുക.",
   "lang_branch_request_queued": "ഈ യന്ത്രത്തിൽ കാത്തിരിക്കുന്നു. സമന്വയം പുനരാരംഭിക്കുമ്പോൾ അയയ്ക്കും.",
   "lang_counter_acknowledge": "ലഭിച്ചതായി സ്ഥിരീകരിക്കുക",

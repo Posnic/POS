@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "오프라인 B2B 전자 송장",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "지점을 변경하기 전에 판매를 완료하거나 보류하세요.",
   "lang_branch_request_queued": "이 계산대에서 대기 중입니다. 동기화가 재개되면 전송됩니다.",
   "lang_counter_acknowledge": "수신 확인",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline na B2B e-invoice",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Tapusin o ihinto muna ang pagbebenta bago lumipat ng sangay.",
   "lang_branch_request_queued": "Nakapila sa makinang ito. Ipapadala kapag online na ang pag-sync.",
   "lang_counter_acknowledge": "Kumpirmahin ang pagtanggap",

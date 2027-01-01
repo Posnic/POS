@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B e. sąskaita faktūra neprisijungus",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Prieš keisdami filialą užbaikite arba atidėkite pardavimą.",
   "lang_branch_request_queued": "Šios kasos eilėje. Bus išsiųsta atnaujinus sinchronizavimą.",
   "lang_counter_acknowledge": "Patvirtinti gavimą",

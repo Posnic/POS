@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "இணையமில்லா B2B மின் விலைப்பட்டியல்",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "கிளையை மாற்றும் முன் விற்பனையை முடிக்கவும் அல்லது தற்காலிகமாக நிறுத்தி வைக்கவும்.",
   "lang_branch_request_queued": "இந்தக் கணினியில் காத்திருக்கிறது. ஒத்திசைவு மீண்டும் தொடங்கியதும் அனுப்பப்படும்.",
   "lang_counter_acknowledge": "பெற்றதை உறுதிசெய்",

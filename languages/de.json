@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B-E-Rechnung offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Schließen Sie den Verkauf ab oder parken Sie ihn, bevor Sie die Filiale wechseln.",
   "lang_branch_request_queued": "Auf dieser Kasse vorgemerkt. Versand bei der nächsten Online-Synchronisierung.",
   "lang_counter_acknowledge": "Empfang bestätigen",

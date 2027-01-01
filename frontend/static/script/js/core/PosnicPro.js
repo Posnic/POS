@@ -6872,7 +6872,58 @@ PosnicPro.gstreadiness = {
         $('.page-title-box,#gstreadiness_new').show();
         $('#v-pills-report-tab').addClass('active');
         $('#v-pills-report').addClass('show active');
+        PosnicPro.gstreadiness.offlineInvoice();
         PosnicPro.gstreadiness.run();
+    },
+    offlineInvoice: function () {
+        var view = PosnicPro.gstreadiness, generation = view.offlineGeneration = (view.offlineGeneration || 0) + 1;
+        var enabled = !!(PosnicPro.userACL?.report?.read && PosnicPro.userACL?.sales?.read);
+        $('#offline-invoice').prop('hidden',!enabled);
+        var number = $('#offline-invoice-no'), result = $('#offline-invoice-result');
+        var fields = $('#offline-invoice-fields'), save = $('#offline-invoice-save');
+        var windowBox = $('#offline-invoice-window'), revision, request = 0;
+        var labels = { legal_name:'Seller legal name', store_address:'Seller address', city:'Seller city', state:'Seller state', pincode:'Seller PIN',
+            customer_legal_name:'Buyer legal name', customer_address:'Buyer address', customer_city:'Buyer city', customer_state:'Buyer state', customer_pincode:'Buyer PIN' };
+        function reset() {
+            request++; revision = null; fields.empty(); result.empty(); save.prop('hidden',true);
+        }
+        function check(confirm) {
+            var token = ++request, branch = PosnicPro.local.get('branch_id_set');
+            var corrections = {};
+            if (confirm) fields.find('input').each(function () { corrections[this.name] = this.value; });
+            result.text('Checking saved invoice…');
+            save.prop('hidden',true);
+            PosnicPro.post({url:'sales/offlineInvoice',data:JSON.stringify({prepareOffline:true,number:number.val().trim(),confirm:confirm,
+                revision:revision,corrections:corrections,windowApplies:windowBox.prop('checked')})},function (response) {
+                if (generation !== view.offlineGeneration || token !== request || branch !== PosnicPro.local.get('branch_id_set')) return;
+                var data = response.data;
+                fields.empty(); result.empty();
+                if (!data) { result.text(PosnicPro.i18n.t('lang_could_not_load_the_invoice','Could not load the invoice')); return; }
+                revision = data.revision;
+                (data.findings || []).forEach(function (finding) { $('<p>').text(finding.message).appendTo(result); });
+                if (data.fields) {
+                    Object.keys(labels).forEach(function (key) {
+                        var label = $('<label class="col-md-6">').text(labels[key]).appendTo(fields);
+                        $('<input class="form-control" maxlength="100">').attr('name',key).val(data.fields[key]).appendTo(label);
+                    });
+                    save.prop('hidden',false);
+                }
+                if (data.status === 'ready') result.text(PosnicPro.i18n.t('lang_ask_review_sale','Review sale') + ' · ' + data.guidance);
+                if (confirm && data.status === 'ready' && data.json) {
+                    var link = document.createElement('a');
+                    link.href = URL.createObjectURL(new Blob([data.json],{type:'application/json'}));
+                    link.download = 'invoice-' + number.val().replace(/[^a-z0-9-]/gi,'_') + '.json';
+                    link.click();
+                    setTimeout(function () { URL.revokeObjectURL(link.href); },60000);
+                }
+            },function () { if(generation === view.offlineGeneration && token === request && branch === PosnicPro.local.get('branch_id_set')) { reset(); result.text(PosnicPro.i18n.t('lang_could_not_load_the_invoice','Could not load the invoice')); } });
+        }
+        reset(); number.val(''); windowBox.prop('checked',true);
+        if (!enabled) { $('#offline-invoice-check').off('click'); save.off('click'); return; }
+        number.off('input.invoice').on('input.invoice',reset);
+        windowBox.off('change.invoice').on('change.invoice',reset);
+        $('#offline-invoice-check').off('click').on('click',function () { reset(); check(false); });
+        save.off('click').on('click',function () { check(true); });
     },
     _esc: function (s) {
         return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "فاتورة إلكترونية بين الشركات دون اتصال",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "أكمل البيع أو علّقه قبل تبديل الفرع.",
   "lang_branch_request_queued": "الطلب في قائمة الانتظار على هذا الجهاز وسيُرسل عند استئناف المزامنة.",
   "lang_counter_acknowledge": "تأكيد الاستلام",

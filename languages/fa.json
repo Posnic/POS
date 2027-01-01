@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "صورتحساب الکترونیکی آفلاین B2B",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "پیش از تغییر شعبه، فروش را تکمیل کنید یا به حالت تعلیق درآورید.",
   "lang_branch_request_queued": "در صف این صندوق است. با برقراری دوباره همگام‌سازی ارسال می‌شود.",
   "lang_counter_acknowledge": "تأیید دریافت",

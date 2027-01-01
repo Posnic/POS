@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Ηλεκτρονικό τιμολόγιο B2B εκτός σύνδεσης",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Ολοκληρώστε ή θέστε σε αναμονή την πώληση πριν αλλάξετε υποκατάστημα.",
   "lang_branch_request_queued": "Σε αναμονή σε αυτό το ταμείο. Θα σταλεί μόλις συνεχιστεί ο συγχρονισμός.",
   "lang_counter_acknowledge": "Επιβεβαίωση λήψης",

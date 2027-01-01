@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B e-rēķins bezsaistē",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Pirms filiāles maiņas pabeidziet vai atlikiet pārdošanu.",
   "lang_branch_request_queued": "Šīs kases rindā. Nosūtīs, kad atsāksies sinhronizācija.",
   "lang_counter_acknowledge": "Apstiprināt saņemšanu",

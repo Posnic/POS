@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Ríomhshonrasc B2B as líne",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Críochnaigh an díolachán nó cuir ar feitheamh é sula n-athraíonn tú brainse.",
   "lang_branch_request_queued": "Sa scuaine ar an scipéad seo. Seolfar é nuair a atosóidh an sioncronú.",
   "lang_counter_acknowledge": "Deimhnigh go bhfuarthas é",

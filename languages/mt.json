@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Fattura elettronika B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Temm il-bejgħ jew poġġih fuq stennija qabel tibdel il-fergħa.",
   "lang_branch_request_queued": "Fil-kju fuq dan ir-reġistru. Tintbagħat meta terġa’ tibda s-sinkronizzazzjoni.",
   "lang_counter_acknowledge": "Ikkonferma li rċevejt",

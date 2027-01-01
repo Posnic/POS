@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Faktur elektronik B2B luring",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Selesaikan atau tangguhkan penjualan sebelum berganti cabang.",
   "lang_branch_request_queued": "Mengantre di kasir ini. Akan dikirim saat sinkronisasi kembali daring.",
   "lang_counter_acknowledge": "Konfirmasi penerimaan",

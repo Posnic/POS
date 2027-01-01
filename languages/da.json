@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline B2B-e-faktura",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Afslut salget, eller sæt det på pause, før du skifter afdeling.",
   "lang_branch_request_queued": "I kø på denne kasse. Sendes, når synkroniseringen er online igen.",
   "lang_counter_acknowledge": "Bekræft modtagelse",

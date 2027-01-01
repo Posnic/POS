@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Factură electronică B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Finalizați sau puneți vânzarea în așteptare înainte de a schimba sucursala.",
   "lang_branch_request_queued": "În așteptare pe această casă. Se trimite la reluarea sincronizării.",
   "lang_counter_acknowledge": "Confirmă primirea",
