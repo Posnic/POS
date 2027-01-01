@@ -13,7 +13,10 @@ function receive(body, signature, emit) {
   const expected = createHmac('sha256', key).update(body).digest('base64');
   const supplied = Buffer.from(signature);
   const reference = Buffer.from(expected);
-  if (supplied.length !== reference.length || !timingSafeEqual(supplied, reference))
+  if (
+    supplied.length !== reference.length ||
+    !timingSafeEqual(supplied, reference)
+  )
     return false;
   const order = JSON.parse(body.toString('utf8'));
   emit({ orderId: order.id });
@@ -22,18 +25,33 @@ function receive(body, signature, emit) {
 
 test('exact signed UTF-8 bytes produce one normalized event', () => {
   const events = [];
-  assert.equal(receive(Buffer.from(raw), valid, e => events.push(e)), true);
-  assert.deepEqual(events, [{orderId:'123'}]);
+  assert.equal(
+    receive(Buffer.from(raw), valid, (e) => events.push(e)),
+    true,
+  );
+  assert.deepEqual(events, [{ orderId: '123' }]);
 });
 
 test('missing, malformed and mismatched signatures produce no event', () => {
-  for (const signature of [undefined, '', invalid, valid.slice(1), valid + ' ', [valid]]) {
+  for (const signature of [
+    undefined,
+    '',
+    invalid,
+    valid.slice(1),
+    valid + ' ',
+    [valid],
+  ]) {
     assert.equal(receive(Buffer.from(raw), signature, assert.fail), false);
   }
 });
 
 test('verification runs before parsing and requires the original bytes', () => {
-  for (const changed of [raw.trim(), JSON.stringify(JSON.parse(raw)), raw.normalize('NFD'), '{']) {
+  for (const changed of [
+    raw.trim(),
+    JSON.stringify(JSON.parse(raw)),
+    raw.normalize('NFD'),
+    '{',
+  ]) {
     assert.equal(receive(Buffer.from(changed), valid, assert.fail), false);
   }
   assert.equal(receive(JSON.parse(raw), valid, assert.fail), false);
