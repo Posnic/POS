@@ -21,6 +21,10 @@ Only a user with report write access can record a review. Recording a review wit
 
 Download Excel for the registers, line detail, exceptions and reconciliation. Decimal amounts and invoice identifiers are text for precision. The PDF is a summary and document working paper. Compare the evidence fingerprint in each file. A user may repeat the same export after reopening the screen to retrieve its completed file. An interrupted job can be retried after five minutes without progress. Files expire after one day. The client checks the byte count and SHA-256 before offering a file.
 
+## Multilingual exports
+
+The API carries the same Noto fonts, coverage manifest and licenses as the desktop client because the API can ship separately. PDF generation embeds subsets for supported scripts. If a character has no matching font, generation fails to protect the evidence. Use the workbook for those records. Check mixed-script names against the source, including the last characters and adjacent amounts.
+
 ## Storage and rollout
 
 The issuing installation owns its local review and temporary exports. Export parts and review fingerprints stay on that installation. They are never sent as business transactions. Scoped source documents follow the existing sales, receivings and expenses lanes. New original-line evidence travels inside its parent document. An offline till sees only records it has received. Another till must run its own report. Check the deployed agent and gateway preserve the nested fields before relying on cross-device coverage.

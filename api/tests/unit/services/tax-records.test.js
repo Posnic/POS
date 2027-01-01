@@ -112,12 +112,12 @@ const { PassThrough } = require('node:stream');
 const { workbook, pdf } = require('../../../src/services/tax-reporting/pack');
 const Excel = require('exceljs');
 
-async function render(writer) {
+async function render(writer, sales = [row, { ...row, _id: '2' }, { ...row, _id: '3' }]) {
   const stream = new PassThrough();
   const buffers = [];
   stream.on('data', (chunk) => buffers.push(chunk));
   const done = require('node:stream/promises').finished(stream);
-  const report = run({ sales: [row, { ...row, _id: '2' }, { ...row, _id: '3' }] });
+  const report = run({ sales });
   await writer(report, stream, 3);
   await done;
   return Buffer.concat(buffers);
@@ -131,6 +131,20 @@ test('Excel keeps decimal text, repeated rows, formula-like names and split shee
   expect(book.getWorksheet('Lines 2').getCell('B2').value).toBe('3');
   expect(book.getWorksheet('sales').getCell('M2').value).toBe('118.01');
 });
+test('PDF and workbook preserve mixed-script names, suffixes and equal amounts', async () => {
+  const names = ['QA தமிழ் 客户 END', 'QA plain END'];
+  const sales = names.map((customer_name, i) => ({ ...row, _id: String(i + 1), customer_name }));
+  const book = new Excel.Workbook();
+  await book.xlsx.load(await render(workbook, sales));
+  const { parsePdf } = require('../../../src/services/knowledge-pdf-parser');
+  const { text } = await parsePdf(await render(pdf, sales));
+  names.forEach((name, i) => {
+    expect(book.getWorksheet('sales').getCell('G' + (i + 2)).value).toBe(name);
+    expect(book.getWorksheet('sales').getCell('M' + (i + 2)).value).toBe('118.01');
+    expect(text).toContain(name);
+  });
+  expect(text).toContain('Gross 236.02');
+}, 30000);
 test('PDF renders a complete file', async () => {
   const data = await render(pdf);
   expect(data.subarray(0, 5).toString()).toBe('%PDF-');

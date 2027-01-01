@@ -241,7 +241,8 @@ function pdf(report, stream) {
         .map((v, i) => headers[i] + '  ' + (v ?? 'Not recorded'))
         .join('    |    ');
       if (doc.y + doc.heightOfString(text) > 790 && doc.y > 50) doc.addPage();
-      doc.moveDown(0.5).text(text);
+      doc.moveDown(0.5);
+      require('./pdf-text').write(doc, text);
     }
   }
   doc.end();
