@@ -9369,7 +9369,7 @@ test('counter browser carries sales into default tax creation, reorder watch and
  const row=await read();
  assert.equal(row.selling_price,40);assert.equal(row.tax,18);assert.equal(row.tax_type,'exclusive');
  assert.equal(String(row.tax_id),String(standard));
- for(const q of ['is it there now?','is Coke saved?','do i have Coke or not?','we have coke already ?','Coke is already added?','Coke added already?'])await send(q,/coke.*already exists/i);
+ for(const q of ['is it there now?','is Coke saved?','do i have Coke or not?','we have coke already ?','Coke is already added?','Coke added already?', 'already Coke iruka?', 'we hv Coke alrdy?'])await send(q,/coke.*already exists/i);
  const actions='#ai-assist-chat .assist-record-actions';
  assert.equal(await page.$eval(actions+' a',el=>el.getAttribute('href')),'#/items/'+row._id);
  await page.click(actions+' .assist-inline-action');
@@ -42515,6 +42515,22 @@ test('named stock limits read the current item without creating an alert or chan
  const guide=await ask('What is the low stock alert for Coke?');
  assert.match(guide.answer,/Open Low Stock.*\nCompare/);
  assert.ok(!guide.presentation&&!guide.schedule_setup);
+});
+
+test('Counter listing shorthand distinguishes an untracked product from a missing product',async()=>{
+ const {items,read,standard}=await taxCorrectionFixture();
+ const start=await ask('add coke to the items price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const q of ['Coke already iruka?', 'already Coke irukka?', 'we hv Coke alrdy?', 'we hav Coke alredy?', 'Coke already ah?']){
+  const r=await chat(q);
+  assert.equal(r.intent,'item_availability',q);
+  assert.match(r.answer,/yes, coke .*already exists.*quantity not tracked/i);
+  assert.ok(!r.proposal);
+ }
+ assert.match((await chat('already Lime Soda iruka?')).answer,/no exact match for “lime soda”/i);
+ assert.equal(await items.countDocuments(scope),1);
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,saved.tax,String(saved.tax_id)],[40,18,String(standard)]);
 });
 
 test('Counter stock shorthand retains a pending item when the outlet has no match',async()=>{

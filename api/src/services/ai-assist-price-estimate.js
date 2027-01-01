@@ -289,12 +289,24 @@ async function stockAlternatives(model, items, explicitlyRequested, today, short
 
 // Resolve a count without assuming a minimum selling quantity. Preserve
 // numbers in product names and keep historical and aggregate questions separate.
+// "Already" asks about a listing even for an item without stock tracking.
+// Match only the surrounding words, leaving product spellings intact.
+function listingShorthand(text) {
+  if (/\b(?:available|stock|on hand|left)\b/i.test(text)) return;
+  return (
+    /^already (.+?) irukk?a$/i.exec(text) ||
+    /^(.+?) already (?:irukk?a|ah)$/i.exec(text) ||
+    /^(?:do )?(?:we|i|you) (?:hv|hav|have) (.+?) (?:alrdy|alredy|already)$/i.exec(text)
+  );
+}
+
 function onHandItem(text) {
   text = text.replace(/^do (?:we|you|i) track (?:stock|inventory) for (.+)$/i, 'stock for $1');
   const input = text
     .replace(/^(?:please\s+|(?:can|could) you\s+)+/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+  if (listingShorthand(input)) return null;
   const capacity = /^how (?:many|much) (.+?) can (?:i|we) sell(?: (?:right )?now)?$/i.exec(input);
   if (
     capacity &&
@@ -319,7 +331,7 @@ function onHandItem(text) {
     /^(?:is |are )?(.+?) (?:finished|sold out|out of stock)$/i.exec(input) ||
     /^what(?:['’]s| is) left of (.+)$/i.exec(input) ||
     /^([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*) stock$/iu.exec(input) ||
-    /^(.+?) (?:stock (?:right now|now|balance|available|evlo|irukk?a)|qty(?: (?:please|pls|plz))?|availability|(?:already )?irukk?a)$/i.exec(
+    /^(.+?) (?:stock (?:right now|now|balance|available|evlo|irukk?a)|qty(?: (?:please|pls|plz))?|availability|irukk?a)$/i.exec(
       input
     );
   if (
@@ -2188,6 +2200,7 @@ function listingSubject(input, question) {
       ));
   const match =
     confirmation ||
+    listingShorthand(text) ||
     /^did (.+?) get (?:added|created|saved|listed)$/i.exec(text) ||
     /^is (.+?) (?:already )?(?:on (?:our |the |my )?(?:item|product) list|(?:there )?in (?:our|my|this) (?:shop|store|outlet))$/i.exec(
       text
