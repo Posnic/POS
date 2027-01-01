@@ -505,6 +505,13 @@ function checkSplit(sale, branch, out) {
  * The state of the invoice itself.
  * ------------------------------------------------------------------ */
 function checkInvoiceState(sale, out) {
+  if (num(sale.sales_total) < 0) {
+    out.push(
+      make('EI-303', 'Check the invoice total and rounding. The final amount cannot be negative.', {
+        field: 'sales_total',
+      })
+    );
+  }
   const returns = Array.isArray(sale.items_return) ? sale.items_return : [];
   const process = text(sale.sale_process);
   if (returns.length || /return/i.test(process)) {
