@@ -232,6 +232,15 @@ describeIfDb('the REST API, against a real database', () => {
     expect(gstr2b.rows).toHaveLength(1);
     expect(gstr2b.rows[0].status).toBe('matched');
     expect(gstr3b.eligibleCredit).toBeNull();
+    // The local books are available, but source sync is unverified.
+    expect(gstr3b.observedInward).toMatchObject({ net: '100', igst: '18' });
+    expect(gstr3b.recordedInward).toEqual({
+      net: null,
+      cgst: null,
+      sgst: null,
+      igst: null,
+      cess: null,
+    });
     body.review = {
       batch: gstr2b.batch,
       key: gstr2b.rows[0].key,

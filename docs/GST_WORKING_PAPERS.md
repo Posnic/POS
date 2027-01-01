@@ -14,7 +14,7 @@ The register and statement are paired by supplier GSTIN, invoice number and invo
 
 ## Period review
 
-The GSTR-3B view shows observed outward and inward amounts. It leaves eligible credit and liability after utilisation unknown. Check reverse charge, imports, reversals, exempt supplies, adjustments, credit utilisation and portal balances independently. April–March checks twelve calendar months, flags incomplete coverage and retains each cutoff. Monthly snapshots need not share a cutoff.
+The GSTR-3B view shows observed outward and inward amounts. In the downloaded working paper, `observedInward` shows subtotals from the available purchase and expense lines. A missing tax breakdown or unverified source leaves `recordedInward` totals unknown. A verified empty register can show zero. Check the exceptions and source coverage before using any subtotal. The paper leaves eligible credit and liability after utilisation unknown. Check reverse charge, imports, reversals, exempt supplies, adjustments, credit utilisation and portal balances independently. April–March checks twelve calendar months, flags incomplete coverage and retains each cutoff. Monthly snapshots need not share a cutoff.
 
 Download saves a review file only. It is unsuitable for portal upload. Official-tool comparison, independent accountant review and evidence of complete sync are pending. No filing, payment, portal connection or certification is included.
 

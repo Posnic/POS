@@ -154,6 +154,13 @@ function paper(report) {
     )
   );
   const inward = [...registers.purchases, ...registers.expenses].flatMap((r) => r.lines);
+  // A legacy expense has no lines. Flattening it drops the evidence gap, and
+  // summing the remaining lines alone can make a partial register look complete.
+  const completeInward = [report.totals.purchases, report.totals.expenses].every(
+    (totals) => totals.net != null && totals.tax != null
+  );
+  const unknown = { net: null, cgst: null, sgst: null, igst: null, cess: null };
+  const observedInward = inward.length || completeInward ? amounts(inward) : unknown;
   return {
     scope,
     period,
@@ -161,7 +168,8 @@ function paper(report) {
     gstr1: tabs,
     gstr3b: {
       outward: grouped(taxable),
-      recordedInward: amounts(inward),
+      observedInward,
+      recordedInward: completeInward ? observedInward : unknown,
       eligibleCredit: null,
       netPayable: null,
     },
