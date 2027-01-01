@@ -65118,6 +65118,33 @@ test('private receivable schedules prepare current balances and Monday drafts wi
   if(process.env.REVIEW_PROOF)fs.writeFileSync(process.env.REVIEW_PROOF+'.json',JSON.stringify({scope,people,records,runs,transport:'isolated callback'},null,2));
 });
 
+test('supplier price alerts distinguish future purchase costs from historical questions',async()=>{
+ const users=db.collection('users'),schedules=db.collection('ask_posnic_schedules');
+ const before=await schedules.countDocuments({});
+ await setMode('ask');
+ const prompts=['Tell me if suppliers start charging more','Alert me when my purchase cost goes up','Let me know whenever our vendors charge us more','Notify me if buying prices rise'];
+ await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':false}});
+ const denied=await ask(prompts[0]);
+ assert.match(denied.answer,/permissions are required/i);
+ assert.ok(!denied.schedule_setup);
+ await users.updateOne({_id:owner},{$set:{'access.receiving.read':true}});
+ for(const q of prompts){
+   const r=await ask(q);
+   assert.equal(r.schedule_setup?.report,'purchase_increases',q+' '+r.answer);
+   assert.equal(r.schedule_setup.frequency,'daily');
+ }
+ for(const q of ['Did any supplier raise prices last week?','Did our vendors charge us more last week?','Did my purchase costs go up last week?']){
+   const r=await ask(q);
+   assert.equal(r.intent,'purchase_increases',q+' '+r.answer);
+   assert.equal(r.period,'last week');
+   assert.ok(!r.schedule_setup);
+ }
+ for(const q of ['Stop tracking supplier price increases','Alert me when milk costs more than 40','Tell me if suppliers start charging more for tea','Do not alert me when my purchase cost goes up']){
+   assert.ok(!(await ask(q)).schedule_setup,q);
+ }
+ assert.equal(await schedules.countDocuments({}),before);
+});
+
 test('supplier price alerts date delayed deliveries per item and ignore repeat instalments',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const receipts=db.collection('receivings'),logs=db.collection('stocklogs');

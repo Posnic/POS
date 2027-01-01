@@ -1002,14 +1002,23 @@ function deliveryRequest(question) {
 
 // Normalize only requests for future notifications. Leave one-off questions
 // about current stock and past movements on the reporting path.
+// Only unqualified increases can use the outlet-wide supplier report.
+function supplierIncrease(condition) {
+  return /^(?:(?:my|our) )?(?:(?:suppliers?|vendors?) (?:(?:start|starts) charging (?:me |us )?more|charge(?:s)? (?:me |us )?more|raise(?:s)? (?:their )?prices?)|(?:purchase|buying) (?:costs?|prices?) (?:go(?:es)? up|rises?|increases?))[.!?]?$/i.test(
+    condition
+  );
+}
+
 function alertCondition(question) {
   const match =
-    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me) (?:if|when|whenever)|tell me (?:if|when|whenever)) (.+)$/i.exec(
+    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me|alert me|notify me) (?:if|when|whenever)|tell me (?:if|when|whenever)) (.+)$/i.exec(
       question.trim().replace(/\s+/g, ' ')
     );
   if (
     !match ||
+    (/\b(?:alert|notify) me\b/i.test(question) && !supplierIncrease(match[1])) ||
     (/\btell me if\b/i.test(question) &&
+      !supplierIncrease(match[1]) &&
       !/\b(?:go(?:es)?|runs?|sells?) (?:out of stock|out)\b/i.test(match[1])) ||
     /\b(?:did|was|were|has|have|had|ran|sold|yesterday|last|already|now|today|currently|never|not|don['’]t|cancel|stop|disable)\b/i.test(
       match[1]
@@ -1027,6 +1036,7 @@ function alertCondition(question) {
 function alertRequest(question) {
   const condition = alertCondition(question);
   if (!condition) return question;
+  if (supplierIncrease(condition)) return 'alert me when supplier prices increase';
   return (
     'alert me when ' +
     condition

@@ -204,6 +204,9 @@ function query(question) {
   if (/^(?:cheapest|lowest[- ](?:priced?|cost)) (?:suppliers?|vendors?)$/.test(text))
     return { intent: 'cheapest_supplier', period };
   if (
+    /^(?:did (?:any |my |our )?(?:suppliers?|vendors?) (?:raise (?:their )?prices?|charge (?:me |us )?more)|did (?:my |our )?(?:purchase|buying) (?:prices?|costs?) go up)$/.test(
+      text
+    ) ||
     /^(?:products? whose |items? whose )?(?:purchase|supplier|buying) (?:prices?|costs?) (?:increases?|(?:have |has )?(?:increased|gone up|risen))$/.test(
       text
     )
