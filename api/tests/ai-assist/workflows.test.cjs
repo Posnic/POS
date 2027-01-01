@@ -57701,8 +57701,18 @@ const standingCases=[
   ["Review branch performance every week.","branch_performance","weekly"],
   ["Perform a complete business health check every month.","business_health","monthly"]
 ];
-for(const [index,[question,report,frequency]] of standingCases.entries()){
-  const code='10.'+(index+1);
+const standingVariants=[
+  ["Keep an eye on my inventory and tell me what to reorder every morning",'replenishment','daily','10.1-spoken'],
+  ["When stock runs low prepare a purchase order for me",'replenishment','watch','10.4-spoken'],
+  ["Let me know as soon as an item runs out",'stockout_alert','watch','10.7-spoken'],
+  ["Every day tell me which items will expire soon",'stock_expiry','daily','10.10-spoken'],
+  ["Every Monday get payment reminders ready",'payment_reminders','weekly','10.13-spoken'],
+  ["Tell me every day if we sold anything below cost",'product_loss','daily','10.16-spoken'],
+  ["Tell me if there's a cash shortage in the till every day",'register_variance','daily','10.18-spoken'],
+  ["Compare my outlets every week",'branch_performance','weekly','10.19-spoken'],
+];
+for(const [index,[question,report,frequency,variant]] of standingCases.concat(standingVariants).entries()){
+  const code=variant||'10.'+(index+1);
   test('standing instruction '+code+' checks approval boundaries for '+report,async t=>{
     const runner=require('../../src/services/ask-posnic-runner.service');
     const col=db.collection('ask_posnic_schedules'),users=db.collection('users'),branches=db.collection('branches');
@@ -99370,4 +99380,19 @@ test('Community current price questions after manual tax edits point to the save
   assert.ok(!reply.proposal&&!reply.action);
  }
  assert.equal(await db.collection('items').countDocuments(scope),0);
+});
+
+test('Spoken recurring tasks keep delivery times and do not discard extra conditions',()=>{
+ const {setupFromQuestion}=require('../../src/services/ask-posnic-schedule.service');
+ const weekly=setupFromQuestion('Compare my outlets every week at 6 pm');
+ assert.deepEqual([weekly.report,weekly.frequency,weekly.hour,weekly.minute],['branch_performance','weekly',18,0]);
+ const monday=setupFromQuestion('Every Monday get payment reminders ready at 9:15 am');
+ assert.deepEqual([monday.report,monday.weekday,monday.hour,monday.minute],['payment_reminders',1,9,15]);
+ for(const q of [
+  'Compare my outlets','Compare my outlets every other week','Do not compare my outlets every week',
+  'Compare my outlets every week except Downtown','Get payment reminders ready every Monday for customers',
+  'Let me know as soon as an item runs out at Store B',
+  'When stock runs low, prepare a purchase order for me with a cap of 300',
+  'Check for slow moving items every month','Tell me if my sales drop a lot compared to yesterday'
+ ])assert.equal(setupFromQuestion(q)?.report,undefined,q);
 });

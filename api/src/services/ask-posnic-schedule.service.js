@@ -1187,7 +1187,76 @@ function filteredInventory(question) {
   return /[\p{L}\p{N}]/u.test(words);
 }
 
+// Recognize a recurring task whether the cadence comes before or after the
+// subject. Keep the clock and cadence for the normal schedule validators.
+// Match the entire remaining request so we never drop a filter or recipient.
+function recurringTask(question) {
+  const text = deliveryRequest(question)
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '');
+  // Watch requests name a future event rather than a delivery day.
+  const event = text.replace(/^(?:please |can you |could you )/i, '');
+  if (
+    /^(?:let me know|warn me|alert me|notify me|tell me) as soon as (?:an? |any )?(?:item|product|items|products) (?:runs? out(?: of stock)?|go(?:es)? out of stock|sells? out)$/i.test(
+      event
+    )
+  )
+    return 'alert me whenever a product goes out of stock';
+  if (
+    /^(?:when|whenever) (?:stock|inventory) (?:runs?|gets?|is) low,? (?:please )?(?:prepare|draft) (?:a |the )?(?:purchase orders?|supplier orders?)(?: for me)?$/i.test(
+      event
+    )
+  )
+    return 'prepare purchase orders whenever stock runs low';
+  const cadence =
+    /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
+  const times = text.match(cadence);
+  if (times?.length !== 1) return;
+  const clock = /\bat \d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i;
+  const timing = [times[0], text.match(clock)?.[0]].filter(Boolean).join(' ');
+  const subject = text
+    .replace(cadence, ' ')
+    .replace(clock, ' ')
+    .replace(/[, ]+/g, ' ')
+    .trim()
+    .replace(/^(?:please |can you |could you )/i, '');
+  if (
+    /^(?:compare|review) (?:(?:my|our|the|assigned|all) )?(?:outlets|branches|locations|shops|stores)$/i.test(
+      subject
+    )
+  )
+    return 'compare branch performance ' + timing;
+  if (/^(?:get|have) (?:my |the )?(?:payment|overdue invoice) reminders? ready$/i.test(subject))
+    return 'prepare payment reminders ' + timing;
+  if (
+    /^(?:tell me|show me|check|list) (?:which |what )?(?:items|products) (?:will expire soon|are expiring soon|are close to expiry)$/i.test(
+      subject
+    )
+  )
+    return 'monitor products approaching expiry ' + timing;
+  if (
+    /^(?:tell me|let me know|warn me|notify me) if (?:we |i )?(?:sold|sell) (?:anything|items|products) (?:below (?:purchase )?cost|at a loss)$/i.test(
+      subject
+    )
+  )
+    return 'monitor products sold at a loss ' + timing;
+  if (
+    /^(?:tell me|let me know|warn me|notify me) if (?:there is|there['’]s|we have) (?:a )?(?:cash )?(?:shortage|difference|discrepancy) in (?:the |my |our )?(?:till|register|cash drawer)$/i.test(
+      subject
+    )
+  )
+    return 'monitor cash register discrepancies ' + timing;
+  if (
+    /^(?:keep an eye on|monitor|check) (?:my |our |the )?(?:inventory|stock) and (?:tell|show) me what to reorder$/i.test(
+      subject
+    )
+  )
+    return 'prepare low stock purchase orders ' + timing;
+}
+
 function recurringReview(question) {
+  if (recurringTask(question)) return true;
   return (
     /\b(?:check|compare|review)\b/i.test(question) &&
     /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
@@ -1275,6 +1344,7 @@ function proposalBudget(question) {
 }
 
 function setupFromQuestion(question) {
+  question = recurringTask(question) || question;
   const namedStockout = require('./ai-assist-product-watch').stockoutTarget(question);
   if (namedStockout) return namedStockout;
   const watch = require('./ai-assist-product-watch').parse(question);
