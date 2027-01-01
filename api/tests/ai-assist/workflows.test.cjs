@@ -8953,7 +8953,8 @@ test('catalog questions after sales and creation distinguish an existing listing
  for(const question of ['we have coke already ?','Did we add Coke already?','Was Coke added already?','Have I created Coke before?',
    'Check if Coke exists','Is Coke in the system?','We got Coke or not?','Coke is there or not?',
    'Coke already there?','Has Coke been added yet?','Is there Coke in the catalog?','Does this shop carry Coke?',
-   'Can you check for Coke in items?','Is Coke added to items?']){
+   'Can you check for Coke in items?','Is Coke added to items?',
+   'Coke added already?','Coke is already added?','Coke already exists?','We already got Coke?','Coke is listed?']){
    const r=await chat(question);
    assert.equal(r.intent,'item_availability',question+' '+r.answer);
    assert.match(r.answer,/coke .*already exists/i,question);

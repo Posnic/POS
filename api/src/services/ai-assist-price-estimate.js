@@ -2105,7 +2105,19 @@ function listingSubject(input, question) {
     /^(?:is )?(.+?) (?:is )?(?:already there|there already|there or not)$/i.exec(text) ||
     ((checked || /\?\s*$/.test(question)) &&
       /^(?:already have|(?:we )?got) (.+?)(?: or not| already)?$/i.exec(text)) ||
-    (checked && /^(.+?) (?:already )?exists?$/i.exec(text)) ||
+    ((checked || /\?\s*$/.test(question)) &&
+      !/^(?:does|is|has|was) /i.test(text) &&
+      (/^(.+?) (?:is |(?:has )?been )?(?:already )?(?:listed|registered)(?: already| yet)?$/i.exec(
+        text
+      ) ||
+        /^(.+?) (?:already )?exists?$/i.exec(text) ||
+        /^(.+?) (?:(?:is |(?:has )?been )(?:already )?|already )(?:added|created)(?: already| yet)?$/i.exec(
+          text
+        ) ||
+        /^(.+?) (?:added|created) (?:already|yet)$/i.exec(text))) ||
+    ((checked || /\?\s*$/.test(question)) &&
+      !/ (?:available|in stock|on hand)$/i.test(text) &&
+      /^we already got (.+?)$/i.exec(text)) ||
     /^(?:check|confirm) (.+?) (?:already )?exists$/i.exec(text);
   if (
     !match ||
@@ -2166,7 +2178,7 @@ function productQuestion(text, question, missingAvailability = false) {
       /^(?:(?:do (?:we|you) have|have (?:we|you) got|is there) any (.+?)(?: left| available| in stock| on hand)?|any (.+?) (?:left|available|in stock|on hand|in (?:the |our |my )?(?:shop|store)))$/i.exec(
         input
       ) ||
-      /^(?:(?:do (?:we|you) have|have (?:we|you) got) )?(.+?) (?:available|in stock|on hand)$/i.exec(
+      /^(?:(?:do (?:we|you) have|have (?:we|you) got|we already got) )?(.+?) (?:available|in stock|on hand)$/i.exec(
         input
       ));
   if (!catalog && !stock && !got) return null;
