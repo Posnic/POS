@@ -444,6 +444,35 @@ module.exports = async function tillCashReturn(req, res, context) {
     if (!cash || allocate) return res.sendStatus(409);
     const exchangeReview = require('./till-exchange-review').review(context, info, quote);
     if (!exchangeReview) return res.sendStatus(409);
+    if (context.confirmation) {
+      const { confirmation, checkout } = context;
+      if (
+        confirmation.action !== 'confirm' ||
+        context.replacement.discountPolicy?.needsApproval ||
+        ['number', 'revision', 'price', 'credit', 'direction', 'difference'].some(
+          (key) => exchangeReview[key] !== confirmation[key]
+        )
+      )
+        return res.sendStatus(409);
+      const result = await require('./till-cash-exchange').settle(db, {
+        context: checkout,
+        request: confirmation.request,
+        refund: payload,
+        version: revision,
+        draftFingerprint: confirmation.draftFingerprint,
+        draft: {
+          items: req.body.items,
+          customer_id: '',
+          extra_discount: 0,
+          extra_discount_type: 'price',
+        },
+        review: exchangeReview,
+        pricing: context.replacement,
+        authorize: async () =>
+          (await context.currentRefundAccess(req, context, sale, input)) === 200,
+      });
+      return res.status(result.state === 'done' ? 200 : 409).json(result);
+    }
     return res.json({ ...context.replacement, exchangeReview });
   }
   const allocation = allocate && allocate(quote.return_amount);

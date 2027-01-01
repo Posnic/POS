@@ -272,8 +272,19 @@ async function currentRefundAccess(req, context, sale, selection) {
   return 200;
 }
 
+function exchangeContext(scope) {
+  return {
+    ...scope,
+    licenseId: String(scope.licenseId),
+    branchId: String(scope.branchId),
+    userId: String(scope.userId),
+    checkMeasurement: true,
+    reviewDocumentUnits: true,
+  };
+}
+
 // The router selects the operation. A preview body must never trigger a write.
-async function keyboardSale(req, res, next, operation) {
+async function keyboardSale(req, res, next, operation, confirmation) {
   try {
     if (!isDemoMode()) return res.sendStatus(404);
     const exchange = req.body?.exchangeReturn;
@@ -524,6 +535,59 @@ async function keyboardSale(req, res, next, operation) {
       });
     }
     const canReturn = refundAccess(req.user);
+    if (confirmation) {
+      if (!canReturn) return res.sendStatus(403);
+      if (
+        !register ||
+        !scope.deviceId ||
+        !scope.stockManagement ||
+        req.body.expectedBranch !== String(branchId) ||
+        req.body.expectedUser !== String(scope.userId) ||
+        !require('../utils/currency').matchesCounterMoney(req.body.counter_money, branch) ||
+        !validId(exchange.id) ||
+        exchange.method !== 'Cash' ||
+        (process.env.POSNIC_SYNC_PAIRED && process.env.POSNIC_SYNC_PAIRED !== '0')
+      )
+        return res.sendStatus(409);
+      if (confirmation.action === 'recover') {
+        const source = await db.collection('sales').findOne(
+          {
+            _id: new ObjectId(exchange.id),
+            license,
+            branch_id: branchId,
+            user_id: new ObjectId(scope.userId),
+          },
+          { projection: { date: 1, sales_id: 1 } }
+        );
+        if (!source || source.sales_id !== confirmation.number) return res.sendStatus(409);
+        const checkAccess = () =>
+          currentRefundAccess(
+            req,
+            { db, license, branchId, register, deviceId: scope.deviceId },
+            source,
+            {
+              expectedUser: String(scope.userId),
+              currency: currencyCode,
+              digits: money.currencyDigits,
+            }
+          );
+        const access = await checkAccess();
+        if (access !== 200) return res.sendStatus(access);
+        const result = await require('../services/till-cash-exchange').recoverRequest(db, {
+          context: exchangeContext(scope),
+          register: String(register._id),
+          request: confirmation.request,
+          authorize: async () => (await checkAccess()) === 200,
+          expected: {
+            ...confirmation,
+            source: exchange.id,
+            currencyCode,
+            currencyDigits: money.currencyDigits,
+          },
+        });
+        return res.status(result.state === 'done' ? 200 : 409).json(result);
+      }
+    }
     if (reviewShift) {
       // Never present an intermediate payment or use the branch's current
       // precision to reinterpret a shift opened with another currency.
@@ -1750,6 +1814,8 @@ async function keyboardSale(req, res, next, operation) {
         validId,
         canFind,
         currentRefundAccess,
+        confirmation,
+        checkout: confirmation && exchangeContext(scope),
         selection: {
           ...exchange,
           expectedUser: String(scope.userId),
@@ -1814,6 +1880,71 @@ async function keyboardSale(req, res, next, operation) {
 }
 
 module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+// Only this protected POST can request settlement. Keep the pricing route
+// read-only even if a client sends extra fields or retries a lost response.
+module.exports.exchange = (req, res, next) => {
+  if (!isDemoMode() || process.env.POSNIC_DEMO_CASH_EXCHANGE !== '1') return res.sendStatus(404);
+  const { draft, confirmation } = req.body || {};
+  if (
+    req.method !== 'POST' ||
+    !draft?.exchangeReturn ||
+    !confirmation ||
+    Object.keys(req.body).some((k) => !['draft', 'confirmation'].includes(k)) ||
+    !['confirm', 'recover'].includes(confirmation.action) ||
+    typeof confirmation.request !== 'string' ||
+    !/^[a-f0-9]{24}$/.test(confirmation.request) ||
+    typeof confirmation.revision !== 'string' ||
+    !confirmation.revision ||
+    !['credit', 'price', 'difference'].every((k) => Number.isFinite(confirmation[k])) ||
+    !['collect', 'refund', 'even'].includes(confirmation.direction) ||
+    Object.keys(confirmation).some(
+      (k) =>
+        ![
+          'action',
+          'request',
+          'revision',
+          'number',
+          'credit',
+          'price',
+          'direction',
+          'difference',
+        ].includes(k)
+    ) ||
+    Object.keys(draft).some(
+      (k) =>
+        ![
+          'expectedBranch',
+          'expectedUser',
+          'register_id',
+          'counter_money',
+          'customer_id',
+          'items',
+          'extra_discount',
+          'extra_discount_type',
+          'exchangeReturn',
+        ].includes(k)
+    ) ||
+    draft.extra_discount !== 0 ||
+    draft.extra_discount_type !== 'price' ||
+    draft.customer_id !== '' ||
+    !draft.register_id ||
+    !Array.isArray(draft.items) ||
+    !draft.items.length ||
+    draft.items.some(
+      (i) =>
+        !i ||
+        Object.keys(i).some(
+          (k) => !['item_id', 'item_quantity', 'item_unit', 'counter_pack', 'line_id'].includes(k)
+        )
+    )
+  )
+    return res.sendStatus(400);
+  req.body = draft;
+  return keyboardSale(req, res, next, 'sale', {
+    ...confirmation,
+    draftFingerprint: require('../utils/order-request-fingerprint')(draft),
+  });
+};
 module.exports.creditMinimum = (req, res, next) => keyboardSale(req, res, next, 'creditMinimum');
 module.exports.creditReview = (req, res, next) => keyboardSale(req, res, next, 'creditReview');
 module.exports.creditCash = (req, res, next) => keyboardSale(req, res, next, 'creditCash');

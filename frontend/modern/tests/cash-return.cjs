@@ -183,6 +183,74 @@ module.exports=async function cashReturn(page,{db},session){
         const users=db.collection('users');
         const operator=await users.findOne({_id:sale.user_id});
         // Change access after pricing in the isolated in-process shop.
+        if(process.argv.includes('--exchange-confirm')){
+            const requestId=require('node:crypto').randomBytes(12).toString('hex');
+            const confirmation={action:'confirm',request:requestId,revision:priced.revision,number:priced.number,
+                credit:40,price:60,difference:20,direction:'collect'};
+            const send=(changes={},data=draft)=>page.evaluate(body=>new Promise(resolve=>window.PosnicPro.post({
+                url:'sales/keyboard-exchange',data:JSON.stringify(body),quietStatuses:[400,403,404,409,422]
+            },result=>resolve({status:200,...result}),xhr=>resolve({status:xhr.status}))),{draft:data,confirmation:{...confirmation,...changes}});
+            const journal=db.collection('sale_exchange_commands');
+            assert.equal((await send()).status,404);
+            process.env.POSNIC_DEMO_CASH_EXCHANGE='1';
+            try{
+                for(const change of [{revision:'different'},{number:'other'},{direction:'refund'},{credit:45},{price:61},{difference:19},{action:'recover'}]){
+                    assert.equal((await send(change)).status,409);
+                }
+                assert.equal((await send({},{...draft,extra_discount:10})).status,400);
+                assert.equal(await journal.countDocuments(),0);
+                assert.deepEqual(await snapshot(),beforeReview);
+                const changed={...draft,items:[{...item,item_quantity:2}]};
+                assert.equal((await send({},changed)).status,409);
+                assert.equal((await send({},{...draft,expectedUser:'other'})).status,409);
+                assert.equal((await send({},{...draft,expectedBranch:'other'})).status,409);
+                const originalPairing=process.env.POSNIC_SYNC_PAIRED;
+                try{
+                    process.env.POSNIC_SYNC_PAIRED='true';
+                    assert.equal((await send()).status,409);
+                }finally{
+                    if(originalPairing===undefined)delete process.env.POSNIC_SYNC_PAIRED;
+                    else process.env.POSNIC_SYNC_PAIRED=originalPairing;
+                }
+                const denied=async action=>{
+                    try{
+                        await users.updateOne({_id:sale.user_id},{$set:{usertype:'cashier',
+                            access:{sales:{read:true,write:true},pos:{refund:false}}}});
+                        assert.equal((await send({action})).status,403);
+                    }finally{await users.replaceOne({_id:operator._id},operator);}
+                };
+                await denied('confirm');
+                assert.deepEqual(await snapshot(),beforeReview);
+                assert.equal(await journal.countDocuments(),0);
+                const attempts=await Promise.all([send(),send()]);
+                assert.ok(attempts.every(r=>[200,409].includes(r.status)));
+                const result=attempts.find(r=>r.status===200)||attempts[0];
+                console.log('STATE exchange settlement',result.status,result.state,await journal.countDocuments(),await sales.countDocuments());
+                assert.equal(result.status,200);
+                assert.equal(result.state,'done');
+                assert.equal(result.receipt.original,sale.sales_id);
+                assert.equal(result.receipt.difference,20);
+                const after=await snapshot();
+                assert.equal(after[0].length,2);
+                assert.equal(await stock(),before-2);
+                assert.equal((await products.findOne({_id:roll._id})).available_quantity,roll.available_quantity-1);
+                assert.equal(after[1].length,beforeReview[1].length+2);
+                assert.equal(after[2][0].register_sales.reduce((sum,row)=>sum+row.register_amount,0),140);
+                assert.equal(await journal.countDocuments({state:'done'}),1);
+                assert.equal(await db.collection('audit_log').countDocuments({event:'sale_refund'}),1);
+                for(const changes of [{price:61},{credit:41},{number:'other'},{revision:'other'},{request:'123456789012345678901234'}]){
+                    assert.equal((await send({action:'recover',...changes})).status,409);
+                }
+                await denied('recover');
+                assert.equal((await send({action:'recover'},changed)).status,409);
+                assert.equal((await send({action:'recover'},{...draft,exchangeReturn:{...original,count:1}})).status,409);
+                assert.deepEqual(await send({action:'recover'}),result);
+                assert.equal((await send()).status,409);
+                assert.deepEqual(await snapshot(),after);
+                console.log('PASS signed-in exchange 120 - 40 + 60 = 140, one audit, exact recovery and no replay');
+            }finally{delete process.env.POSNIC_DEMO_CASH_EXCHANGE;}
+            return;
+        }
         const native=require('../../../api/src/services/sale.service');
         const drawers=db.collection('cashregister');
         const shift=await drawers.findOne({register_status:'Opened'});

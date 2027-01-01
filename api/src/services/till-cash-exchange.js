@@ -214,7 +214,7 @@ async function reconcile(db, command) {
 }
 async function settle(
   db,
-  { context, request, refund, draft, version, review, pricing, authorize }
+  { context, request, refund, draft, version, review, pricing, authorize, draftFingerprint }
 ) {
   const service = require('./sale.service');
   if (
@@ -274,6 +274,7 @@ async function settle(
     device: context.deviceId,
     register,
     version,
+    draftFingerprint,
     review,
     refund,
     draft,
@@ -297,6 +298,8 @@ async function settle(
     currencyDigits,
     version,
     count: refund.expected_return_count,
+    reviewRevision: review.revision,
+    ...(draftFingerprint && { draftFingerprint }),
   };
   const command = {
     _id,
@@ -445,7 +448,7 @@ async function settle(
 }
 // Only the initiating cashier and till can reconcile a saved request. No price
 // lookup, checkout or refund is repeated, even after a process restart.
-async function recoverRequest(db, { context, register, request, authorize }) {
+async function recoverRequest(db, { context, register, request, authorize, expected }) {
   if (
     !context?.deviceId ||
     typeof authorize !== 'function' ||
@@ -474,6 +477,19 @@ async function recoverRequest(db, { context, register, request, authorize }) {
     },
     primary
   );
+  // A retry must describe the exact basket shown to the cashier. Matching
+  // totals alone cannot distinguish two different products or return lines.
+  if (saved?.plan.draftFingerprint !== expected?.draftFingerprint) return uncertain();
+  if (
+    expected &&
+    (!saved ||
+      String(saved.plan.source) !== expected.source ||
+      saved.plan.reviewRevision !== expected.revision ||
+      ['price', 'credit', 'direction', 'difference', 'currencyCode', 'currencyDigits'].some(
+        (k) => saved.plan[k] !== expected[k]
+      ))
+  )
+    return uncertain();
   return saved ? reconcile(db, saved) : uncertain();
 }
 module.exports = { settle, recoverRequest };
