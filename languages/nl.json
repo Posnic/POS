@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Een van de geselecteerde pakketten is niet compatibel met deze versie van Posnic. Kies een compatibele pakketversie.",
   "lang_extension_checkout_pending": "Handel openstaande betalingen af voordat u Posnic opnieuw start. Breng het bedrag niet opnieuw in rekening.",
   "lang_branch_finish_sale": "Rond de verkoop af of parkeer deze voordat u van filiaal wisselt.",
   "lang_branch_request_queued": "In de wachtrij op deze kassa. Wordt verstuurd zodra de synchronisatie hervat.",

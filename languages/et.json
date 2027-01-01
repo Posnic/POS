@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Üks valitud pakett ei ühildu selle Posnicu versiooniga. Valige paketi ühilduv versioon.",
   "lang_extension_checkout_pending": "Lahendage ootel maksed enne Posnicu taaskäivitamist. Ärge võtke tasu uuesti.",
   "lang_branch_finish_sale": "Enne filiaali vahetamist lõpeta müük või pane see ootele.",
   "lang_branch_request_queued": "Selle kassa järjekorras. Saadetakse sünkroonimise taastumisel.",

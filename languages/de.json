@@ -34,6 +34,7 @@
   "lang_extension_cash_dojo_capture": "Dojo · Zahlungseinzug lokal erfasst",
   "lang_extension_cash_terminal_empty": "Keine bestätigten Terminalverkäufe zum Abschließen. Klären Sie ungewisse Zahlungen mit dem Zahlungsanbieter.",
   "lang_extension_cash_terminal_unavailable": "Wiederherstellung für Terminalverkäufe nicht verfügbar. Prüfen Sie Filiale und Verkaufsberechtigungen.",
+  "lang_extension_host_mismatch": "Ein ausgewähltes Paket ist mit dieser Posnic-Version nicht kompatibel. Wählen Sie eine kompatible Paketversion.",
   "lang_extension_checkout_pending": "Klären Sie ausstehende Zahlungen, bevor Sie Posnic neu starten. Buchen Sie den Betrag nicht erneut ab.",
   "lang_branch_finish_sale": "Schließen Sie den Verkauf ab oder parken Sie ihn, bevor Sie die Filiale wechseln.",
   "lang_branch_request_queued": "Auf dieser Kasse vorgemerkt. Versand bei der nächsten Online-Synchronisierung.",

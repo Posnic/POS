@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Jeden z vybraných balíčků není kompatibilní s touto verzí Posnic. Vyberte kompatibilní verzi balíčku.",
   "lang_extension_checkout_pending": "Před restartováním aplikace Posnic vyřešte čekající platby. Neúčtujte částku znovu.",
   "lang_branch_finish_sale": "Před změnou pobočky dokončete nebo odložte prodej.",
   "lang_branch_request_queued": "Ve frontě na této pokladně. Odešle se po obnovení synchronizace.",

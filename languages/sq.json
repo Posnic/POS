@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Një nga paketat e zgjedhura nuk përputhet me këtë version të Posnic. Zgjidhni një version të përputhshëm të paketës.",
   "lang_extension_checkout_pending": "Zgjidhni pagesat në pritje para se të rinisni Posnic. Mos e tarifoni klientin përsëri.",
   "lang_branch_finish_sale": "Përfundoni shitjen ose vendoseni në pritje para se të ndërroni degën.",
   "lang_branch_request_queued": "Në radhë në këtë arkë. Dërgohet kur të rifillojë sinkronizimi.",

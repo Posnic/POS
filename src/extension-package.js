@@ -74,4 +74,4 @@ function verifyExtensionPackage(manifest, contents, { publicKey, capabilities = 
   if(extension.contributes?.entities!==undefined && !extension.requiredCapabilities.includes('ui.entity-contributions.v1'))fail('extension_entity_capability_required');
   return extension;
 }
-module.exports = { verifyExtensionPackage, safePath, MAX_BYTES, MAX_FILES };
+module.exports = { verifyExtensionPackage, compatibleHost, safePath, MAX_BYTES, MAX_FILES };

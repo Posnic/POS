@@ -34,6 +34,7 @@
   "lang_extension_cash_dojo_capture": "Dojo · Capture recorded locally",
   "lang_extension_cash_terminal_empty": "No authorized terminal sales to finish. Check any uncertain payment with the provider.",
   "lang_extension_cash_terminal_unavailable": "Terminal recovery is unavailable. Check your branch and sales permissions.",
+  "lang_extension_host_mismatch": "A selected package is incompatible with this version of Posnic. Choose a compatible release.",
   "lang_extension_checkout_pending": "Resolve pending payments before restarting Posnic. Do not charge again.",
   "lang_branch_finish_sale": "Finish or hold the sale before switching branches.",
   "lang_branch_request_queued": "Queued on this till. It will send when sync is online.",

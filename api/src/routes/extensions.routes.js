@@ -676,10 +676,13 @@ function createRouter({
             expectedRevision: row.accessRevision,
           };
       }
+      const status = owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined;
+      // Older dashboards already understand review-required.
+      const incompatible = status === 'incompatible-host';
       res.json({
         withdrawal,
-        queueStatus:
-          owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined,
+        queueStatus: incompatible ? 'review-required' : status,
+        ...(incompatible && { queueReason: status }),
         available: true,
         safeMode: !!req.app?.locals?.extensionSafeMode,
         github: github.configured,

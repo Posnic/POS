@@ -850,7 +850,16 @@ function watch(
         // Replica readiness can change between checks or during a manual retry.
         const assignment = await require('../utils/managed-profile').assignmentFor(db);
         if (!handle.active()) return;
-        if (!assignment?.branches?.length) {
+        // A reassigned till can still contain only its former branches.
+        // Keep the startup check pending until an assigned outlet exists.
+        // Each individual assignment is checked again during reconciliation.
+        const branches = assignment?.branches || [];
+        const local = branches.length && await db.collection('branches').findOne(
+          { _id: { $in: branches.map(id => new ObjectId(id)) }, license: { $type: 'objectId' } },
+          { projection: { _id: 1 } }
+        );
+        if (!handle.active()) return;
+        if (!local) {
           timer = schedule(check, delay);
           timer.unref?.();
           delay = Math.min(60000, delay * 2);

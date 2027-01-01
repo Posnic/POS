@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Yksi valituista paketeista ei ole yhteensopiva tämän Posnic-version kanssa. Valitse yhteensopiva pakettiversio.",
   "lang_extension_checkout_pending": "Selvitä odottavat maksut ennen kuin käynnistät Posnicin uudelleen. Älä veloita uudestaan.",
   "lang_branch_finish_sale": "Viimeistele myynti tai aseta se pitoon ennen toimipisteen vaihtamista.",
   "lang_branch_request_queued": "Jonossa tällä kassalla. Lähetetään synkronoinnin jatkuessa.",

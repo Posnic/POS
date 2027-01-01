@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readExtensionFile } = require('../../../src/extension-file');
-const { loadVerifiedDirectory } = require('./extension-package-loader');
+const { checkPinnedHost, loadVerifiedDirectory } = require('./extension-package-loader');
 const { activateStagedVersion, checkoutPending } = require('./extension-activation');
 function configuration() {
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
@@ -175,6 +175,7 @@ async function reviewPending(db, root, request) {
   try {
     const review = require('./extension-release-review');
     const { id, packageDigest, sharedPlan } = request;
+    checkPinnedHost(root, request);
     review.assertAllowed({ root, id, packageDigest });
     await checkSource(db, request, id, packageDigest, request.reviewedSource);
     if (sharedPlan) {
@@ -250,7 +251,7 @@ async function reviewPending(db, root, request) {
           { license: row.license, branchId: row.branch_id },
           request,
           row.pendingAccessConsent.selectionDigest,
-          { root }
+          { root, checkPinnedHost }
         );
       if (row.pendingAccessConsent?.assignment)
         await require('./extension-device-policy').assertAssignment(
@@ -269,6 +270,7 @@ async function reviewPending(db, root, request) {
     if (hold === 'waiting-checkout' && !(await checkoutPending(db, id))) return;
     return hold;
   } catch (error) {
+    if (error.code === 'extension_host_mismatch') return 'incompatible-host';
     if (error.code === 'extension_activation_checkout_pending') return 'waiting-checkout';
     return 'review-required';
   }

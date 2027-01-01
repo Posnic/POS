@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Níl ceann de na pacáistí roghnaithe comhoiriúnach leis an leagan seo de Posnic. Roghnaigh leagan comhoiriúnach den phacáiste.",
   "lang_extension_checkout_pending": "Réitigh na híocaíochtaí atá ar feitheamh sula n-atosaíonn tú Posnic. Ná gearr an táille arís.",
   "lang_branch_finish_sale": "Críochnaigh an díolachán nó cuir ar feitheamh é sula n-athraíonn tú brainse.",
   "lang_branch_request_queued": "Sa scuaine ar an scipéad seo. Seolfar é nuair a atosóidh an sioncronú.",

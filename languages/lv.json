@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Viena no atlasītajām pakotnēm nav saderīga ar šo Posnic versiju. Izvēlieties saderīgu pakotnes versiju.",
   "lang_extension_checkout_pending": "Pirms Posnic restartēšanas nokārtojiet gaidošos maksājumus. Neiekasējiet maksu atkārtoti.",
   "lang_branch_finish_sale": "Pirms filiāles maiņas pabeidziet vai atlikiet pārdošanu.",
   "lang_branch_request_queued": "Šīs kases rindā. Nosūtīs, kad atsāksies sinhronizācija.",

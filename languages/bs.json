@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Jedan od odabranih paketa nije kompatibilan s ovom verzijom aplikacije Posnic. Odaberite kompatibilnu verziju paketa.",
   "lang_extension_checkout_pending": "Riješite plaćanja na čekanju prije ponovnog pokretanja aplikacije Posnic. Nemojte ponovo naplatiti.",
   "lang_branch_finish_sale": "Završite ili stavite prodaju na čekanje prije promjene poslovnice.",
   "lang_branch_request_queued": "Na čekanju na ovoj kasi. Slanje nakon nastavka sinhronizacije.",

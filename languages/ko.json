@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "선택한 패키지 중 하나가 이 Posnic 버전과 호환되지 않습니다. 호환되는 패키지 버전을 선택하세요.",
   "lang_extension_checkout_pending": "Posnic을 다시 시작하기 전에 대기 중인 결제를 확인하고 처리하세요. 다시 청구하지 마세요.",
   "lang_branch_finish_sale": "지점을 변경하기 전에 판매를 완료하거나 보류하세요.",
   "lang_branch_request_queued": "이 계산대에서 대기 중입니다. 동기화가 재개되면 전송됩니다.",

@@ -577,13 +577,16 @@ async function runJourney(t, paired = false) {
       }
       const parsed = [releases[1], releases[2]];
       await namespaces.updateOne(key, { $set: { data } }, { upsert: true });
-      const next = await zip('1.0.2', true);
+      const originalEnv = process.env;
+      process.env = { ...originalEnv, POSNIC_DESKTOP_VERSION: '1.10.0' };
+      t.after(() => { process.env = originalEnv; });
+      const next = await zip('1.0.2', true, false, id, '>=1.10.0');
       files.set(15, next);
       releases.push({ ...releases[1], version: '1.0.2', tag: 'v1.0.2', assetId: 15,
         sha256: AssetUpdater.hash(next), packageDigest: await verifiedDigest(next) });
       // Both packages already serve the branch. Withdrawal of the second
       // replacement must not switch the first pointer during startup.
-      const stockUpgrade = await zip('1.0.2', true, false, secondId);
+      const stockUpgrade = await zip('1.0.2', true, false, secondId, '<1.11.0');
       files.set(16, stockUpgrade);
       releases.push({ ...releases[2], version: '1.0.2', tag: 'stock-2', assetId: 16,
         sha256: AssetUpdater.hash(stockUpgrade), packageDigest: await verifiedDigest(stockUpgrade) });
@@ -599,6 +602,41 @@ async function runJourney(t, paired = false) {
       assert.equal(upgrade.id, id);
       assert.equal(upgrade.version, '1.0.2');
       const existing = await installations.find({}).sort({ extensionId: 1 }).toArray();
+      const status = async () => {
+        const response = await fetch(origin + '/extensions/v1/installation/status');
+        assert.equal(response.status, 200);
+        const result = await response.json();
+        assert.deepEqual(result.pending, { id, version: upgrade.version });
+        return result.queueStatus;
+      };
+      assert.equal(await status(), undefined);
+      // On a downgrade the queued target itself is incompatible.
+      process.env.POSNIC_DESKTOP_VERSION = '1.9.0';
+      assert.equal(await status(), 'review-required');
+      assert.deepEqual(queue.read(root), upgrade);
+      // An automatic POS upgrade between consent and restart makes only
+      // the companion incompatible. Both active releases must survive.
+      await started.release();
+      process.env.POSNIC_DESKTOP_VERSION = '1.11.0';
+      started = await loader.initializeInstalledExtensions({ ...config, db });
+      assert.ok(started.failures.some(f => f.code === 'extension_github_selection_changed'));
+      assert.deepEqual(started.loaded.sort(), [id, secondId].sort());
+      for (const entry of parsed) {
+        assert.equal(runtime.get(entry.id).packageDigest, entry.packageDigest);
+        assert.equal(fs.readFileSync(path.join(root, entry.id, 'current'), 'utf8').trim(), entry.version);
+      }
+      assert.deepEqual(await installations.find({}).sort({ extensionId: 1 }).toArray(), existing);
+      assert.deepEqual((await namespaces.findOne(key)).data, data);
+      assert.deepEqual(queue.read(root), upgrade);
+      assert.equal(await status(), 'review-required');
+      await open();
+      await page.getByText(/A selected package is incompatible with this version of Posnic/).waitFor();
+      await page.getByText('Installed in this branch · 1.0.1').waitFor();
+      assert.equal(await page.getByText(/is ready to install|choose Restart App/i).count(), 0);
+      assert.equal(await button('Cancel queued installation').isEnabled(), true);
+      process.env.POSNIC_DESKTOP_VERSION = '1.10.1';
+      assert.equal(await status(), undefined);
+      t.diagnostic('Host change held the incompatible companion and preserved the installed pair.');
       publish([...releases.slice(0, -1), { ...releases.at(-1), status: 'blocked' }]);
       await started.release();
       started = await loader.initializeInstalledExtensions({ ...config, db });
@@ -1209,6 +1247,13 @@ async function runJourney(t, paired = false) {
         await tick();
         assert.equal(gatewayCalls, 0);
         await fixture.ready([branchId]);
+        // The local branch can arrive after its assignment. An unrelated
+        // branch already exists and must not consume the startup check.
+        const localBranch = await db.collection('branches').findOne({ _id: branchId });
+        await db.collection('branches').deleteOne({ _id: branchId });
+        await tick();
+        assert.equal(gatewayCalls, 0);
+        await db.collection('branches').insertOne(localBranch);
         await tick();
         if (scheduled) {
           assert.equal(gatewayCalls, 1);

@@ -6,7 +6,7 @@ Declare the supported host range in the signed `extension.json` when a release d
 
 The desktop uses its running Posnic version. A standalone API uses its own package version. The package verifier enforces this restriction on archive inspection, staging, queueing, startup, recovery review and worker reload. Repository authorization and a published catalogue cannot expand it. Earlier signed packages without this field retain their existing manifest, API and capability checks. A host predating this check cannot enforce the new field, so keep older-host restrictions in the release channel as well.
 
-After a host downgrade, cancel a queued incompatible update from the original branch if activation has not begun. A compatible current version can still load. When the current version itself is incompatible, use Recovery to stop the extension and review a compatible previously approved version. Recheck access, pending operations and branch data before enabling it. Do not edit signed files or activation pointers.
+After a POS upgrade or downgrade, the installation page checks the signed host range for the queued package and each selected companion. A mismatch pauses installation. Choose compatible versions for the entire selection. Cancel a queued incompatible update from the original branch if activation has not begun. A compatible current version can still load. When the current version itself is incompatible, use Recovery to stop the extension and review a compatible previously approved version. Recheck access, pending operations and branch data before enabling it. Do not edit signed files or activation pointers.
 
 ## Package limits and desktop dependencies
 

@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Unul dintre pachetele selectate nu este compatibil cu această versiune de Posnic. Alegeți o versiune compatibilă a pachetului.",
   "lang_extension_checkout_pending": "Rezolvați plățile în așteptare înainte de a reporni Posnic. Nu încasați din nou suma.",
   "lang_branch_finish_sale": "Finalizați sau puneți vânzarea în așteptare înainte de a schimba sucursala.",
   "lang_branch_request_queued": "În așteptare pe această casă. Se trimite la reluarea sincronizării.",

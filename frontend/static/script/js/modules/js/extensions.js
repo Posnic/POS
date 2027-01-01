@@ -582,9 +582,14 @@
           previous.textContent = "Installed in this branch · " + installed.version;
           note.append(previous);
         }
-        if (state.queueStatus !== "review-required") {
+        var mismatch = state.queueReason === "incompatible-host";
+        if (mismatch) {
+          var hint = "A selected package is incompatible with this version of Posnic. Choose a compatible release.";
+          explanation = PosnicPro.i18n?.t?.("lang_extension_host_mismatch", hint) || hint;
+        }
+        if (mismatch || state.queueStatus !== "review-required") {
           var result = document.createElement("span");
-          if (state.queueStatus === "waiting-checkout") {
+          if (mismatch || state.queueStatus === "waiting-checkout") {
             result.className = "d-block";
             result.dir = "auto";
             result.style.textAlign = "start";

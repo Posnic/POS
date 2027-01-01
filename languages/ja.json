@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "選択したパッケージの一つがこのバージョンの Posnic に対応していません。対応するパッケージのバージョンを選択してください。",
   "lang_extension_checkout_pending": "Posnic を再起動する前に保留中の支払いを確認し、処理を完了してください。再度請求しないでください。",
   "lang_branch_finish_sale": "店舗を切り替える前に、販売を完了するか保留にしてください。",
   "lang_branch_request_queued": "このレジで送信待ちです。同期が再開すると送信されます。",

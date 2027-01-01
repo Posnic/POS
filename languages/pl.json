@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Jeden z wybranych pakietów jest niezgodny z tą wersją Posnic. Wybierz zgodną wersję pakietu.",
   "lang_extension_checkout_pending": "Przed ponownym uruchomieniem Posnic wyjaśnij oczekujące płatności. Nie pobieraj opłaty ponownie.",
   "lang_branch_finish_sale": "Przed zmianą oddziału zakończ lub wstrzymaj sprzedaż.",
   "lang_branch_request_queued": "W kolejce na tej kasie. Wysyłka po wznowieniu synchronizacji.",

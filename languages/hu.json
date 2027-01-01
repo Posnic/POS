@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Az egyik kiválasztott csomag nem kompatibilis a Posnic ezen verziójával. Válasszon kompatibilis csomagverziót.",
   "lang_extension_checkout_pending": "A Posnic újraindítása előtt rendezze a függőben lévő fizetéseket. Ne terhelje meg újra a vásárló számláját.",
   "lang_branch_finish_sale": "Telephelyváltás előtt fejezze be vagy függessze fel az értékesítést.",
   "lang_branch_request_queued": "Sorban áll ezen a pénztáron. A szinkronizálás folytatásakor elküldjük.",

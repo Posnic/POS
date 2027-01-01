@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Seçilen paketlerden biri bu Posnic sürümüyle uyumlu değil. Uyumlu bir paket sürümü seçin.",
   "lang_extension_checkout_pending": "Posnic’i yeniden başlatmadan önce bekleyen ödemeleri sonuçlandırın. Tekrar tahsilat yapmayın.",
   "lang_branch_finish_sale": "Şube değiştirmeden önce satışı tamamlayın veya askıya alın.",
   "lang_branch_request_queued": "Bu kasada sırada. Eşitleme yeniden başladığında gönderilecek.",

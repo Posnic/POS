@@ -34,6 +34,7 @@
   "lang_extension_cash_dojo_capture": "Dojo · 本機已記錄扣款",
   "lang_extension_cash_terminal_empty": "沒有待完成的已核准刷卡機交易。如付款狀態不明，請向支付服務商查詢。",
   "lang_extension_cash_terminal_unavailable": "無法復原刷卡機交易。請檢查分店及銷售權限。",
+  "lang_extension_host_mismatch": "所選的某個擴充套件與目前的 Posnic 版本不相容。請選擇相容的套件版本。",
   "lang_extension_checkout_pending": "請先處理待確認的付款，再重新啟動 Posnic。請勿重複收款。",
   "lang_branch_finish_sale": "切換分店前，請先完成銷售或掛單。",
   "lang_branch_request_queued": "已在本機排入佇列，同步恢復連線後會自動送出。",

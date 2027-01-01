@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Ett valt paket är inte kompatibelt med den här versionen av Posnic. Välj en kompatibel paketversion.",
   "lang_extension_checkout_pending": "Red ut väntande betalningar innan du startar om Posnic. Debitera inte kunden igen.",
   "lang_branch_finish_sale": "Slutför eller parkera försäljningen innan du byter butik.",
   "lang_branch_request_queued": "Köad på denna kassa. Skickas när synkroniseringen är online igen.",

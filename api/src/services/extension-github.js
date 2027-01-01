@@ -329,6 +329,7 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
             );
             if (pointer.toString('utf8').trim() !== item.version) changed();
           }
+          config.checkPinnedHost?.(config.root, item);
           if (deferUntilCommit) {
             const verified = require('./extension-package-loader').loadVerifiedDirectory(
               path.join(directory, 'versions', item.version),
@@ -363,7 +364,8 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
             changed();
           review.assertApprovedPackage(config.root, item);
         }
-      } catch {
+      } catch (error) {
+        if (error.code === 'extension_host_mismatch') throw error;
         changed();
       }
     }
@@ -371,7 +373,7 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
     validate();
     return expected;
   } catch (error) {
-    if (error.code === 'extension_activation_checkout_pending') throw error;
+    if (error.code === 'extension_activation_checkout_pending' || error.code === 'extension_host_mismatch') throw error;
     if (error.message === 'missing_selection')
       throw Object.assign(
         new Error(

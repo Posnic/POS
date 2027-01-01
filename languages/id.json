@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Salah satu paket yang dipilih tidak kompatibel dengan versi Posnic ini. Pilih versi paket yang kompatibel.",
   "lang_extension_checkout_pending": "Selesaikan pembayaran tertunda sebelum memulai ulang Posnic. Jangan menagih lagi.",
   "lang_branch_finish_sale": "Selesaikan atau tangguhkan penjualan sebelum berganti cabang.",
   "lang_branch_request_queued": "Mengantre di kasir ini. Akan dikirim saat sinkronisasi kembali daring.",

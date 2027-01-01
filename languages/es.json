@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Uno de los paquetes seleccionados no es compatible con esta versión de Posnic. Elige una versión compatible del paquete.",
   "lang_extension_checkout_pending": "Resuelve los pagos pendientes antes de reiniciar Posnic. No vuelvas a cobrar.",
   "lang_branch_finish_sale": "Finaliza o deja en espera la venta antes de cambiar de sucursal.",
   "lang_branch_request_queued": "En cola en esta caja. Se enviará al reanudarse la sincronización.",

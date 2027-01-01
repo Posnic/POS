@@ -1,4 +1,5 @@
 {
+  "lang_extension_host_mismatch": "Vienas iš pasirinktų paketų nesuderinamas su šia „Posnic“ versija. Pasirinkite suderinamą paketo versiją.",
   "lang_extension_checkout_pending": "Prieš iš naujo paleisdami „Posnic“, sutvarkykite laukiančius mokėjimus. Nenuskaičiuokite sumos dar kartą.",
   "lang_branch_finish_sale": "Prieš keisdami filialą užbaikite arba atidėkite pardavimą.",
   "lang_branch_request_queued": "Šios kasos eilėje. Bus išsiųsta atnaujinus sinchronizavimą.",

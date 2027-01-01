@@ -34,6 +34,7 @@
   "lang_extension_cash_dojo_capture": "Dojo · تم تسجيل تحصيل المبلغ محليًا",
   "lang_extension_cash_terminal_empty": "لا توجد عمليات بيع معتمدة عبر جهاز الدفع لإكمالها. راجع مزود الخدمة بشأن أي دفعة غير مؤكدة.",
   "lang_extension_cash_terminal_unavailable": "استرداد مبيعات جهاز الدفع غير متاح. تحقق من الفرع وصلاحيات البيع.",
+  "lang_extension_host_mismatch": "إحدى الحزم المحددة لا تتوافق مع هذا الإصدار من Posnic. اختر إصدارًا متوافقًا من الحزمة.",
   "lang_extension_checkout_pending": "سوِّ المدفوعات المعلّقة قبل إعادة تشغيل Posnic. لا تخصم المبلغ مرة أخرى.",
   "lang_branch_finish_sale": "أكمل البيع أو علّقه قبل تبديل الفرع.",
   "lang_branch_request_queued": "الطلب في قائمة الانتظار على هذا الجهاز وسيُرسل عند استئناف المزامنة.",
