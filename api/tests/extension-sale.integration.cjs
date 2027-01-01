@@ -38,6 +38,7 @@ test('real core sale records payment and retains movement without deducting adju
     license: scope.license,
     branch_name: 'Test shop',
     currency: 'GBP',
+    currency_text: 'GBP',
     time_zone: 'Europe/London',
     roundOff: false,
     stock_management: true,
@@ -96,6 +97,8 @@ test('real core sale records payment and retains movement without deducting adju
   assert.equal(sale.extension_stock_operation, result.operationId);
   assert.equal(Number(sale.sales_total), 1);
   assert.equal(sale.payment_mode, 'Cash');
+  assert.equal(sale.tax_currency, 'GBP');
+  assert.equal(sale.tax_timezone, branch.time_zone);
   assert.equal((await db.collection('items').findOne({ _id: item._id })).available_quantity, 0);
   const duplicate = await service.processSale(structuredClone(payload), '', 'Add', context, {
     stockGrant,
@@ -158,6 +161,16 @@ test('real core sale records payment and retains movement without deducting adju
   });
   const afterRefund = await db.collection('sales').findOne({ _id: sale._id });
   assert.equal(afterRefund.sale_process, 'FullReturn');
+  // Allocated sales follow the same reporting rules as ordinary invoices.
+  // Neither a repeated refund nor returning unsold units can rewrite the basis.
+  const original = afterRefund.original_tax_snapshot;
+  assert.equal(String(original._id), String(sale._id));
+  assert.equal(Number(original.sales_total), 1);
+  assert.equal(original.items.length, 1);
+  assert.equal(String(original.items[0].item_id), String(item._id));
+  assert.equal(Number(original.items[0].item_quantity), 1);
+  assert.equal(afterRefund.tax_currency, sale.tax_currency);
+  assert.equal(afterRefund.tax_timezone, sale.tax_timezone);
   assert.equal(Number(afterRefund.items_return_total), 1);
   assert.equal(afterRefund.extension_stock_operation, result.operationId);
   assert.equal((await db.collection('items').findOne({ _id: item._id })).available_quantity, 3);
