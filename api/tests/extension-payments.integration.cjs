@@ -394,6 +394,16 @@ test('stock review keeps branch edits local and only requests a retry of existin
   assert.deepEqual(await items.findOne({ _id: item._id }), row);
   assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
   await markers.updateOne(key, { $set: { attempts: 3, lastError: 'private fixture error' } });
+  // The item did not change, but the empty queue seen by this operator did.
+  const failed = await markers.findOne(key);
+  await request(retry, 'manager', 409);
+  assert.deepEqual(await markers.findOne(key), failed);
+  const failedReview = (await request('')).items[0];
+  const failedRetry = { id: failedReview.id, revision: failedReview.revision };
+  assert.notEqual(failedRetry.revision, retry.revision);
+  await markers.updateOne(key, { $inc: { attempts: 1 } });
+  await request(failedRetry, 'manager', 409);
+  assert.equal((await markers.findOne(key)).attempts, 4);
   await page.setViewportSize({ width: 320, height: 800 });
   await page.evaluate(() => { globalThis.document.documentElement.dir = 'rtl'; });
   await page.getByRole('button', { name: 'Refresh stock' }).click();
@@ -401,7 +411,15 @@ test('stock review keeps branch edits local and only requests a retry of existin
   assert.doesNotMatch(await page.locator('body').innerText(), /private fixture error/);
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
   await capture('stock-narrow');
+  // A second sync failure while the manager is looking at this page requires refresh.
+  await markers.updateOne(key, { $set: { lastError: 'different private fixture error' } });
   const previousMarker = await markers.findOne(key);
+  await page.getByRole('button', { name: 'Request sync' }).click();
+  await page.getByText(/Sync request unconfirmed/).waitFor();
+  assert.deepEqual(await markers.findOne(key), previousMarker);
+  assert.doesNotMatch(await page.locator('body').innerText(), /private fixture error/);
+  await page.getByRole('button', { name: 'Refresh stock' }).click();
+  await page.getByText('Candle', { exact: true }).waitFor();
   assert.equal((await request('')).items[0].state, 'retry');
   await page.getByRole('button', { name: 'Request sync' }).click();
   await page.getByText(/Sync requested/).waitFor();
@@ -414,9 +432,17 @@ test('stock review keeps branch edits local and only requests a retry of existin
   assert.deepEqual(await items.findOne({ _id: item._id }), row);
   // A review hold can arrive while the manager's permission is rechecked.
   await markers.updateOne(key, { $set: { attempts: 1, lastError: 'offline' } });
-  await assert.rejects(recovery.retry(db, scope, retry, async () => {
+  const latest = (await request('')).items[0];
+  const latestRetry = { id: latest.id, revision: latest.revision };
+  await assert.rejects(recovery.retry(db, scope, latestRetry, async () => {
+    await items.updateOne({ _id: item._id }, { $unset: { '_syncMeta.stock.pending': '' } });
+  }), { status: 409 });
+  assert.equal((await markers.findOne(key)).lastError, 'offline');
+  await items.updateOne({ _id: item._id }, { $set: { '_syncMeta.stock': stock } });
+  await assert.rejects(recovery.retry(db, scope, latestRetry, async () => {
     await markers.updateOne(key, { $set: { lastError: 'gateway /v1/sync/push -> 409' } });
   }), { status: 409 });
+  assert.equal((await markers.findOne(key)).lastError, 'gateway /v1/sync/push -> 409');
   await request(retry, 'manager', 409);
   await page.getByRole('button', { name: 'Refresh stock' }).click();
   await page.getByText(/Stock needs review/).waitFor();

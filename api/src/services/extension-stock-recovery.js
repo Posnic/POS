@@ -18,7 +18,8 @@ const projection = {
   updated_date: 1,
   '_syncMeta.stock': 1,
 };
-function revision(scope, row) {
+const markerProjection = { attempts: 1, lastError: 1, revision: 1, updatedAt: 1 };
+function revision(scope, row, marker) {
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -28,6 +29,8 @@ function revision(scope, row) {
         row.updated_date,
         row.available_quantity,
         row._syncMeta.stock,
+        // A later failure can supersede a review without changing the item.
+        marker && [marker._id, marker.revision, marker.attempts, marker.lastError, marker.updatedAt],
       ])
     )
     .digest('hex');
@@ -81,7 +84,7 @@ async function list(db, scope, after) {
             documentId: { $in: page.map((row) => row._id) },
             dedupe: true,
           },
-          { projection: { documentId: 1, attempts: 1, lastError: 1 }, maxTimeMS: 3000 }
+          { projection: { documentId: 1, ...markerProjection }, maxTimeMS: 3000 }
         )
         .limit(25)
         .toArray()
@@ -94,7 +97,7 @@ async function list(db, scope, after) {
       const name = row.name || row.item_name;
       return {
         id: String(row._id),
-        revision: revision(scope, row),
+        revision: revision(scope, row, marker),
         name: typeof name === 'string' ? name.slice(0, 150) : '',
         quantity: Number.isFinite(row.available_quantity) ? row.available_quantity : null,
         state: state(row, marker),
@@ -112,20 +115,27 @@ async function retry(db, scope, input, guard) {
     !/^[a-f0-9]{64}$/.test(input.revision)
   )
     access.fail('Refresh stock.');
-  const row = await db
+  const loadItem = () => db
     .collection('items')
     .findOne({ ...filter(scope), _id: new ObjectId(input.id) }, { projection });
-  if (!row || !ready(row) || revision(scope, row) !== input.revision)
+  const row = await loadItem();
+  if (!row || !ready(row))
     access.fail('Stock changed. Refresh stock before trying again.', 409);
   const marker = await db
     .collection(outbox.COLLECTION)
     .findOne(
       { collection: 'items', documentId: row._id, dedupe: true },
-      { projection: { attempts: 1, lastError: 1, revision: 1, updatedAt: 1 } }
+      { projection: markerProjection }
     );
-  if (!['pending', 'retry'].includes(state(row, marker)))
+  if (revision(scope, row, marker) !== input.revision ||
+      !['pending', 'retry'].includes(state(row, marker)))
     access.fail('Check the current stock sync status.', 409);
   await guard();
+  // The till may have received an acknowledgement during the permission check.
+  // requestInventorySync separately compares the marker at write time.
+  const current = await loadItem();
+  if (!current || revision(scope, current, marker) !== input.revision)
+    access.fail('Stock changed. Refresh stock before trying again.', 409);
   // Only schedule the existing record. No quantity, payment, checkpoint or
   // receipt is modified. The agent reads the live item and verifies its history.
   if (!outbox.isEnabled())
