@@ -454,9 +454,15 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             heading.textContent=t('lang_exchange_done','Exchange recorded');
             const origin=get('.origin');
             origin.replaceChildren();
-            add(origin,'bdi',reference(original.number)).className='bill-number';
-            origin.append(' → ');
-            add(origin,'bdi',reference(result.sale_number)).className='bill-number';
+            for(const [label,number] of [
+                [t('lang_receipt_original','Original receipt'),original.number],
+                [t('lang_receipt_replacement','Replacement receipt'),result.sale_number]
+            ]){
+                const pair=add(origin,'span','');
+                pair.className='exchange-receipt';
+                add(pair,'span',label);
+                add(pair,'bdi',reference(number)).className='bill-number';
+            }
             showBuyer(original);
             if(split()){
                 get('.exchange-terminal')?.remove();

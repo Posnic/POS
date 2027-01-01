@@ -492,6 +492,15 @@ module.exports=async function cashReturn(page,{db},session){
                 }
                 const after=await snapshot();
                 assert.equal(after[0].length,2);
+                const replacement=after[0].find(receipt=>receipt.sales_id!==sale.sales_id);
+                const pairs=await page.$$eval('#exchange .exchange-receipt',rows=>rows.map(row=>[
+                    row.firstElementChild.textContent,row.lastElementChild.textContent.replace(/[\u2066\u2069]/g,''),
+                    row.scrollWidth<=row.clientWidth
+                ]));
+                assert.deepEqual(pairs,[
+                    ['Original receipt','#'+sale.sales_id,true],
+                    ['Replacement receipt','#'+replacement.sales_id,true]
+                ]);
                 assert.equal(after[1].length,beforeReview[1].length+2);
                 assert.equal(after[2][0].register_sales.reduce((sum,row)=>sum+row.register_amount,0),140);
                 assert.equal(await stock(),before-2);
