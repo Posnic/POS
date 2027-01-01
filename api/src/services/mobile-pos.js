@@ -1366,14 +1366,16 @@ function receiptLines(row, allowedToReturn, fixed3) {
 // Older handsets can leave a cash return in progress after an interrupted reply.
 // Surface the existing check-at-till warning without granting return authority,
 // changing the review, or treating a merchandise return as proof of a payout.
-async function pendingCashReviews(req, c, page) {
-  // A restore can remove the bill posting while leaving a completed review.
-  // This is grounds for a warning only. Never infer a payout from the review.
-  const missingPosting = (row, claim) =>
-    !row.hasRefund &&
+function completedCashReview(row, claim) {
+  return (
     claim.state === 'complete' &&
     claim.outcome?.review === id(claim._id) &&
-    (claim.payloadType === 'missing' || claim.payload?.sales_id === id(row.serverId));
+    (claim.payloadType === 'missing' || claim.payload?.sales_id === id(row.serverId))
+  );
+}
+async function pendingCashReviews(req, c, page) {
+  // A restore can remove the bill posting while leaving a completed review.
+  const missingPosting = (row, claim) => !row.hasRefund && completedCashReview(row, claim);
   const result = new Map();
   if (req.query?.digital !== '1' || !allowed(req.user, 'pos', 'refund')) return result;
   const owned = page.filter(
@@ -1790,7 +1792,10 @@ async function receipts(req) {
       );
     });
     await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
-    for (const row of candidates) {
+    for (const row of page) {
+      // A locked or corrected bill can retain unverified cash transactions.
+      if (!row.recordedCash?.length && row.cashHistory?.some((r) => completedCashReview(row, r)))
+        row.refundReviewRequired = true;
       if (!row.refundReviewRequired) continue;
       pending.delete(row._id);
       unresolvedCash.add(row._id);
