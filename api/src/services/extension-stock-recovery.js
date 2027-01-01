@@ -35,6 +35,7 @@ function revision(scope, row) {
 function ready(row) {
   const s = row._syncMeta.stock;
   return (
+    !s.unbound &&
     Number.isSafeInteger(s.sequence) &&
     Number.isSafeInteger(s.acknowledged) &&
     s.acknowledged >= 0 &&
