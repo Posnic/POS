@@ -278,7 +278,29 @@ function sameSelection(expected, posted) {
 // Even with a saved draft, reconcile the original handset journal
 // and require returned plus remaining units to account for each selected item.
 function quantitiesMatch(entry, bill, posted, archived) {
-  const lines = entry?.lines ?? entry?.sale?.cart?.lines;
+  const basket = entry?.sale?.cart?.lines;
+  const lines = entry?.lines ?? basket;
+  // Pricing maps each submitted line once, in order. Enriched names and tax
+  // facts may differ, but the original units and identities must still agree.
+  if (
+    entry?.lines != null &&
+    (!Array.isArray(basket) ||
+      !Array.isArray(lines) ||
+      lines.length !== basket.length ||
+      lines.some((line, i) => {
+        const source = basket[i];
+        return (
+          !line ||
+          !source ||
+          line.id !== source.id ||
+          line.itemId !== source.itemId ||
+          line.quantity !== source.quantity ||
+          line.price !== source.price ||
+          (line.quantityScale ?? 1) !== (source.quantityScale ?? 1)
+        );
+      }))
+  )
+    return false;
   if (!Array.isArray(lines) || !Array.isArray(bill.items)) return false;
   const quick = require('../utils/mobile-quick-line');
   const groups = [
