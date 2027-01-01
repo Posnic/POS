@@ -94,6 +94,41 @@ test('100 interrupted signed version switches recover without rewriting shop sta
   t.diagnostic(JSON.stringify(totals));
 });
 
+test('a locked abandoned pointer waits for cleanup without holding up activation', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-locked-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const version = '1.0.0';
+  const staged = await stageExtensionArchive(await zip(version), { root, publicKey });
+  t.mock.method(review, 'approvals', () => [{ id, version, sha256: staged.sha256,
+    packageDigest: staged.packageDigest, execution: 'trusted-node-v1', status: 'approved' }]);
+  const directory = path.join(root, id);
+  const suffix = '.' + require('node:crypto').randomUUID() + '.tmp';
+  const locked = path.join(directory, 'previous' + suffix);
+  const linked = path.join(directory, 'current' + suffix);
+  const source = path.join(directory, 'keep.txt');
+  fs.writeFileSync(locked, 'interrupted');
+  fs.writeFileSync(source, 'preserved');
+  fs.linkSync(source, linked);
+  const db = { collection: () => ({ find: () => ({ toArray: async () => [] }) }) };
+  const activate = () => activateStagedVersion({ root, id, publicKey, db, version, enableScopes: [] });
+  const unlink = fs.unlinkSync;
+  const busy = t.mock.method(fs, 'unlinkSync', file => {
+    if (file === locked) throw Object.assign(Error('in use'), { code: 'EBUSY' });
+    return unlink(file);
+  });
+  try {
+    await activate();
+    assert.equal(pointer(directory, 'current'), version);
+    assert.equal(fs.readFileSync(locked, 'utf8'), 'interrupted');
+  } finally {
+    busy.mock.restore();
+  }
+  await activate();
+  assert.equal(fs.existsSync(locked), false);
+  assert.equal(fs.readFileSync(linked, 'utf8'), 'preserved');
+  assert.equal(fs.statSync(source).nlink, 2);
+});
+
 test('maintenance, restart and active worker dispatch require current release evidence', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-review-'));
   const runtime = require('../api/src/services/extension-runtime');

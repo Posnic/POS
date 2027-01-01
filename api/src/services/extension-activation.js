@@ -23,6 +23,25 @@ async function scopesCurrent(db, scopes) {
   if (pairs.length === 1) return !!(await branches.findOne(pairs[0], { projection: { _id: 1 } }));
   return (await branches.countDocuments({ $or: pairs })) === pairs.length;
 }
+// A hard exit between opening a temporary file and renaming it bypasses
+// atomicWrite's catch. Only the activation writer owns these names, and the
+// caller holds the runtime lock. Never follow links or remove a live journal.
+function removeInterruptedWrites(directory) {
+  const temporary = /^(?:activation\.pending\.json|previous|current)\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/;
+  for (const name of fs.readdirSync(directory)) {
+    if (!temporary.test(name)) continue;
+    const file = path.join(directory, name);
+    try {
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.nlink === 1) fs.unlinkSync(file);
+    } catch (error) {
+      // A scanner can temporarily hold an abandoned file on Windows.
+      // The next activation retries it. Live writes still fail normally.
+      if (!['ENOENT', 'EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
+    }
+  }
+}
+
 function atomicWrite(filename, value) {
   if (
     fs.existsSync(filename) &&
@@ -583,6 +602,7 @@ async function activateStagedVersion({
       if (privateUpdate)
         review.checkReceipt(root, targetDescriptor, { sha256: privateUpdate, status: 'approved' });
       review.assertApprovedPackage(root, targetDescriptor);
+      removeInterruptedWrites(directory);
       if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
     }
     // Approval and source checks have succeeded. A lost acknowledgement
