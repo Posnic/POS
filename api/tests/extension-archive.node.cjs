@@ -52,6 +52,31 @@ function signedEntries(extra = [], consent = false, dependency, fields = {}) {
     .toString('base64');
   return [...entries, { name: 'manifest.json', body: Buffer.from(JSON.stringify(manifest)) }];
 }
+test('legacy signed page slug opens only its own verified view under the host header', async t => {
+  const { loadVerifiedDirectory } = require('../src/services/extension-package-loader');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-view-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const ui = { html: 'index.html', css: 'view.css', script: 'view.js' };
+  const files = Object.values(ui).map(name => ({ name, body: Buffer.from('/* fixture */') }));
+  const entries = signedEntries(files, false, undefined, {
+    ui, contributes: { menu: 'sales', page: 'example' },
+  });
+  const archive = await readExtensionArchive(zip(entries), options);
+  for (const { name, body } of entries) fs.writeFileSync(path.join(root, name), body);
+  const load = () => loadVerifiedDirectory(root, keys.publicKey, options.capabilities);
+  const { descriptor, packageDigest } = load();
+  assert.equal(packageDigest, archive.packageDigest);
+  assert.equal(descriptor.id, 'posnic.example');
+  assert.equal(descriptor.menu, 'sales');
+  assert.deepEqual(descriptor.page, { header: 'host' });
+  assert.equal(Object.isFrozen(descriptor.page), true);
+  assert.equal(descriptor.view.html, '/* fixture */');
+  assert.equal(archive.metadata.contributes.page, 'example');
+  assert.throws(() => loadVerifiedDirectory(root, keys.publicKey, []), { code: 'extension_incompatible' });
+  fs.writeFileSync(path.join(root, 'view.js'), 'changed');
+  assert.throws(load, { code: 'extension_hash_invalid' });
+});
+
 test('a signed compressed ZIP verifies completely without extracting or executing it', async () => {
   const result = await readExtensionArchive(zip(signedEntries()), options);
   assert.equal(result.metadata.id, 'posnic.example');

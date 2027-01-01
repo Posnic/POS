@@ -14,6 +14,19 @@ test('contributions preserve old sales menus and require a signed view for navig
   assert.equal(uiContributions({ menu: '#/sales/new' }, true).menu, null);
 });
 
+test('legacy names require a matching signed namespace and view', () => {
+  const id = 'example.order-review';
+  const read = (page, view = true) => uiContributions({ page }, view, id);
+  assert.deepEqual(read('order-review').page, { header: 'host' });
+  assert.deepEqual(read({ header: 'extension' }).page, { header: 'extension' });
+  for (const value of ['review', 'another', 'example.order-review', '/order-review', '#order-review',
+    'Order-review', 'order-review ', 'order-review?tab=1', 'https://example.test/order-review']) {
+    assert.throws(() => read(value), /extension_page_contribution_invalid/);
+  }
+  assert.throws(() => read('order-review', false), /extension_page_contribution_invalid/);
+  assert.throws(() => uiContributions({ page: 'order-review' }, true), /extension_page_contribution_invalid/);
+});
+
 test('page contributions cannot inject routes, selectors or external URLs', () => {
   for (const page of [null, [], 'full', {}, { header: 'bad' }, { header: 'host', route: '/sales' }, { header: 'extension', url: 'https://example.com' }]) {
     assert.throws(() => uiContributions({ page }, true), /extension_page_contribution_invalid/);

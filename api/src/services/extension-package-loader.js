@@ -109,7 +109,11 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
     ),
     contextNeeds: metadata.contextNeeds || {},
     permissionModule: 'extensions',
-    ...require('./extension-ui-contributions').uiContributions(metadata.contributes, Boolean(view)),
+    ...require('./extension-ui-contributions').uiContributions(
+      metadata.contributes,
+      Boolean(view),
+      metadata.id
+    ),
     salesWorkspace: require('./extension-sales-workspace').salesWorkspace(
       metadata.contributes?.salesWorkspace,
       metadata.commands

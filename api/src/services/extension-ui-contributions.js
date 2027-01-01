@@ -2,11 +2,22 @@
 
 // Presentation only. Signed contributions never grant data access or register
 // arbitrary host routes, URLs, selectors or executable handlers.
-function uiContributions(contributes = {}, hasView = false) {
+function uiContributions(contributes = {}, hasView = false, extensionId) {
   const menu = ['sales', 'inventory', 'manage'].includes(contributes?.menu)
     ? contributes.menu
     : null;
-  const page = contributes?.page;
+  // Older packages repeated their own short name here. Never forward a
+  // string to the router or treat it as a request to hide the host header.
+  let page = contributes?.page;
+  if (
+    hasView &&
+    typeof page === 'string' &&
+    /^[a-z][a-z0-9-]*$/.test(page) &&
+    typeof extensionId === 'string' &&
+    extensionId.endsWith('.' + page)
+  ) {
+    page = undefined;
+  }
   if (page !== undefined) {
     if (
       !page ||

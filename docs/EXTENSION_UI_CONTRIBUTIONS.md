@@ -26,6 +26,13 @@ choose DOM selectors or inject executable menu handlers. Labels are inserted as
 text. Internal tabs remain within the extension's isolated page; arbitrary
 top-level routes and multiple contributed pages are not implemented by v1.
 
+For older signed packages, the loader accepts a lowercase page name matching
+the last segment of the verified extension ID when a signed view is present.
+For example, `example.order-review` can use the legacy value `"order-review"`.
+The host keeps its standard header and builds navigation from the full ID.
+The original package and approval digest stay unchanged. New packages should
+use the object form or omit the page setting.
+
 `page.header` defaults to `host`. Choosing `extension` lets the signed page render
 its own heading, avoiding a duplicate host title. Other page keys and invalid
 values are rejected by the verified loader. Normal host presentation is restored
