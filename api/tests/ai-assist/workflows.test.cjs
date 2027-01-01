@@ -79788,6 +79788,8 @@ if(process.env.INVOICE_BROWSER_DIR)for(const width of [390,768,1280]){
 test('Community low stock purchase schedules explain the Cloud requirement and never create orders',async()=>{
   cloud=false;
   for(const question of ['Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am',
+    'Each morning draft low stock POs up to ₹100 at 8:30 am',
+    'Each morning draft low stock POs up to ₹100 inclusive of tax',
     'Every Monday draft low stock POs under 100 including delivery',
     'Every Monday draft low stock POs with a limit of 100 per supplier']){
     const reply=await ask(question);
@@ -79865,6 +79867,23 @@ test('weekly low stock limits keep grouping, local time and one shared budget th
 
  const schedules=db.collection('ask_posnic_schedules'),orders=db.collection('purchase_orders');
  const request=limit=>'Every Monday draft low stock POs '+limit;
+ for(const [when,frequency] of [['Each morning','daily'],['Each week','weekly'],['Each month','monthly']]){
+   const reply=await ask(when+' draft low stock POs up to ₹500');
+   assert.equal(reply.schedule_setup?.proposal_limit,'INR 500.00',when+' '+reply.answer);
+   assert.equal(reply.schedule_setup.frequency,frequency);
+   assert.ok(!reply.action&&!reply.proposal);
+ }
+ for(const q of ['Each morning draft low stock POs up to ₹500 inclusive of tax',
+  'Each week draft low stock POs with a limit of 100 per supplier',
+  'Each morning draft low stock POs for Coke up to ₹500',
+  'Each month draft low stock POs up to ₹500 a week',
+  'Each morning draft low stock POs up to ₹500 from Acme',
+  'Every Monday draft low stock POs up to ₹500 including packaging',
+  'Every Monday draft low stock POs up to ₹500 delivered']){
+   const reply=await ask(q);
+   assert.ok(!reply.schedule_setup&&!reply.action&&!reply.proposal&&!reply.schedule_request_id,q+' '+reply.answer);
+   assert.match(reply.answer,/one limit per review|before tax and freight/i);
+ }
  for(const limit of ['under 100 per branch','with a cap of 100 per order','up to 100 for each supplier',
   'max ₹100 including delivery','under 100 each','under 100 per PO','with a monthly budget of 100',
   'with a limit of 100 CAD','under 100 USD','under ₹100 plus GST','under 1,00 rupees',
@@ -79902,10 +79921,15 @@ test('weekly low stock limits keep grouping, local time and one shared budget th
  assert.equal(await orders.countDocuments(scope),1);
 });
 
-test('automatic inventory management enforces each approved review limit through scheduled delivery and signed checkout',async t=>{
+for (const question of [
+  'Manage my inventory automatically with a budget of ₹100 at 8:30 am',
+  'Each morning draft low stock POs up to ₹100 at 8:30 am',
+])
+test('automatic inventory management enforces each approved review limit through scheduled delivery and signed checkout - '+question,async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const docs=require('../../src/services/report-document.service');
   const users=db.collection('users'),items=db.collection('items'),orders=db.collection('purchase_orders');
+  const proof = process.env.CAP_PROOF && process.env.CAP_PROOF + (question.startsWith('Each') ? '-morning' : '');
   const col=db.collection('ask_posnic_schedules'),email='inventory-manager@example.invalid';
   await users.updateOne({_id:owner},{$set:{email,'access.receiving.write':true,'access.report.read':true}});
   await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
@@ -79914,7 +79938,6 @@ test('automatic inventory management enforces each approved review limit through
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
   const plain=await ask('Manage my inventory automatically.');
   assert.equal(plain.schedule_setup?.report,'replenishment',JSON.stringify(plain));
-  const question='Manage my inventory automatically with a budget of ₹100 at 8:30 am';
   const draft=await ask(question);
   assert.equal(draft.schedule_setup?.proposal_limit,'INR 100.00',JSON.stringify(draft));
   assert.equal(draft.schedule_setup.minute,30);
@@ -79945,7 +79968,7 @@ test('automatic inventory management enforces each approved review limit through
   const args={db,context:{licenseId:String(license),branchId:String(branch)},at:new Date(saved.next_run_at),send:async(s,r)=>{
     const doc=await docs.prepare(s,r);
     assert.equal(s.destination,email);
-    if(process.env.CAP_PROOF)fs.writeFileSync(process.env.CAP_PROOF+'.pdf',doc.buffer);
+    if(proof)fs.writeFileSync(proof+'.pdf',doc.buffer);
     deliveries.push({tables:r.tables,answer:r.answer});
     return {status:'sent',provider:'smtp',reference:'isolated'};
   }};
@@ -79976,7 +79999,7 @@ test('automatic inventory management enforces each approved review limit through
   assert.equal(persisted[0].grand_total,99.5);
   const after=await snapshot();
   assert.deepEqual(after,before);
-  if(process.env.CAP_PROOF)fs.writeFileSync(process.env.CAP_PROOF,JSON.stringify({question,plain,draft,saved,before,incoming,deliveries,smaller:smaller.payload,review:review.payload,confirmed,persisted,after},null,2));
+  if(proof)fs.writeFileSync(proof,JSON.stringify({question,plain,draft,saved,before,incoming,deliveries,smaller:smaller.payload,review:review.payload,confirmed,persisted,after},null,2));
 });
 
 if(process.env.AVAILABILITY_KEYS)for(const width of [320,390,768,1440])test('availability keyboard edit cancel and recovery at '+width,async t=>{

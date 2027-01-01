@@ -1097,10 +1097,15 @@ function proposalBudget(question) {
   const allowance =
     /\b(?:daily|weekly|monthly|yearly|annual|per[- ](?:day|week|month)) (?:budget|limit|cap|maximum)\b/i;
   const separate =
-    /\b(?:per(?! review\b)|each(?! (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|day|week|month)\b)|apiece|for every (?:supplier|order|vendor|po|item)|(?:supplier|vendor|order|item|branch)[- ]wise)\b/i;
+    /\b(?:per(?! review\b)|each(?! (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|night|day|week|month)\b)|apiece|for every (?:supplier|order|vendor|po|item)|(?:supplier|vendor|order|item|branch)[- ]wise)\b/i;
   const extras =
     /\b(?:(?:including|includes?|incl\.?|plus|with|after) (?:all )?(?:delivery|shipping|transport|freight|tax(?:es)?|gst|vat)|(?:tax|gst|vat|freight|shipping|delivery)[- ](?:included|inclusive))\b/i;
-  if (allowance.test(text) || separate.test(text) || extras.test(text)) return null;
+  // A proposal covers the whole outlet, with one pre-tax merchandise cap.
+  // A narrower scope or a different accounting period cannot be dropped.
+  const qualified =
+    /\b(?:from|for (?!low[- ](?:stock|inventory)\b|suppliers?\b|review\b|this (?:outlet|branch)\b)|a (?:day|week|month|year)|inclusive of|delivered|including|packaging|handling|landed cost)\b/i;
+  if (allowance.test(text) || separate.test(text) || extras.test(text) || qualified.test(text))
+    return null;
   const limit =
     /\b(?:budget(?: of)?|limit(?: of)?|cap(?: of)?|max(?:imum)?(?: of)?|no more than|up to|within|under)\s*([a-z]{3}|₹|[$€£]|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)(?:\s*(rupees?|rs\.?|dollars?|euros?|pounds?|inr|usd|eur|gbp))?(?=\s|[?!.]?$)/i.exec(
       text
@@ -1172,22 +1177,6 @@ function setupFromQuestion(question) {
     topics.push(['replenishment', monitors.get('replenishment')]);
   }
   const replenishment = topics.some(([key]) => key === 'replenishment');
-  let cap;
-  let clockQuestion = question;
-  if (
-    replenishment &&
-    /\b(?:automatic\w*|automate|on autopilot|every|daily|weekly|monthly|whenever|schedule|monitor|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/i.test(
-      question
-    )
-  ) {
-    const budget = proposalBudget(question);
-    if (!budget)
-      return {
-        clarification:
-          'I can prepare low-stock proposals for this outlet with one limit per review, before tax and freight.\nUse one amount in the outlet currency. Suppliers are never contacted.',
-      };
-    ({ cap, clockQuestion } = budget);
-  }
   const lowStock =
     /\b(?:low[- ](?:stock|inventory)|(?:stock|inventory) (?:is |runs? |gets? |falls? |goes? )?low|reorder (?:point|level)s?|(?:products?|items?|stock|inventory) (?:are |is )?running low|(?:stock|inventory) (?:falls? |drops? )?(?:below|under))\b/i.test(
       question
@@ -1317,6 +1306,17 @@ function setupFromQuestion(question) {
     frequency = 'daily';
   if (!frequency && (monitor || businessAlerts)) frequency = 'daily';
   if (!frequency) return null;
+  let cap;
+  let clockQuestion = question;
+  if (replenishment) {
+    const budget = proposalBudget(question);
+    if (!budget)
+      return {
+        clarification:
+          'I can prepare low-stock proposals for this outlet with one limit per review, before tax and freight.\nUse one amount in the outlet currency. Suppliers are never contacted.',
+      };
+    ({ cap, clockQuestion } = budget);
+  }
   let report;
   const openTills = topics.some(([key]) => key === 'stale_registers');
   let staleHours;
