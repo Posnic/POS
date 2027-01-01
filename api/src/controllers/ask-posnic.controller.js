@@ -3493,17 +3493,19 @@ class AskPosnicController {
           if (guide && req.assistAccess.state === 'community') data.cloud_offer = 'signup';
           if (product?.tool) data.tool = product.tool;
           if (answer === directory.supportGuide) data.tool = 'support';
+          const lowStockPage =
+            !guide &&
+            directory.mobileReport(question, req.user, guideDestination)?.prompt === 'Show low stock';
+          const topic = guide ? guide.topic : lowStockPage ? 'low' : null;
           await platform.saveMessage(
             req,
             conversation_id,
             'assistant',
-            guide
-              ? { ...data, stock_guide: guide.topic }
-              : directory.mobileReport(question, req.user, guideDestination)?.prompt ===
-                  'Show low stock'
-                ? { ...data, stock_guide: 'low' }
-                : data
+            topic ? { ...data, stock_guide: topic } : data
           );
+          // The original Ask Posnic page needs an explicit link. Recheck access
+          // each turn and leave the shortcut out of saved history.
+          if (lowStockPage && !req.body.client?.surface) data.link = '#/lowstockitems';
           // A report shortcut belongs to the current outlet and live turn only.
           if (mobileReport) {
             data.scope = { branch_id: platform.scope(req).branch_id };

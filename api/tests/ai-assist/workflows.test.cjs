@@ -7618,6 +7618,13 @@ test('stock page directions stay separate from live stock and named products',as
   assert.equal(r.mode,'directory',question+' '+r.answer);
   assert.match(r.answer,/Open Low Stock/);
   assert.ok(r.answer.split('\n').length<=3&&!r.citations&&!r.action&&!r.presentation);
+  assert.equal(r.link,'#/lowstockitems',question);
+ }
+ for(const surface of ['web','desktop','mobile']){
+  const result=await post('ask',{question:'how to find low stock ?',client:{surface}});
+  assert.equal(result.link,undefined,surface);
+  assert.match(result.answer,surface==='mobile'?/Show low stock/:/Open Low Stock/);
+  if(surface==='mobile')assert.deepEqual(result.suggestions,['Show low stock']);
  }
  const live=await ask('Show me low stock items');
  assert.equal(live.intent,'low_stock');
@@ -18065,10 +18072,12 @@ test('short page directions follow the current operator grants on every turn',as
     assert.equal(denied.mode,'directory',question);
     assert.match(denied.answer,/access/i);
     assert.doesNotMatch(denied.answer,/Open |Restock|Relevant passages/);
+    assert.equal(denied.link,undefined,question);
     assert.ok(!denied.proposal&&!denied.action);
   }
   await grant({'access.item.read':true});
   const view=await askStaff('how to find low stock ?');
+  assert.equal(view.link,'#/lowstockitems');
   assert.match(view.answer,/^Open Low Stock.*at or below their alert level/);
   assert.doesNotMatch(view.answer,/Restock/);
   for(const permission of ['access.item.write','access.receiving.write']){
