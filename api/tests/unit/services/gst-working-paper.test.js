@@ -37,12 +37,12 @@ const doc = {
   gross: '118',
   lines: [line],
 };
-function run() {
+function run(extra = []) {
   const r = buildLedger({
     scope,
     period,
     sources,
-    documents: [doc, { ...doc, type: 'purchase', sourceId: 'purchase' }],
+    documents: [doc, { ...doc, type: 'purchase', sourceId: 'purchase' }, ...extra],
   });
   for (const row of [...r.registers.sales, ...r.registers.purchases]) {
     Object.assign(row, {
@@ -61,6 +61,54 @@ function run() {
   }
   return r;
 }
+const unknownInward = { net: null, cgst: null, sgst: null, igst: null, cess: null };
+test('an unitemised expense cannot turn unknown inward tax into zero or hide a known purchase', () => {
+  const expense = {
+    ...doc,
+    type: 'expense',
+    sourceId: 'E1',
+    gross: '10.01',
+    lines: [],
+    taxEvidence: 'notRecorded',
+  };
+  const r = buildLedger({ scope, period, sources, documents: [expense] });
+  const result = paper(r);
+  expect(result.issues).toContainEqual(
+    expect.objectContaining({ code: 'EXPENSE_TAX_NOT_RECORDED' })
+  );
+  expect(result.gstr3b.recordedInward).toEqual(unknownInward);
+  expect(result.gstr3b.observedInward).toEqual(unknownInward);
+  const mixed = run([expense]);
+  expect(paper(mixed).gstr3b).toMatchObject({
+    observedInward: { net: '100', igst: '18' },
+    recordedInward: unknownInward,
+    eligibleCredit: null,
+    netPayable: null,
+  });
+});
+test.each(['purchases', 'purchaseAdjustments', 'expenses'])(
+  'missing %s is distinct from a verified empty register',
+  (source) => {
+    const input = { scope, period, documents: [], sources };
+    const zero = { net: '0', cgst: '0', sgst: '0', igst: '0', cess: '0' };
+    expect(paper(buildLedger(input)).gstr3b.recordedInward).toEqual(zero);
+    const partial = paper(buildLedger({ ...input, sources: { ...sources, [source]: undefined } }));
+    expect(partial.gstr3b.recordedInward).toEqual(unknownInward);
+    expect(partial.gstr3b.observedInward).toEqual(unknownInward);
+  }
+);
+test('verified purchase evidence preserves exact heads, including an explicit zero', () => {
+  const r = run();
+  expect(paper(r).gstr3b.recordedInward).toEqual({
+    net: '100',
+    cgst: '0',
+    sgst: '0',
+    igst: '18',
+    cess: '0',
+  });
+  r.registers.purchases[0].lines[0].heads.cess = null;
+  expect(paper(r).gstr3b.recordedInward).toMatchObject({ net: '100', igst: '18', cess: null });
+});
 const inv = {
   inum: 'AB/01',
   dt: '01-04-2026',
