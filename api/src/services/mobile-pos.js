@@ -942,6 +942,13 @@ async function searchCustomers(req) {
 // Surface the existing check-at-till warning without granting return authority,
 // changing the review, or treating a merchandise return as proof of a payout.
 async function pendingCashReviews(req, c, page) {
+  // A restore can remove the bill posting while leaving a completed review.
+  // This is grounds for a warning only. Never infer a payout from the review.
+  const missingPosting = (row, claim) =>
+    !row.hasRefund &&
+    claim.state === 'complete' &&
+    claim.outcome?.review === id(claim._id) &&
+    (claim.payloadType === 'missing' || claim.payload?.sales_id === id(row.serverId));
   const result = new Map();
   if (req.query?.digital !== '1' || !allowed(req.user, 'pos', 'refund')) return result;
   const owned = page.filter(
@@ -973,11 +980,20 @@ async function pendingCashReviews(req, c, page) {
             branchId: c.branchId,
             userId: c.userId,
             journal: { $in: [...unposted.keys()] },
-            state: 'processing',
+            state: { $in: ['processing', 'complete'] },
             transfer: null,
             replacement: null,
           },
-          { projection: { _id: 0, journal: 1, device: 1, 'payload.sales_id': 1 } }
+          {
+            projection: {
+              journal: 1,
+              device: 1,
+              state: 1,
+              'payload.sales_id': 1,
+              payloadType: { $type: '$payload' },
+              'outcome.review': 1,
+            },
+          }
         )
         .toArray();
       for (const claim of interrupted) {
@@ -986,7 +1002,8 @@ async function pendingCashReviews(req, c, page) {
           row &&
           typeof claim.device === 'string' &&
           claim.device &&
-          claim.payload?.sales_id === id(row.serverId) &&
+          ((claim.state === 'processing' && claim.payload?.sales_id === id(row.serverId)) ||
+            missingPosting(row, claim)) &&
           row._id === hash([id(c.license), id(c.branchId), claim.device, row.sale.id].join(':'))
         )
           row.refundReviewRequired = true;
@@ -1053,6 +1070,10 @@ async function pendingCashReviews(req, c, page) {
     const { cashPlanMatches } = require('./mobile-cash-recovery');
     // Keep conflicts for the receipt check. Dropping them here hides a posted refund.
     row.cashHistory = matches.filter((claim) => claim.state === 'complete');
+    if (row.cashHistory.some((claim) => missingPosting(row, claim))) {
+      row.refundReviewRequired = true;
+      continue;
+    }
     const active = matches.filter((claim) => claim.state === 'processing');
     if (!active.length) continue;
     const [claim] = active;
