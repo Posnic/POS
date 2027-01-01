@@ -1311,7 +1311,7 @@ function receiptLines(row, allowedToReturn) {
   const keys = quickLine.receiptKeys(row._id, lines, items);
   for (const item of items) {
     const key = String(item.line_id || item.item_id);
-    remaining.set(key, remaining.has(key) ? 0 : item.quantity);
+    remaining.set(key, remaining.has(key) ? 0 : item.item_quantity);
   }
   return lines.map((line, index) => {
     const key = keys[index];
@@ -1498,20 +1498,7 @@ async function receipts(req) {
               'items_return.returnArray.returnObjId': 1,
               'items_return.returnArray.itemsTotalAmount': 1,
               mobileReviews: '$return_refund_transactions.mobile_review_id',
-              remainingItems: {
-                $map: {
-                  input: { $ifNull: ['$items', []] },
-                  as: 'item',
-                  in: {
-                    line_id: '$$item.line_id',
-                    item_id: '$$item.item_id',
-                    item_status: '$$item.item_status',
-                    item_name: '$$item.item_name',
-                    item_price: '$$item.item_price',
-                    quantity: '$$item.item_quantity',
-                  },
-                },
-              },
+              ...require('./mobile-cash-recovery').quantityProjection,
               returnIds: {
                 $map: {
                   input: { $ifNull: ['$items_return', []] },
@@ -1530,7 +1517,7 @@ async function receipts(req) {
         sourceBill: { $arrayElemAt: ['$bill', 0] },
         mobileReviews: { $arrayElemAt: ['$bill.mobileReviews', 0] },
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
-        remainingItems: { $arrayElemAt: ['$bill.remainingItems', 0] },
+        remainingItems: { $arrayElemAt: ['$bill.items', 0] },
         returnIds: { $arrayElemAt: ['$bill.returnIds', 0] },
       },
     },

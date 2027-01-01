@@ -283,7 +283,7 @@ function quantitiesMatch(entry, bill, posted, archived) {
   const quick = require('../utils/mobile-quick-line');
   const groups = [
     quick.identify(entry._id, bill.items),
-    ...bill.items_return.map((row) => row?.returnArray?.returnValue),
+    ...(bill.items_return ?? []).map((row) => row?.returnArray?.returnValue),
   ];
   const keys = quick.receiptKeys(entry._id, lines, groups.flat());
   const sold = new Map(lines.map((line, index) => [keys[index], line]));
@@ -293,7 +293,20 @@ function quantitiesMatch(entry, bill, posted, archived) {
     if (!Array.isArray(group)) return false;
     for (const line of group) {
       const key = orderLine.key(line);
-      const scale = archived ? 1 : (sold.get(key)?.quantityScale ?? 1);
+      const source = sold.get(key);
+      if (posted === null) {
+        if (!source || !key) return false;
+        if (source.itemId) {
+          if (orderLine.product(line) !== source.itemId) return false;
+        } else if (
+          line.item_id ||
+          !orderLine.id(line) ||
+          line.item_name !== source.name ||
+          Math.round(line.item_price * 100) !== source.price
+        )
+          return false;
+      }
+      const scale = archived ? 1 : (source?.quantityScale ?? 1);
       const units = Math.round(line.item_quantity * scale);
       const sum = (accounted.get(key) || 0) + units;
       if (
@@ -306,6 +319,17 @@ function quantitiesMatch(entry, bill, posted, archived) {
         return false;
       accounted.set(key, sum);
     }
+  }
+  // New cash reviews must account for the entire receipt before any posting.
+  if (posted === null) {
+    for (const [key, source] of sold) {
+      if (
+        !(source.quantity > 0) ||
+        accounted.get(key) / (source.quantityScale ?? 1) !== source.quantity
+      )
+        return false;
+    }
+    return true;
   }
   for (const line of posted) {
     const key = orderLine.key(line);
@@ -510,6 +534,12 @@ function consistentCashSource(entry, bill, requested = 0) {
     requested > entry.sale.total
   )
     return false;
+  try {
+    if (!quantitiesMatch(entry, bill, null, false)) return false;
+  } catch {
+    // Malformed receipt data must not break other results in the history list.
+    return false;
+  }
   // New bills may initialize only one of the arrays. Missing is equivalent
   // to empty here only if neither side contains a posting.
   const empty = (key) =>
@@ -517,7 +547,21 @@ function consistentCashSource(entry, bill, requested = 0) {
   if (empty('items_return') && empty('return_refund_transactions')) return true;
   return returnsFit(entry.sale.total - requested, bill);
 }
+// Use the same receipt facts for listing and the check under the refund lock.
+const quantityProjection = {};
+for (const prefix of ['items', 'items_return.returnArray.returnValue']) {
+  for (const field of [
+    'item_id',
+    'line_id',
+    'item_status',
+    'item_name',
+    'item_price',
+    'item_quantity',
+  ])
+    quantityProjection[prefix + '.' + field] = 1;
+}
 module.exports = {
+  quantityProjection,
   offerRecovery,
   confirm,
   status,
