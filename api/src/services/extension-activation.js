@@ -89,11 +89,15 @@ function assertStateCompatibility(namespaces, descriptor) {
 }
 // The worker pointer is shared by all branches. A completed namespace
 // command can still leave a payment waiting for a terminal or sale commit.
-async function checkoutPending(db, extensionId) {
+async function checkoutPending(db, extensionId, compatibleScopes = []) {
   const payments = await db
     .collection('extension_payments')
     .find(
-      { extensionId, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
+      {
+        extensionId,
+        status: { $nin: ['paid', 'cancelled', 'rejected'] },
+        ...(compatibleScopes.length > 0 && { $nor: compatibleScopes }),
+      },
       { projection: { _id: 1 }, limit: 1 }
     )
     .toArray();
@@ -391,7 +395,16 @@ async function activateStagedVersion({
         fail('extension_activation_recovery_required');
     } else {
       const previous = pointer(directory, 'current');
-      if (previous && previous !== version && (await checkoutPending(db, id)))
+      // Business backups restore branch installations but not the host
+      // pointer. A missing pointer must not turn an upgrade into a fresh
+      // install while any shop still has an unresolved checkout.
+      const compatibleScopes = previous && previous !== version
+        ? []
+        : installations
+            .filter((row) => row.license && row.branch_id && row.version === version &&
+              row.packageDigest === verified.packageDigest)
+            .map(({ license, branch_id }) => ({ license, branch_id }));
+      if (await checkoutPending(db, id, compatibleScopes))
         fail('extension_activation_checkout_pending');
       let previousDigest = null;
       // A shop request may not move a shared pointer for another branch.

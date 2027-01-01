@@ -807,15 +807,31 @@ test('restored keyed capture requires fresh installation approval and a verified
     assert.ok(record, name);
     await source.collection(name).insertOne(record);
   }
-  await source.collection('extension_installations').insertOne({
-    ...key, enabled: true, version: '1.1.0', packageDigest: 'e'.repeat(64),
-  });
   await source.collection('extension_namespaces').insertOne({
     ...key, lifecycle: { enabled: false, generation: 1 },
   });
   const fs = require('node:fs');
   const root = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'capture-restore-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const path = require('node:path');
+  const { publicKey, zip } = require('../../tests/helpers/extension-github-fixture.cjs');
+  const queue = require('../src/services/extension-install-queue');
+  const access = require('../src/services/extension-access');
+  const review = require('../src/services/extension-release-review');
+  const policy = require('../../src/extension-access-policy');
+  const { stageExtensionArchive } = require('../src/services/extension-installation');
+  const packages = { root: path.join(root, 'packages'), db: target, publicKey };
+  const releases = [];
+  t.mock.method(review, 'approvals', () => releases);
+  for (const version of ['1.1.0', '1.2.0']) {
+    const blob = await zip(version, false, false, id);
+    const { sha256, packageDigest } = await stageExtensionArchive(blob, packages);
+    releases.push({ id, version, sha256, packageDigest, status: 'approved', execution: 'trusted-node-v1' });
+  }
+  const originalRelease = releases[0];
+  await source.collection('extension_installations').insertOne({
+    ...key, enabled: true, version: originalRelease.version, packageDigest: originalRelease.packageDigest,
+  });
   const manager = database => {
     const Backup = require('../../src/backup-manager');
     const backup = new Backup({ userDataPath: root, dbName: database.databaseName, getMongoUri: () => mongo.getUri() });
@@ -832,10 +848,48 @@ test('restored keyed capture requires fresh installation approval and a verified
   const { request, manager: reviewer } = await paymentRecoveryClient(t, scope, 'terminal-recovery',
     target, mongoose.connection.useDb(target.databaseName));
   await request(id, 'manager', 409);
-  // Model a freshly approved installation with the extension still disabled.
-  const approval = await target.collection('extension_installations').updateOne(
-    { ...key, enabled: false }, { $set: { enabled: true } });
-  assert.equal(approval.modifiedCount, 1);
+  const installations = target.collection('extension_installations');
+  const activate = () => queue.apply(packages);
+  const approve = async (release, expectedRevision) => {
+    await queue.queue({ ...packages, scope, id, version: release.version,
+      async beforeQueue(descriptor) {
+        await access.save(target, scope, descriptor,
+          { userId: String(reviewer), permissions: ['manage'] }, {
+            packageDigest: release.packageDigest, expectedRevision, permissions: ['orders.read'],
+            policyDigest: policy.digest(descriptor.accessPolicy),
+          }, { pending: true, archiveReview: { sha256: release.sha256, status: 'approved' } });
+      },
+    });
+  };
+  queue.queue({ ...packages, scope, id, version: originalRelease.version });
+  await assert.rejects(activate(), { code: 'extension_access_approval_required' });
+  queue.cancel({ root: packages.root, scope });
+  await approve(releases[1], 0);
+  await assert.rejects(activate(), { code: 'extension_activation_checkout_pending' });
+  assert.equal((await installations.findOne(key)).enabled, false);
+  assert.equal(fs.existsSync(path.join(packages.root, id, 'current')), false);
+  queue.cancel({ root: packages.root, scope });
+  await approve(originalRelease, 1);
+  originalRelease.status = 'blocked';
+  await assert.rejects(activate(), { code: 'extension_release_withdrawn' });
+  originalRelease.status = 'approved';
+  // Version labels alone are insufficient. A backup with a different
+  // installed digest cannot authorize this checkout under new code.
+  await installations.updateOne(key, { $set: { packageDigest: 'f'.repeat(64) } });
+  await assert.rejects(activate(), { code: 'extension_activation_checkout_pending' });
+  await installations.updateOne(key, { $set: { packageDigest: originalRelease.packageDigest } });
+  const elsewhere = { ...key, _id: 'unmatched-payment', branch_id: new ObjectId(), status: 'pending' };
+  await target.collection('extension_payments').insertOne(elsewhere);
+  await assert.rejects(activate(), { code: 'extension_activation_checkout_pending' });
+  await target.collection('extension_payments').updateOne({ _id: elsewhere._id }, { $set: { status: 'cancelled' } });
+  assert.equal((await activate()).packageDigest, originalRelease.packageDigest);
+  assert.equal(queue.read(packages.root), null);
+  const approved = await installations.findOne(key);
+  assert.equal(approved.enabled, true);
+  assert.equal(approved.accessConsent.approvedBy, String(reviewer));
+  assert.equal(approved.accessConsent.packageDigest, originalRelease.packageDigest);
+  assert.equal((await target.collection('extension_namespaces').findOne(key)).lifecycle.enabled, false);
+  assert.deepEqual(await target.collection('extension_payments').findOne({ _id: input.paymentId }), payment);
   const restored = { ...f.context, db: target };
   await assert.rejects(processDojoPayment(restored, input, options), { code: 'extension_payment_origin_required' });
   const [item] = (await request(id)).items;
@@ -891,6 +945,11 @@ test('restored keyed capture requires fresh installation approval and a verified
   assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
   assert.equal((await target.collection('items').findOne({ _id: f.item._id })).available_quantity, 2);
   assert.equal(await target.collection('extension_checkout_origins').countDocuments(), 0);
+  await approve(releases[1], 2);
+  assert.equal((await activate()).packageDigest, releases[1].packageDigest);
+  assert.equal((await installations.findOne(key)).version, releases[1].version);
+  assert.equal((await target.collection('extension_namespaces').findOne(key)).lifecycle.enabled, false);
+  assert.equal(await target.collection('sales').countDocuments(), 1);
   assert.deepEqual(calls, before);
 });
 

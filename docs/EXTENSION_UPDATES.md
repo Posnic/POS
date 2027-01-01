@@ -522,10 +522,15 @@ receipts, refunds and sync history first. A backup cannot show later changes.
 If another copy may have recorded the sale, stop and reconcile it before
 proceeding. Never initiate a second payment to test the restored installation.
 
-The restore disables the installation and removes access grants. Follow the
-normal approval process before recovery and keep the extension disabled for
-the branch during manager review. The restored database does not acquire the
-original checkout ownership. A manager can record the original sale only when
+The restore disables the installation and removes access grants. Use the
+normal approval process to reinstall the exact signed version recorded in
+the backup. Its package digest must match. A fresh host with no local version
+file still checks outstanding payments across branches. If the release has
+been withdrawn or the original package identity is missing, keep the hold
+and escalate for reconciliation. Keep the extension disabled for the branch
+during manager review. Defer upgrades until pending payments are resolved.
+
+The restored database does not acquire the original checkout ownership. A manager can record the original sale only when
 the saved capture and frozen sale agree and the receipt has been verified.
 The recovery action neither contacts the terminal nor restores ownership.
 
