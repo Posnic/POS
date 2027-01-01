@@ -1934,6 +1934,35 @@ test('authenticated handset only reconciles a committed cash refund once after a
   // still on the bill or a second posting reuses it.
   const verifyQuantityConflicts = async () => {
     const saved = await reviews.findOne({ _id: claim._id });
+    const journalStore = db.collection('mobile_sales');
+    const journalKey = { _id: journal._id };
+    // The original handset basket and the priced journal must describe the same units.
+    for (const fields of [
+      { 'sale.cart.lines.0.quantity': 1 },
+      { 'sale.cart.lines.0.quantityScale': 1000 },
+      { 'sale.cart.lines.0.price': 999 },
+      { 'lines.0.price': 999 },
+      { 'sale.cart.lines.0.itemId': String(new ObjectId()) },
+      { 'sale.cart.lines.0.id': crypto.randomUUID() },
+      { 'sale.cart.lines': [] },
+    ]) {
+      await journalStore.updateOne(journalKey, { $set: fields });
+      try {
+        const held = await status();
+        assert.equal((await check()).status, 409, JSON.stringify(fields));
+        assert.equal((await confirm()).status, 409);
+        assert.equal(held.refundReviewRequired, true);
+        for (const field of ['returnJournal', 'cashStatus', 'recordedCash', 'returnIds'])
+          assert.equal(held[field], undefined);
+        assert.deepEqual(await reviews.findOne({ _id: claim._id }), saved);
+        assert.deepEqual(await bills.findOne(key), recorded);
+        assert.equal(await stock(), opening);
+        assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+        assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+      } finally {
+        await journalStore.replaceOne(journalKey, journal);
+      }
+    }
     const duplicate = secondReturn(10.5);
     for (const patch of [
       { 'items.0.item_quantity': 2 },
