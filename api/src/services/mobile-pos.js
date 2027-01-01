@@ -1603,14 +1603,26 @@ async function receipts(req) {
                 },
               ],
             },
-            { projection: { outcome: 1, journal: 1, recovery: 1 } }
+            { projection: { state: 1, outcome: 1, journal: 1, recovery: 1 } }
           )
           .toArray()
       : [];
-  const pending = new Map(
-    refunds.filter((r) => r.outcome || r.recovery).map((r) => [r.journal, r.outcome || r.recovery])
-  );
+  // A processing result is not a verified posting. Keep only its retry plan
+  // until the recovery path has checked the receipt and the original review.
+  const pending = new Map();
+  for (const r of refunds) {
+    if (r.state === 'processing' && Object.hasOwn(r, 'outcome')) {
+      unresolvedCash.add(r.journal);
+      continue;
+    }
+    const plan = r.outcome || r.recovery;
+    if (plan) pending.set(r.journal, plan);
+  }
   const historical = await pendingCashReviews(req, c, page);
+  // Older clients cannot validate a processing result. Leave them read-only.
+  if (req.query?.cashRecovery !== '1') {
+    for (const journal of unresolvedCash) historical.delete(journal);
+  }
   if (req.query?.cashRecovery === '1') {
     // The modern recovery plan and the original claim can describe the
     // same posted refund. A different pending operation must never inherit it.
@@ -1633,6 +1645,11 @@ async function receipts(req) {
       );
     });
     await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
+    for (const row of candidates) {
+      if (!row.refundReviewRequired) continue;
+      pending.delete(row._id);
+      unresolvedCash.add(row._id);
+    }
     // A receipt join alone cannot prove a prior mobile cash return. Never
     // restore its action or remaining quantities after a failed review match.
     for (const row of page) {

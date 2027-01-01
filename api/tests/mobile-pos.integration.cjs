@@ -4353,7 +4353,19 @@ test('authenticated handset only reconciles a committed cash refund once after a
     assert.deepEqual(await reviews.findOne(claimKey), { ...claim, outcome: other });
     assert.deepEqual(await bills.findOne(key), recorded);
   }
-  await reviews.updateOne(claimKey, { $set: { outcome: posted } });
+  // Exercise the newer confirmation path with a retained cash plan as well.
+  const inconsistent = { ...claim, recovery: plan, outcome: { ...posted, amount: 1049 } };
+  await reviews.replaceOne(claimKey, inconsistent);
+  assert.equal((await confirm()).status, 409);
+  assert.deepEqual(await reviews.findOne(claimKey), inconsistent);
+  const oldClient = (await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1')).data.receipts[0];
+  assert.equal(oldClient.returnJournal, undefined);
+  assert.equal(oldClient.pendingRefund, undefined);
+  const heldResult = await status();
+  assert.equal(heldResult.refundReviewRequired, true);
+  assert.equal(heldResult.pendingRefund, undefined);
+  assert.equal(heldResult.returnJournal, undefined);
+  await reviews.replaceOne(claimKey, { ...claim, outcome: posted });
   assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
   assert.equal((await check()).status, 200);
   assert.deepEqual((await reviews.findOne(claimKey)).outcome, posted);

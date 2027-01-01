@@ -487,7 +487,16 @@ async function confirm(req, deps = {}) {
 }
 async function finalize(req, row, deps, outcome) {
   const db = req.db.collection('mobile_return_reviews');
-  const identity = { _id: row._id, state: 'processing' };
+  // A result may have arrived during recovery. Never overwrite it with
+  // another amount, transfer or replacement.
+  const existing = Object.hasOwn(row, 'outcome');
+  if (existing && (row.transfer || row.replacement || !require('node:util').isDeepStrictEqual(row.outcome, outcome)))
+    fail('Check refund history at the till before retrying.', 409);
+  const identity = {
+    _id: row._id,
+    state: 'processing',
+    outcome: existing ? { $eq: row.outcome } : { $exists: false },
+  };
   if (!outcome?.returnId || outcome.amount !== Math.round(row.amount * 100))
     fail('Review refund history at the till.', 409);
   if (row.replacement) {
@@ -540,7 +549,7 @@ async function finalize(req, row, deps, outcome) {
   );
   if (!saved.modifiedCount) {
     const stored = await db.findOne({
-      ...identity,
+      _id: row._id,
       state: 'complete',
       license: row.license,
       branchId: row.branchId,
