@@ -66233,9 +66233,7 @@ test('sales decline alert widget carries the revised percentage into review at '
  const send=question=>sendTillQuestion(page,question);
  const first=await send('Warn me if sales drop by twenty-five percent');
  assert.equal(first.schedule_setup?.decline_percent,25,first.answer);
- const timed=await send('at 8:30 am');
- assert.equal(timed.schedule_setup?.minute,30,timed.answer);
- const changed=await send('make that 15%');
+ const changed=await send(width===390?'make that 15% at 8:30 am':'at 8:30 am and set the threshold to fifteen percent');
  assert.equal(changed.schedule_setup?.decline_percent,15,changed.answer);
  assert.equal(changed.schedule_request_id,first.schedule_request_id);
  await audit('decline-edit');
@@ -66250,6 +66248,33 @@ test('sales decline alert widget carries the revised percentage into review at '
  assert.equal(draft.hour,8);
  assert.equal(draft.minute,30);
  assert.equal(draft.schedule_request_id,first.schedule_request_id);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments(scope),0);
+});
+
+test('sales decline combined edits preserve the threshold, time and approval scope',async()=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.read':true,'access.sales.session_filter':false}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const begin=()=>ask('Warn me if sales drop by twenty percent');
+ const first=await begin();
+ assert.equal(first.schedule_setup?.decline_percent,20,first.answer);
+ const edit=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const check=(reply,percent,hour,minute)=>{
+   assert.equal(reply.schedule_setup?.decline_percent,percent,reply.answer);
+   assert.equal(reply.schedule_setup.hour,hour);
+   assert.equal(reply.schedule_setup.minute,minute);
+   assert.equal(reply.schedule_request_id,first.schedule_request_id);
+ };
+ check(await edit('make it 15% at 9 am'),15,9,0);
+ check(await edit('at 7:45 pm and change the threshold to twelve percent'),12,19,45);
+ check(await edit('twenty-five per cent at noon instead'),25,12,0);
+ const invalid=await edit('make that 10% at 26:20');
+ assert.ok(!invalid.schedule_setup);
+ check(await edit('at 8 am'),10,8,0);
+ for(const q of ['give Coke a 15% discount at noon','10% at 8am or 15% at 9am','at 7pm and lower the threshold by 5%']){
+   const start=await begin();
+   const result=await post('ask',{question:q,conversation_id:start.conversation_id});
+   assert.ok(!result.schedule_setup,q);
+ }
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments(scope),0);
 });
 

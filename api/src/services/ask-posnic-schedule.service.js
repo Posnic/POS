@@ -1576,15 +1576,25 @@ function declineReply(question) {
     .replace(/\s+/g, ' ')
     .replace(/[.!?]+$/, '')
     .trim();
+  // Parse both parts completely. A price, relative change, or choice
+  // between two schedules must never silently replace a draft threshold.
+  const suffix = /^(.+?(?:%|per ?cent)) (?:and )?(at .+)$/.exec(text);
+  const prefix = suffix ? null : /^(.+?) (?:and|with) (.+)$/.exec(text);
+  const clock = suffix ? clockReply(suffix[2]) : prefix ? clockReply(prefix[1]) : {};
+  if (!clock || ((suffix || prefix) && !clock.time)) return null;
+  const threshold = suffix?.[1] || prefix?.[2] || text;
   const match =
     /^(?:(?:actually|please),? )?(?:(?:make|set|change|update|lower|raise) (?:it|that|(?:the )?(?:alert )?(?:threshold|drop|decline))(?: to)? |(?:the )?(?:threshold|drop|decline) (?:of |to )?)?(?:at least )?([+-]?\d+(?:\.\d+)?|[a-z]+(?:[ -][a-z]+)?) *(?:%|per ?cent)(?: instead| please)?$/.exec(
-      text
+      threshold
     );
   if (!match) return null;
   const value = match[1];
   const amount = declineAmount(value);
   if (amount === undefined && !/\d/.test(value) && value !== 'zero') return null;
-  return { decline: Number.isInteger(amount) && amount >= 1 && amount <= 100 ? amount : null };
+  return {
+    ...clock,
+    decline: Number.isInteger(amount) && amount >= 1 && amount <= 100 ? amount : null,
+  };
 }
 
 // Only revise the latest unsaved preview. Keep the same create request so
