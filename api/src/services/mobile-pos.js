@@ -1700,18 +1700,21 @@ async function receipts(req) {
   // A split made entirely of cash uses the multiple-payment bill shape.
   // Check the whole page together, including clients without digital refunds.
   if (cashBaskets.size) {
-    const completed = await req.db.collection('mobile_return_reviews').find(
-      {
-        license: c.license,
-        branchId: c.branchId,
-        userId: c.userId,
-        device: req.handsetDevice,
-        journal: { $in: [...cashBaskets.keys()] },
-        state: 'complete',
-        transfer: null,
-      },
-      { projection: { journal: 1 } }
-    ).toArray();
+    const completed = await req.db
+      .collection('mobile_return_reviews')
+      .find(
+        {
+          license: c.license,
+          branchId: c.branchId,
+          userId: c.userId,
+          device: req.handsetDevice,
+          journal: { $in: [...cashBaskets.keys()] },
+          state: 'complete',
+          transfer: null,
+        },
+        { projection: { journal: 1 } }
+      )
+      .toArray();
     for (const review of completed) {
       const row = cashBaskets.get(review.journal);
       if (row && !row.mobileReviews?.includes(String(review._id))) {
