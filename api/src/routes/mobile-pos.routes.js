@@ -16,6 +16,9 @@ const wrap = (fn) => async (req, res) => {
     if (!e.status) console.error('Mobile POS:', e);
     res.status(e.status || 500).json({
       error: {
+        ...(e.status === 409 && e.closedCashReview && e.closedCashReview === req.body?.review
+          ? { code: 'cash_review_closed', review: e.closedCashReview }
+          : {}),
         message: e.status ? e.message : 'The server could not complete this action. Please retry.',
       },
     });
