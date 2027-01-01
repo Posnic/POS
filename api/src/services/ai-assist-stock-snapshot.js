@@ -308,7 +308,7 @@ function productCount(text) {
 }
 // Lists and counts must consume the same complete stock predicate.
 function reachedAlert(condition) {
-  return /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking|refilling)|running out|going to finish|about to run out|(?:almost|nearly) (?:out of stock|sold out|finished)|(?:have )?(?:hit|reached) (?:their |the )?(?:reorder|restock|alert) (?:points?|levels?|thresholds?))$/.test(
+  return /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking|refilling)|running out|going to finish|about to run out|(?:almost|nearly) (?:out(?: of stock)?|sold out|finished)|(?:have )?(?:hit|reached) (?:their |the )?(?:reorder|restock|alert) (?:points?|levels?|thresholds?))$/.test(
     condition
   );
 }
@@ -674,7 +674,7 @@ function stockCondition(subject) {
     if (reachedAlert(phrase)) return { below: false };
   }
   if (
-    /^(?:low inventory|stock (?:is )?running low|what (?:is |s )?(?:nearly|almost) (?:finished|sold out|out of stock)|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
+    /^(?:low inventory|stock (?:is )?running low|what(?: is|'s|s| s)? (?:nearly|almost) (?:finished|sold out|out(?: of stock)?)|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
       subject
     )
   )

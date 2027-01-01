@@ -37,10 +37,18 @@ function rank(rows, terms, names) {
     .filter((r) => !terms.length || r.score === terms.length)
     .map((r) => r.row);
 }
+const stockVerbPattern =
+  /^((?:how|where) (?:(?:do|can) (?:i|we)|to) )([a-z]{3,6})(?= (?:the |my )?low ?[a-z]{4,6}\b)/;
 // Normalize short navigation questions only when the whole destination is
 // the current outlet's stock page. Keep item names and date filters intact.
 function stockNavigation(text) {
   const destination = text
+    .replace(/^hw /, 'how ')
+    .replace(/^wher /, 'where ')
+    .replace(/\blo (?=stock\b)/, 'low ')
+    .replace(/\blow ([a-z]{4,6})\b/, stockPageSpelling)
+    .replace(stockVerbPattern, stockNavigationVerb)
+    .replace(/^(low stock(?: list| report| page)?) where$/, 'where is $1')
     .replace(/ (?:in|for|at) (?:my|our|this|the current) (?:shop|store|branch|outlet)$/, '')
     .replace(
       /^low ?stock (where|how) (?:can|do) (?:i|we) (see|find|check|view|open) (?:it|this)$/,
@@ -48,9 +56,9 @@ function stockNavigation(text) {
     )
     .replace(/^(how|where) (i|we) (can|do) /, '$1 $3 $2 ')
     .replace(/^how (find|see|check|view|open) /, 'how to $1 ')
-    .replace(/\blow ([a-z]{4,6})\b/, stockPageSpelling);
+    .replace(/ (?:wats|whats) running low$/, ' what is running low');
   return (
-    /^(?:(?:how|where) (?:to|(?:can|do) (?:i|we)) (?:find|see|check|view|open)|where is) (?:the |my )?low ?stock(?: items| products| list| report| page)?$/.test(
+    /^(?:(?:how|where) (?:to|(?:can|do) (?:i|we)) (?:find|see|check|view|open)|where is) (?:(?:the |my )?low ?stock(?: items| products| list| report| page)?|what is running low)$/.test(
       destination
     ) ||
     /^(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:know|find out|find|see|check|view) (?:which|what) (?:items|products) (?:to (?:reorder|restock)|need (?:reordering|restocking|to be (?:reordered|restocked))|are (?:about|going) to run out)$/.test(
@@ -406,6 +414,10 @@ function navigationSpelling(word, target) {
   return false;
 }
 
+function stockNavigationVerb(_, prefix, verb) {
+  return prefix + (['check', 'find', 'open', 'view'].find((v) => navigationSpelling(verb, v)) || verb);
+}
+
 function stockPageSpelling(original, word) {
   return word !== 'sock' && navigationSpelling(word, 'stock') ? 'low stock' : original;
 }
@@ -482,6 +494,7 @@ function directionDestination(question) {
   )
     return 'low stock';
   if (
+    /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set(?: up)?|configure) (?:a |the |my )?low stock alerts?(?: for (?:an item|a product))?$/.test(topic) ||
     /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set|change|edit|adjust|update) (?:the |an? (?:item|product) s )?(?:(?:low )?stock alert level|reorder point)(?: for (?:an item|a product))?$/.test(
       topic
     )
@@ -492,12 +505,7 @@ function directionDestination(question) {
   const destination = topic
     .replace(/^(how (?:to|(?:do|can) (?:i|we))) tell (?=(?:if|whether) stock is low$)/, '$1 check ')
     .replace(/^where (?:do|can) (?:i|we) go for /, 'where can i find ')
-    .replace(
-      /^((?:how|where) (?:(?:do|can) (?:i|we)|to) )([a-z]{3,6})(?= (?:the |my )?low ?[a-z]{4,6}\b)/,
-      (_, prefix, verb) =>
-        prefix +
-        (['check', 'find', 'open', 'view'].find((v) => navigationSpelling(verb, v)) || verb)
-    )
+    .replace(stockVerbPattern, stockNavigationVerb)
     .replace(
       /^((?:how|where) (?:(?:do|can) (?:i|we)|to)) (?:look for|pull up|get a list of) /,
       '$1 find '
@@ -509,6 +517,8 @@ function directionDestination(question) {
   // Only accept an unqualified condition after a request for directions.
   const condition =
     destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
+  if (/^(?:no stock (?:items|products)|(?:items|products) with no stock)$/.test(destination))
+    return 'out of stock items';
   if (!condition) return null;
   const subject = condition
     .replace(/^lowstock\b/, 'low stock')

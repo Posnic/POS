@@ -99526,3 +99526,33 @@ test('Community duplicate checks remember only the current outlet manual item se
  assert.equal(await db.collection('items').countDocuments(scope),0);
  assert.equal(await db.collection('assist_proposals').countDocuments(scope),0);
 });
+
+test('Stock directions tolerate counter spelling without dropping item, date or outlet qualifiers',async()=>{
+ await item('T',{name:'Tea',available_quantity:1,reorder_point:5});
+ await item('C',{name:'Coffee',available_quantity:10,reorder_point:5});
+ for(const edition of [false,true]){
+  cloud=edition;
+  for(const question of ['low stok report where?','how to chek lo stock','hw to find low stck','how can i see wats running low','wher can we open low stock?']){
+   const reply=await ask(question);
+   assert.match(reply.answer,/^Open Low Stock.*branch/,question);
+   assert.ok(reply.answer.length<180&&reply.answer.split('\n').length<=3);
+   assert.ok(!reply.citations&&!reply.proposal&&!reply.action&&!reply.schedule_setup);
+  }
+  assert.match((await ask('how to find no stock items?')).answer,/^Open Items.*Out of stock/);
+  for(const question of ['how do i set a low stock alert?','where can we configure low stock alerts?']){
+   const reply=await ask(question);
+   assert.match(reply.answer,/Open Items.*\nSet its Reorder point/);
+   assert.ok(!reply.schedule_setup&&!reply.proposal&&!reply.action);
+  }
+ }
+ for(const question of ['whats nearly out?', "what's almost out?",'which products are nearly out?']){
+  const reply=await ask(question);
+  assert.equal(reply.intent,'low_stock',question+' '+reply.answer);
+  assert.match(reply.answer,/Tea.*1 on hand/);
+  assert.doesNotMatch(reply.answer,/Coffee/);
+ }
+ const directory=require('../../src/services/assist-directory');
+ for(const question of ['hw to find low stck for Tea','how to chek lo stock yesterday','low stok report where in West outlet','how to find low stock 茶','set a low stock alert','how do i set a low stock alert for Coke?'])
+  assert.equal(directory.pageDirections(question),null,question);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
