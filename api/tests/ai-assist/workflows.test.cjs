@@ -27117,6 +27117,17 @@ test('a split before checkout retains chosen methods without assuming a cash sal
   assert.equal(await db.collection('stocklogs').countDocuments(scope),1);
 });
 
+test('Community split corrections stay with payment guidance and leave sales unchanged',async()=>{
+  cloud=false;subscriptionState='community';
+  const first=await ask('Split payment between cash, card and UPI.');
+  for(const question of ['Move 10 from UPI to card','Actually 25 cash, 30 card and the rest UPI','Switch the card portion to cash']){
+    const r=await post('ask',{question,conversation_id:first.conversation_id});
+    assert.match(r.answer,/New Sale.*edit the split amounts.*\n.*No payment was changed/);
+    assert.ok(!r.cash_review&&!r.action);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('split corrections move only displayed amounts and save the revised sale once',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});

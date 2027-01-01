@@ -3864,9 +3864,10 @@ class AskPosnicController {
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
       const discountGuide =
         req.assistAccess.state === 'community' && cashSales.discountGuide(question);
+      const adjustSplit = !req.assistAccess.cloud && cashSales.splitCorrection(question);
       const manualSplit =
         !req.assistAccess.cloud &&
-        (cashSales.requestsSplit(question) || cashSales.spokenParts(question));
+        (adjustSplit || cashSales.requestsSplit(question) || cashSales.spokenParts(question));
       const manualCustomerPrice =
         req.assistAccess.state === 'community' &&
         cashSales.customerPriceRequest(question).customerPrice;
@@ -4139,6 +4140,9 @@ class AskPosnicController {
         if (cashLines?.reviewOnly && ['community', 'unknown'].includes(state))
           answer =
             'Open New Sale and add the requested items.\nReview the quantities and total before payment. No bill was saved.';
+        else if (adjustSplit && ['community', 'unknown'].includes(state))
+          answer =
+            'In New Sale, open Pay and edit the split amounts before confirming.\nCheck that the balance is zero. No payment was changed.';
         else if (manualSplit && ['community', 'unknown'].includes(state))
           answer =
             'In New Sale, open Pay and split the total across the enabled payment methods.\n' +

@@ -3396,6 +3396,7 @@ module.exports = {
   cartPresence,
   requestsSplit,
   spokenParts,
+  splitCorrection,
   customerPriceRequest,
   billDiscount,
   discountGuide,
