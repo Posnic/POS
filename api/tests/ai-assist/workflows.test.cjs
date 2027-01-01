@@ -50973,6 +50973,45 @@ async function verifyReceivingReport(question,report,route,body,rows){
   saveReportChecks(route,question,checks);
 }
 
+test('open supplier quantities exclude completed orders and other outlets',async()=>{
+  const orders=db.collection('purchase_orders');
+  await orders.deleteMany({...scope,status:{$in:['ordered','partial']}});
+  const order={...scope,supplier_name:'Test supplier',status:'partial',items:[{qty_ordered:10,qty_received:3}]};
+  await orders.insertMany([
+    {...order,po_id:'SUP-55'},
+    {...order,po_id:'OTHER',branch_id:otherBranch},
+    {...order,po_id:'CLOSED',status:'received'},
+  ]);
+  const baseline=await orders.find({}).toArray();
+  for(const question of [
+    'Can you list open orders with quantities still due from suppliers?',
+    'What have we still got coming from suppliers?',
+    'Which supplier orders have items still to arrive?',
+    'Please show open supplier orders',
+    "I need to see, uh open orders where quantities are still due from suppliers, yes that's it.",
+    'Could you show me our open purchase orders please?',
+    'How many units are still due from our suppliers?',
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'outstanding_orders',question+' '+reply.answer);
+    assert.deepEqual(reply.presentation.rows,[['SUP-55',7,'Unscheduled','Test supplier','Partial',10,3]]);
+    assert.ok(!reply.action&&!reply.proposal);
+    if(question.startsWith('Can you')) {
+      await verifyReceivingReport(question,reply,'purchase-orders',{report_branch:String(branch),page:1},reply.presentation.rows);
+    }
+  }
+  const {deliveryQuery}=require('../../src/services/ai-assist-outstanding-orders');
+  for(const question of [
+    'Show open orders for Jamie',
+    'Open orders with balances still due from suppliers',
+    'What arrived from suppliers?',
+    'Which supplier orders have items still to arrive for Coke?',
+    'Open supplier orders from Acme',
+    'Cancel open supplier orders',
+  ]) assert.equal(deliveryQuery(question),null,question);
+  assert.deepEqual(await orders.find({}).toArray(),baseline);
+});
+
 test('outstanding purchases reconcile unreceived lines, exclude closed orders and enforce report access',async()=>{
   const orders=db.collection('purchase_orders');
   await orders.deleteMany({...scope,status:{$in:['ordered','partial']}});
