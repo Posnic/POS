@@ -9258,6 +9258,14 @@ test('counter browser carries sales into default tax creation, reorder watch and
  await send('what if he takes two more?',/236[.]00/);
  await send('he gives me 500rs how much should i return?',/Change INR 264[.]00/);
  await send('How much do I give back if she pays with ₹300?',/Change INR 64[.]00/);
+ await send('he gives me 200 cash and 100 by card how much should I return?',/Change INR 64[.]00/);
+ await send('How much change from 100 cash and 100 by card?',/Still due INR 36[.]00/);
+ await send('How much change from 200 cash and 250 by card?',/Card amount exceeds the total/);
+ await send('How much change from 200 cash and USD 100 by card?',/outlet currency/);
+ const methods=db.collection('payment_method');
+ const disabled=await methods.insertOne({...scope,payment_field:'Card',enabled:false});
+ t.after(()=>methods.deleteOne({_id:disabled.insertedId}));
+ await send('How much change from 200 cash and 100 card?',/Card is unavailable/);
  await send('one less?',/188[.]80/);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  const tonic=await items.find({...scope,name:/^tonic$/i}).toArray();
@@ -93850,6 +93858,56 @@ test('a quoted sale asks for a method, requires review, and reconciles partial r
  assert.match((await ask('Gross profit today')).answer,/30\.56/);
 });
 
+test('split change estimates apply only enabled noncash amounts and never post a payment',async t=>{
+ const {start,items,id}=await discountedQuoteFixture();
+ const methods=db.collection('payment_method');
+ const branches=db.collection('branches'),original=await branches.findOne({_id:branch});
+ t.after(()=>branches.replaceOne({_id:branch},original));
+ await branches.updateOne({_id:branch},{$set:{country:'India',sortname:'IN'}});
+ const rows=await methods.insertMany(['Card','Cash','Upi'].map(payment_field=>({...scope,payment_field,enabled:true})));
+ t.after(()=>methods.deleteMany({_id:{$in:Object.values(rows.insertedIds)}}));
+ const before=await items.findOne({_id:id});
+ const chat=await start('How much for 5 Coke including tax?');
+ for(const [question,expected] of [
+  ['he gives me 200 cash and 100 by card how much should I return?',/Change INR 64\.00/],
+  ['How much change if she pays ₹100 by UPI and ₹200 in cash?',/Change INR 64\.00/],
+  ['How much change from 100 cash plus 100 card?',/Still due INR 36\.00/],
+  ['If they pay 136 by card and 100 cash, how much change?',/No change/],
+  ['he gives me 200 cash and 250 by card how much should I return?',/exceeds.*total/i],
+  ['How much change from 200 and 100 by card?',/Which amount is cash/],
+  ['How much change from 200 UPI and 100 by card?',/Neither payment is cash/],
+  ['How much change from 200 cash and USD 100 by card?',/outlet currency/],
+  ['How much change from 200 cash and 100.001 by card?',/2 decimal places/]
+ ]){
+   const reply=await chat(question);
+   assert.equal(reply.intent,'price_estimate',question+' '+reply.answer);
+   assert.match(reply.answer,expected);
+   assert.ok(!reply.cash_review&&!reply.action&&!reply.refund_request&&!reply.proposal);
+ }
+ await methods.updateOne({_id:rows.insertedIds[0]},{$set:{enabled:false}});
+ assert.match((await chat('How much change from 200 cash and 100 card?')).answer,/Card is unavailable/);
+ const discounted=await start('How much for 5 Coke with 10% discount?');
+ assert.match((await discounted('How much change from 200 cash and 100 UPI?')).answer,/Change INR 87\.60/);
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('transaction').countDocuments(scope),0);
+});
+
+test('split change instructions in Community subtract only the cash balance',async()=>{
+ cloud=false;subscriptionState='community';
+ const {conversation_id}=await ask('How much for 5 Coke including tax?');
+ const guide=await post('ask',{conversation_id,question:'How much change from 200 cash and 100 by card?'});
+ assert.match(guide.answer,/Card.*100.*total.*\n.*recheck.*\n.*200/i);
+ assert.doesNotMatch(guide.answer,/236\.00|64\.00/);
+ assert.ok(!guide.cash_review&&!guide.action&&!guide.proposal);
+ const combined=await ask('Customer gives 200 cash and 100 card for 5 Coke how much change?');
+ assert.match(combined.answer,/Card 100.*total.*\n.*recheck.*\n.*200/i);
+ const mixed=await post('ask',{conversation_id,question:'How much change from INR 200 cash and USD 100 by card?'});
+ assert.match(mixed.answer,/same currency/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+
 test('cash change questions follow relative quantities and preserve a payment review boundary',async()=>{
  const {start,items,id}=await discountedQuoteFixture();
  const before=await items.findOne({_id:id});
@@ -93885,6 +93943,7 @@ test('cash change without a quote asks for prices and never opens a return',asyn
  const {start}=await discountedQuoteFixture();
  const chat=await start('How much for 3 Coke including tax?');
  const split=await chat('He gives me 500rs and 200 by card how much should I return?');
+ assert.match(split.answer,/Which amount is cash/);
  assert.doesNotMatch(split.answer,/Change INR|358\.40|558\.40/);
  assert.ok(!split.cash_review&&!split.action&&!split.proposal);
  await chat('how to find low stock?');

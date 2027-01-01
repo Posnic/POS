@@ -1377,7 +1377,7 @@ function paymentQuestion(text) {
   )?.[1];
 }
 
-async function paymentAvailability(req, requested) {
+async function outletPaymentMethods(req) {
   const { licenseId: license, branchId: _id } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne(
     { _id, license },
@@ -1393,7 +1393,12 @@ async function paymentAvailability(req, requested) {
   );
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
   const methods = require('./payment-methods');
-  const available = await methods.read(req.db, branch, true);
+  return methods.read(req.db, branch, true);
+}
+
+async function paymentAvailability(req, requested) {
+  const methods = require('./payment-methods');
+  const available = await outletPaymentMethods(req);
   const name = methods.canonical(requested);
   const label = name === 'Upi' ? 'UPI' : name;
   return available.includes(name)
@@ -2725,6 +2730,33 @@ function manualQuoteQuantity(text) {
     return line.quantity;
 }
 
+function manualTenderGuide(tender) {
+  if (tender.clarify) return tender.clarify;
+  const describe = (part) => (part.code ? part.code + ' ' : '') + part.value;
+  const cash = describe(tender);
+  if (!tender.electronic)
+    return (
+      'In New Sale, check the total including tax.\nSubtract it from ' +
+      cash +
+      ' in the same currency. A negative result means more is due.'
+    );
+  const { method, code, value } = tender.electronic;
+  if (code && tender.code && code !== tender.code)
+    return 'Check the total in New Sale. Use the same currency for both amounts.';
+  if (!Number(value) || !Number(tender.value))
+    return 'Enter a positive amount for each payment method.';
+  const label = method === 'upi' ? 'UPI' : 'Card';
+  return (
+    'Subtract ' +
+    label +
+    ' ' +
+    describe(tender.electronic) +
+    ' from the New Sale total.\nIf negative, recheck the split.\nOtherwise subtract the balance from ' +
+    cash +
+    ' cash.'
+  );
+}
+
 async function manualPriceFollowUp(req, text, tender) {
   const adjust =
     !req.body.checkout_draft && !req.body.cart_review && relativeCount(text.toLowerCase());
@@ -2738,16 +2770,11 @@ async function manualPriceFollowUp(req, text, tender) {
       prior?.intent === 'help' &&
       prior.manualPriceGuide &&
       prior.manualPriceBranch === String(req.tenantContext.branchId);
-    if (tender) {
-      const cash = (tender.code ? tender.code + ' ' : '') + tender.value;
+    if (tender)
       return {
-        answer:
-          'In New Sale, check the total including tax.\nSubtract it from ' +
-          cash +
-          ' in the same currency. A negative result means more is due.',
+        answer: manualTenderGuide(tender),
         manualQuantity: sameQuote ? prior.manualQuantity : undefined,
       };
-    }
     if (!sameQuote) return;
     const qty = validQuantity(prior.manualQuantity) && adjust(prior.manualQuantity);
     if (!validQuantity(qty))
@@ -2786,12 +2813,12 @@ async function manualPriceFollowUp(req, text, tender) {
 
 // Tender is hypothetical. Only the refreshed quote survives this read.
 // A cash question can put the tender before or after the request for
-// change. Require both clauses and a single amount, never a sale reference.
+// change. Require both clauses and explicit amounts, never a sale reference.
 function spokenTender(phrase) {
   const question =
     /^(?:how much (?:change(?: (?:is due|should i give|do i give))?|to return|(?:should|do) i (?:give back|return))|what(?:['’]s| is) (?:the )?change|what change (?:should|do) i give)$/;
   const payment =
-    /^(?:(?:the )?customer|they|he|she|i) (?:(?:gives?|gave|hands?|handed) (?:me |over )?|(?:pays?|paid) (?:with )?)(.{1,36})$/;
+    /^(?:(?:the )?customer|they|he|she|i) (?:(?:gives?|gave|hands?|handed) (?:me |over )?|(?:pays?|paid) (?:with )?)(.{1,64})$/;
   const conditional = phrase.split(/,? if /);
   if (conditional.length === 2 && question.test(conditional[0]))
     return payment.exec(conditional[1])?.[1];
@@ -2805,8 +2832,35 @@ function changeQuestion(phrase) {
       phrase
     )?.[1] || spokenTender(phrase);
   if (!raw) return;
+  const parts = raw.split(/\s+(?:plus|and)\s+|\s*\+\s*/);
+  if (parts.length === 1) return tenderAmount(raw.replace(/ (?:in )?cash$/, ''));
+  if (parts.length !== 2) return;
+  // Only an explicit cash leg can generate change. Never turn excess
+  // electronic payment into cash, or assume the method of an unlabeled leg.
+  const legs = parts.map((part) => {
+    const match = /^(.+?) (?:by |in |on )?(cash|card|upi)$/.exec(part);
+    const amount = tenderAmount(match ? match[1] : part);
+    if (amount) return { ...amount, method: match?.[2] };
+  });
+  if (!legs.every(Boolean)) return;
+  const cash = legs.find((leg) => leg.method === 'cash');
+  const electronic = legs.find((leg) => leg.method === 'card' || leg.method === 'upi');
+  if (cash && electronic) return { ...cash, electronic };
+  if (legs.some((leg) => !leg.method))
+    return {
+      clarify:
+        'Which amount is cash? Include both amounts and payment methods so I can check the change.',
+    };
+  if (!cash)
+    return {
+      clarify: 'Neither payment is cash. Check the split in New Sale before taking payment.',
+    };
+  return { clarify: 'What is the total cash amount received?' };
+}
+
+function tenderAmount(raw) {
   const amount =
-    /^(?:(₹|rs\.?|inr|usd|eur|gbp)\s*)?(\d{1,12}(?:\.\d{1,6})?)(?:\s*(rs\.?|rupees?|inr|usd|eur|gbp))?(?: (?:in )?cash)?$/.exec(
+    /^(?:(₹|rs\.?|inr|usd|eur|gbp)\s*)?(\d{1,12}(?:\.\d{1,6})?)(?:\s*(rs\.?|rupees?|inr|usd|eur|gbp))?$/.exec(
       raw
     );
   if (!amount || (amount[1] && amount[3])) return;
@@ -2817,30 +2871,65 @@ function changeQuestion(phrase) {
   };
 }
 
-function changeEstimate(tender, total, currency, format) {
+async function changeEstimate(req, tender, total, currency, format) {
+  if (tender.clarify) return tender.clarify;
   const money = require('../utils/currency');
   const due = money.toMinor(total, currency);
-  if (tender.code && tender.code !== currency.currencyCode)
-    return 'Total ' + format(total) + '. Enter the cash amount in the outlet currency.';
+  const electronic = tender.electronic;
+  const amounts = electronic ? [tender, electronic] : [tender];
+  if (amounts.some((part) => part.code && part.code !== currency.currencyCode))
+    return 'Total ' + format(total) + '. Enter all amounts in the outlet currency.';
   if (
-    (tender.value.split('.')[1] || '').length > currency.currencyDigits ||
-    Number(tender.value) * 10 ** currency.currencyDigits > Number.MAX_SAFE_INTEGER
+    amounts.some(
+      (part) =>
+        (part.value.split('.')[1] || '').length > currency.currencyDigits ||
+        Number(part.value) * 10 ** currency.currencyDigits > Number.MAX_SAFE_INTEGER
+    )
   )
     return (
       'Total ' +
       format(total) +
-      '. Check the cash amount and use up to ' +
+      '. Check the amounts and use up to ' +
       currency.currencyDigits +
       ' decimal places.'
     );
   const cash = money.toMinor(tender.value, currency);
-  const difference = cash - due;
+  const paid = electronic ? money.toMinor(electronic.value, currency) : 0;
+  const label = electronic?.method === 'upi' ? 'UPI' : 'Card';
+  if (electronic) {
+    const methods = await outletPaymentMethods(req);
+    if (!methods.includes('Cash'))
+      return 'Cash is unavailable at this outlet.\nCheck the payment options in New Sale.';
+    if (!methods.includes(require('./payment-methods').canonical(electronic.method)))
+      return label + ' is unavailable at this outlet.\nCheck the payment options in New Sale.';
+    if (paid > due)
+      return (
+        label +
+        ' amount exceeds the total of ' +
+        format(total) +
+        '.\nCheck the split before taking payment.'
+      );
+    if (!paid || !cash) return 'Enter a positive amount for each payment method.';
+  }
+  const difference = cash - (due - paid);
   const result =
     difference === 0
       ? 'Exact cash. No change.'
       : (difference < 0 ? 'Still due ' : 'Change ') +
         format(money.fromMinor(Math.abs(difference), currency)) +
         '.';
+  if (electronic)
+    return (
+      result +
+      '\nTotal ' +
+      format(total) +
+      ' · ' +
+      label +
+      ' ' +
+      format(money.fromMinor(paid, currency)) +
+      ' · Cash ' +
+      format(money.fromMinor(cash, currency))
+    );
   return (
     result +
     '\nTotal ' +
@@ -4267,7 +4356,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         check.quantity +
         ' requested.';
     }
-    if (quotedCash) {
+    if (quotedCash?.clarify || quotedCash?.electronic) data.answer = manualTenderGuide(quotedCash);
+    else if (quotedCash) {
       data.answer =
         'In an empty New Sale, enter ' +
         cashQuestion[2] +
@@ -5010,7 +5100,13 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           comparison?.mode === 'discount'
             ? priceBasket(branch, draft.lines, comparison.rate).header.salesTotalForDoc
             : header.salesTotalForDoc;
-        response.answer = response.summary = changeEstimate(cashTender, payable, currency, format);
+        response.answer = response.summary = await changeEstimate(
+          req,
+          cashTender,
+          payable,
+          currency,
+          format
+        );
       }
     }
   } catch (error) {
