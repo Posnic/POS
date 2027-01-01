@@ -71,6 +71,13 @@ function validPaymentRequestId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value);
 }
 
+// Older debit rows accumulated payments with $inc. Accept only binary
+// representation noise around the exact cent value, never a different cent.
+function samePaidAmount(actual, expected) {
+  return Number.isFinite(actual) && actual >= 0 &&
+    Math.abs(actual - expected) <= Math.min(0.000001, Number.EPSILON * Math.max(1, expected) * 8);
+}
+
 function ledgerConflict() {
   throw Object.assign(
     new Error(
@@ -306,14 +313,14 @@ async function collect(invoice, payment, context, direct) {
     if (error) return { status: false, message: error };
     const balance = round2(before.balance - amount);
     const debit = customerId ? await saleDebit(transactions, saleKey, customerId) : null;
+    if (
+      (!debit && (direct || before.paid_amount > 0)) ||
+      (debit && (debit.pending !== before.balance ||
+        !samePaidAmount(debit.amount, before.paid_amount) ||
+        debit.sale_total !== before.total))
+    )
+      ledgerConflict();
     if (direct) {
-      if (
-        !debit ||
-        debit.pending !== before.balance ||
-        debit.amount !== before.paid_amount ||
-        debit.sale_total !== before.total
-      )
-        ledgerConflict();
       if (
         await db
           .collection('invoices')
@@ -451,12 +458,25 @@ async function collect(invoice, payment, context, direct) {
         { upsert: true }
       );
     }
+    const previousPaid = round2(entry.total - entry.previous);
+    const expectedAmount = samePaidAmount(own?.amount, previousPaid) ? own.amount : previousPaid;
     const applied = await transactions.updateOne(
-      { ...debitKey, invoice_payment_ids: { $ne: requestId } },
+      {
+        ...debitKey,
+        invoice_payment_ids: { $ne: requestId },
+        // Recheck the pre-claim balance on recovery. A retry after application
+        // falls through to the existing request ID check below.
+        amount: expectedAmount,
+        pending: entry.previous,
+        sale_total: entry.total,
+      },
       {
         $push: { invoice_payment_ids: requestId },
-        $inc: { amount },
-        $set: { pending: pendingAfter, updated_date: now },
+        $set: {
+          amount: round2(entry.total - pendingAfter),
+          pending: pendingAfter,
+          updated_date: now,
+        },
       }
     );
     if (

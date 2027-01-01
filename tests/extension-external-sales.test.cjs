@@ -196,7 +196,7 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
       async function check(due, status) {
         const current = await db.collection('sales').findOne({_id: sale._id});
         assert.equal(current.payment_pending, due);
-        assert.equal(current.paid_amount, 19 - due);
+        assert.equal(current.paid_amount, Math.round((19 - due) * 100) / 100);
         assert.equal(current.payment_status, status);
         assert.equal(await credit.dueFor(customerId), due);
         const outstanding = await credit.outstanding(branchId);
@@ -206,7 +206,7 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
         const detail = await repository.getLegacyDetails(String(sale._id), {snapshot});
         assert.equal(detail.status, true, detail.message);
         assert.equal(detail.data.payment_status, status);
-        assert.equal(detail.data.paid_amount, 19 - due);
+        assert.equal(detail.data.paid_amount, Math.round((19 - due) * 100) / 100);
       }
       const first = {customer_id:String(customerId), amount:10,expected_balance:19,payment_revision:0,method:'Bank transfer',request_id:'first'};
       const collect = (changes={},scope={}) => sync.recordCreditPayment(String(sale._id),{...first,...changes},{...context,...scope});
@@ -260,18 +260,55 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
         assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, 1);
         assert.equal((await db.collection('sales').findOne({_id: sale._id})).invoice_payment_pending, undefined);
       }
-      for (const [amount, due, request_id] of [[10, 9, 'first'], [9, 0, 'final']]) {
+      const payments = [
+        [10, 19, 9, 'first'],
+        [0.1, 9, 8.9, 'small-one'],
+        [0.2, 8.9, 8.7, 'small-two'],
+        [8.7, 8.7, 0, 'final'],
+      ];
+      for (const [payment_revision, [amount, expected_balance, due, request_id]] of payments.entries()) {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const result = direct ? await collect(due ? {} : {amount,expected_balance:9,payment_revision:1,request_id}) : await sync.recordPayment(invoice, {amount, method: 'Bank transfer', expected_balance: due + amount, request_id}, context);
+          const result = direct
+            ? await collect({amount, expected_balance, payment_revision, request_id})
+            : await sync.recordPayment(invoice, {amount, method: 'Bank transfer', expected_balance, request_id}, context);
           assert.equal(result.status, true, result.message);
           await postExternalSale(args);
           await check(due, due ? 'Partialy Paid' : 'Paid');
+          const debit = await ledger.findOne({sale_id: sale._id});
+          assert.equal(debit.amount, Math.round((19 - due) * 100) / 100);
+          assert.equal(debit.pending, due);
+          assert.equal(await ledger.countDocuments({type: 'in'}), payment_revision + 1);
+        }
+        if (request_id === 'small-two') {
+          const final = {amount: 8.7, expected_balance: 8.7, payment_revision: 3, request_id: 'final'};
+          for (const changed of [10.31, 10.301, '10.30']) {
+            await ledger.updateOne({_id: original._id}, {$set: {amount: changed}});
+            const attempt = direct ? collect(final)
+              : sync.recordPayment(invoice, {...final, method: 'Bank transfer'}, context);
+            await assert.rejects(attempt, {code: 'INVOICE_LEDGER_CONFLICT'});
+            assert.equal(await ledger.countDocuments({type: 'in'}), 3);
+            await check(8.7, 'Partialy Paid');
+          }
+          if (direct) {
+            // A concurrent edit after review must not be overwritten by the claim.
+            await ledger.updateOne({_id: original._id}, {$set: {amount: 10.3}});
+            const beforePayment = async ({newClaim} = {}) => {
+              if (newClaim) await ledger.updateOne({_id: original._id}, {$set: {amount: 10.31}});
+            };
+            await assert.rejects(collect(final, {beforePayment}), {code: 'INVOICE_LEDGER_CONFLICT'});
+            assert.equal((await ledger.findOne({_id: original._id})).amount, 10.31);
+            assert.equal(await ledger.countDocuments({type: 'in'}), 3);
+            const pending = await db.collection('sales').findOne({_id: sale._id});
+            assert.equal(pending.invoice_payment_pending, 'final');
+          }
+          // Restore the exact value stored by older releases after three installments.
+          await ledger.updateOne({_id: original._id}, {$set: {amount: 10 + 0.1 + 0.2}});
         }
       }
       assert.equal(await db.collection('sales').countDocuments(), 1);
-      assert.equal(await db.collection('transaction').countDocuments({type: 'in'}), 2);
+      assert.equal(await db.collection('transaction').countDocuments({type: 'in'}), payments.length);
       if(direct) assert.equal(await db.collection('invoices').countDocuments(),0);
-      else assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, 2);
+      else assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, payments.length);
     } finally {
       Object.assign(Base, previous);
     }
