@@ -443,6 +443,14 @@ test('mobile confirmation binds the claimed review, rechecks access and recovers
 
 test('return line conflicts use translated 409 without mutating the receipt or drawer', async () => {
   const controller = Object.create(require('../src/controllers/sales.controller'));
+  // Loading the controller starts Mongoose index creation. Let it finish
+  // before the replica-set fixture begins short-lived refund transactions.
+  if (process.env.POSNIC_TEST_REPLICA === '1') {
+    const mongoose = require('mongoose');
+    if (!mongoose.connection.readyState) await mongoose.connect(process.env.MONGODB_URI);
+    await mongoose.connection.asPromise();
+    await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+  }
   // The fixture already installed an isolated branch and database.
   controller.ensureContext = async () => {};
   const f = await returned({
@@ -770,6 +778,73 @@ test('a competing refund between reading the receipt and locking it wins only on
 
 test('a legacy zero-discount retry cannot win the lock after a competing format posts', (t) =>
   competingRefund(t, false));
+
+for (const versioned of [false, true]) {
+  test(`a ${versioned ? 'versioned' : 'legacy'} refund rechecks history after locking`, async (t) => {
+    const proto = require('mongodb').Collection.prototype;
+    const write = proto.updateOne;
+    t.after(() => {
+      proto.updateOne = write;
+    });
+    let competing;
+    const f = await returned({
+      quantity: 3,
+      registerMode: 'valid',
+      expectFailure: true,
+      async submit(payload, options) {
+        // Obtain the other till's price-format signature without posting its refund.
+        let signature;
+        proto.updateOne = async function (filter, update, ...args) {
+          if (this.collectionName === 'sales' && update.$set?.return_refund_lock) {
+            signature = update.$set.return_refund_lock.signature;
+            return { modifiedCount: 0 };
+          }
+          return write.call(this, filter, update, ...args);
+        };
+        const price = await repository.returnSalesOrder(
+          { ...payload, extra_discount_type: 'price' },
+          options
+        );
+        assert.equal(price.statusCode, 409);
+        assert.ok(signature);
+
+        // A receipt update arrives between the local lock and the final write.
+        proto.updateOne = async function (filter, update, ...args) {
+          const result = await write.call(this, filter, update, ...args);
+          const lock = update.$set?.return_refund_lock;
+          if (this.collectionName === 'sales' && lock && result.modifiedCount) {
+            proto.updateOne = write;
+            assert.notEqual(lock.signature, signature);
+            const key = { _id: filter._id, 'return_refund_lock.token': lock.token };
+            const entry = { signature, return_id: 'other-till' };
+            const change = await write.call(this, key, {
+              $push: {
+                items_return: { returnArray: { returnId: entry.return_id } },
+                return_refund_transactions: entry,
+              },
+            });
+            assert.equal(change.modifiedCount, 1);
+            competing = await this.findOne(key);
+            delete competing.return_refund_lock;
+          }
+          return result;
+        };
+        return repository.returnSalesOrder(
+          versioned ? { ...payload, expected_return_count: 0 } : payload,
+          options
+        );
+      },
+    });
+    assert.equal(f.result.statusCode, 409);
+    assert.deepEqual(f.stored, competing);
+    assert.equal(f.item.available_quantity, 10);
+    assert.equal(await db.collection('stocklogs').countDocuments({ view_item_id: f.item._id }), 0);
+    const till = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+    assert.equal(till.refund_locks?.length ?? 0, 0);
+    assert.equal(till.refund_postings?.length ?? 0, 0);
+    assert.equal(till.register_sales?.length ?? 0, 0);
+  });
+}
 
 test('the actual refund writer persists only verified register attribution and rejects foreign or stale sessions', async () => {
   const f = await returned({ registerMode: 'valid' });
@@ -1116,9 +1191,8 @@ test('coupon returns use the receipt and reconcile across visits down to the las
   assert.equal(final.coupon_pricing.paidMinor, 28000);
 });
 
-test('interrupted invoice reservation is retired only after its writer exits', {
-  skip: process.env.POSNIC_TEST_REPLICA === '1',
-}, async (t) => {
+test('interrupted invoice reservation is retired only after its writer exits', async (t) => {
+  const transactional = process.env.POSNIC_TEST_REPLICA === '1';
   const service = require('../src/services/business-return-register');
   const registers = db.collection('cashregister');
   const sales = db.collection('sales');
@@ -1130,15 +1204,25 @@ test('interrupted invoice reservation is retired only after its writer exits', {
   );
   t.mock.method(proto, 'updateOne', async function (filter, update, ...args) {
     if (this.collectionName === 'sales' && update.$push?.return_refund_transactions) {
-      active = await recover(await registers.findOne({ 'refund_locks.invoice_id': filter._id }));
+      const row = await registers.findOne({ 'refund_locks.invoice_id': filter._id });
+      active = transactional ? row : await recover(row);
       throw new Error('Injected stop before invoice write');
     }
     return write.call(this, filter, update, ...args);
   });
   const f = await returned({ registerMode: 'valid', expectFailure: true });
-  assert.equal(active, false);
+  assert.equal(active, transactional ? null : false);
   const where = { _id: new ObjectId(f.registerId) };
   const row = await registers.findOne(where);
+  if (transactional) {
+    // Rollback retires an uncommitted reservation without cancellation.
+    assert.equal(row.refund_locks?.length || 0, 0);
+    assert.equal(row.refund_postings?.length || 0, 0);
+    assert.equal(row.refund_cancellations?.length || 0, 0);
+    assert.equal(f.stored.items_return.length, 0);
+    assert.equal(f.stored.return_refund_lock, undefined);
+    return;
+  }
   assert.equal(row.refund_locks.length, 1);
   assert.equal(await recover(row), true);
   assert.equal(await recover(row), false);
@@ -1150,7 +1234,8 @@ test('interrupted invoice reservation is retired only after its writer exits', {
   assert.equal(f.stored.items_return.length, 0);
 });
 for (const stage of ['invoice', 'invoice reply', 'stock', 'drawer', 'acknowledgement']) {
-  test('standalone refund interruption at ' + stage, async (t) => {
+  const transactional = process.env.POSNIC_TEST_REPLICA === '1';
+  test((transactional ? 'transactional' : 'standalone') + ' refund interruption at ' + stage, async (t) => {
     const proto = require('mongodb').Collection.prototype;
     const stockWrite = proto.findOneAndUpdate;
     if (stage === 'stock') t.mock.method(proto, 'findOneAndUpdate', async function (...args) {
@@ -1173,10 +1258,15 @@ for (const stage of ['invoice', 'invoice reply', 'stock', 'drawer', 'acknowledge
         if (target === 'invoice') {
           const registers = db.collection('cashregister');
           const session = await registers.findOne({ 'refund_locks.invoice_id':filter._id });
-          const active = await require('../src/services/business-return-register').recoverRefund(
-            {registers, sales:this}, session, session.refund_locks[0], BaseModel.loggedUser, 'Writer active');
-          assert.equal(active, false);
-          assert.equal((await registers.findOne({_id:session._id})).refund_locks.length,1);
+          if (transactional) {
+            // An independent reader cannot see the uncommitted reservation.
+            assert.equal(session, null);
+          } else {
+            const active = await require('../src/services/business-return-register').recoverRefund(
+              {registers, sales:this}, session, session.refund_locks[0], BaseModel.loggedUser, 'Writer active');
+            assert.equal(active, false);
+            assert.equal((await registers.findOne({_id:session._id})).refund_locks.length,1);
+          }
           activeChecked = true;
         }
         if (stage === 'acknowledgement' || stage === 'invoice reply') await write.call(this, filter, update, ...args);
@@ -1184,7 +1274,12 @@ for (const stage of ['invoice', 'invoice reply', 'stock', 'drawer', 'acknowledge
       }
       return write.call(this, filter, update, ...args);
     };
+    let retry;
     const f = await returned({ registerMode: 'valid', interrupted: true,
+      submit(payload, options) {
+        retry = () => repository.returnSalesOrder(payload, options);
+        return retry();
+      },
       unitConversion: { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 100 } });
     proto.updateOne = write;
     assert.ok(injected);
@@ -1200,6 +1295,32 @@ for (const stage of ['invoice', 'invoice reply', 'stock', 'drawer', 'acknowledge
     const close = () => repo.registercloseUpdate({
       cash_register_id: f.registerId, lock_device_id: 'refund-till', closing_reason: 'Synthetic recovery'
     });
+    if (transactional) {
+      assert.equal(f.stored.items_return.length, 0);
+      assert.equal(f.stored.return_refund_transactions?.length || 0, 0);
+      assert.equal(f.stored.return_refund_lock, undefined);
+      assert.equal(f.item.available_quantity, 10);
+      const logs = () => db.collection('stocklogs').countDocuments({ view_item_id: f.item._id });
+      assert.equal(await logs(), 0);
+      const before = await read();
+      assert.equal(before.refund_locks?.length || 0, 0);
+      assert.equal(before.refund_postings?.length || 0, 0);
+      const again = await retry();
+      assert.equal(again.status, true, JSON.stringify(again));
+      assert.equal((await retry()).statusCode, 409);
+      const saved = await db.collection('sales').findOne({ _id: f.stored._id });
+      assert.equal(saved.items_return.length, 1);
+      assert.equal(saved.return_refund_transactions.length, 1);
+      const item = await db.collection('items').findOne({ _id: f.item._id });
+      assert.equal(item.available_quantity, 10.3048);
+      assert.equal(await logs(), 1);
+      const row = await read();
+      assert.equal(row.refund_postings.length, 1);
+      assert.equal(row.register_sales.length, 1);
+      assert.equal(row.register_sales[0].register_amount, -100);
+      assert.equal((await close()).data.closing_expected, -100);
+      return;
+    }
     if (stage === 'invoice') {
       assert.equal(f.stored.items_return.length, 0);
       assert.equal(f.item.available_quantity, 10);

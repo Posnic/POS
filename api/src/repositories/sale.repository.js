@@ -5455,6 +5455,13 @@ class SalesRepository {
           };
         }
       };
+      // Match again when acquiring the lock and when posting the refund.
+      // Receipts created before the first return may lack items_return.
+      const historyGuard = versioned
+        ? priorCount === 0
+          ? { $or: [{ items_return: { $exists: false } }, { items_return: { $size: 0 } }] }
+          : { items_return: { $size: priorCount } }
+        : { 'return_refund_transactions.signature': { $nin: [...legacySignatures] } };
       if (!preview) {
         const denied = beforeRefund && (await checkRefundAccess());
         if (denied) return denied;
@@ -5475,13 +5482,7 @@ class SalesRepository {
                   { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
                 ],
               },
-              versioned
-                ? { [`items_return.${expectedCount}`]: { $exists: false } }
-                : {
-                    return_refund_transactions: {
-                      $not: { $elemMatch: { signature: { $in: [...legacySignatures] } } },
-                    },
-                  },
+              historyGuard,
             ],
           },
           {
@@ -6134,6 +6135,7 @@ class SalesRepository {
             _id: saleObjectId,
             ...licenseFilter,
             'return_refund_lock.token': lockToken,
+            ...historyGuard,
             ...(reviewedSale.length ? { $and: reviewedSale } : {}),
           },
           require('../services/business-item-origin').withOriginalItemFacts(
