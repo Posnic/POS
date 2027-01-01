@@ -66344,6 +66344,81 @@ test('supplier price alerts date delayed deliveries per item and ignore repeat i
     events:events.map(e=>({item:e.item_name,date:e.date,qty:e.item_quantity})),snapshots},null,2));
 });
 
+async function metricWeek(){
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true}});
+ await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+ const tea=await item('KG-T',{name:'Tea'}),supplier_id=new ObjectId();
+ const start=require('moment-timezone').tz('Asia/Kolkata').day(0).startOf('day').subtract(7,'days');
+ const bill=(day,item_unit,item_price)=>({...scope,supplier_id,supplier_name:'Metro',currencyCode:'INR',
+   receiving_status:'Received',date:start.clone().add(day,'days').toDate(),
+   items:[{item_id:String(tea),item_name:'Tea',item_sku:'KG-T',item_price,item_quantity:1,item_unit,tax_type:'exclusive'}]});
+ await db.collection('receivings').insertMany([bill(1,'kg',300),bill(4,'grams',0.33)]);
+}
+
+test('supplier price history explains the comparison unit without changing the supplier offers',async()=>{
+ await metricWeek();
+ const answer=await ask('Did any supplier raise prices last week?');
+ assert.match(answer.answer,/INR 300 → 330 per kg \(\+10\.00%\)/);
+ assert.deepEqual(answer.presentation.rows[0].slice(2,7),['kg · exclusive','INR',330,300,'10.00%']);
+ const prices=await ask('Compare supplier prices over the last six months');
+ assert.equal(prices.intent,'supplier_prices',prices.answer);
+ assert.deepEqual(prices.presentation.rows.map(row=>[row[2],row[4]]).sort(),[['grams · exclusive',0.33],['kg · exclusive',300]]);
+});
+
+if(process.env.ASSIST_METRIC_TREND)for(const width of [390,1280])
+test('supplier price history displays the metric basis at '+width,async t=>{
+ const dir=process.env.ASSIST_METRIC_TREND;
+ await metricWeek();
+ const {page,panel,audit}=await openReviewWidget(t,width,dir,'Did any supplier raise prices last week?',false);
+ await page.waitForFunction(()=>document.querySelector('.assist-feed')?.innerText.includes('INR 300 → 330 per kg (+10.00%)')&&!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+ assert.equal(await page.evaluate(()=>document.activeElement.tagName),'TEXTAREA');
+ assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ await panel.screenshot({path:path.join(dir,'metric-'+width+'.png')});
+ await audit('metric-prices');
+});
+
+
+test('supplier price monitoring compares metric receipts on one basis and stays quiet on equivalent rates',async t=>{
+ const runner=require('../../src/services/ask-posnic-runner.service');
+ const purchases=db.collection('receivings'),schedules=db.collection('ask_posnic_schedules');
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const draft=await ask('Notify me when supplier prices increase.');
+ const saved=await post('schedules',{...draft.schedule_setup,request_id:crypto.randomUUID(),timezone:'Asia/Kolkata',destination:'monitor@example.invalid'},{status:201});
+ const id=new ObjectId(saved._id),at=new Date('2001-03-05T03:00:00Z'),supplier_id=new ObjectId();
+ t.after(()=>schedules.deleteOne({_id:id}));
+ const tea=new ObjectId(),oil=new ObjectId(),salt=new ObjectId();
+ const receipt=(day,item_id,item_unit,item_price,extra={})=>({...scope,date:new Date(day+'T08:00:00Z'),supplier_id,supplier_name:'Metro',currencyCode:'INR',receiving_status:'Received',
+  items:[{item_id,item_name:item_id===tea?'Tea':item_id===oil?'Oil':'Salt',item_quantity:1,item_price,item_unit,tax_type:'exclusive'}],...extra});
+ const records=[
+   receipt('2001-03-02',tea,'kilograms',300),receipt('2001-03-04',tea,'g','0.325'),
+   receipt('2001-03-02',oil,'millilitres','0.085'),receipt('2001-03-04',oil,'litre',90),
+   receipt('2001-03-02',salt,'kg',29),receipt('2001-03-04',salt,'grams','0.029'),
+   receipt('2001-03-04',tea,'case',999),receipt('2001-03-04',tea,'kg',999,{currencyCode:'USD'}),
+   receipt('2001-03-04',oil,'ml',999,{branch_id:otherBranch})
+ ];
+ const inserted=await purchases.insertMany(records);
+ t.after(()=>purchases.deleteMany({_id:{$in:Object.values(inserted.insertedIds)}}));
+ await schedules.updateOne({_id:id},{$set:{next_run_at:at}});
+ const messages=[];
+ const run=at=>runner.sweep({db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(row,data)=>{
+    messages.push(data.tables[0].rows);
+    return {status:'sent',provider:'smtp',reference:'isolated-metric-capture'};
+ }});
+ assert.deepEqual(await run(at),[{id:saved._id,status:'sent'}]);
+ assert.deepEqual(messages[0].map(row=>row.slice(0,5)),[
+   ['Oil · L · exclusive','Metro','INR','85','90'],
+   ['Tea · kg · exclusive','Metro','INR','300','325']
+ ]);
+ const next=(await schedules.findOne({_id:id})).next_run_at;
+ const equal=await purchases.insertOne(receipt('2001-03-05',tea,'kg',325));
+ t.after(()=>purchases.deleteOne({_id:equal.insertedId}));
+ assert.deepEqual(await run(next),[{id:saved._id,status:'no_changes'}]);
+ assert.equal(messages.length,1);
+ assert.equal((await purchases.findOne({_id:inserted.insertedIds[1]})).items[0].item_price,'0.325');
+});
+
+
 test('supplier price alerts compare every receipt against its prior basis and skip quiet periods',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');

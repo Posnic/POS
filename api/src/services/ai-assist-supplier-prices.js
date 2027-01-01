@@ -488,6 +488,21 @@ async function datedReceipts(db, scope, purchases, date) {
   return events.sort((a, b) => b.date - a.date || String(b._id).localeCompare(String(a._id)));
 }
 
+// Normalize only measured price trends. Order drafts and supplier offers
+// must keep the unit and cost recorded on the actual receipt.
+function trendPrice(unit, price) {
+  const measure = require('./ask-posnic-sale-draft.service').sellingUnit(unit)?.[0];
+  if (measure === 'kg' || measure === 'l') return { unit: measure === 'kg' ? 'kg' : 'L', price };
+  if (measure !== 'g' && measure !== 'ml') return { unit, price };
+  // Shift the decimal point before comparing. Multiplication can round a
+  // matching rate upward and trigger a false increase on the next receipt.
+  const [digits, exponent = '0'] = String(price).split('e');
+  return {
+    unit: measure === 'g' ? 'kg' : 'L',
+    price: Number(digits + 'e' + (Number(exponent) + 3)),
+  };
+}
+
 async function read(req, prefs, intent, period, watch, product, expectedId) {
   if (!canRead(req, prefs, intent))
     throw Object.assign(new Error('Receiving and financial access are required.'), {
@@ -557,9 +572,14 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         if (relevant) excluded++;
         continue;
       }
-      const unit = String(line.item_unit || 'qty')
+      const recordedUnit = String(line.item_unit || 'qty')
         .trim()
         .toLowerCase();
+      const recordedPrice = number(line.item_price);
+      const { unit, price } =
+        intent === 'purchase_increases'
+          ? trendPrice(recordedUnit, recordedPrice)
+          : { unit: recordedUnit, price: recordedPrice };
       const basis = String(line.tax_type || 'unspecified').toLowerCase();
       const currency = String(doc.currencyCode || 'Outlet default').trim();
       const key = JSON.stringify([String(line.item_id), unit, basis, currency]);
@@ -571,7 +591,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         id = String(doc.supplier_id);
       if (!vendors.has(id)) vendors.set(id, []);
       const history = vendors.get(id);
-      const price = number(line.item_price);
+
       const last = history.at(-1);
       // IDs break cursor ties but do not establish purchase chronology.
       // Collapse agreeing quotes and keep a conflict as an invalid baseline,
@@ -1020,8 +1040,10 @@ function increaseSummary(rows, { comparable, missingPrevious }, period) {
   const lines = [];
   const count = rows.length;
   if (count === 1) {
-    const [product, supplier, , currency, latest, previous, change] = rows[0];
-    lines.push(`${product} · ${supplier} · ${currency} ${previous} → ${latest} (+${change})`);
+    const [product, supplier, basis, currency, latest, previous, change] = rows[0];
+    const unit = basis.split(' · ')[0];
+    const per = ['kg', 'L'].includes(unit) ? ' per ' + unit : '';
+    lines.push(`${product} · ${supplier} · ${currency} ${previous} → ${latest}${per} (+${change})`);
   }
   if (comparable) {
     const increases =
@@ -1217,7 +1239,7 @@ async function priceAlerts(req, prefs, range) {
             title: 'Received unit prices',
             columns: ['Product / basis', 'Supplier', 'Currency', 'Previous', 'New', 'Received'],
             rows,
-            note: 'Prices use the first recorded stock arrival per item, or the purchase date if no movement was logged. Each price is compared with the previous receipt from the same supplier for the same product, unit, tax basis and currency.',
+            note: 'Prices use the first recorded stock arrival per item, or the purchase date if no movement was logged. Gram and millilitre rates are shown per kg and L. Each price is compared with the previous receipt from the same supplier for the same product, unit, tax basis and currency.',
           },
         ]
       : [],
