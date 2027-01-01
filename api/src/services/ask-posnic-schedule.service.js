@@ -1397,7 +1397,7 @@ function scheduledReviewScope(question) {
   )
     return {
       clarification:
-        'Scheduled stock reports cannot cover just one item. For a daily alert, try “Alert me when Tea falls below 5.”',
+        'Scheduled stock reports cannot cover just one item. For a daily alert, tell me the item and the minimum quantity.',
     };
   const inventory = ['dormant_stock', 'clearance_review', 'slow_items'].filter((key) =>
     monitors.get(key).matches(text)

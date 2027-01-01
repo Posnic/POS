@@ -99474,7 +99474,7 @@ test('Recurring item quantity requests keep the weekday out of product search',a
   for(const question of ['Check stock for Tea every Monday','Every week show me the stock of Green Tea','Please check inventory for Coke daily']){
    const reply=await ask(question);
    assert.equal(reply.intent,community?'help':'schedule_setup',question+' '+reply.answer);
-   assert.match(reply.answer,/just one item.*daily alert/);
+   assert.match(reply.answer,/just one item.*daily alert.*minimum quantity/);
    assert.ok(!reply.schedule_setup&&!reply.schedule_request_id&&!reply.proposal&&!reply.presentation);
   }
  }
