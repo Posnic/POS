@@ -442,7 +442,118 @@ function listFollowUp(question) {
     /^(?:(?:what about|how about|and|show(?: me)?) (?:the )?(active|enabled|paused|disabled) ones|which (?:ones )?are (active|enabled|paused|disabled|on|off))$/.exec(
       text
     );
+  if (/^(?:only (?:active|paused)|(?:active|paused) only)$/.test(text))
+    return text.includes('active') ? 'active' : 'paused';
   if (match) return /^(?:active|enabled|on)$/.test(match[1] || match[2]) ? 'active' : 'paused';
+}
+
+// Read saved purchase settings only. A one-off purchasing budget or a
+// request to change an amount belongs to a different workflow.
+function purchaseLimitQuestion(question) {
+  const text = question
+    .toLowerCase()
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const topic =
+    '(?:low[ -]stock(?: (?:purchase )?(?:orders?|pos?|proposals?|drafts?))?|(?:scheduled|automatic|recurring) purchase orders?|replenishment|restocking|restock)';
+  const amount = '(?:(?:spending|purchase|order) )?(?:budgets?|limits?|caps?)';
+  const read =
+    "(?:please )?(?:show(?: me)?|list|check|what(?: is| are|['’]s)) (?:my |the )?(?:saved )?";
+  const subject = `(?:my |the )?${topic}`;
+  return new RegExp(
+    `^(?:${read}(?:${topic} ${amount}|${amount} for ${subject})|what ${amount} did (?:i|we) set for ${subject})$`
+  ).test(text);
+}
+
+async function purchaseLimits(context, branch, state) {
+  const rows = (
+    await list(context, true, {
+      _id: 0,
+      report: 1,
+      frequency: 1,
+      enabled: 1,
+      proposal_limit: 1,
+      weekday: 1,
+      hour: 1,
+      minute: 1,
+      timezone: 1,
+    })
+  ).filter(
+    (row) => row.report === 'replenishment' && (!state || row.enabled === (state === 'active'))
+  );
+  const result = {
+    intent: 'schedule_management',
+    link: '#/settings/ai',
+    schedule_owner: { branch_id: context.branchId, user_id: context.userId },
+  };
+  if (!rows.length)
+    return {
+      ...result,
+      answer: 'You have no ' + (state || 'saved') + ' low-stock purchase schedules at this outlet.',
+    };
+  const entries = rows.map((row) => {
+    const status =
+      row.enabled === true ? 'Active' : row.enabled === false ? 'Paused' : 'Check status';
+    let limit = 'No cap';
+    if (row.proposal_limit != null && row.proposal_limit !== '') {
+      try {
+        limit = require('./ai-assist-replenishment').budget(row.proposal_limit, branch);
+      } catch {
+        limit = 'Check limit';
+      }
+    }
+    const day = days[bounded(row.weekday, 1, 6)];
+    const period =
+      row.frequency === 'weekly'
+        ? day[0].toUpperCase() + day.slice(1)
+        : row.frequency === 'daily'
+          ? 'Daily'
+          : row.frequency === 'monthly'
+            ? 'Monthly'
+            : row.frequency === 'watch'
+              ? 'Stock changes'
+              : 'Check schedule';
+    const pad = (n) => String(n).padStart(2, '0');
+    const time =
+      row.frequency === 'watch'
+        ? '—'
+        : pad(bounded(row.hour, 8, 23)) +
+          ':' +
+          pad(bounded(row.minute, 0, 59)) +
+          ' ' +
+          (moment.tz.zone(row.timezone || 'UTC') ? row.timezone || 'UTC' : 'UTC');
+    return [period, time, status, limit];
+  });
+  const [period, time, status, limit] = entries[0];
+  const scope = 'Limits apply before tax and freight.';
+  if (entries.length === 1) {
+    const amount =
+      limit === 'Check limit'
+        ? 'Check the saved limit in Schedules'
+        : limit === 'No cap'
+          ? 'No cap set'
+          : limit + ' per review before tax and freight';
+    return {
+      ...result,
+      answer:
+        status + ' · ' + period + (time === '—' ? '' : ' ' + time) + ' · Drafts\n' + amount + '.',
+    };
+  }
+  return {
+    ...result,
+    answer:
+      entries.length + ' ' + (state || 'saved') + ' purchase schedules at this outlet.\n' + scope,
+    presentation: {
+      version: 1,
+      layout: 'visitHistory',
+      paginate: true,
+      title: 'Low-stock purchase limits',
+      columns: ['Schedule', 'Time', 'State', 'Per review'],
+      rows: entries,
+    },
+  };
 }
 
 function managementRequest(question) {
@@ -2753,6 +2864,8 @@ module.exports = {
   managementDirections,
   scheduleListFilter,
   listFollowUp,
+  purchaseLimitQuestion,
+  purchaseLimits,
   managementSummary,
   reminderQuestion,
   reminderFollowUp,

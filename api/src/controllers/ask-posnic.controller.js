@@ -1463,9 +1463,49 @@ class AskPosnicController {
           prior?.intent === 'help' &&
           prior.scheduleListCloud === !!req.assistAccess.cloud &&
           prior.scheduleListBranch === String(req.tenantContext.branchId) &&
-          ['alerts', 'schedules'].includes(prior.scheduleListType)
+          ['alerts', 'schedules', 'purchase_limits'].includes(prior.scheduleListType)
         )
           listQuestion = stateFilter + ' ' + prior.scheduleListType;
+      }
+      const limitFollow = stateFilter && listQuestion === stateFilter + ' purchase_limits';
+      if (
+        !requestedViews &&
+        !directions &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        (limitFollow || schedules.purchaseLimitQuestion(question))
+      ) {
+        const guide =
+          'Open AI Assist → Schedules and select the low-stock purchase schedule.\nCheck the spending limit per review before tax and freight.';
+        let data = { intent: 'help', answer: guide };
+        if (checkSchedules) {
+          if (
+            !isOwner(req) ||
+            !require('../services/ai-assist-replenishment').allowed(req, preferences)
+          )
+            return res.status(403).json({
+              type: 'error',
+              message: 'Ask an owner with purchase order access to check saved limits.',
+            });
+          await require('../services/ai-assist-access').requireMode(req, 'settings');
+          const { branch } = await require('../utils/branch-access').context(req);
+          data = await schedules.purchaseLimits(
+            scheduleContext(req),
+            branch,
+            limitFollow ? stateFilter : null
+          );
+        }
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        await platform.saveMessage(req, conversation_id, 'assistant', {
+          intent: 'help',
+          answer: guide,
+          scheduleListBranch: String(req.tenantContext.branchId),
+          scheduleListCloud: !!req.assistAccess.cloud,
+          scheduleListType: 'purchase_limits',
+        });
+        return res.json({ type: 'success', data: { ...data, conversation_id } });
       }
       const listFilter = schedules.scheduleListFilter(listQuestion);
       const listContext =

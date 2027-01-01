@@ -269,6 +269,9 @@
   "Ask a shop owner to manage saved reports.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Ask an owner with purchase order access to check saved limits.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],

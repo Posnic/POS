@@ -80966,6 +80966,107 @@ test('spoken order limit in the widget reaches review without creating a schedul
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
 
+if(process.env.ASSIST_SAVED_LIMIT)for(const width of [390,1280])
+test('saved purchase limits in the widget show the right state and cap at '+width,async t=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const col=db.collection('ask_posnic_schedules');
+
+
+
+ const dir=process.env.ASSIST_SAVED_LIMIT;
+ const created=await ask('Every Monday draft low stock POs up to five hundred at 8:30 am');
+ await post('schedules',{...created.schedule_setup,request_id:created.schedule_request_id,timezone:'Asia/Kolkata'},{status:201});
+ await col.insertOne({license:String(license),user_id:String(owner),branch_id:String(branch),report:'replenishment',enabled:false,frequency:'watch'});
+ const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,null,false);
+ await page.click('#ai-assist-launch');
+ const send=q=>sendTillQuestion(page,q);
+ const list=await send('What budget did I set for low-stock orders?');
+ assert.equal(list.presentation?.rows.length,2,list.answer);
+ await waitText('.assist-feed','INR 500.00');
+ await waitText('.assist-feed','No cap');
+ await audit('limits');
+ await panel.screenshot({path:path.join(dir,'limits-'+width+'.png')});
+ const active=await send('active only');
+ assert.match(active.answer,/^Active · Monday 08:30 Asia\/Kolkata · Drafts\nINR 500\.00 per review before tax and freight\.$/);
+ assert.ok(active.answer.split('\n').length<=3);
+ await waitText('.assist-feed','500.00 per review');
+ await audit('active');
+ await panel.screenshot({path:path.join(dir,'active-'+width+'.png')});
+ assert.equal(await col.countDocuments({}),2);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
+test('saved purchase limits in Community point to Schedules without claiming a budget',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const q of ['What budget did I set for low-stock orders?','Show my saved replenishment limits','What is my spending limit for scheduled purchase orders?']){
+   const reply=await ask(q);
+   assert.match(reply.answer,/AI Assist.*Schedules.*\n.*limit/i);
+   assert.equal(reply.intent,'help');
+   assert.ok(!reply.action&&!reply.schedule_setup&&!reply.presentation);
+ }
+});
+
+test('saved purchase limits distinguish current outlet, owner, state and uncapped proposals',async t=>{
+ const users=db.collection('users');
+ await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ t.after(()=>branches.replaceOne({_id:branch},old));
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const col=db.collection('ask_posnic_schedules');
+
+
+ const question='What budget did I set for low-stock orders?';
+ const draft=await ask('Every Monday draft low stock POs up to five hundred');
+ const empty=await ask(question);
+ assert.equal(empty.intent,'schedule_management',empty.answer);
+ assert.match(empty.answer,/no saved/i);
+ const saved=await post('schedules',{...draft.schedule_setup,request_id:draft.schedule_request_id},{status:201});
+ const one=await ask(question);
+ assert.match(one.answer,/INR 500.00 per review/i);
+ assert.match(one.answer,/before tax and freight/i);
+ assert.match(one.answer,/draft/i);
+ assert.match((await ask("What's my low stock budget?")).answer,/INR 500.00/);
+ assert.match((await ask('What is my restock limit?')).answer,/INR 500.00/);
+ assert.ok(!one.schedule_setup&&!one.action&&!one.proposal);
+ const row=await col.findOne({_id:new ObjectId(saved._id)});
+ const other={license:row.license,user_id:row.user_id,branch_id:row.branch_id,report:'replenishment',enabled:true,frequency:'daily'};
+ const privateRow={...other,proposal_limit:'INR 7999.00',destination:'private@example.invalid'};
+ await col.insertMany([{...other,enabled:false},{...other,proposal_limit:'USD 33.00'},
+  {...privateRow,user_id:String(cashier)},{...privateRow,branch_id:String(otherBranch)},
+  {...privateRow,license:String(new ObjectId())},{...privateRow,source:'messaging'},{...privateRow,report:'sales'}]);
+ const snapshot=()=>col.find().sort({_id:1}).toArray();
+ const before=await snapshot();
+ const list=await ask('Show my saved replenishment limits');
+ assert.equal(list.presentation?.rows.length,3,list.answer);
+ assert.match(JSON.stringify(list.presentation.rows),/Check currency|Check limit/);
+ assert.doesNotMatch(JSON.stringify(list),/7999|private@|destination|USD/);
+ const follow=question=>post('ask',{question,conversation_id:list.conversation_id});
+ const paused=await follow('only paused');
+ assert.match(paused.answer,/paused/i);
+ assert.match(paused.answer,/no (?:saved )?(?:limit|cap)/i);
+ assert.doesNotMatch(JSON.stringify(paused),/500.00/);
+ await col.updateOne({_id:row._id},{$set:{proposal_limit:'INR 875.00'}});
+ const active=await follow('active only');
+ assert.equal(active.presentation.rows.length,2);
+ assert.match(JSON.stringify(active.presentation.rows),/875.00/);
+ await col.updateOne({_id:row._id},{$set:{proposal_limit:row.proposal_limit}});
+ await follow('how to find low stock ?');
+ assert.doesNotMatch(JSON.stringify(await follow('only paused')),/875.00|500.00/);
+ const history=await call(assistant+'history/'+list.conversation_id);
+ assert.doesNotMatch(JSON.stringify(history),/875.00|500.00|private@/);
+ await post('ask',{question},{bearer:staffToken,status:403});
+ await users.updateOne({_id:owner},{$set:{'access.receiving.write':false}});
+ await post('ask',{question},{status:403});
+ assert.deepEqual(await snapshot(),before);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('spoken replenishment limits survive approval and constrain the saved purchase draft',async t=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
