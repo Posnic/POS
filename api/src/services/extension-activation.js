@@ -489,9 +489,10 @@ async function activateStagedVersion({
         rollbackFrom
       );
     }
+    let recheckKit;
     if (!resuming) {
       if (desktopPolicy)
-        await require('./extension-device-policy').verifyStartup(
+        recheckKit = await require('./extension-device-policy').verifyStartup(
           db,
           targetDescriptor,
           consentRows.filter(
@@ -568,6 +569,9 @@ async function activateStagedVersion({
       const grants = pending.map(({ row }) => ({ license: row.license, branchId: row.branch_id }));
       if (!(await scopesCurrent(db, normalized.concat(grants))))
         fail('extension_assignment_changed');
+      // Keep the original signed kit pinned across asynchronous consent
+      // and source checks. An existing journal must still finish offline.
+      if (recheckKit) await recheckKit();
       for (const validateSelection of selections) validateSelection();
       if (pins.length) {
         const decisions = review.approvals();

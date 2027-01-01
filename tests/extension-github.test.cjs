@@ -1179,7 +1179,17 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
       code: 'extension_assignment_setup_pending',
     });
     await device.ready([branchId]);
-    await service.verifyStartup(db, review, grants, 'kit');
+    const recheck = await service.verifyStartup(db, review, grants, 'kit');
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now - 60000);
+    try {
+      await assert.rejects(recheck(), { code: 'extension_assignment_kit_unavailable' });
+      clock.mock.mockImplementation(() => now + 60000);
+      await assert.rejects(recheck(), { code: 'extension_assignment_kit_unavailable' });
+    } finally {
+      clock.mock.restore();
+    }
+    await recheck();
   } finally {
     device.restore();
   }

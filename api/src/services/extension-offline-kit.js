@@ -77,7 +77,9 @@ async function readPolicy(db, scope) {
     const live = await fs.promises.lstat(directory);
     check(live.isDirectory() && !live.isSymbolicLink() && live.dev === stat.dev && live.ino === stat.ino);
     check(policyKey.equals(crypto.createPublicKey(await read(keyFile, 8192))));
-    check((await read(manifest, 1024 * 1024)).equals(signedBytes) && expiresAt > Date.now());
+    check((await read(manifest, 1024 * 1024)).equals(signedBytes));
+    const verifiedAt = Date.now();
+    check(issuedAt <= verifiedAt && verifiedAt < expiresAt);
   }
   return { assignments, config, directory, target, license, branchId, expiresAt, approval, assertKitCurrent };
 }

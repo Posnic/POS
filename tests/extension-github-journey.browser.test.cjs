@@ -1204,7 +1204,7 @@ async function runJourney(t, paired = false) {
       publish([{ id, version, sha256: releaseId, packageDigest: releases[1].packageDigest,
         source: 'archive', execution: 'trusted-node-v1', status: 'approved' }]);
     }
-    let watcher, periodic;
+    let watcher, periodic, replaceKit;
     let outbound = 0;
     if (offline) {
       const kit = path.join(root, '.kit');
@@ -1232,6 +1232,13 @@ async function runJourney(t, paired = false) {
             .toString('base64'),
         })
       );
+      replaceKit = () => {
+        const payload = JSON.stringify({ ...JSON.parse(contents),
+          assignments: [assignment, { ...second, revision: second.revision + 1, mode: 'optional' }, suggested] });
+        fs.writeFileSync(path.join(kit, 'kit.json'), JSON.stringify({
+          payload, signature: crypto.sign(null, Buffer.from(payload), policyKeys.privateKey).toString('base64'),
+        }));
+      };
       fs.writeFileSync(path.join(kit, releaseId + '.zip'), files.get(13));
       fs.writeFileSync(path.join(kit, otherRelease + '.zip'), otherBytes);
       for (const [name, value] of Object.entries({
@@ -1579,6 +1586,32 @@ async function runJourney(t, paired = false) {
         assert.equal(outbound, 0);
       }
       await approve(assigned, otherId);
+      if (offline) {
+        const manifest = path.join(process.env.POSNIC_EXTENSION_KIT_DIR, 'kit.json');
+        const original = fs.readFileSync(manifest);
+        const active = runtime.get(id).packageDigest;
+        const installed = () => db.collection('extension_installations').find({}).sort({ _id: 1 }).toArray();
+        const before = await installed();
+        assert.ok(before.find(record => record.extensionId === otherId)?.pendingAccessConsent);
+        const verify = policy.verifyStartup;
+        const change = t.mock.method(policy, 'verifyStartup', async (...args) => {
+          const result = await verify(...args);
+          replaceKit();
+          return result;
+        });
+        try {
+          await boot([id], 'extension_assignment_kit_unavailable');
+          assert.equal(change.mock.callCount(), 1);
+          assert.equal(runtime.get(id).packageDigest, active);
+          assert.equal(runtime.get(otherId), null);
+          assert.deepEqual(await installed(), before);
+          assert.equal(outbound, 0);
+        } finally {
+          change.mock.restore();
+          fs.writeFileSync(manifest, original);
+        }
+        t.diagnostic('A different signed kit after startup verification left the queue and installed worker intact.');
+      }
       // The local replica can move a branch while the till is checking the
       // signed source. The response was valid when requested, but is stale now.
       if (offline || partial) {

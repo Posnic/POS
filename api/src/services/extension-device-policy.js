@@ -632,7 +632,7 @@ async function verifyStartup(db, target, grants, mode) {
   const fail = (code) => {
     throw Object.assign(new Error(code), { code, status: 409 });
   };
-  let assignments, source;
+  let assignments, source, recheckKit;
   const paired = mode === 'paired';
   if (paired) {
     try {
@@ -653,6 +653,15 @@ async function verifyStartup(db, target, grants, mode) {
         (item) => item.license === policy.license && item.branchId === policy.branchId
       );
       source = policy.config;
+      recheckKit = async () => {
+        try {
+          await policy.assertKitCurrent();
+        } catch (error) {
+          if (error.code === 'extension_assignment_changed' ||
+              error.code === 'extension_assignment_setup_pending') throw error;
+          fail('extension_assignment_kit_unavailable');
+        }
+      };
     } catch {
       fail('extension_assignment_kit_unavailable');
     }
@@ -697,6 +706,10 @@ async function verifyStartup(db, target, grants, mode) {
         : entry.allowOfflineKit !== true)
     )
       fail('extension_assignment_changed');
+  }
+  if (recheckKit) {
+    await recheckKit();
+    return recheckKit;
   }
   await assertDeviceBranches(db, branches);
 }
