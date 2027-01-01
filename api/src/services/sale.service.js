@@ -1689,6 +1689,7 @@ const processSale = async (
       branch_name: context.branchName || '',
       printing_address: context.printingAddress || '',
       sales_id: prefixId,
+      ...require('./tax-reporting/snapshot').scopeSnapshot(context.branchSettings),
       ...(pricingBranch.indian_gst === 'gst_on' && data.customer_gst_number
         ? {
             einvoice_seller: require('./einvoice/offline').sellerAtIssue(pricingBranch),
