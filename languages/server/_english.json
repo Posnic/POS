@@ -3382,5 +3382,8 @@
   ],
   "valid": [
     "src/controllers/users.controller.js"
+  ],
+  "Choose a Kural number from 1 to 1330.": [
+    "src/controllers/settings.controller.js"
   ]
 }
