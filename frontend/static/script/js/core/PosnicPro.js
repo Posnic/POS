@@ -7490,7 +7490,7 @@ PosnicPro.taxsummaryreport = {
             }
             var body = {month:month.val(), yearly:yearly, review:review};
             if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(body.month) || Number(body.month.slice(0,4)) < 2017 || Number(body.month.slice(0,4)) > 9998) {
-                message.text(t('lang_month','Month') + ' · ' + (body.month ? '2017–9998' : t('lang_rd_required','Required')));
+                message.text(t('lang_month','Month') + ' · ' + (body.month ? '2017-9998' : t('lang_rd_required','Required')));
                 month.trigger('focus');
                 return;
             }
