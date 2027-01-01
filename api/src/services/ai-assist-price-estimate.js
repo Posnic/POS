@@ -2725,25 +2725,36 @@ function manualQuoteQuantity(text) {
     return line.quantity;
 }
 
-async function manualPriceFollowUp(req, text) {
-  if (!req.body.conversation_id) return;
+async function manualPriceFollowUp(req, text, tender) {
   const adjust =
     !req.body.checkout_draft && !req.body.cart_review && relativeCount(text.toLowerCase());
-  if (adjust) {
-    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
-      requireLastMessage: true,
-    });
-    if (
-      prior?.intent !== 'help' ||
-      !prior.manualPriceGuide ||
-      prior.manualPriceBranch !== String(req.tenantContext.branchId)
-    )
-      return;
+  if (adjust || tender) {
+    const prior =
+      req.body.conversation_id &&
+      (await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      }));
+    const sameQuote =
+      prior?.intent === 'help' &&
+      prior.manualPriceGuide &&
+      prior.manualPriceBranch === String(req.tenantContext.branchId);
+    if (tender) {
+      const cash = (tender.code ? tender.code + ' ' : '') + tender.value;
+      return {
+        answer:
+          'In New Sale, check the total including tax.\nSubtract it from ' +
+          cash +
+          ' in the same currency. A negative result means more is due.',
+        manualQuantity: sameQuote ? prior.manualQuantity : undefined,
+      };
+    }
+    if (!sameQuote) return;
     const qty = validQuantity(prior.manualQuantity) && adjust(prior.manualQuantity);
     if (!validQuantity(qty))
       return 'In an empty New Sale, enter the revised quantity for each item and check the total with tax.\nRemove the items after checking.';
     return { manualQuantity: qty, answer: await manualQuantityGuide(qty) };
   }
+  if (!req.body.conversation_id) return;
   const tax = productPrice.contextualTax(text) || productPrice.taxFollowUp(text);
   const count = /^(?:and for|what about|how about) (.+)$/i.exec(text);
   const qty = count && standaloneQuantity(count[1].toLowerCase());
@@ -4155,7 +4166,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         : fragment?.qty
           ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
           : (await require('./ai-assist-item-tax').manualCorrection(req, originalText)) ||
-            (await manualPriceFollowUp(req, text)));
+            (await manualPriceFollowUp(req, text, fragment?.tender)));
     const manualPrice =
       guide ||
       quoted ||
@@ -4256,13 +4267,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         check.quantity +
         ' requested.';
     }
-    if (fragment?.tender) {
-      data.answer =
-        'In New Sale, check the total including tax.\nSubtract the total from ' +
-        (fragment.tender.code ? fragment.tender.code + ' ' : '') +
-        fragment.tender.value +
-        ' in the same currency to find the change.';
-    } else if (quotedCash) {
+    if (quotedCash) {
       data.answer =
         'In an empty New Sale, enter ' +
         cashQuestion[2] +

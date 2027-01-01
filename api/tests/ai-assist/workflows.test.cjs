@@ -93901,6 +93901,14 @@ test('cash change directions in Community explain subtraction without claiming l
  assert.match(guide.answer,/New Sale.*total.*\nSubtract.*500/i);
  assert.doesNotMatch(guide.answer,/141\.60|358\.40/);
  assert.ok(!guide.action&&!guide.proposal&&!guide.cash_review);
+ const follow=question=>post('ask',{question,conversation_id});
+ assert.match((await follow('How much do I give back if she pays with ₹300?')).answer,/INR 300/);
+ const revised=await follow('one less?');
+ assert.match(revised.answer,/quantity to 2 /);
+ assert.doesNotMatch(revised.answer,/300|500/);
+ await follow('how to find low stock?');
+ await follow('he gives me 500rs how much should i return?');
+ assert.doesNotMatch((await follow('one less?')).answer,/quantity to \d/);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
