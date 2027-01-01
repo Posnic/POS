@@ -11,6 +11,8 @@ async function run(){
         process.argv.includes('--seller-scanner')))throw Error('--optional-team needs a standalone barcode run');
     const scannerInterval=process.argv.includes('--scanner-interval');
     const continuous=process.argv.includes('--continuous');
+    const minuteArabic=process.argv.includes('--minute-ar');
+    if(minuteArabic&&!process.argv.includes('--minute'))throw Error('--minute-ar requires --minute');
     if(continuous && !scannerInterval)throw Error('--continuous requires --scanner-interval');
     if(scannerInterval && !(process.argv.includes('--minute') && process.argv.includes('--barcodes'))){
         throw Error('--scanner-interval requires --minute --barcodes');
@@ -401,7 +403,7 @@ async function run(){
             console.log('One sale module per cold load, 503 retry and four locales passed');
             return;
         }
-        if(rtlCatalogue || process.argv.includes('--stock-rtl') || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
+        if(minuteArabic || rtlCatalogue || process.argv.includes('--stock-rtl') || process.argv.includes('--quote-split-ar') || process.argv.includes('--quantity-ar'))await page.evaluate(()=>localStorage.setItem('language_code','ar'));
         if(process.argv.includes('--wrapped-cash') || process.argv.includes('--zero-due') || process.argv.includes('--scan-draft'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         if(weightSale && process.argv.includes('--weight-tamil'))await page.evaluate(()=>localStorage.setItem('language_code','ta'));
         if(weightSale && process.argv.includes('--scale-sim'))await weightSale.simulate(page);
@@ -1182,6 +1184,18 @@ async function run(){
         // outside the synthetic large catalogue and exercises uncached lookup.
         const target=process.argv.includes('--minute')?60:2;
         const customSave=process.argv.includes('--custom-save');
+        const labels=minuteArabic?require('../../../languages/ar.json'):null;
+        const saveLabel=labels?labels.lang_save_title+' · '+labels.lang_cash:'Save · Cash';
+        const amounts=await page.evaluate(()=>{
+            const {lang,dir}=document.documentElement;
+            const money=new Intl.NumberFormat(lang,{style:'currency',currency:'INR'});
+            return {lang,dir,totals:[40,60].map(n=>money.format(n))};
+        });
+        if(minuteArabic){
+            assert.equal(amounts.lang,'ar');
+            assert.equal(amounts.dir,'rtl');
+        }else assert.deepEqual(amounts.totals,['₹40.00','₹60.00']);
+        console.log('STATE sale locale',JSON.stringify(amounts));
         if(customSave){
             // Assign the cashier's single physical key using only the editor.
             const press=key=>page.keyboard.press(key);
@@ -1194,9 +1208,9 @@ async function run(){
             await press('Enter');
             await page.waitForSelector('#key-action:focus');
             await press('Enter');
-            await page.keyboard.type('Save · Cash');
+            await page.keyboard.type(saveLabel);
             await press('Enter');
-            assert.equal(await page.$eval('#key-action',el=>el.textContent),'Save · Cash');
+            assert.equal(await page.$eval('#key-action',el=>el.textContent),saveLabel);
             await press('Tab');
             await press('F10');
             await press('Tab');
@@ -1338,7 +1352,7 @@ async function run(){
                     box.left<0 || box.right>innerWidth || getComputedStyle(amount).visibility!=='visible' ||
                     amount.textContent.trim()!==expected)throw Error('Missing or incorrect visible total before cash save');
                 return true;
-            },{polling:'mutation'},i%2?'₹60.00':'₹40.00');
+            },{polling:'mutation'},amounts.totals[i%2]);
             const priced=performance.now();
             const reply=page.waitForResponse(r=>isSale(r.request()));
             if(customSave)await page.keyboard.press('F10');
@@ -1449,9 +1463,15 @@ async function run(){
             await page.keyboard.down('Alt');
             try{await page.keyboard.press('g');}finally{await page.keyboard.up('Alt');}
             await page.waitForSelector('#shift-details',{visible:true,timeout:15000});
-            const figures=await page.$$eval('#shift-summary dd',rows=>Object.fromEntries(
-                rows.map(r=>[r.dataset.shift,Number(r.textContent.replace(/[^0-9.-]/g,''))])));
-            assert.deepEqual(figures,{expected:100+collected,opening:100,sales:collected});
+            const figures={expected:100+collected,opening:100,sales:collected};
+            const displayed=await page.$$eval('#shift-summary dd',rows=>Object.fromEntries(
+                rows.map(r=>[r.dataset.shift,r.textContent])));
+            const expected=await page.evaluate(values=>{
+                const money=new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:'INR'});
+                return Object.fromEntries(Object.entries(values).map(([key,value])=>[key,money.format(value)]));
+            },figures);
+            assert.deepEqual(displayed,expected);
+            console.log('STATE displayed drawer',JSON.stringify(displayed));
             console.log('STATE shift after checkout',JSON.stringify(figures),'drawer reads during sales',drawerReads);
             if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/shift-minute.png'});
             await page.keyboard.press('Escape');
