@@ -43,6 +43,9 @@
   },
   "local_only": {
     "gst_statement_reviews": "Append-only review of locally supplied statements and local book revisions, never a posting or an automatic grant of credit.",
+    "tax_pack_jobs": "Temporary export metadata scoped to the user and source installation, expires after one day.",
+    "tax_pack_parts": "Temporary export contents must not replicate independently of their access-controlled job.",
+    "tax_report_reviews": "A review binds to an exact local source fingerprint and sync coverage, never a different installation's data.",
     "_local_parked_stock": "Only the writer that reserved stock can release it. A replicated cart cannot confer cancellation authority.",
     "owner_grants": "Verified account and company grants belong to this tenant authority. Never replicate permissions to a till.",
     "owner_variants": "Reviewed product pairs and carrying costs are private to the issuing authority.",

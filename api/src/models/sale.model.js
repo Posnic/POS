@@ -474,6 +474,9 @@ const saleSchema = new mongoose.Schema(
     },
     currencyDigits: Number,
     currencyCode: String,
+    registrationId: String,
+    tax_currency: String,
+    tax_timezone: String,
     cash_received: Number,
     change_due: Number,
     payment_status: {

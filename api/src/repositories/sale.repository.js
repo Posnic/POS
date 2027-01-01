@@ -5746,6 +5746,10 @@ class SalesRepository {
         ));
       // The invoice and the inventory marker must become visible together.
       // A lost reply may mean this write committed. Never advise a blind retry.
+      const originalTax = require('../services/tax-reporting/snapshot').originalTaxSnapshot(
+        saleDocument
+      );
+      const originalTaxFields = originalTax ? { original_tax_snapshot: originalTax } : {};
       const pushReturnResult = await salesCollection
         .updateOne(
           {
@@ -5759,6 +5763,7 @@ class SalesRepository {
             saleDocument,
             {
               $set: {
+                ...originalTaxFields,
                 refund_reconciliation_pending: { return_id: returnId, started_at: now },
                 ...(saleDocument.salesperson_credit &&
                 !saleDocument.salesperson_origin &&
