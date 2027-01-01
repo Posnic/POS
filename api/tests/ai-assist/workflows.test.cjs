@@ -13316,13 +13316,14 @@ if(process.env.ASSIST_RECENT_CHECK)for(const width of [320,390,768,1440])test('r
 });
 
 test('give last 4 sales follows yesterday and orders receipts by time instead of value',async()=>{
+  const sale={...scope,sale_process:'Add'};
+  await db.collection('sales').insertOne({...sale,date:new Date(),sales_id:'TODAY',items_total:4});
+  // On January 1 yesterday belongs to last year. Check the empty period before adding it.
   const empty=await ask('Show last three receipts last year');
   assert.equal(empty.recent_sales.entries.length,0);
   assert.equal(empty.recent_sales.latest,undefined);
   const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
-  const sale={...scope,sale_process:'Add'};
   await db.collection('sales').insertMany([...Array.from({length:6},(_,i)=>({...sale,date:new Date(+yesterday+i*60000),sales_id:'Y'+i,items_total:100-i})),
-    {...sale,date:new Date(Date.now()-1000),sales_id:'TODAY',items_total:4},
     {...sale,date:new Date(+yesterday+999999),sales_id:'WRONG',branch_id:otherBranch,items_total:5}]);
   for(const question of ['last sale','last sales','latest invoice details','show me the most recent receipt','latest bill','latest sale details','last receipt breakdown']){
     const latest=await ask(question);
@@ -58407,12 +58408,13 @@ test('GST summary reconciles outlet-local tax heads and credits against posted r
   const purchases=[record(20,50,15),record(900,0,0,{itc_eligible:false}),
     record(300,0,0,{is_training:true}),record(200,0,0,{branch_id:otherBranch}),
     record(900,0,0,{receiving_status:'Cancelled'}),record(900,0,0,{is_deleted:true})].map(row=>({receiving_status:'Received',...row}));
+  await db.collection('receivings').insertMany(purchases);
+  // The previous-month boundary record belongs to last year throughout January.
   const empty=await ask('Show GST breakdown last year');
   assert.equal(empty.presentation,undefined);
   assert.match(empty.answer,/no tax entries/);
   assert.equal(empty.tax_export,undefined);
   await db.collection('sales').insertMany(sales);
-  await db.collection('receivings').insertMany(purchases);
   const question='Generate a GST report this month';
   const reply=await ask(question);
   assert.equal(reply.intent,'tax_payable',JSON.stringify(reply).slice(0,400));

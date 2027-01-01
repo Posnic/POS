@@ -20,7 +20,31 @@ function eligible(user, branch) {
     (approvals.required(user, 'refund') ||
       (allowed(user, 'pos', 'refund') &&
         require('../utils/pos-permission.util').canPos(user, 'refund'))) &&
-    !(branch.cash_register_enable !== false && branch.register?.length)
+    branch.cash_register_enable === false
+  );
+}
+function billAvailable(sale) {
+  if (!sale || sale.payment_status !== 'Paid') return false;
+  if (
+    Object.hasOwn(sale, 'cashregister_id') ||
+    Object.hasOwn(sale, 'payment_correction_pending') ||
+    Object.hasOwn(sale, 'refund_reconciliation_pending')
+  )
+    return false;
+  return (
+    !Object.hasOwn(sale, 'return_refund_lock') ||
+    (sale.return_refund_lock?.locked_at instanceof Date &&
+      sale.return_refund_lock.locked_at < new Date(Date.now() - 120000))
+  );
+}
+function ownsPayment(req, c, entry) {
+  return (
+    !!req.handsetDevice &&
+    entry?.state === 'complete' &&
+    !Object.hasOwn(entry, 'drawer') &&
+    !Object.hasOwn(entry, 'policyReview') &&
+    typeof entry.sale?.id === 'string' &&
+    entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
   );
 }
 async function scope(req) {
@@ -28,6 +52,17 @@ async function scope(req) {
   if (!req.handsetDevice || !eligible(req.user, c.branch))
     fail('Review this return at the till.', 403);
   return { license: c.license, branchId: c.branchId, userId: c.userId };
+}
+async function hasUnresolvedReturn(req, filter, journal, current) {
+  return !!(await req.db.collection('mobile_return_reviews').findOne(
+    {
+      ...filter,
+      journal,
+      state: { $in: ['processing', 'settling', 'exchanging'] },
+      ...(current ? { _id: { $ne: current } } : {}),
+    },
+    { projection: { _id: 1 } }
+  ));
 }
 async function preview(req) {
   const filter = await scope(req);
@@ -46,8 +81,14 @@ async function preview(req) {
   const entry = await req.db
     .collection('mobile_sales')
     .findOne({ ...filter, _id: journal, state: 'complete' });
+  if (!entry) fail('Receipt unavailable.', 404);
+  if (!ownsPayment(req, filter, entry)) fail('Check the payment at the original till.', 409);
   if (
-    !entry ||
+    req.body.exchange !== undefined ||
+    (digital.cashOnly(entry.sale.payment) && req.body.destination !== undefined)
+  )
+    fail('Review the original payment before refunding.', 409);
+  if (
     !digital.refundable(entry.sale.payment) ||
     (!digital.cashOnly(entry.sale.payment) && req.body.destination !== 'original')
   )
@@ -65,7 +106,7 @@ async function preview(req) {
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });
-  if (!sale || sale.refund_reconciliation_pending || sale.return_refund_lock)
+  if (!billAvailable(sale) || (await hasUnresolvedReturn(req, filter, journal)))
     fail('Check the original receipt at the till.', 409);
   if (req.body.count !== (sale.items_return || []).length)
     fail('Refresh the receipt and check previous returns.', 409);
@@ -177,35 +218,84 @@ async function confirm(req, deps = {}) {
   const db = req.db.collection('mobile_return_reviews');
   const row = await db.findOne(identity);
   if (!row) fail('Return review unavailable.', 404);
-  if (row.state === 'complete') return row.outcome;
-  if (row.state === 'processing') {
+  // After the replacement posts the draft is retired. A retry still has to
+  // name the same receipt saved in the outcome.
+  const replacementReceipt = row.replacement?.sale?.receipt ?? row.outcome?.replacement?.receipt;
+  if (
+    req.body.exchange !== replacementReceipt ||
+    (replacementReceipt !== undefined && replacementReceipt !== 'EX-' + review)
+  )
+    fail('Review replacement before exchanging.', 409);
+  if (req.body.replacement !== undefined || (!row.transfer && req.body.destination !== undefined))
+    fail('Review the original payment before refunding.', 409);
+  // The newer confirmation path must not finalize an incompatible recovery
+  // plan as ordinary cash, even if the receipt contains a matching amount.
+  if (!row.transfer && !row.replacement && !require('./mobile-cash-recovery').cashPlanMatches(row))
+    fail('Check refund history at the till before retrying.', 409);
+  // A retired cash draft can be checked only against the original posting.
+  // Never fall through to the new-claim path on a missing selection.
+  if (
+    !row.recovery &&
+    ((row.payload &&
+      (['processing', 'complete'].includes(row.state) || !Object.hasOwn(row, 'transfer'))) ||
+      (row.state === 'complete' && !Object.hasOwn(row, 'transfer')))
+  )
+    return require('./mobile-cash-recovery').confirm(req);
+  if (['ready', 'processing'].includes(row.state) && !/^[0-9a-f]{24}$/.test(row.payload?.sales_id))
+    fail('Check refund history at the till before retrying.', 409);
+  const completedCash = row.state === 'complete' && !row.transfer && !replacementReceipt;
+  if (row.state === 'complete' && !completedCash) return row.outcome;
+  if (row.state === 'processing' || completedCash) {
     // Recover only a fully reconciled ledger entry carrying this server-issued review.
+    const entry = await req.db.collection('mobile_sales').findOne({
+      ...filter,
+      _id: row.journal,
+      ...(completedCash ? {} : { serverId: new ObjectId(row.payload.sales_id) }),
+      state: 'complete',
+    });
+    if (!ownsPayment(req, filter, entry)) fail('Check the original payment at the till.', 409);
     const sale = await req.db.collection('sales').findOne(
       {
-        _id: new ObjectId(row.payload.sales_id),
+        _id: entry.serverId,
         license: filter.license,
         branch_id: filter.branchId,
         user_id: filter.userId,
+        billing_transaction_id: 'mobile:' + row.journal,
+        payment_status: 'Paid',
+        cashregister_id: { $exists: false },
+        payment_correction_pending: { $exists: false },
+        refund_reconciliation_pending: { $exists: false },
+        return_refund_lock: { $exists: false },
         'return_refund_transactions.mobile_review_id': review,
       },
       {
         projection: {
+          'items.item_id': 1,
+          'items.item_quantity': 1,
+          'items.line_id': 1,
+          'items.item_status': 1,
+          'items.item_name': 1,
+          'items.item_price': 1,
           return_refund_transactions: 1,
-          refund_reconciliation_pending: 1,
-          return_refund_lock: 1,
+          items_return: 1,
         },
       }
     );
-    const transaction = sale?.return_refund_transactions?.find(
-      (t) => t.mobile_review_id === review
-    );
-    if (!transaction || sale.refund_reconciliation_pending || sale.return_refund_lock)
-      fail('Check refund history at the till before retrying.', 409);
-    return finalize(req, row, deps, {
-      returnId: transaction.return_id,
-      amount: Math.round(transaction.amount * 100),
+    const posted = require('./mobile-cash-recovery').recordedRefund(
+      sale,
+      filter,
       review,
-    });
+      Math.round(row.amount * 100),
+      completedCash && !Object.hasOwn(row, 'payload') ? null : row.payload,
+      entry
+    );
+    if (!posted) fail('Check refund history at the till before retrying.', 409);
+    if (completedCash) {
+      if (!require('node:util').isDeepStrictEqual(row.outcome, posted))
+        fail('Check refund history at the till before retrying.', 409);
+      return posted;
+    }
+    return finalize(req, row, deps, posted);
   }
   if (row.state === 'exchanging') return exchange.post(req, row, deps);
   if (row.state === 'settling') return digital.settle(req, row, deps);
@@ -214,16 +304,42 @@ async function confirm(req, deps = {}) {
     if (c.config.gateway?.id !== row.transfer.gatewayId || req.body.destination !== 'original')
       fail('Review the original payment before refunding.', 409);
   }
-  if (row.expires <= new Date() || row.state !== 'ready')
+  if (
+    row.expires <= new Date() ||
+    row.state !== 'ready' ||
+    ['outcome', 'recovery', 'refundKey'].some((key) => Object.hasOwn(row, key))
+  )
     fail('Check refund history at the till before retrying.', 409);
   if (
     row.payload.items_return.some((l) => l.refund_condition === 'damaged') &&
     !allowed(req.user, 'item')
   )
     fail('Stock permission required.', 403);
+  // Match the original preview even if the replacement is repriced below.
+  const exact = {
+    ...identity,
+    journal: row.journal,
+    amount: row.amount,
+    version: row.version,
+    payload: { $eq: row.payload },
+    transfer: { $eq: row.transfer ?? null },
+    replacement: { $eq: row.replacement ?? null },
+    outcome: { $exists: false },
+  };
+  const sourceAvailable = async () => {
+    const entry = await req.db.collection('mobile_sales').findOne(
+      {
+        ...filter,
+        _id: row.journal,
+        serverId: new ObjectId(row.payload.sales_id),
+        state: 'complete',
+      },
+      { projection: { 'sale.id': 1, state: 1, drawer: 1, policyReview: 1 } }
+    );
+    return ownsPayment(req, filter, entry);
+  };
+  if (!(await sourceAvailable())) fail('Check the payment at the original till.', 409);
   if (row.replacement) {
-    if (req.body.exchange !== row.replacement.sale.receipt)
-      fail('Review replacement before exchanging.', 409);
     const { cart, snapshotVersion, total, tax } = row.replacement.sale;
     row.replacement = await exchange.prepare(
       req,
@@ -235,12 +351,16 @@ async function confirm(req, deps = {}) {
   // Refuse conflicts before consuming approval or claiming the handset review.
   // The repository still applies its own atomic version and lock checks.
   const checkReceipt = async () => {
+    if (await hasUnresolvedReturn(req, filter, row.journal))
+      fail('Check the original receipt at the till.', 409);
     const bill = await req.db.collection('sales').findOne({
       _id: new ObjectId(row.payload.sales_id),
       license: filter.license,
       branch_id: filter.branchId,
       user_id: filter.userId,
       billing_transaction_id: 'mobile:' + row.journal,
+      payment_status: 'Paid',
+      cashregister_id: { $exists: false },
       payment_correction_pending: { $exists: false },
       refund_reconciliation_pending: { $exists: false },
       $or: [
@@ -265,6 +385,21 @@ async function confirm(req, deps = {}) {
   // Persist once, in the same claim that prevents another submitter from
   // starting the return. Recovery and exchange completion reuse this key.
   if (row.transfer?.digital) row.refundKey = randomUUID();
+  const recovery = {
+    review,
+    amount: Math.round(row.amount * 100),
+    cash: row.transfer?.cash ?? Math.round(row.amount * 100),
+    digital: row.transfer?.digital ?? 0,
+    ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
+  };
+  const processing = {
+    ...exact,
+    state: 'processing',
+    expires: row.expires,
+    replacement: { $eq: row.replacement ?? null },
+    refundKey: row.refundKey ? { $eq: row.refundKey } : { $exists: false },
+    recovery: { $eq: recovery },
+  };
   let claimedHere = false;
   let postingPossible = false;
   // Use the same controller and audit path as Sales History. No handset amount or price is accepted.
@@ -275,26 +410,42 @@ async function confirm(req, deps = {}) {
   request.assistRefundVersion = row.version;
   request.assistRefundExpires = row.expires;
   request.verifyAssistRefund = async () => {
-    await scope(req);
-    // The repository rechecks permissions again while holding the sale lock.
+    // This claimant can retire a definitive refusal before the first posting.
+    // A submission with an uncertain outcome must remain available for recovery.
     if (claimedHere) {
+      let permitted = false;
+      try {
+        await scope(req);
+        permitted =
+          (await sourceAvailable()) &&
+          !(await hasUnresolvedReturn(req, filter, row.journal, row._id)) &&
+          row.expires > new Date() &&
+          !!(await db.findOne(processing, { projection: { _id: 1 } }));
+      } finally {
+        if (!permitted && !postingPossible) {
+          await db.updateOne(processing, { $set: { state: 'rejected' }, $unset: { recovery: 1 } });
+        }
+      }
+      if (!permitted) return false;
       postingPossible = true;
       return;
     }
+    await scope(req);
+    if (!(await sourceAvailable())) return false;
     await checkReceipt();
     const claimed = await db.updateOne(
-      { ...identity, state: 'ready', expires: { $gt: new Date() } },
+      {
+        ...exact,
+        state: 'ready',
+        expires: { $eq: row.expires, $gt: new Date() },
+        recovery: { $exists: false },
+        refundKey: { $exists: false },
+      },
       {
         $set: {
           state: 'processing',
           ...(row.refundKey ? { refundKey: row.refundKey } : {}),
-          recovery: {
-            review,
-            amount: Math.round(row.amount * 100),
-            cash: row.transfer?.cash ?? Math.round(row.amount * 100),
-            digital: row.transfer?.digital ?? 0,
-            ...(row.replacement ? { replacement: exchange.describe(row.replacement) } : {}),
-          },
+          recovery,
           ...(row.replacement ? { replacement: row.replacement } : {}),
           ...(approval ? { approvedBy: approval.manager } : {}),
         },
@@ -319,10 +470,7 @@ async function confirm(req, deps = {}) {
         (message === 'This bill is unavailable for refund. Review Sales History.' ||
           message === 'This review expired. Check Sales History before retrying.')
       ) {
-        await db.updateOne(
-          { ...identity, state: 'processing' },
-          { $set: { state: 'rejected' }, $unset: { recovery: 1 } }
-        );
+        await db.updateOne(processing, { $set: { state: 'rejected' }, $unset: { recovery: 1 } });
         fail('Refresh the receipt and review the return again.', 409);
       }
       fail('Check return status at the till.', 409);
@@ -339,7 +487,21 @@ async function confirm(req, deps = {}) {
 }
 async function finalize(req, row, deps, outcome) {
   const db = req.db.collection('mobile_return_reviews');
-  const identity = { _id: row._id, state: 'processing' };
+  // A result may have arrived during recovery. Never overwrite it with
+  // another amount, transfer or replacement.
+  const existing = Object.hasOwn(row, 'outcome');
+  if (
+    existing &&
+    (row.transfer ||
+      row.replacement ||
+      !require('node:util').isDeepStrictEqual(row.outcome, outcome))
+  )
+    fail('Check refund history at the till before retrying.', 409);
+  const identity = {
+    _id: row._id,
+    state: 'processing',
+    outcome: existing ? { $eq: row.outcome } : { $exists: false },
+  };
   if (!outcome?.returnId || outcome.amount !== Math.round(row.amount * 100))
     fail('Review refund history at the till.', 409);
   if (row.replacement) {
@@ -367,10 +529,50 @@ async function finalize(req, row, deps, outcome) {
     if (!result.modifiedCount) return confirm(req, deps);
     return amount ? digital.settle(req, { ...row, outcome: saved }, deps) : saved;
   }
-  await db.updateOne(identity, {
-    $set: { state: 'complete', outcome },
-    $unset: { payload: 1, recovery: 1 },
-  });
+  const recovery = row.recovery ?? {
+    review: String(row._id),
+    amount: outcome.amount,
+    cash: outcome.amount,
+    digital: 0,
+  };
+  const saved = await db.updateOne(
+    {
+      ...identity,
+      license: row.license,
+      branchId: row.branchId,
+      userId: row.userId,
+      device: row.device,
+      journal: row.journal,
+      amount: row.amount,
+      version: row.version,
+      payload: { $eq: row.payload },
+      recovery: { $eq: recovery },
+      transfer: null,
+      replacement: null,
+    },
+    { $set: { state: 'complete', outcome }, $unset: { payload: 1, recovery: 1 } }
+  );
+  if (!saved.modifiedCount) {
+    const stored = await db.findOne({
+      _id: row._id,
+      state: 'complete',
+      license: row.license,
+      branchId: row.branchId,
+      userId: row.userId,
+      version: row.version,
+      device: row.device,
+      journal: row.journal,
+      amount: row.amount,
+      transfer: null,
+      replacement: null,
+    });
+    if (
+      !stored ||
+      !require('./mobile-cash-recovery').cashPlanMatches(stored) ||
+      !require('node:util').isDeepStrictEqual(stored.outcome, outcome)
+    )
+      fail('Check refund history at the till before retrying.', 409);
+  }
   return outcome;
 }
-module.exports = { eligible, preview, confirm };
+module.exports = { eligible, billAvailable, ownsPayment, preview, confirm };

@@ -1,0 +1,398 @@
+'use strict';
+const { isDeepStrictEqual } = require('node:util');
+const { ObjectId } = require('mongodb');
+const mobile = require('./mobile-pos');
+const orderLine = require('../utils/order-line');
+const { allowed, fail } = mobile;
+
+const blocked = () => fail('Check the refund at the original till before retrying.', 409);
+function eligible(req, c) {
+  return (
+    !!req.handsetDevice &&
+    req.user?.access?.sales?.write === true &&
+    c.branch.cash_register_enable === false &&
+    allowed(req.user, 'sales', 'read') &&
+    allowed(req.user, 'sales') &&
+    allowed(req.user, 'pos', 'refund') &&
+    require('../utils/pos-permission.util').canPos(req.user, 'refund')
+  );
+}
+const identity = ({ license, branchId, userId }) => ({ license, branchId, userId });
+function receiptScope(c, entry) {
+  return {
+    _id: entry.serverId,
+    license: c.license,
+    branch_id: c.branchId,
+    user_id: c.userId,
+    billing_transaction_id: 'mobile:' + entry._id,
+    payment_mode: 'Cash',
+    payment_status: 'Paid',
+    cashregister_id: { $exists: false },
+    payment_correction_pending: { $exists: false },
+    refund_reconciliation_pending: { $exists: false },
+  };
+}
+function handsetOwns(req, c, entry) {
+  return (
+    entry?.state === 'complete' &&
+    !Object.hasOwn(entry, 'policyReview') &&
+    !Object.hasOwn(entry, 'drawer') &&
+    entry.sale?.payment?.method === 'cash' &&
+    !!entry.serverId &&
+    entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
+  );
+}
+function withinLimit(req, amount) {
+  const cap = Number(req.user.access?.pos?.refund_max_amount ?? 0);
+  return Number.isFinite(cap) && cap >= 0 && (cap === 0 || amount <= cap);
+}
+function permittedAmount(req, amount) {
+  if (!withinLimit(req, amount)) fail('Manager approval is required at the till.', 403);
+}
+async function confirm(req) {
+  const body = req.body || {};
+  // Status recovery only. A replacement, transfer or edited selection
+  // must never be interpreted as an ordinary cash refund.
+  if (Object.keys(body).length !== 1) blocked();
+  const { review } = body;
+  if (typeof review !== 'string' || !/^[a-f0-9]{24}$/.test(review)) blocked();
+  const c = await mobile.context(req);
+  if (!eligible(req, c)) fail('Review this return at the till.', 403);
+  return reconcile(req, c, review);
+}
+
+// Status only. Resolve the review from the original cashier's posted transaction.
+// Never dispatch a confirmation to a handler that can start a payment or a return.
+async function status(req) {
+  const { journal, returnId, amount } = req.body || {};
+  if (
+    Object.keys(req.body || {}).length !== 3 ||
+    typeof journal !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(journal) ||
+    typeof returnId !== 'string' ||
+    !/^RFS[a-f0-9]{24}$/.test(returnId) ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  )
+    blocked();
+  const c = await mobile.context(req);
+  if (!eligible(req, c)) fail('Review this return at the till.', 403);
+  const entry = await req.db.collection('mobile_sales').findOne({ ...identity(c), _id: journal });
+  if (!handsetOwns(req, c, entry)) blocked();
+  const bill = await req.db
+    .collection('sales')
+    .findOne(
+      { ...receiptScope(c, entry), return_refund_lock: { $exists: false } },
+      { projection: { return_refund_transactions: 1 } }
+    );
+  const transactions = bill?.return_refund_transactions;
+  if (!Array.isArray(transactions)) blocked();
+  const review = transactions.find((tx) => tx?.return_id === returnId)?.mobile_review_id;
+  if (typeof review !== 'string' || !/^[a-f0-9]{24}$/.test(review)) blocked();
+  await reconcile(req, c, review, { journal, returnId, amount });
+  return { journal, returnId, amount };
+}
+
+// Legacy cash-only reviews predate the recovery plan. If one exists,
+// require an exact cash allocation before offering or acknowledging status.
+function cashPlanMatches(row) {
+  if (!Object.hasOwn(row, 'recovery')) return true;
+  const amount = Math.round(row.amount * 100);
+  return isDeepStrictEqual(row.recovery, {
+    review: String(row._id),
+    amount,
+    cash: amount,
+    digital: 0,
+  });
+}
+
+async function reconcile(req, c, review, expected) {
+  const filter = { ...identity(c), device: req.handsetDevice, _id: new ObjectId(review) };
+  const reviews = req.db.collection('mobile_return_reviews');
+  const row = await reviews.findOne(filter);
+  if (
+    !row ||
+    !cashPlanMatches(row) ||
+    row.transfer ||
+    row.replacement ||
+    !['processing', 'complete'].includes(row.state)
+  )
+    blocked();
+  // Checking an existing posting never grants the right to create another.
+  // A catalogue grant may have expired while the handset was disconnected.
+  if (typeof row.journal !== 'string' || !/^[a-f0-9]{64}$/.test(row.journal)) blocked();
+  const entry = await req.db
+    .collection('mobile_sales')
+    .findOne({ ...identity(c), _id: row.journal });
+  // A completed cash review can outlive its draft. Missing is distinct
+  // from a malformed selection, and never qualifies a processing claim.
+  const archived = row.state === 'complete' && !Object.hasOwn(row, 'payload');
+  if (
+    !handsetOwns(req, c, entry) ||
+    (!archived && String(entry.serverId) !== row.payload?.sales_id) ||
+    typeof row.amount !== 'number' ||
+    Math.round(row.amount * 100) / 100 !== row.amount
+  )
+    blocked();
+  permittedAmount(req, row.amount);
+  const amount = Math.round(row.amount * 100);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > entry.sale.total) blocked();
+  const sales = req.db.collection('sales');
+  const scope = receiptScope(c, entry);
+  // A lost reply must never run the refund again. Only reconcile against the exact posting.
+  const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
+  const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
+  if (
+    !outcome ||
+    (Object.hasOwn(row, 'outcome') && !isDeepStrictEqual(row.outcome, outcome)) ||
+    (expected &&
+      (expected.journal !== row.journal ||
+        expected.amount !== amount ||
+        expected.returnId !== outcome.returnId))
+  )
+    blocked();
+  const exact = {
+    ...filter,
+    journal: row.journal,
+    amount: row.amount,
+    version: row.version,
+    recovery: Object.hasOwn(row, 'recovery') ? { $eq: row.recovery } : { $exists: false },
+    payload: archived ? { $exists: false } : { $eq: row.payload },
+    transfer: null,
+    replacement: null,
+  };
+  if (row.state !== 'complete')
+    await reviews.updateOne(
+      {
+        ...exact,
+        state: 'processing',
+        // A concurrent result must survive even if the review still says processing.
+        outcome: Object.hasOwn(row, 'outcome') ? { $eq: row.outcome } : { $exists: false },
+      },
+      {
+        $set: Object.hasOwn(row, 'outcome')
+          ? { state: 'complete' }
+          : { state: 'complete', outcome },
+      }
+    );
+  const persisted = await reviews.findOne({ ...exact, state: 'complete' });
+  if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
+  return outcome;
+}
+// The original posting must explicitly record zero restock for damaged units.
+function stockProof(line) {
+  return line.refund_condition === 'damaged'
+    ? line.restocked_quantity === 0
+    : line.refund_condition == null && !Object.hasOwn(line, 'restocked_quantity');
+}
+// Compare persisted line identities, never array positions or display names.
+// Archived completed reviews may no longer have a draft. A processing review must.
+function sameSelection(expected, posted) {
+  if (!Array.isArray(expected) || expected.length !== posted.length) return false;
+  const keys = new Map();
+  for (const line of expected) {
+    if (!line) return false;
+    const key = orderLine.key(line);
+    if (!key || keys.has(key)) return false;
+    keys.set(key, line);
+  }
+  for (const line of posted) {
+    if (!line) return false;
+    const key = orderLine.key(line);
+    const selected = keys.get(key);
+    if (
+      !selected ||
+      !stockProof(line) ||
+      (selected.refund_condition ?? null) !== (line.refund_condition ?? null) ||
+      orderLine.id(selected) !== orderLine.id(line) ||
+      !orderLine.product(line) ||
+      orderLine.product(selected) !== orderLine.product(line) ||
+      !Number.isFinite(line.item_quantity) ||
+      line.item_quantity <= 0 ||
+      selected.item_quantity !== line.item_quantity
+    )
+      return false;
+    keys.delete(key);
+  }
+  return keys.size === 0;
+}
+// A retired draft has no selection to compare. Use the original handset journal
+// and require returned plus remaining units to account for each selected item.
+function archivedSelection(entry, bill, posted) {
+  const lines = entry?.lines ?? entry?.sale?.cart?.lines;
+  if (!Array.isArray(lines) || !Array.isArray(bill.items)) return false;
+  const quick = require('../utils/mobile-quick-line');
+  const groups = [
+    quick.identify(entry._id, bill.items),
+    ...bill.items_return.map((row) => row?.returnArray?.returnValue),
+  ];
+  const keys = quick.receiptKeys(entry._id, lines, groups.flat());
+  const sold = new Map(lines.map((line, index) => [keys[index], line]));
+  if (sold.size !== lines.length) return false;
+  const accounted = new Map();
+  for (const group of groups) {
+    if (!Array.isArray(group)) return false;
+    for (const line of group) {
+      const key = orderLine.key(line);
+      if (!Number.isSafeInteger(line.item_quantity) || line.item_quantity < 0) return false;
+      accounted.set(key, (accounted.get(key) || 0) + line.item_quantity);
+    }
+  }
+  for (const line of posted) {
+    const key = orderLine.key(line);
+    const source = sold.get(key);
+    if (
+      !source ||
+      !key ||
+      !Number.isSafeInteger(source.quantity) ||
+      !stockProof(line) ||
+      !Number.isSafeInteger(line.item_quantity) ||
+      line.item_quantity <= 0 ||
+      accounted.get(key) !== source.quantity
+    )
+      return false;
+    if (source.itemId) {
+      if (
+        orderLine.product(line) !== source.itemId ||
+        (source.modifiers || source.savings || source.details ? source.id : '') !==
+          orderLine.id(line)
+      )
+        return false;
+    } else if (
+      line.item_id ||
+      !orderLine.id(line) ||
+      line.refund_condition === 'damaged' ||
+      line.item_name !== source.name ||
+      Math.round(line.item_price * 100) !== source.price
+    )
+      return false;
+    sold.delete(key);
+  }
+  return true;
+}
+function recordedRefund(bill, c, review, amount, payload, entry) {
+  const transactions = bill?.return_refund_transactions;
+  if (!Array.isArray(transactions) || !Array.isArray(bill.items_return)) return null;
+  const matches = transactions.filter((x) => x?.mobile_review_id === review);
+  if (matches.length !== 1) return null;
+  const [tx] = matches;
+  const rows = bill.items_return.filter((r) => r?.returnArray?.returnId === tx.return_id);
+  if (
+    !/^[a-f0-9]{24}$/.test(String(tx.return_obj_id)) ||
+    tx.return_id !== 'RFS' + String(tx.return_obj_id) ||
+    Object.hasOwn(tx, 'cashregister_id') ||
+    transactions.filter((x) => x?.return_id === tx.return_id).length !== 1 ||
+    rows.length !== 1 ||
+    tx.amount !== amount / 100 ||
+    String(tx.created_by) !== String(c.userId)
+  )
+    return null;
+  const detail = rows[0].returnArray;
+  if (
+    Object.hasOwn(detail, 'cashregister_id') ||
+    String(detail.returnObjId) !== String(tx.return_obj_id) ||
+    detail.itemsTotalAmount !== tx.amount ||
+    !Array.isArray(detail.returnValue) ||
+    !detail.returnValue.length ||
+    detail.returnValue.length !== tx.item_count
+  )
+    return null;
+  try {
+    if (!detail.returnValue.every((line) => line?.return_id === tx.return_id)) return null;
+    const matchesSelection =
+      payload === null
+        ? archivedSelection(entry, bill, detail.returnValue)
+        : sameSelection(payload?.items_return, detail.returnValue);
+    if (!matchesSelection) return null;
+  } catch {
+    // A malformed stored line ID must not break the rest of the receipt list.
+    return null;
+  }
+  return { review, amount, returnId: String(tx.return_id) };
+}
+
+// Only offer status recovery for a posted, reconciled cash return. With no
+// remaining line keys the handset can check this review but cannot submit a new one.
+async function offerRecovery(req, c, page, pending) {
+  if (!eligible(req, c)) return;
+  const candidates = page.filter(
+    (row) => (pending.has(row._id) || row.cashHistory?.length) && handsetOwns(req, c, row)
+  );
+  if (!candidates.length) return;
+  const bills = await req.db
+    .collection('sales')
+    .find(
+      {
+        $or: candidates.map((row) => receiptScope(c, row)),
+        return_refund_lock: { $exists: false },
+      },
+      {
+        projection: {
+          'items.item_id': 1,
+          'items.item_quantity': 1,
+          'items.line_id': 1,
+          'items.item_status': 1,
+          'items.item_name': 1,
+          'items.item_price': 1,
+          items_return: 1,
+          return_refund_transactions: 1,
+          billing_transaction_id: 1,
+        },
+      }
+    )
+    .toArray();
+  const linked = new Map(bills.map((bill) => [bill.billing_transaction_id, bill]));
+  for (const row of candidates) {
+    const claim = pending.get(row._id);
+    const bill = linked.get('mobile:' + row._id);
+    if (row.cashHistory?.length) {
+      // Completed recoveries are history only. Do not grant a new return action.
+      const history = [];
+      for (const saved of row.cashHistory) {
+        const amount = Math.round(saved.amount * 100);
+        const outcome = saved.outcome;
+        if (
+          !Number.isSafeInteger(amount) ||
+          amount <= 0 ||
+          amount > row.sale.total ||
+          amount / 100 !== saved.amount ||
+          (saved.payloadType !== 'missing' && saved.payload?.sales_id !== String(row.serverId)) ||
+          outcome?.review !== String(saved._id) ||
+          outcome.amount !== amount
+        )
+          continue;
+        const proof = recordedRefund(
+          bill,
+          c,
+          outcome.review,
+          amount,
+          saved.payloadType === 'missing' ? null : saved.payload,
+          row
+        );
+        if (proof && isDeepStrictEqual(proof, outcome))
+          history.push({ returnId: proof.returnId, amount: proof.amount });
+      }
+      if (history.length) {
+        row.recordedCash = history;
+        if (!claim) row.recordedIds = history.map((item) => item.returnId);
+      }
+    }
+    if (!claim || !withinLimit(req, claim.amount / 100)) continue;
+    const proof = recordedRefund(bill, c, claim.review, claim.amount, row.cashSelection);
+    if (
+      Object.hasOwn(row, 'cashOutcome') &&
+      (!proof || !isDeepStrictEqual(row.cashOutcome, proof))
+    ) {
+      row.refundReviewRequired = true;
+      pending.delete(row._id);
+      continue;
+    }
+    if (!proof) continue;
+    const ids = bill.items_return.map((r) => r?.returnArray?.returnId);
+    if (ids.every(Boolean)) {
+      row.recoveryIds = ids.map(String);
+      row.cashStatus = { returnId: proof.returnId, amount: proof.amount };
+    }
+  }
+}
+module.exports = { offerRecovery, confirm, status, recordedRefund, cashPlanMatches };

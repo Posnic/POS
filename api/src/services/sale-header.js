@@ -66,27 +66,35 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     throw new BadRequestError(
       'Additional discount must be between zero and the bill amount (or 100%).'
     );
-  const extraDiscount = round2(
-    extraDiscountRaw,
-    data.extra_discount_type === 'percent' ? 2 : currencyDigits
-  );
+  // Rates can recur (200 off 1200). Round currency, not the rate used to calculate it.
+  const extraDiscount =
+    data.extra_discount_type === 'percent'
+      ? extraDiscountRaw
+      : round2(extraDiscountRaw, currencyDigits);
   let itemsTotAmount = sale_tot_amount - extraDiscount;
   let salesExtraDiscount = extraDiscount;
 
   if (data.extra_discount_type === 'percent') {
-    // For currency-aligned amounts apply the rate in basis points. Round
+    // Keep the full decimal rate, including repeating discount targets. Round
     // the payable half up once, then take the difference for the receipt.
     // Independently rounding both sides can create or lose a minor unit.
     const factor = 10 ** currencyDigits;
     const units = Math.round(sale_tot_amount * factor);
-    const basisPoints = Math.round(extraDiscount * 100);
+
     if (
       Number.isSafeInteger(units) &&
       units >= 0 &&
       Math.abs(sale_tot_amount - units / factor) <=
         Number.EPSILON * Math.max(1, sale_tot_amount) * 4
     ) {
-      const payable = Number((BigInt(units) * BigInt(10000 - basisPoints) + 5000n) / 10000n);
+      const [decimal, exponent = '0'] = String(extraDiscount).split('e');
+      const [whole, fraction = ''] = decimal.split('.');
+      // The validated percentage is in [0, 100], so the exponent cannot be positive.
+      const denominator = 100n * 10n ** BigInt(fraction.length - Number(exponent));
+      const numerator = BigInt(whole + fraction);
+      const payable = Number(
+        (BigInt(units) * (denominator - numerator) + denominator / 2n) / denominator
+      );
       itemsTotAmount = payable / factor;
       salesExtraDiscount = (units - payable) / factor;
     } else {

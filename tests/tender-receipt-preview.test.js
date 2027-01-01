@@ -672,3 +672,22 @@ test('counter receipt preview follows the checkout instant and outlet date order
         assert.equal(stamp(), 'original');
     } finally { dom.window.close(); }
 });
+
+test('percentage bill discount prints the rate and subtracts money only once', () => {
+    const { dom, win, branch, data, preview } = till();
+    const bill = { ...data, items_subtotal: 1200, items_total: 1000, discount: 0, tax: 0,
+        extra_discount_type: 'percent', extra_discount: 16.6666666667, sale_extra_discount: 200, round_off: 0 };
+    for (const format of ['58', '80', 'a4']) {
+        const html = preview.documentFor(branch, bill, format);
+        assert.match(html, /16\.67%/);
+        if (format === 'a4') continue;
+        const raw = win.PosnicPro.receiptData(html);
+        assert.equal(raw.discount, 200);
+        assert.equal(raw.discountPercent, 16.67);
+        assert.equal(raw.percentageAmount, 200);
+        const mixed = require('../src/escpos-receipt').renderSale({ ...raw, discount: 250 }).toString('latin1');
+        assert.match(mixed, /Discount[^\n]*50[\s\S]*Discount \(16\.67%\)[^\n]*200/);
+        assert.match(require('../src/escpos-receipt').renderSale(raw).toString('latin1'), /Discount \(16\.67%\)[^\n]*200/);
+    }
+    dom.window.close();
+});

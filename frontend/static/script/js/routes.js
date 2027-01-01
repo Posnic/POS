@@ -24,6 +24,7 @@ function withModule(module, run) {
 $(document).ready(function () {
     var DEFAULT_HASH = 'dashboard';
     var RECORD_ID = 1;
+    var previousHash;
     crossroads.addRoute('lowstockitems/filter/at', function () {
         withModule('lowstockitems', function () {
             PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { at: true });
@@ -40,6 +41,19 @@ $(document).ready(function () {
         });
     });
     crossroads.addRoute('{module}/new', function (module) {
+        // The customer dialog sits over a live cart. Keep the router in sync
+        // without starting a second sale on Close, Save or browser Back.
+        if (module === 'sales' && previousHash === 'sales/customers/new') {
+            $('#infobar-settings-sidebar-customer').removeClass('sidebarshow');
+            $('.infobar-settings-sidebar-overlay').css({ background: 'transparent', position: 'initial' });
+            $('.error_customer').hide();
+            PosnicPro.customers.saleFields(false);
+            if ($('#sales_new').is(':visible')) {
+                const search = $('#sales_new_item_name:visible')[0] || $('#sale_new_customer:visible')[0];
+                search?.focus({ preventScroll: true });
+                return;
+            }
+        }
         withModule(module, function () { PosnicPro[module].showAdd(); });
     });
     crossroads.addRoute('{module}/{id}/return', function (module, id) {
@@ -270,6 +284,7 @@ $(document).ready(function () {
     }
 
     function parseHash(newHash, oldHash) {
+        previousHash = oldHash;
         currentHash = newHash;
         crossroads.parse(newHash);
         /*

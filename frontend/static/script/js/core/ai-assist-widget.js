@@ -9311,7 +9311,7 @@ $(function () {
                     else if(rect.top<bounds.top+8)feed[0].scrollTop+=rect.top-bounds.top-8;
                 });
             });
-            const billLabel=$('<label class="assist-bill-discount">').text(i18n.t('lang_bill_discount', 'Bill discount (%)')).insertBefore(lookup);
+            const billLabel=$('<label class="assist-bill-discount">').text(i18n.t('lang_bill_discount', 'Bill Discount') + ' (%)').insertBefore(lookup);
             const billRate=$('<input type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="0">')
                 .val(bill.discount_percent||'').appendTo(billLabel).on('input',recalculate);
             const adjustment=$('<div class="assist-bill-adjustment">').insertBefore(lookup);
