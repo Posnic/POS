@@ -45,8 +45,35 @@ function dateRange(period, timezone = 'UTC', at = new Date()) {
   return { start_date: start.toDate(), end_date: end.toDate() };
 }
 
+// Match the entire navigation request. Keep dates, outlet filters, item names
+// in any script and action requests out of the page shortcut.
+function lowStockDirections(text) {
+  const request = text
+    .replace(/[\s-]+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/^please | please$/g, '')
+    .replace(/^hw /, 'how ')
+    .replace(/^wher /, 'where ')
+    .replace(/\bchek\b/, 'check')
+    .replace(/\blo (?=stock\b)/, 'low ')
+    .replace(/\blow (?:stok|stck|stoc|sotck)\b/, 'low stock')
+    .replace(/^(low stock(?: list| report)?) where$/, 'where is $1');
+  const destination = request.replace(
+    /^(?:where (?:is|are)|(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:find|check|open|see|view)) (?:the |my )?/,
+    ''
+  );
+  return (
+    destination !== request &&
+    /^(?:low ?stock(?: list| report| page| items| products)?|(?:what(?: is|['’]?s)|wats|(?:items|products)(?: that are)?) running low)$/.test(
+      destination
+    )
+  );
+}
+
 function intentFrom(question) {
   const text = String(question || '').toLowerCase();
+  if (lowStockDirections(text)) return 'low_stock_help';
   if (
     /\bwhat can (?:you|ask posnic) do\b|\blist (?:all )?(?:core )?features\b|\bavailable (?:features|actions|modules)\b/.test(
       text
