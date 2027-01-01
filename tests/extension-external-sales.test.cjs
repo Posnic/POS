@@ -263,6 +263,19 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
         const Invoice = api('./src/repositories/invoice.repository');
         const record = Invoice.prototype.recordPayment;
         const payment = {amount: 10, method: 'Bank transfer', expected_balance: 19, request_id: 'first'};
+        const invoiceBefore = await db.collection('invoices').findOne({_id: invoice._id});
+        const ledgerBefore = await ledger.find({}).sort({_id: 1}).toArray();
+        // An imported invoice must not round a payment into the allowed balance.
+        for (const amount of [19.001, '10.005', 0.009, '10.00000000000000001', '0x10', '1e1']) {
+          const result = await sync.recordPayment(invoice, {...payment, amount}, context);
+          assert.equal(result.status, false, 'unexpected payment for ' + amount);
+          const unchanged = await db.collection('sales').findOne({_id: sale._id});
+          assert.equal(unchanged.invoice_payment_pending, undefined);
+          assert.equal(unchanged.invoice_payment_receipts?.length || 0, 0);
+          assert.deepEqual(await db.collection('invoices').findOne({_id: invoice._id}), invoiceBefore);
+          assert.deepEqual(await ledger.find({}).sort({_id: 1}).toArray(), ledgerBefore);
+          await check(19, 'Unpaid');
+        }
         for (const change of [{request_id: undefined}, {expected_balance: 11}, {expected_balance: undefined}])
           assert.equal((await sync.recordPayment(invoice, {...payment, ...change}, context)).status, false);
         await check(19, 'Unpaid');
@@ -272,7 +285,7 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
             assert.equal(result.status, true, result.message);
             throw new Error('synthetic lost invoice reply');
           };
-          await assert.rejects(sync.recordPayment(invoice, payment, context), /synthetic lost invoice reply/);
+          await assert.rejects(sync.recordPayment(invoice, {...payment, amount: '10.00'}, context), /synthetic lost invoice reply/);
         } finally {
           Invoice.prototype.recordPayment = record;
         }

@@ -30,8 +30,15 @@ function loadInvoiceSale(saleId, invoiceId, context = {}) {
 function paymentAmount(value, balance) {
   const omitted = value === undefined || value === null || value === '';
   const numeric = typeof value === 'number' || typeof value === 'string';
-  const amount = omitted ? balance : numeric ? round2(value) : 0;
+  const amount = omitted ? balance : numeric ? Number(value) : 0;
   if (!Number.isFinite(amount) || amount <= 0) return { error: 'Enter the amount received' };
+  // Check the submitted amount before balance comparison or journal creation.
+  // A register may be disabled, so its currency check cannot enforce this here.
+  if (
+    round2(amount) !== amount ||
+    (!omitted && typeof value === 'string' && !/^(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/.test(value.trim()))
+  )
+    return { error: 'Enter the amount received with at most two decimal places.' };
   if (amount > balance) {
     return { error: 'That is more than the ' + balance.toFixed(2) + ' still owed on this invoice' };
   }
