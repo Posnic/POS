@@ -192,6 +192,8 @@ Call `await outbox.reconcile()` on the connected practice companion to compare j
 | duplicate or orphan | Compare the provider records with the journal before any further action. |
 | conflict | Check the settled event, mapping, receipt ID and returned document. |
 
+When the QuickBooks sandbox supervisor reconciles with a till, every local job marked posted must have exactly one local receipt. The receipt ID and document must agree with the shared journal and provider. Missing, duplicate or changed local evidence produces a conflict and stops dependent refunds. Keep the original event and investigate the discrepancy before retrying. A job recorded only on another till can still match at company level. A queued job with no local receipt may still need acknowledgement. A journal-only scan cannot confirm a till's saved receipt.
+
 For each shop and company, one provider receipt ID can identify only one event of the same receipt type. If two events share an ID, the audit flags both as duplicate. Replay leaves the pending event queued until the duplicate is resolved. Another company can use the same ID independently.
 
 Before sending another refund, the companion rechecks the sale and all earlier refunds for that sale after reserving the amount. If a prior credit changed, it releases only the new unsent reservation. This exercise uses fixtures throughout.

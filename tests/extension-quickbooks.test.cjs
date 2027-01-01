@@ -749,7 +749,7 @@ async function delayedTransport(database) {
   const sift = createRequire(api.resolve('mongoose'))('sift').default;
   const { sandboxOutbox } = require('../examples/extensions/quickbooks-sandbox.cjs');
   const mapping = { id: company, item: source.item, account: source.account };
-  const state = { company: mapping, jobs: [job, refund].map(j => ({ ...j, status: 'queued' })) };
+  const state = { company: mapping, receipts: [], jobs: [job, refund].map(j => ({ ...j, status: 'queued' })) };
   const f = { revision: 1, writes: [], receipts: new Map(), acknowledgements: [], visible: true };
   const journal = {
     async findOne(filter) {
@@ -778,7 +778,9 @@ async function delayedTransport(database) {
       assert.equal(id, company);
       assert.equal(revision, f.revision++);
       assert.equal(connectionRevision, database ? (await database().collection('sandbox_export_journal').findOne()).connectionRevision : f.row.connectionRevision);
-      state.jobs.find(j => j.jobId === company + ':' + event).status = 'posted';
+      const entry = state.jobs.find(j => j.jobId === company + ':' + event);
+      entry.status = 'posted';
+      state.receipts.push({ jobId: entry.jobId, document: structuredClone(entry.document), receiptId: receipt });
       f.acknowledgements.push(receipt);
       return { posted: true };
     },
@@ -969,6 +971,64 @@ test('reconciliation refuses a settlement correction during its last provider re
   f.onReceipt = () => { if (++seen === 2) f.corrected = true; };
   await assert.rejects(f.open().reconcile(f.till), /events changed/);
   assert.equal(seen, 2);
+  assert.deepEqual(f.writes, [request.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101']);
+});
+
+for (const event of [source, credit]) {
+  test('sandbox ' + event.kind + ' requires consistent local receipt evidence', async () => {
+    const f = await delayedTransport();
+    const replay = () => f.open().replay(f.till, event.eventId);
+    for (const prior of event === credit ? [source, credit] : [source]) {
+      assert.equal(await f.open().replay(f.till, prior.eventId), 'uncertain');
+      assert.equal(await f.open().replay(f.till, prior.eventId), 'posted');
+    }
+    const read = f.till.read;
+    const writes = [...f.writes];
+    const journal = structuredClone(f.row);
+    const acks = [...f.acknowledgements];
+    for (const change of ['missing', 'duplicate', 'identity', 'amount', 'job']) {
+      f.till.read = async () => {
+        const local = await read();
+        const records = local.state.receipts;
+        if (change === 'missing') records.pop();
+        if (change === 'duplicate') records.push(structuredClone(records.at(-1)));
+        if (change === 'identity') records.at(-1).receiptId = 'unrelated';
+        if (change === 'amount') ++records.at(-1).document.amountMinor;
+        if (change === 'job') ++local.state.jobs.find(j => j.jobId === records.at(-1).jobId).document.amountMinor;
+        return local;
+      };
+      assert.equal((await f.open().reconcile(f.till)).at(-1).status, 'conflict', change);
+      await assert.rejects(replay(), /Receipt conflict|Event conflict/, change);
+      if (event === source)
+        await assert.rejects(f.open().replay(f.till, credit.eventId), /Receipt conflict/, change);
+      assert.deepEqual(f.row, journal);
+      assert.deepEqual(f.writes, writes);
+      assert.deepEqual(f.acknowledgements, acks);
+    }
+    f.till.read = read;
+    assert.equal((await f.open().reconcile(f.till)).at(-1).status, 'matched');
+    assert.equal(await replay(), 'posted');
+    assert.deepEqual(f.writes, writes);
+  });
+}
+
+test('a local receipt change during sandbox reconciliation invalidates the report even at the same revision', async () => {
+  const f = await delayedTransport();
+  const replay = () => f.open().replay(f.till, source.eventId);
+  assert.equal(await replay(), 'uncertain');
+  assert.equal(await replay(), 'posted');
+  const read = f.till.read;
+  let changed = false;
+  f.onReceipt = () => { changed = true; };
+  f.till.read = async () => {
+    const local = await read();
+    if (changed) local.state.receipts[0].receiptId = 'unrelated';
+    return local;
+  };
+  await assert.rejects(f.open().reconcile(f.till), /Till changed during reconciliation/);
+  changed = false;
+  await assert.rejects(replay(), /Till disconnected or changed/);
   assert.deepEqual(f.writes, [request.requestId]);
   assert.deepEqual(f.acknowledgements, ['101']);
 });

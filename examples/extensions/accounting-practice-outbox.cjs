@@ -75,11 +75,29 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       'Original settlement changed'
     );
   }
+  // A company journal can include jobs from other tills. Where this till
+  // records a posting, require its own receipt to agree with the journal.
+  function verifyLocal(state, claim) {
+    if (!sandbox || !state) return;
+    requireDemo(Array.isArray(state.jobs) && Array.isArray(state.receipts), 'Receipt conflict');
+    const jobs = state.jobs.filter(row => row.jobId === claim.jobId);
+    const receipts = state.receipts.filter(row => row.jobId === claim.jobId);
+    if (!jobs.length && !receipts.length) return;
+    requireDemo(jobs.length === 1 && same(jobs[0].document, claim.document), 'Receipt conflict');
+    if (jobs[0].status === 'queued' && !receipts.length) return;
+    requireDemo(
+      jobs[0].status === 'posted' && claim.posted && claim.receiptId &&
+        receipts.length === 1 && receipts[0].receiptId === claim.receiptId &&
+        same(receipts[0].document, claim.document),
+      'Receipt conflict'
+    );
+  }
   async function reconcile(till) {
     const current = await journal.findOne(scope);
     requireDemo(current?.connected, 'Company disconnected');
     // Standalone journal audits have no till. A connector report must
     // belong to the same active till mapping throughout the scan.
+    let snapshot;
     async function tillRevision() {
       const local = await till.read();
       const mapping = local.state?.company;
@@ -91,6 +109,10 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
           mapping.account === current.account,
         'Till disconnected or mapping changed'
       );
+      if (sandbox) {
+        if (snapshot) requireDemo(same(snapshot, local.state), 'Till changed during reconciliation');
+        else snapshot = structuredClone(local.state);
+      }
       return local.revision;
     }
     const revision = till && (await tillRevision());
@@ -139,6 +161,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         const source = structuredClone(await readEvent(eventId));
         evidence.set(eventId, source);
         try {
+          verifyLocal(snapshot, job);
           requireDemo(!job.posted || job.receiptId, 'Receipt conflict');
           requireDemo(same(job.request, quickbooks.prepare(shop, company, job, source)), 'Event conflict');
           quickbooks.receiptId(job.request, rows[0].provider, job.receiptId);
@@ -206,7 +229,8 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       const local = await till.read();
       requireDemo(
         !local.busy && local.revision === revision && same(local.state.company, state.company) &&
-          same(local.state.jobs.filter(entry => entry.jobId === jobId), [job]),
+          same(local.state.jobs.filter(entry => entry.jobId === jobId), [job]) &&
+          (!sandbox || same(local.state, state)),
         'Till disconnected or changed'
       );
     }
@@ -226,6 +250,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       const source = await readEvent(eventId);
       const expected = { ...scope, revision: current.revision, connectionRevision, connected: true };
       const prior = current.jobs.find((j) => j.jobId === jobId);
+      verifyLocal(state, prior || { jobId, document });
       if (prior) {
         requireDemo(same(prior.document, document), 'Event conflict');
         // Absence is inconclusive even if the original writer disappeared.
@@ -306,11 +331,13 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
             (await match(sale)),
           'Original sale is not confirmed'
         );
+        verifyLocal(state, sale);
         await verifyOriginal(sale);
         let remaining = sale.document.amountMinor;
         for (const refund of current.jobs.filter((j) => j.document.saleId === saleId)) {
           if (refund.jobId === jobId) break;
           requireDemo(refund.posted && (await match(refund)), 'Reconcile the pending refund');
+          verifyLocal(state, refund);
           await verifyOriginal(refund);
           remaining -= refund.document.amountMinor;
         }
