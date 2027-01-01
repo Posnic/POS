@@ -16,6 +16,7 @@ for (const name of ['two', 'twob']) {
       const label = '<i>synthetic</i>';
       window.PosnicPro = {
         timeZone: () => 'Asia/Kolkata',
+        i18n: { t: (key, fallback) => fallback },
         local: { get: () => 'previous branch' },
         get: (params, ok, fail) => requests.push({ params, ok, fail }),
       };

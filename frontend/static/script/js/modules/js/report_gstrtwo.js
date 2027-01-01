@@ -22,7 +22,7 @@ PosnicPro.purchaseRegister = function (name, showRegistration) {
     var start = moment(first, 'MMMM-YYYY', 'en', true);
     var finish = moment(last, 'MMMM-YYYY', 'en', true).endOf('month');
     if (!start.isValid() || !finish.isValid() || start.isAfter(finish)) {
-        message.text('Select a valid month range.');
+        message.text(PosnicPro.i18n.t('lang_select_a_valid_date_range', 'Select a valid date range'));
         return;
     }
     var range = {starting_date: start.format('MM/1/YYYY'), ending_date: finish.format('MM/DD/YYYY')};
@@ -31,7 +31,7 @@ PosnicPro.purchaseRegister = function (name, showRegistration) {
     function failed() {
         if (page.data('request') !== token) return;
         clear();
-        message.text('Could not load purchases. Try again.');
+        message.text(PosnicPro.i18n.t('lang_could_not_load_the_report', 'Could not load the report.'));
     }
     PosnicPro.get({url: 'receivings/gstTwoReportTable', data: range}, function (response) {
         if (page.data('request') !== token) return;
@@ -60,7 +60,7 @@ PosnicPro.purchaseRegister = function (name, showRegistration) {
             body.append(tr);
             return values;
         });
-        if (!purchases.length) message.text('No purchases in this period.');
+        if (!purchases.length) message.text(PosnicPro.i18n.t('lang_no_purchases_in_this_period', 'No purchases in this period.'));
         page.data('register', {source: 'POSNIC purchase register', gstin: gstn_number, period: range, purchases: purchases});
         button.prop('disabled', false);
     }, failed);
