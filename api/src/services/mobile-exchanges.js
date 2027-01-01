@@ -165,11 +165,17 @@ async function verifyReplacement(req, row, receipt, currency) {
   );
   if (!recovery.consistentCashSource(replacement, bill))
     fail('Check the replacement receipt at the till.', 409);
-  const keys = require('../utils/mobile-quick-line').receiptKeys(key, replacement.lines, bill.items);
-  const prices = new Map(replacement.lines.map((line, index) => [
-    keys[index],
-    (line.catalogueDiscount?.listPrice ?? line.price) / 100,
-  ]));
+  const keys = require('../utils/mobile-quick-line').receiptKeys(
+    key,
+    replacement.lines,
+    bill.items
+  );
+  const prices = new Map(
+    replacement.lines.map((line, index) => [
+      keys[index],
+      (line.catalogueDiscount?.listPrice ?? line.price) / 100,
+    ])
+  );
   const order = require('../utils/order-line');
   for (const line of bill.items) {
     const price = prices.get(order.key(line));
