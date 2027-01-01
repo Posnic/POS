@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Çevrimdışı B2B e-fatura",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Şube değiştirmeden önce satışı tamamlayın veya askıya alın.",
   "lang_branch_request_queued": "Bu kasada sırada. Eşitleme yeniden başladığında gönderilecek.",
   "lang_counter_acknowledge": "Alındığını onayla",

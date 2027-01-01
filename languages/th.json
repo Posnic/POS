@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ใบแจ้งหนี้อิเล็กทรอนิกส์ B2B แบบออฟไลน์",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "ปิดการขายหรือพักการขายก่อนเปลี่ยนสาขา",
   "lang_branch_request_queued": "อยู่ในคิวของเครื่องนี้ จะส่งเมื่อซิงค์ออนไลน์ได้อีกครั้ง",
   "lang_counter_acknowledge": "ยืนยันการรับ",

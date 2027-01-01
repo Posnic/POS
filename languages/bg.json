@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Офлайн B2B електронна фактура",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Завършете или задръжте продажбата, преди да смените обекта.",
   "lang_branch_request_queued": "На опашка на тази каса. Ще се изпрати при възобновяване на синхронизацията.",
   "lang_counter_acknowledge": "Потвърди получаването",
