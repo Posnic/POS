@@ -2,6 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
+const stockTime = require('./extension-stock-time');
 
 const fail = (code, status = 409) => {
   const error = new Error(code);
@@ -39,7 +40,7 @@ async function applyStockEffectInternal(db, scope, effect) {
   const token = hash(`${license}:${branchId}:${effect.operationId}`);
   const digest = hash(`${token}:${itemId}:${delta}`);
   const field = `extension_stock_effects.${token}`;
-  const items = db.collection('items');
+  const items = db.collection('items', { writeConcern: { j: true } });
   const base = { _id: itemId, license };
   const resultOf = (row) => {
     const receipt = row?.extension_stock_effects?.[token];
@@ -102,7 +103,8 @@ async function applyStockEffectInternal(db, scope, effect) {
     [
       {
         $set: {
-          updated_date: { $cond: [canApply, '$$NOW', '$updated_date'] },
+          updated_date: stockTime(canApply),
+          ...require('./extension-stock-progress')(canApply, delta),
           available_quantity: {
             $cond: [
               canApply,

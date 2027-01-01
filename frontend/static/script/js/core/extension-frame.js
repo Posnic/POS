@@ -18,7 +18,9 @@
     "exportReport",
     "connector",
     "document",
+    "invoiceDocument",
     "download",
+    "productMeasurements",
   ]);
   function mount(options) {
     var container = options.container,
@@ -67,7 +69,7 @@
         if (
           !methods.has(message.method) ||
           pending.size >= 8 ||
-          new TextEncoder().encode(JSON.stringify(message)).length > (["connector", "document", "download"].includes(message.method) ? 4 * 1024 * 1024 : 65536)
+          new TextEncoder().encode(JSON.stringify(message)).length > (["connector", "document", "invoiceDocument", "download"].includes(message.method) ? 4 * 1024 * 1024 : 65536)
         )
           throw new Error("Unsupported extension request");
         pending.add(message.id);
@@ -78,6 +80,7 @@
           id: message.id,
           ok: false,
           error: {
+            ...(message.method === 'connector' && error.outcomeUnknown === true ? { outcomeUnknown: true } : {}),
             code:
               typeof error.code === "string"
                 ? error.code
@@ -159,12 +162,81 @@
     });
     return template.innerHTML;
   }
+  // A preview can close while the desktop spooler is still processing the job.
+  var pendingLabels = new Set();
   function showDocument(value) {
+    var shipment = value.printPurpose === 'shipping-label' && value.trackingId
+      ? JSON.stringify([value.printExtensionId, value.orderId, value.trackingId]) : null;
+    function reserveLabel(status) {
+      if (!shipment) return true;
+      if (pendingLabels.has(shipment)) {
+        status.textContent = 'Printing is already in progress for this shipment. Check the printer queue.';
+        return false;
+      }
+      pendingLabels.add(shipment);
+      return true;
+    }
     var safe=sanitizeDocument(value.html),nonce=crypto.randomUUID().replace(/-/g,''),overlay=document.createElement('div'),bar=document.createElement('div'),frame=document.createElement('iframe');
     overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label',value.title||'Document preview');overlay.setAttribute('aria-modal','true');
     overlay.style.cssText='position:fixed;inset:16px;z-index:100000;background:white;box-shadow:0 0 0 40px #0008;display:flex;flex-direction:column;padding:16px;gap:12px';
     var title=document.createElement('strong');title.textContent=String(value.title||'Document preview')+' · '+String(value.orderId||'');bar.appendChild(title);
-    var print=document.createElement('button');print.textContent='Print';print.style.margin='0 12px';print.onclick=function(){frame.contentWindow.postMessage({type:'posnic-print-document'},'*');};bar.appendChild(print);
+    var print=document.createElement('button');print.textContent='Print';print.style.margin='0 12px';bar.appendChild(print);
+    async function checkPrint() {
+      if (typeof value.authorizePrint === 'function') await value.authorizePrint();
+      if (!overlay.isConnected) throw Error('Preview closed.');
+    }
+    async function dispatchPrint(savePdf, submit) {
+      await checkPrint();
+      if (savePdf || !shipment || typeof value.reservePrint !== 'function') return submit();
+      var finish = await value.reservePrint();
+      var sent = false;
+      try {
+        // The workspace or print consent may change during the reservation.
+        await checkPrint();
+        sent = true;
+        var result = await submit();
+        if (!result || (!result.success && !result.cancelled)) throw Error();
+      } catch (error) {
+        if (!sent) {
+          await finish();
+          throw error;
+        }
+        // An uncertain spooler response must not enable automatic resubmission.
+        throw Error('Print outcome unknown. Check the printer queue and contact a manager.');
+      }
+      await finish();
+      return result;
+    }
+    function browserPrint() {
+      if (!shipment || typeof value.reservePrint !== 'function') {
+        frame.contentWindow.postMessage({type:'posnic-print-document'},'*');
+        return;
+      }
+      return new Promise(function (resolve, reject) {
+        var channel = new MessageChannel();
+        var timer = setTimeout(function () {
+          channel.port1.close();
+          reject(Error('No print response.'));
+        }, 120000);
+        channel.port1.onmessage = function () {
+          clearTimeout(timer);
+          channel.port1.close();
+          resolve({success:true});
+        };
+        frame.contentWindow.postMessage({type:'posnic-print-document'},'*',[channel.port2]);
+      });
+    }
+    print.onclick=async function(){
+      print.disabled=true;
+      try {
+        await dispatchPrint(false, browserPrint);
+      } catch (error) {
+        var message=bar.querySelector('[role="status"]') || document.createElement('span');
+        message.setAttribute('role','status');
+        message.textContent=error.message;
+        bar.appendChild(message);
+      } finally {print.disabled=false;}
+    };
     // Shipping labels must never inherit the receipt or Windows A4 printer.
     // Keep this device preference on this computer, separate from shop sync.
     var printer=host.electronAPI && host.electronAPI.printer;
@@ -175,12 +247,16 @@
       feedback.setAttribute('role','status');pdf.textContent='Save PDF';setup.textContent='Print settings';
       setup.onclick=function(){overlay.remove();host.location.hash='/settings/print';};
       async function submit(savePdf){
+        if (!savePdf && !reserveLabel(feedback)) return;
         print.disabled=true;pdf.disabled=true;feedback.textContent=savePdf?'Preparing PDF…':'Preparing document…';
-        try {var result=typeof value.onPrint === 'function' ? await value.onPrint(savePdf) : await settings.printDocument(profile,safe,savePdf);
+        try {
+          var result=await dispatchPrint(savePdf, function () {
+            return typeof value.onPrint === 'function' ? value.onPrint(savePdf) : settings.printDocument(profile,safe,savePdf);
+          });
           if(result && result.cancelled){feedback.textContent='Cancelled. Nothing was submitted.';return;}
           if(!result || !result.success)throw Error(result && result.error || 'Printing did not confirm submission. Check the queue before retrying.');
           feedback.textContent=result.saved?'PDF saved.':'Submitted to the printer. Check the printed output.';
-        }catch(error){feedback.textContent=error.message;}finally{print.disabled=false;pdf.disabled=false;}
+        }catch(error){feedback.textContent=error.message;}finally{if (!savePdf) pendingLabels.delete(shipment);print.disabled=false;pdf.disabled=false;}
       }
       print.onclick=function(){return submit(false);};pdf.onclick=function(){return submit(true);};
       bar.append(pdf,setup,feedback);
@@ -194,7 +270,8 @@
       [['','Choose label paper size'],['100x150','100 × 150 mm'],['102x152','102 × 152 mm (4 × 6 in)'],['A5','A5 - 148 × 210 mm']].forEach(function(entry){var option=document.createElement('option');option.value=entry[0];option.textContent=entry[1];paper.appendChild(option);});
       var key='posnic.shipping-label-print', saved={};
       try{saved=JSON.parse(host.localStorage.getItem(key)||'{}')||{};}catch(_){}
-      paper.value=value.paperSize==='A5'?'A5':(sizes[saved.paper]?saved.paper:'');
+      var thermal = value.paperSize === 'thermal';
+      paper.value=value.paperSize==='A5'?'A5':(thermal && saved.paper==='A5'?'':(sizes[saved.paper]?saved.paper:''));
       var placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Choose shipping label printer';devices.appendChild(placeholder);
       controls.append(devices,paper,status);bar.appendChild(controls);print.disabled=true;
       Promise.resolve().then(function(){return printer.list();}).then(function(list){
@@ -206,31 +283,33 @@
       print.onclick=async function(){
         var name=devices.value, size=sizes[paper.value];
         if(!name||!size){status.textContent='Choose the label printer and its paper size first.';return;}
+        if (!reserveLabel(status)) return;
         print.disabled=true;devices.disabled=true;paper.disabled=true;status.textContent='Sending labels to '+name+'…';
         try{
           var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
           var html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+safe+'<style>@page{size:'+size[0]/1000+'mm '+size[1]/1000+'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
-          var result=await printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true});
+          var result=await dispatchPrint(false, function () { return printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true}); });
           if(!result||!result.success)throw Error(result&&result.error||'Printer did not confirm submission. Check its queue before retrying.');
           try{host.localStorage.setItem(key,JSON.stringify({printer:name,paper:paper.value}));}catch(_){}
           status.textContent='Labels sent to '+name+'. Check the printed output.';
         }catch(error){status.textContent=error.message||'Labels could not be printed. Check the printer queue before retrying.';}
-        finally{print.disabled=false;devices.disabled=false;paper.disabled=false;}
+        finally{pendingLabels.delete(shipment);print.disabled=false;devices.disabled=false;paper.disabled=false;}
       };
     }
     var close=document.createElement('button');close.textContent='Close preview';close.onclick=function(){overlay.remove();};bar.appendChild(close);
     frame.title=value.title||'Document preview';frame.setAttribute('sandbox','allow-scripts allow-modals');frame.setAttribute('referrerpolicy','no-referrer');frame.style.cssText='width:100%;flex:1;border:1px solid #ddd';
     var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
     var preview=profile && settings.documentPreview ? settings.documentPreview(profile,safe) : safe;
-    frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+preview+'<script nonce="'+nonce+'">window.addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="posnic-print-document")window.print();});</script></body></html>';
+    frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+preview+'<script nonce="'+nonce+'">window.addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="posnic-print-document"){var port=e.ports[0];if(port)window.addEventListener("afterprint",function(){port.postMessage(true);},{once:true});window.print();}});</script></body></html>';
     overlay.appendChild(bar);overlay.appendChild(frame);document.body.appendChild(overlay);close.focus();
     return {opened:true};
   }
   function downloadDocument(value) {
-    if (value.format !== 'xlsx' || typeof value.filename !== 'string' || !/^[a-zA-Z0-9_-]{1,100}\.xlsx$/.test(value.filename) || typeof value.base64 !== 'string' || value.base64.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.base64)) throw Error('Invalid document download.');
+    var types = {xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
+    if (!Object.prototype.hasOwnProperty.call(types, value.format) || typeof value.filename !== 'string' || !/^[a-zA-Z0-9_-]{1,100}\.(xlsx|docx)$/.test(value.filename) || !value.filename.endsWith('.' + value.format) || typeof value.base64 !== 'string' || value.base64.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.base64)) throw Error('Invalid document download.');
     var binary = atob(value.base64), bytes = new Uint8Array(binary.length);
     for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), link = document.createElement('a');
+    var url = URL.createObjectURL(new Blob([bytes], { type: types[value.format] })), link = document.createElement('a');
     link.href = url; link.download = value.filename; document.body.appendChild(link); link.click(); link.remove();
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
     return { downloaded: true };

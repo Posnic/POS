@@ -16,9 +16,16 @@ async function readReceipt({ db, scope, descriptor, actor, request }) {
     fail('extension_receipt_request_invalid', 422);
   const current = await namespace.readNamespace(db, scope, descriptor, actor);
   if (current.busy) fail('extension_operation_unresolved');
+  async function checkCurrent() {
+    const latest = await namespace.readNamespace(db, scope, descriptor, actor);
+    if (latest.busy || latest.revision !== current.revision) fail('extension_receipt_changed');
+    await require('./extension-access').assertCurrent(db, scope, descriptor, ['documents.read']);
+  }
   const result = await descriptor.readReceipt({ state: current.state, request });
   if (result?.kind === 'paid') {
-    if (!/^[a-f\d]{24}$/i.test(result.saleId || '')) fail('extension_receipt_invalid');
+    if (typeof result.saleId !== 'string' || !/^[a-f\d]{24}$/i.test(result.saleId))
+      fail('extension_receipt_invalid');
+    await checkCurrent();
     const sale = await db.collection('sales').findOne(
       {
         _id: new ObjectId(result.saleId),
@@ -45,7 +52,7 @@ async function readReceipt({ db, scope, descriptor, actor, request }) {
     !Number.isFinite(Date.parse(result.createdAt))
   )
     fail('extension_receipt_invalid');
-  let available;
+  let available, checkAllocation;
   if (result.kind === 'held') {
     // A verified read-only projection of the scoped namespace. No stock
     // movement or sale is required or created for an unpaid basket slip.
@@ -53,34 +60,64 @@ async function readReceipt({ db, scope, descriptor, actor, request }) {
       result.lines.map((line) => [line.productId, line.quantityMilli])
     );
   } else {
-    const movement = await db.collection('extension_stock_commands').findOne({
+    const movementKey = {
       _id: result.stockOperationId,
       license: scope.license,
       branch_id: scope.branchId,
       extensionId: descriptor.id,
       phase: 'committed',
-    });
+    };
+    const movements = db.collection('extension_stock_commands');
+    const movement = await movements.findOne(movementKey);
     if (!movement || movement.lifecycle) fail('extension_receipt_unavailable', 404);
     available = {
       ...(movement.remaining ||
         Object.fromEntries(movement.lines.map((line) => [line.itemId, line.quantityMilli]))),
     };
-    // A prepared but unpaid allocation still belongs on a pending goods slip.
-    // Paid/uncertain submissions never get added back to the printable balance.
-    for (const [saleId, allocation] of Object.entries(movement.allocations || {})) {
-      if (allocation.state === 'released') continue;
-      const payment = await db.collection('extension_payments').findOne({
-        saleId: new ObjectId(saleId),
-        license: scope.license,
-        branch_id: scope.branchId,
-        extensionId: descriptor.id,
-        stockOperationId: movement._id,
-        status: 'pending',
-      });
-      if (payment)
-        for (const line of allocation.lines)
-          available[line.itemId] = (available[line.itemId] || 0) + line.quantityMilli;
-    }
+    // A terminal handoff can leave status pending even when the provider
+    // received the request. Never add those quantities back to an unpaid slip.
+    const saleIds = Object.entries(movement.allocations || {})
+      .filter(([, allocation]) => allocation.state !== 'released')
+      .map(([id]) => new ObjectId(id));
+    const payments = db.collection('extension_payments');
+    const unpaid = {
+      license: scope.license,
+      branch_id: scope.branchId,
+      extensionId: descriptor.id,
+      stockOperationId: movement._id,
+      status: 'pending',
+      provider: { $exists: false },
+      providerCommitDocument: { $exists: false },
+    };
+    const included = saleIds.length
+      ? await payments
+          .find({ ...unpaid, saleId: { $in: saleIds } }, { projection: { saleId: 1 } })
+          .limit(saleIds.length + 1)
+          .toArray()
+      : [];
+    const unique = new Set(included.map((row) => String(row.saleId)));
+    if (unique.size !== included.length) fail('extension_receipt_changed');
+    for (const id of unique)
+      for (const line of movement.allocations[id].lines)
+        available[line.itemId] = (available[line.itemId] || 0) + line.quantityMilli;
+    checkAllocation = async () => {
+      const latest = await movements.findOne(
+        {
+          ...movementKey,
+          allocationRevision: movement.allocationRevision ?? { $exists: false },
+        },
+        { projection: { lifecycle: 1 } }
+      );
+      if (!latest || latest.lifecycle) fail('extension_receipt_changed');
+      if (
+        included.length &&
+        (await payments.countDocuments({
+          ...unpaid,
+          $or: included.map(({ _id, saleId }) => ({ _id, saleId })),
+        })) !== included.length
+      )
+        fail('extension_receipt_changed');
+    };
   }
   const lineMinor = (line) => {
     const precise = line.priceSubminor ?? line.priceMinor * 1000000;
@@ -152,8 +189,8 @@ async function readReceipt({ db, scope, descriptor, actor, request }) {
   document.gst = 'disable';
   // Ensure deletion or a concurrent payment did not invalidate this read while
   // the worker was preparing it. Nothing is persisted or queued by this endpoint.
-  const latest = await namespace.readNamespace(db, scope, descriptor, actor);
-  if (latest.busy || latest.revision !== current.revision) fail('extension_receipt_changed');
+  await checkCurrent();
+  if (checkAllocation) await checkAllocation();
   return { kind: 'pending', document };
 }
 module.exports = { readReceipt };

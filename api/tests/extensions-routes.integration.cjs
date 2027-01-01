@@ -39,11 +39,14 @@ before(async () => {
     packageDigest: descriptor.packageDigest,
     enabled: true,
   });
+  const previous = process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+  process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID = 'Iv' + '1'.repeat(18);
   const app = express();
   app.use(express.json());
   app.use(
     '/api/extensions/v1',
     createRouter({
+      operator: { revalidateOperator: async req => req.user },
       registry: {
         get: (id) => (id === descriptor.id ? descriptor : null),
         list: () => [descriptor, { ...descriptor, id: 'posnic.disabled' }],
@@ -64,6 +67,8 @@ before(async () => {
       },
     })
   );
+  if (previous === undefined) delete process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID;
+  else process.env.POSNIC_EXTENSIONS_GITHUB_CLIENT_ID = previous;
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
   });
@@ -84,6 +89,184 @@ const request = (path, { token = 'owner', body, key = 'request-operation-001' } 
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+test('connector route warns of an uncertain delivery without returning private diagnostics', async t => {
+  const service = require('../src/services/extension-connector');
+  let writes = 0;
+  t.mock.method(service, 'requestConnector', async () => {
+    writes++;
+    throw Object.assign(Error('Synthetic private connector diagnostic'), {
+      code: 'extension_connector_unavailable', status: 503, outcomeUnknown: true,
+    });
+  });
+  const result = await request('/connector', { body: { operation: 'delivery.book', payload: {} } });
+  const data = await result.json();
+  assert.equal(result.status, 503, JSON.stringify(data));
+  assert.equal(data.error.code, 'extension_connector_unavailable');
+  assert.equal(data.error.outcomeUnknown, true);
+  assert.match(data.error.message, /check its status/i);
+  assert.doesNotMatch(JSON.stringify(data), /private connector diagnostic/i);
+  assert.equal(writes, 1);
+});
+
+test('damaged queue is distinct from missing setup and does not prevent a branch emergency stop', async (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'queue-recovery-'));
+  const file = path.join(root, '.activation-request.json');
+  const installation = url.replace('/posnic.example', '/installation');
+  const headers = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+  const filter = { license, branch_id: branchId, extensionId: 'example.broken' };
+  const data = { note: 'retain this branch' };
+  const keys = ['POSNIC_EXTENSIONS_ROOT', 'POSNIC_EXTENSIONS_PUBLIC_KEY', 'POSNIC_EXTENSIONS_PUBLIC_KEY_FILE'];
+  const previous = keys.map((key) => process.env[key]);
+  t.after(async () => {
+    keys.forEach((key, i) => {
+      if (previous[i] === undefined) delete process.env[key];
+      else process.env[key] = previous[i];
+    });
+    fs.rmSync(root, { recursive: true, force: true });
+    await db.collection('extension_installations').deleteOne(filter);
+    await db.collection('extension_namespaces').deleteOne(filter);
+  });
+  const status = async () => (await fetch(installation + '/status', { headers })).json();
+  keys.forEach((key) => delete process.env[key]);
+  assert.equal((await status()).available, false);
+  process.env.POSNIC_EXTENSIONS_ROOT = root;
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE = path.join(root, 'missing.pub');
+  assert.equal((await status()).unavailableReason, 'configuration');
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = require('node:crypto')
+    .generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
+  assert.equal((await status()).available, true);
+  for (const content of ['null', '{}', '{"id":"other.private",']) {
+    fs.writeFileSync(file, content);
+    const response = await status();
+    assert.equal(response.available, false);
+    assert.equal(response.unavailableReason, 'queue');
+    assert.equal(response.pending, null);
+    assert.doesNotMatch(JSON.stringify(response), /other.private|missing.pub|queue-recovery-/);
+    assert.equal(fs.readFileSync(file, 'utf8'), content);
+  }
+  await db.collection('extension_installations').insertOne({
+    ...filter, version: '1.0.0', packageDigest: 'd'.repeat(64), enabled: true,
+  });
+  const namespaceId = require('node:crypto').createHash('sha256')
+    .update([license, branchId, filter.extensionId].join(':')).digest('hex');
+  await db.collection('extension_namespaces').insertOne({ _id: namespaceId, ...filter, data, revision: 1 });
+  const stopped = await fetch(installation + '/recovery', {
+    method: 'POST', headers, body: JSON.stringify({ id: filter.extensionId, action: 'disable' }),
+  });
+  assert.equal(stopped.status, 200);
+  const row = await db.collection('extension_namespaces').findOne(filter);
+  assert.equal(row.lifecycle.enabled, false);
+  assert.deepEqual(row.data, data);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"id":"other.private",');
+});
+
+test('only managers see the current branch policy and required packages retain emergency protection', async t => {
+  const collection = db.collection('extension_device_assignments');
+  const row = {
+    license, branch_id: branchId, extensionId: descriptor.id, mode: 'required',
+    version: '1.0.1', state: 'unavailable', packageDigest: 'e'.repeat(64),
+    releaseId: 'f'.repeat(64), accessReview: { private: true },
+  };
+  const { insertedIds } = await collection.insertMany([
+    row, { ...row, branch_id: new ObjectId(), mode: 'optional', ownerAssigned: true },
+    { ...row, license: new ObjectId(), version: '2.0.0' },
+  ]);
+  t.after(() => collection.deleteMany({ _id: { $in: Object.values(insertedIds) } }));
+  const list = async token => {
+    const response = await fetch(url.replace('/posnic.example', ''), {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).extensions[0];
+  };
+  assert.equal((await list('reader')).assignment, undefined);
+  const current = await list('owner');
+  assert.equal(current.version, descriptor.version);
+  assert.deepEqual(current.assignment, { policy: 'required', state: 'unavailable', version: '1.0.1' });
+  assert.equal((await request('/enabled', {body:{enabled:false}})).status, 409);
+  assert.equal((await request('/installed', {body:{installed:false,retainData:true}})).status, 409);
+  const update = changes => collection.updateOne({ _id: insertedIds[0] }, { $set: changes });
+  await update({ mode: 'optional', ownerAssigned: true, version: descriptor.version, state: 'installed' });
+  assert.equal((await list('owner')).assignment.state, 'refresh');
+  await update({ packageDigest: descriptor.packageDigest });
+  assert.deepEqual((await list('owner')).assignment, {
+    policy: 'assigned', state: 'current', version: descriptor.version,
+  });
+  const installations = db.collection('extension_installations');
+  const key = { license, branch_id: branchId, extensionId: descriptor.id };
+  try {
+    await installations.updateOne(key, { $addToSet: { quarantinedDigests: descriptor.packageDigest } });
+    const blocked = await list('owner');
+    assert.equal(blocked.assignment.state, 'quarantined');
+    assert.equal(blocked.enabled, false);
+    assert.equal(await list('reader'), undefined);
+  } finally {
+    await installations.updateOne(key, { $pull: { quarantinedDigests: descriptor.packageDigest } });
+  }
+  await update({ ownerAssigned: false });
+  assert.equal((await list('owner')).assignment, undefined);
+  const original = db.collection.bind(db);
+  t.mock.method(db, 'collection', (name, ...args) => {
+    if (name === 'extension_device_assignments') throw Error('status temporarily unavailable');
+    return original(name, ...args);
+  });
+  assert.deepEqual((await list('owner')).assignment, { policy: 'unknown', state: 'refresh' });
+  assert.equal((await list('reader')).assignment, undefined);
+});
+
+test('paired assignment refresh uses the manager session and ignores requested branch overrides', async () => {
+  const policy = require('../src/services/extension-device-policy');
+  const endpoint = url.replace('/posnic.example','/installation/refresh-assignments');
+  const send = token => fetch(endpoint, {method:'POST',headers:{Authorization:'Bearer '+token,
+    'Content-Type':'application/json'}, body:JSON.stringify({branchId:String(new ObjectId())})});
+  const calls = [];
+  const watcher = policy.watch(db, {manual:true, interval:0, run:async (database, scope) => {
+    if(scope) calls.push(scope);
+    return {checked:0,failed:0};
+  }});
+  try {
+    await watcher.ready;
+    for(const role of ['reader','key']) assert.equal((await send(role)).status,403);
+    assert.equal(calls.length,0);
+    const response=await send('owner');
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(calls.length,1);
+    assert.equal(String(calls[0].branchId),String(branchId));
+    assert.equal(String(calls[0].license),String(license));
+  } finally { watcher.stop(); }
+  assert.equal((await send('owner')).status,409);
+});
+test('GitHub shortcuts show only current pins for the managed branch', async () => {
+  const endpoint = url.replace('/posnic.example','/installation/github-sources');
+  const get = token => fetch(endpoint, { headers: { Authorization: 'Bearer ' + token } });
+  for (const token of ['reader','key']) assert.equal((await get(token)).status,403);
+  const scope = { license, branch_id:branchId };
+  const pins = db.collection('extension_release_pins');
+  const installs = db.collection('extension_installations');
+  const states = db.collection('extension_namespaces');
+  const row = { ...scope, extensionId:'example.source', version:'1.0.0', enabled:true, packageDigest:'c'.repeat(64) };
+  const pin = { ...scope, extensionId:row.extensionId, packageDigest:row.packageDigest,
+    source:{ repository:'example/orders', id:row.extensionId, version:row.version, extra:'hidden' } };
+  try {
+    await installs.insertOne({...row});
+    await pins.insertMany([{...pin, license:new ObjectId()}, {...pin, branch_id:new ObjectId()},
+      {...pin, packageDigest:'d'.repeat(64)}, {...pin, source:{...pin.source,repository:'invalid'}}]);
+    assert.deepEqual(await (await get('owner')).json(),{sources:[]});
+    await pins.insertOne({...pin});
+    const response = await get('owner');
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await response.json(),{sources:[{ id:row.extensionId, version:row.version,
+      repository:'example/orders', packageDigest:row.packageDigest }]});
+    await states.insertOne({...scope, extensionId:row.extensionId, lifecycle:{installed:false}});
+    assert.deepEqual(await (await get('owner')).json(),{sources:[]});
+  } finally {
+    for (const collection of [states, installs, pins])
+      await collection.deleteMany({extensionId:row.extensionId});
+  }
+});
 test('published update endpoints require manager sessions and the current shop installation', async () => {
   const endpoint=url.replace('/posnic.example','/installation/updates');
   const send=(token,body)=>fetch(endpoint,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
@@ -211,6 +394,23 @@ test('signed view and catalogue retain staff, installation and branch boundaries
   assert.equal(new Set([...first.products, ...second.products].map((p) => p.id)).size, 55);
 });
 
+test('only enabled signed profiles reach print settings', async (t) => {
+  const profiles = [{ id: 'label', label: 'Label', paperSize: '100x150', methods: ['pdf'] }];
+  descriptor.printProfiles = profiles;
+  t.after(() => { delete descriptor.printProfiles; });
+  const getList = async (token) => (await (await fetch(url.replace('/posnic.example', ''), {
+    headers: { Authorization: 'Bearer ' + token },
+  })).json()).extensions;
+  assert.deepEqual((await getList('reader'))[0].printProfiles, profiles);
+  assert.equal((await request('/enabled', { body: { enabled: false } })).status, 200);
+  try {
+    assert.deepEqual(await getList('reader'), []);
+    assert.deepEqual((await getList('owner'))[0].printProfiles, []);
+  } finally {
+    assert.equal((await request('/enabled', { body: { enabled: true } })).status, 200);
+  }
+});
+
 test('only managers change lifecycle and disabled packages are hidden from staff but retained for managers', async () => {
   assert.equal((await request('/enabled', { token: 'reader', body: { enabled: false } })).status, 403);
   assert.equal((await request('/enabled', { token: 'key', body: { enabled: false } })).status, 403);
@@ -243,4 +443,32 @@ test('only managers change lifecycle and disabled packages are hidden from staff
   assert.equal((await request('/state')).status, 403);
   assert.equal((await request('/enabled', { body: { enabled: true } })).status, 200);
   assert.equal((await request('/state')).status, 200);
+});
+
+test('quarantine suppresses staff contributions and execution while retaining emergency controls', async t => {
+  const filter = { license, branch_id: branchId, extensionId: descriptor.id };
+  const installations = db.collection('extension_installations');
+  const profiles = descriptor.printProfiles;
+  descriptor.printProfiles = [{ id: 'blocked-print' }];
+  t.after(async () => {
+    descriptor.printProfiles = profiles;
+    await installations.updateOne(filter, { $pull: { quarantinedDigests: descriptor.packageDigest } });
+    await request('/enabled', { body: { enabled: true } });
+  });
+  const listing = async token => (await (await fetch(url.replace('/posnic.example', ''), {
+    headers: { Authorization: 'Bearer ' + token },
+  })).json()).extensions;
+  assert.equal((await listing('reader'))[0].printProfiles.length, 1);
+  await installations.updateOne(filter, { $addToSet: { quarantinedDigests: descriptor.packageDigest } });
+  assert.deepEqual(await listing('reader'), []);
+  const [admin] = await listing('owner');
+  assert.equal(admin.enabled, false);
+  assert.deepEqual(admin.printProfiles, []);
+  assert.equal((await request('/view', { token: 'reader' })).status, 403);
+  assert.equal((await request('/state')).status, 403);
+  assert.equal((await request('/enabled', { body: { enabled: false } })).status, 200);
+  assert.equal((await request('/enabled', { body: { enabled: true } })).status, 403);
+  const row = await db.collection('extension_namespaces').findOne(filter);
+  assert.equal(row.lifecycle.enabled, false);
+  assert.deepEqual((await installations.findOne(filter)).quarantinedDigests, [descriptor.packageDigest]);
 });

@@ -1,4 +1,5 @@
 {
+  "lang_extension_checkout_pending": "Afklar afventende betalinger, før du genstarter Posnic. Opkræv ikke beløbet igen.",
   "lang_branch_finish_sale": "Afslut salget, eller sæt det på pause, før du skifter afdeling.",
   "lang_branch_request_queued": "I kø på denne kasse. Sendes, når synkroniseringen er online igen.",
   "lang_counter_acknowledge": "Bekræft modtagelse",

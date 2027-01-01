@@ -270,7 +270,10 @@ function createRouter(authenticate = protect) {
     try {
       const cutoff = Date.now() - 30 * 86400000;
       const doc = await history(req).findOne({ _id: owner(req) });
-      const events = (doc?.events || []).filter((e) => e.at > cutoff);
+      // Older clients saved extension routes containing private record IDs.
+      const events = (doc?.events || []).filter(
+        (e) => e.at > cutoff && !/^extensions\//i.test(e.hash)
+      );
       const refs = [
         ...new Set(events.map((e) => e.hash).filter((hash) => /^[a-z]+\/[a-f0-9]{24}$/.test(hash))),
       ].slice(-20);
@@ -293,6 +296,7 @@ function createRouter(authenticate = protect) {
       const hash = req.body?.hash;
       if (typeof hash !== 'string' || !/^[a-z][\w@./-]{0,160}$/i.test(hash))
         return res.sendStatus(400);
+      if (/^extensions\//i.test(hash)) return res.json({ type: 'success' });
       const eventId = req.body.eventId;
       if (
         eventId !== undefined &&

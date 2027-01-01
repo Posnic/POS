@@ -1,4 +1,5 @@
 {
+  "lang_extension_checkout_pending": "Vérifiez et régularisez les paiements en attente avant de redémarrer Posnic. Ne débitez pas le client une seconde fois.",
   "lang_branch_finish_sale": "Terminez la vente ou mettez-la en attente avant de changer de magasin.",
   "lang_branch_request_queued": "En attente sur cette caisse. Envoi dès la reprise de la synchronisation.",
   "lang_counter_acknowledge": "Confirmer la réception",

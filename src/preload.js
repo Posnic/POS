@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   startup: {
     retry:   () => ipcRenderer.invoke('startup:retry'),
+    withoutExtensions: () => ipcRenderer.invoke('startup:retry', 'without-extensions'),
     openLog: () => ipcRenderer.invoke('startup:open-log')
   },
   // The setup wizard needs this machine's own install key: the API refuses

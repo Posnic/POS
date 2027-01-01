@@ -13,19 +13,19 @@ test('startup recovery actions pass the IPC guard without a running API', async 
   url.searchParams.set('details', '<img src=x onerror=alert(1)>');
   const calls = [], handlers = new Map();
   const guarded = require('../src/ipc-guard').guard({ handle: (name, fn) => handlers.set(name, fn) });
-  guarded.handle('startup:retry', () => { calls.push('retry'); return true; });
+  guarded.handle('startup:retry', (_event, mode) => { calls.push(mode || 'retry'); return true; });
   guarded.handle('desktop:open', (_event, target) => { calls.push(target); return true; });
   const invoke = (name, ...args) => handlers.get(name)({ senderFrame: { url: url.href } }, ...args);
   const dom = new JSDOM(html, { url: url.href, runScripts: 'dangerously', beforeParse(w) {
-    w.electronAPI = { startup: { retry: () => invoke('startup:retry') }, desktop: { open: target => invoke('desktop:open', target) } };
+    w.electronAPI = { startup: { retry: () => invoke('startup:retry'), withoutExtensions: () => invoke('startup:retry', 'without-extensions') }, desktop: { open: target => invoke('desktop:open', target) } };
   } });
   try {
     const d = dom.window.document;
     assert.ok(d.body.classList.contains('has-error'));
     assert.equal(d.getElementById('statusDetails').textContent, '<img src=x onerror=alert(1)>');
     assert.equal(d.querySelector('#statusDetails img'), null);
-    for (const id of ['btnRetry', 'btnHardware', 'btnBackup', 'btnOpenLog']) { d.getElementById(id).click(); await tick(); }
-    assert.deepEqual(calls, ['retry', 'hardware', 'backup', 'log']);
+    for (const id of ['btnRetry', 'btnWithoutExtensions', 'btnHardware', 'btnBackup', 'btnOpenLog']) { d.getElementById(id).click(); await tick(); }
+    assert.deepEqual(calls, ['retry', 'without-extensions', 'hardware', 'backup', 'log']);
     dom.window.electronAPI.desktop.open = async () => { throw new Error('Test refusal'); };
     d.getElementById('btnOpenLog').click(); await tick();
     assert.match(d.getElementById('recoveryFeedback').textContent, /Test refusal/);

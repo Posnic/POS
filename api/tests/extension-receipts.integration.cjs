@@ -32,9 +32,14 @@ async function fixture() {
   };
   const descriptor = {
     id: 'posnic.example',
+    packageDigest: 'd'.repeat(64),
     initialState: {},
     readReceipt: async () => structuredClone(result),
   };
+  await db.collection('extension_installations').insertOne({
+    license: scope.license, branch_id: scope.branchId, extensionId: descriptor.id,
+    packageDigest: descriptor.packageDigest, enabled: true,
+  });
   await db
     .collection('branches')
     .insertOne({
@@ -129,4 +134,77 @@ test('pending receipt rounds VAT at line quantity, retaining sub-penny unit prec
  f.result.valueMinor=260;
  await assert.rejects(readReceipt(f.input),{code:'extension_receipt_total_invalid'});
  await db.collection('extension_stock_commands').deleteMany({});
+});
+
+test('a paid reference cannot outlive a namespace change during worker execution', async t => {
+  const f = await fixture();
+  t.after(() => db.collection('extension_stock_commands').deleteOne({ _id: f.result.stockOperationId }));
+  const saleId = new ObjectId();
+  await db.collection('sales').insertOne({
+    _id: saleId, license: f.scope.license, branch_id: f.scope.branchId,
+    extension_id: f.descriptor.id, payment_status: 'Paid',
+  });
+  f.descriptor.readReceipt = async () => {
+    const key = require('node:crypto').createHash('sha256')
+      .update([f.scope.license, f.scope.branchId, f.descriptor.id].join(':')).digest('hex');
+    await db.collection('extension_namespaces').insertOne({
+      _id: key, license: f.scope.license, branch_id: f.scope.branchId,
+      extensionId: f.descriptor.id, revision: 1, data: {},
+    });
+    return { kind: 'paid', saleId: String(saleId) };
+  };
+  await assert.rejects(readReceipt(f.input), { code: 'extension_receipt_changed' });
+});
+
+for (const change of ['allocation', 'payment', 'provider', 'clear']) {
+  test('pending receipt stops on a late change to ' + change, async t => {
+    const f = await fixture();
+    const movements = db.collection('extension_stock_commands');
+    const payments = db.collection('extension_payments');
+    const saleId = new ObjectId();
+    const stockOperationId = f.result.stockOperationId;
+    const filter = { _id: stockOperationId };
+    const itemId = f.result.lines[0].productId;
+    t.after(() => movements.deleteOne(filter));
+    await movements.updateOne(filter, { $set: {
+      allocationRevision: 1, remaining: { [itemId]: 500 },
+      allocations: { [saleId]: { lines: [{ itemId, quantityMilli: 1500 }] } },
+    } });
+    await payments.insertOne({
+      saleId, stockOperationId, license: f.scope.license, branch_id: f.scope.branchId,
+      extensionId: f.descriptor.id, status: 'pending',
+    });
+    assert.equal((await readReceipt(f.input)).kind, 'pending');
+    const branches = db.collection('branches');
+    const original = branches.findOne.bind(branches);
+    f.input.db = { collection: name => name !== 'branches' ? db.collection(name) : {
+      async findOne(query) {
+        if (change === 'allocation') await movements.updateOne(filter, {
+          $inc: { allocationRevision: 1 }, $set: { remaining: { [itemId]: 0 } },
+        });
+        if (change === 'payment') await payments.updateOne({ saleId }, { $set: { status: 'submitting' } });
+        if (change === 'provider') await payments.updateOne({ saleId }, { $set: { provider: { name: 'dojo' } } });
+        if (change === 'clear') await movements.updateOne(filter, { $set: { phase: 'cleared' } });
+        return original(query);
+      },
+    } };
+    await assert.rejects(readReceipt(f.input), { code: 'extension_receipt_changed' });
+  });
+}
+
+test('quarantine during receipt generation blocks disclosure without changing the sale', async t => {
+  const f = await fixture();
+  t.after(() => db.collection('extension_stock_commands').deleteOne({ _id: f.result.stockOperationId }));
+  const sale = { _id: new ObjectId(), license: f.scope.license, branch_id: f.scope.branchId,
+    extension_id: f.descriptor.id, payment_status: 'Paid' };
+  await db.collection('sales').insertOne(sale);
+  f.descriptor.readReceipt = async () => {
+    await db.collection('extension_installations').updateOne(
+      { license: f.scope.license, branch_id: f.scope.branchId, extensionId: f.descriptor.id },
+      { $addToSet: { quarantinedDigests: f.descriptor.packageDigest } }
+    );
+    return { kind: 'paid', saleId: String(sale._id) };
+  };
+  await assert.rejects(readReceipt(f.input), { code: 'extension_version_quarantined' });
+  assert.deepEqual(await db.collection('sales').findOne({ _id: sale._id }), sale);
 });

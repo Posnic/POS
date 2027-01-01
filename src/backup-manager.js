@@ -30,6 +30,9 @@ const restoreStage = /^_posnic_restore_[a-f0-9]{32}$/;
 // authority belongs to the issuing installation. Verify the complete archive
 // (including skipped files) before importing any records from an older copy.
 const localAccess = new Set([
+  'extension_desktop_grants', 'extension_transport_grants',
+  'extension_device_assignments', 'extension_till_inventory', 'extension_till_status',
+  'extension_till_choices', 'extension_release_pins',
   'sessions', 'user_sessions', 'shadow_login_tokens', 'branch_admin_grants',
   'owner_grants', 'business_device_grants', 'business_authorizations',
   'business_sessions', 'business_push_devices', 'captain_sessions',
@@ -491,7 +494,8 @@ class BackupManager {
         }
       }
       
-      if (checkSource && !collectionsInfo.some(c => c.error)) {
+      const hasExtensionData = collectionsInfo.some(c => c.name.startsWith('extension_') && c.documents);
+      if ((checkSource || hasExtensionData) && !collectionsInfo.some(c => c.error)) {
         await this._checkCopySource(db, collectionsInfo);
       }
 
@@ -827,6 +831,7 @@ class BackupManager {
       const checked = new Map();
       const hashes = [];
       let checkedDocuments = 0;
+      let restoringExtensions = false;
       for (const c of manifest.collections) {
         if (checked.has(c.name)) throw new Error('Duplicate backup collection: ' + c.name);
         const file = path.join(backupFolder, `${c.name}.json.gz`);
@@ -846,6 +851,7 @@ class BackupManager {
           throw new Error('Invalid backup documents: ' + c.name);
         }
         checkedDocuments += docs.length;
+        if (docs.length && c.name.startsWith('extension_') && !localAccess.has(c.name)) restoringExtensions = true;
       }
       // Recompute the export digest from actual contents before connecting.
       // Older exports without an aggregate digest retain per-file validation.
@@ -875,6 +881,16 @@ class BackupManager {
       try {
         const db = client.db(this.dbName);
         await this._checkPendingWork(db);
+        // A restored command history cannot be combined with a different set of sales.
+        const replace = !!options.dropExisting && !restoringExtensions;
+        const filter = restoringExtensions ? {} : { name: /^extension_/ };
+        const existing = await db.listCollections(filter, { nameOnly: true }).toArray();
+        for (const { name } of existing) {
+          if (!name.startsWith('system.') &&
+              await db.collection(name).findOne({}, { projection: { _id: 1 } })) {
+            throw new Error('Restore to a separate empty installation to protect newer sales and extension activity.');
+          }
+        }
         const readDocuments = collInfo => {
           // A removable volume may have changed while connecting to Mongo.
           // Compare the exact input used for insertion, including legacy copies.
@@ -897,6 +913,13 @@ class BackupManager {
             docs = docs.map(d => BackupManager._repairLegacyDoc(d));
           }
 
+          if (collInfo.name === 'extension_installations') {
+            for (const row of docs) {
+              row.enabled = false;
+              delete row.accessConsent;
+              delete row.pendingAccessConsent;
+            }
+          }
           if (collInfo.name === '_posnic_sync') docs = BackupManager._restoreSyncState(docs);
           return docs;
         };
@@ -905,7 +928,7 @@ class BackupManager {
         // before reporting a duplicate. Check all collections before writing.
         // Re-read and verify each file again at insertion. This does not replace
         // MongoDB's unique constraints or lock out concurrent writers.
-        if (!options.dropExisting) {
+        if (!replace) {
           for (const info of manifest.collections) {
             if (localAccess.has(info.name)) continue;
             const docs = readDocuments(info);
@@ -921,7 +944,7 @@ class BackupManager {
           }
         }
 
-        const restored = await this._writeRestore(db, manifest.collections, readDocuments, options.dropExisting);
+        const restored = await this._writeRestore(db, manifest.collections, readDocuments, replace);
         const durationMs = Date.now() - startTime;
         const totalDocuments = restored.reduce((sum, r) => sum + (r.documents || 0), 0);
         const failures = restored.filter(r => r.error);
@@ -930,7 +953,7 @@ class BackupManager {
         if (failures.length) {
           if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
             recovery = 'Restore incomplete. Keep this shop closed. Preserve both the backup and this device. Reconcile pending sync work before retrying or restore to an empty installation.';
-          } else if (options.dropExisting && completed === 0) {
+          } else if (replace && completed === 0) {
             recovery = 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.';
           } else {
             recovery = 'Restore incomplete. Keep this shop closed. Review the data and retry from the same backup before selling.';
@@ -946,7 +969,7 @@ class BackupManager {
           totalDocuments: totalDocuments,
           size: backupSize,
           durationMs: durationMs,
-          dropExisting: !!options.dropExisting
+          dropExisting: replace
         });
         
         console.log(`[BackupManager] Restore ${failures.length ? 'incomplete' : 'complete'}: ${completed} collections, ${totalDocuments} docs, ${(backupSize / 1024 / 1024).toFixed(2)} MB, ${(durationMs / 1000).toFixed(1)}s`);

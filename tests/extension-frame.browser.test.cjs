@@ -44,6 +44,96 @@ test('desktop labels require an explicit device and paper and remember them sepa
     await page.getByLabel('Shipping label printer').locator('option').filter({hasText:'EPSON A4'}).waitFor({state:'attached'});
     await print.click();
     assert.equal(await page.evaluate(()=>jobs.length),1,'missing saved printer must not fall back to A4');
+    const close = page.getByRole('button', {name:'Close preview'});
+    await close.click();
+    await page.evaluate(() => {
+      window.submissions = [];
+      window.PosnicPro = {printSettings:{
+        resolveDocument: () => 'sample:shipping-label',
+        printDocument: async (_, html, pdf) => {
+          if (pdf) return {success:true, saved:true};
+          submissions.push(html);
+          return new Promise(resolve => { window.completePrint = resolve; });
+        }
+      }};
+      window.label = () => PosnicExtensionFrame.showDocument({
+        printPurpose:'shipping-label', orderId:'demo', trackingId:'001', html:'<div>Demo</div>'
+      });
+      label();
+    });
+    await print.click();
+    await close.click();
+    await page.evaluate(() => label());
+    await page.getByRole('button', {name:'Save PDF'}).click();
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /already in progress/);
+    assert.equal(await page.evaluate(() => submissions.length), 1);
+    await page.evaluate(() => completePrint({success:false, error:'Printer offline'}));
+    await print.click();
+    assert.equal(await page.evaluate(() => submissions.length), 2);
+    await page.evaluate(() => completePrint({success:true}));
+    assert.match(await page.getByRole('status').innerText(), /Submitted/);
+    await close.click();
+    await page.evaluate(() => {
+      window.pdfCalls = 0;
+      window.restricted = () => PosnicExtensionFrame.showDocument({
+        html:'<div>Reviewed document</div>',
+        authorizePrint:async()=>{throw Error('Access withdrawn');}
+      });
+      PosnicPro.printSettings.printDocument = async () => { pdfCalls++; return {success:true}; };
+      restricted();
+    });
+    await page.getByRole('button', {name:'Save PDF'}).click();
+    assert.match(await page.getByRole('status').innerText(), /Access withdrawn/);
+    assert.equal(await page.evaluate(() => pdfCalls), 0);
+    await close.click();
+    await page.evaluate(() => {
+      window.reservations = 0;
+      window.finishes = 0;
+      window.coordinated = () => PosnicExtensionFrame.showDocument({
+        printPurpose:'shipping-label', orderId:'demo', trackingId:'001', html:'<div>Demo</div>',
+        reservePrint: async () => {
+          reservations++;
+          return async () => { finishes++; };
+        },
+      });
+      PosnicPro.printSettings.printDocument = async (_, html, pdf) =>
+        pdf ? {success:true,saved:true} : {success:false};
+      coordinated();
+    });
+    await page.getByRole('button', {name:'Save PDF'}).click();
+    assert.equal(await page.evaluate(() => reservations), 0);
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /outcome unknown/);
+    assert.deepEqual(await page.evaluate(() => [reservations, finishes]), [1, 0]);
+    await close.click();
+    await page.evaluate(() => {
+      var checks = 0;
+      window.abandoned = false;
+      PosnicExtensionFrame.showDocument({
+        printPurpose:'shipping-label', trackingId:'002', html:'<div>Changed</div>',
+        authorizePrint:async () => { if (++checks === 2) throw Error('Access changed'); },
+        reservePrint:async () => async () => { abandoned = true; },
+      });
+    });
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /Access changed/);
+    assert.equal(await page.evaluate(() => abandoned), true);
+    await close.click();
+    await page.evaluate(() => { delete window.electronAPI; coordinated(); });
+    const child = page.frames().find(frame => frame.parentFrame());
+    await child.evaluate(() => {
+      window.print = () => { window.opened = true; };
+    });
+    await print.click();
+    await child.waitForFunction(() => window.opened);
+    assert.deepEqual(await page.evaluate(() => [reservations, finishes]), [2, 0]);
+    await child.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await page.waitForFunction(() => window.finishes === 1);
+    await close.click();
+    await page.evaluate(() => { restricted(); });
+    await print.click();
+    assert.match(await page.getByRole('status').innerText(), /Access withdrawn/);
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
 
@@ -89,6 +179,7 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
               port.postMessage({ id: 'bootstrap', method: 'bootstrap' });
               port.postMessage({ id: 'forbidden', method: 'fetch', input: { url: '/api/users' } });
               port.postMessage({ id: 'command', method: 'command', input: { command: { type: 'basket.create' } } });
+              port.postMessage({ id: 'invoice', method: 'invoiceDocument', input: { printPurpose:'order-invoice', html:'<p>' + 'x'.repeat(70000) + '</p>' } });
               try { await fetch('http://127.0.0.1:1/private'); checks.networkBlocked = false; }
               catch { checks.networkBlocked = true; }
               document.querySelector('#result').textContent = JSON.stringify(checks);
@@ -112,10 +203,11 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
     assert.equal(result.networkBlocked, true);
     assert.equal(result.bootstrap.ok, true);
     assert.equal(result.command.ok, true);
+    assert.equal(result.invoice.ok, true);
     assert.equal(result.forbidden.ok, false);
     assert.deepEqual(
       (await page.evaluate(() => window.calls)).map((call) => call.method),
-      ["bootstrap", "command"],
+      ["bootstrap", "command", "invoiceDocument"],
     );
     assert.equal(
       await page.locator("iframe").getAttribute("sandbox"),
@@ -123,6 +215,21 @@ test("signed presentation is isolated from host DOM, network and arbitrary gatew
     );
     await page.evaluate(() => window.mounted.destroy());
     assert.equal(await page.locator("iframe").count(), 0);
+    const download = await Promise.all([
+      page.waitForEvent('download'),
+      page.evaluate(() => PosnicExtensionFrame.downloadDocument({format:'docx',filename:'GOGOX-delivery-2026-12-03.docx',base64:btoa('test document')})),
+    ]);
+    assert.equal(download[0].suggestedFilename(), 'GOGOX-delivery-2026-12-03.docx');
+    for (const value of [
+      {format:'docx',filename:'bad.xlsx'},
+      {format:'exe',filename:'bad.exe'},
+      {format:'docx',filename:'../bad.docx'},
+    ]) {
+      assert.equal(await page.evaluate(value => {
+        try { PosnicExtensionFrame.downloadDocument({...value,base64:'dGVzdA=='}); return false; }
+        catch { return true; }
+      }, value), true);
+    }
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

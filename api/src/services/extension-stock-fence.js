@@ -1,6 +1,7 @@
 'use strict';
 const { createHash } = require('node:crypto');
 const { ObjectId } = require('mongodb');
+const stockTime = require('./extension-stock-time');
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const fail = (code) => {
   const error = new Error(code);
@@ -49,7 +50,7 @@ async function applyFencedStockEffect(db, scope, effect) {
       deltaMilli: effect.reverseOf ? -effect.deltaMilli : effect.deltaMilli,
     })
   );
-  const collection = db.collection('items'),
+  const collection = db.collection('items', { writeConcern: { j: true } }),
     base = { _id: item, license };
   const receiptOf = (row) => row?.extension_stock_streams?.[token];
   const inspect = (receipt) => {
@@ -143,9 +144,11 @@ async function applyFencedStockEffect(db, scope, effect) {
     [
       {
         $set: {
-          updated_date: {
-            $cond: [{ $and: [permitted, { $not: [nonStock] }] }, '$$NOW', '$updated_date'],
-          },
+          updated_date: stockTime({ $and: [permitted, { $not: [nonStock] }] }),
+          ...require('./extension-stock-progress')(
+            { $and: [permitted, { $not: [nonStock] }] },
+            effect.deltaMilli
+          ),
           available_quantity: {
             $cond: [
               { $and: [permitted, { $not: [nonStock] }] },

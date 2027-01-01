@@ -38,7 +38,8 @@ test('real router permits only the approved reader context endpoint, including a
   const express = api('express');
   const routes = require('../api/src/routes/extensions.routes');
   let enabled = true;
-  const descriptor = { id: 'example.connector', packageDigest: 'f'.repeat(64), commands: {} };
+  const descriptor = { id: 'example.connector', packageDigest: 'f'.repeat(64), commands: {},
+    connectorOperations: { 'orders.list': ['read'], 'orders.commit': ['read','write'] } };
   const db = { collection: name => ({ findOne: async () => {
     if (name === 'branches') return { _id: branchId, license };
     if (name === 'extension_installations') return enabled ? { connectorReaderId: id } : null;
@@ -56,6 +57,14 @@ test('real router permits only the approved reader context endpoint, including a
   const base = 'http://127.0.0.1:' + server.address().port + '/extensions/v1/example.connector';
   const query = '/connector-context?resource=authorization&userId=' + id + '&permission=read';
   assert.equal((await fetch(base + query)).status, 200);
+  const bound = { 'x-posnic-package-digest': descriptor.packageDigest };
+  const status = async headers => (await fetch(base + query, { headers })).status;
+  assert.equal(await status({ ...bound, 'x-posnic-operation': 'orders.list' }), 200);
+  assert.equal(await status({ ...bound, 'x-posnic-operation': 'orders.commit' }), 403);
+  assert.equal(await status({ 'x-posnic-operation': 'orders.list' }), 422);
+  assert.equal(await status({ 'x-posnic-package-digest': 'a'.repeat(64) }), 403);
+  assert.equal(await status({ ...bound, 'x-posnic-operation': 'undeclared' }), 422);
+  assert.equal((await fetch(base + query + '&operation=orders.list', {headers:bound})).status,422);
   for (const route of ['/state', '/view', '/catalogue', '/sales', '/capabilities']) assert.equal((await fetch(base + route)).status, 403);
   assert.equal((await fetch(base + '/commands', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
   enabled = false;

@@ -1064,10 +1064,16 @@ PosnicPro.invoices = {
         if (!inv) { return; }
         var amount = parseFloat($('#ie_pay_amount').val());
         if (!(amount > 0)) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')); return; }
+        var payment = { amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) };
+        // Retrying after a lost reply must identify the same displayed balance.
+        if (inv.sale_id && Number(inv.balance) > 0) {
+            payment.expected_balance = Number(inv.balance);
+            payment.request_id = 'invoice-' + inv._id + '-' + Math.round(payment.expected_balance * 100);
+        }
         var $btn = $('#ie_pay_confirm').prop('disabled', true);
         PosnicPro.post({
             url: 'invoices/' + inv._id + '/payment',
-            data: JSON.stringify({ amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
+            data: JSON.stringify(payment)
         }, function (r) {
             $btn.prop('disabled', false);
             PosnicPro.alert(r.type, r.message);

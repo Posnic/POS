@@ -1,0 +1,22 @@
+* {box-sizing:border-box}
+body {margin:0;background:#f5f8fa;color:#18324b;font:15px/1.5 system-ui,sans-serif}
+main {max-width:1000px;margin:auto;padding:24px}
+header,article,#company,#new,.actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,article,#company {justify-content:space-between}
+h1,h2,p {margin:0}
+h1 {font-size:clamp(21px,3vw,28px)}
+h2 {font-size:18px}
+small {font-weight:650;color:#136a60;letter-spacing:.08em}
+.notice {margin:16px 0 4px;color:#765017}
+#message {min-height:24px;margin-bottom:14px;font-weight:550}
+#company,article,#totals div {background:white;border:1px solid #dce5ed;border-radius:12px;padding:16px}
+#totals {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:20px 0}
+#totals strong {display:block;font-size:22px}
+article {margin-top:10px;overflow-wrap:anywhere}
+article p,#company p {color:#496078;font-size:14px}
+button {font:inherit;cursor:pointer;background:white;border:1px solid #bacbd4;color:#154f60;padding:9px 14px;border-radius:8px}
+button.primary {background:#10695d;border-color:#10695d;color:white}
+button:hover {box-shadow:0 0 0 2px #73b6aa}
+button:disabled {opacity:.6;cursor:wait}
+button:focus-visible {outline:3px solid #317abb;outline-offset:3px}
+@media(max-width:500px){main {padding:12px}}

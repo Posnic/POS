@@ -76,6 +76,44 @@ test('upgrade advances above imported fences without deleting items or replaying
   assert.equal(await db.collection('items').countDocuments({ license: f.scope.license }), 2);
 });
 
+test('recovery requires the package that planned the pending effect even at the same version', async () => {
+  const f = fixture();
+  f.descriptor.packageDigest = 'a'.repeat(64);
+  const namespaces = db.collection('extension_namespaces');
+  const key = { license: f.scope.license };
+  let original;
+  await assert.rejects(executeNamespace(db, f.scope, f.descriptor, f.actor, f.input, {
+    executeEffect: async context => {
+      original = context.operationId;
+      throw Error('interrupted');
+    },
+  }), /interrupted/);
+  const saved = await namespaces.findOne(key);
+  let attempts = 0;
+  const deps = { executeEffect: async context => {
+    attempts++;
+    assert.equal(context.operationId, original);
+    return { applied: true };
+  } };
+  for (const packageDigest of ['b'.repeat(64), undefined]) {
+    const replacement = { ...f.descriptor, packageDigest };
+    await assert.rejects(recoverNamespace(db, f.scope, replacement, f.actor, deps),
+      { code: 'extension_recovery_version_mismatch' });
+    await assert.rejects(executeNamespace(db, f.scope, replacement, f.actor, f.input, deps),
+      { code: 'extension_recovery_version_mismatch' });
+    assert.equal(attempts, 0);
+    assert.deepEqual(await namespaces.findOne(key), saved);
+  }
+  assert.equal(saved.pending.packageDigest, f.descriptor.packageDigest);
+  await recoverNamespace(db, f.scope, f.descriptor, f.actor, deps);
+  await executeNamespace(db, f.scope, f.descriptor, f.actor, f.input, deps);
+  assert.equal(attempts, 1);
+  const row = await namespaces.findOne(key);
+  assert.equal(row.revision, 1);
+  assert.equal(row.pending, undefined);
+  assert.equal(row.data.records.length, 1);
+});
+
 test('upgrade does not renumber a pending effect or discard its receipts', async () => {
   const f = fixture();
   await assert.rejects(executeNamespace(db, f.scope, f.descriptor, f.actor, f.input,
@@ -85,6 +123,8 @@ test('upgrade does not renumber a pending effect or discard its receipts', async
   const item = { _id: new ObjectId(), license: f.scope.license, branch_id: f.scope.branchId,
     available_quantity: 4, extension_stock_streams: { [row._id]: { sequence: 330 } } };
   await db.collection('items').insertOne(item);
+  assert.equal(row.pending.packageDigest, undefined);
+  f.descriptor.packageDigest = 'c'.repeat(64);
   await recoverNamespace(db, f.scope, f.descriptor, f.actor, {
     executeEffect: async context => { assert.equal(context.sequence, 1); return { applied: true }; } });
   assert.deepEqual(await db.collection('items').findOne({ _id: item._id }), item);

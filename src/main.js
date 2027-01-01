@@ -578,6 +578,11 @@ let shutdownInProgress = false;
  * worse outcome than the button not existing. See the before-quit handler.
  */
 let relaunchAfterQuit = false;
+const extensionSafeFlag = '--disable-posnic-extensions';
+let restartWithoutExtensions = false;
+const extensionStartup = require('./extension-startup').createStartupGuard(app.getPath('userData'), {
+  manual: process.argv.includes(extensionSafeFlag)
+});
 /* Set once the update IPC is wired. The quit handler needs it to ask whether a
    downloaded update should be applied as this process exits. */
 let updateService = null;
@@ -1156,7 +1161,17 @@ function updateStartupStatus(stage, text, details, progress) {
 }
 
 // Startup-failure actions used by the loading screen's error state
-ipcMain.handle('startup:retry', () => {
+ipcMain.handle('startup:retry', (event, mode) => {
+  if (mode === 'without-extensions') {
+    if (shutdownInProgress || !mainWindow || event.sender !== mainWindow.webContents ||
+        event.senderFrame !== mainWindow.webContents.mainFrame) return false;
+    const page = new URL(event.senderFrame.url);
+    if (page.protocol !== 'file:' || !page.pathname.endsWith('/loading.html')) return false;
+    restartWithoutExtensions = true;
+    relaunchAfterQuit = true;
+    app.quit();
+    return true;
+  }
   app.relaunch();
   app.exit(0);
 });
@@ -1907,19 +1922,26 @@ ipcMain.handle('cloud:create-account', async (_event, details = {}) => {
 });
 
 // Does the local database contain an actual business (post-download check)?
-ipcMain.handle('cloud:check-data', async () => {
+ipcMain.handle('cloud:check-data', async event => {
   try {
     const { MongoClient } = require('mongodb');
     const client = new MongoClient(cloudLocalMongoUri(app), { serverSelectionTimeoutMS: 3000 });
+    let users, branches;
     try {
       await client.connect();
       const db = client.db('PosnicPro');
-      const users = await db.collection('users').countDocuments();
-      const branches = await db.collection('branches').countDocuments();
-      return { ok: true, users, branches };
+      users = await db.collection('users').countDocuments();
+      branches = await db.collection('branches').countDocuments();
     } finally {
       await client.close();
     }
+    // A downloaded shop opens login directly, without the local wizard's
+    // load-page event. Empty accounts still need to create their shop.
+    if (users > 0 && pendingExtensionStartup) {
+      assertSetupPage(event);
+      finishExtensionSetup();
+    }
+    return { ok: true, users, branches };
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -1948,6 +1970,7 @@ ipcMain.handle('connectors:enable', async (event, payload) => {
     if (!CONNECTOR_NAME_RE.test(String(name || ''))) {
       return { ok: false, error: 'Not a valid connector name' };
     }
+    if (connectorSupervisor?.desktopGrants?.has(name)) return {ok:false,error:'Use the installed extension to manage this connection.'};
     if (typeof token !== 'string' || !token.startsWith('posnic_')) {
       return { ok: false, error: 'That does not look like a Posnic API token' };
     }
@@ -1989,7 +2012,12 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
-    connectorSupervisor.stop(name);
+    if(connectorSupervisor.desktopGrants?.has(name)){
+      connectorSupervisor.registerDesktop(name,null);
+      fs.writeFileSync(file,JSON.stringify({enabled:false}),{mode:0o600});
+    }
+    if (await connectorSupervisor.stop(name) === false)
+      return { ok: false, error: 'Connector shutdown unconfirmed. Retry stop before restarting.' };
     return { ok: true, connectors: connectorSupervisor.status() };
   } catch (error) {
     return { ok: false, error: error.message };
@@ -2292,7 +2320,19 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
     console.error('[Renderer] Preload script failed:', { preloadPath }, error);
   });
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      const page = new URL(mainWindow.webContents.getURL());
+      if (page.origin === 'http://localhost:' + apiPort() &&
+          ['/public/login.html', '/public/dashboard.html'].includes(page.pathname)) {
+        extensionStartup.interfaceReady();
+      }
+    } catch { /* loading and recovery pages are not readiness signals */ }
+  });
+
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (!shutdownInProgress) extensionStartup.rendererFailed();
     console.error('[Renderer] Render process gone:', details);
   });
 
@@ -2307,12 +2347,14 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
   );
 
   mainWindow.on('unresponsive', () => {
+    extensionStartup.setResponsive(false);
     console.error('[Renderer] Main window became unresponsive', {
       url: mainWindow?.webContents?.getURL()
     });
   });
 
   mainWindow.on('responsive', () => {
+    extensionStartup.setResponsive(true);
     console.log('[Renderer] Main window became responsive again');
   });
 
@@ -2675,6 +2717,7 @@ async function redirectToWizard() {
     mainWindow.focus();
     writeStartupPerformanceSummary('Installation wizard');
     markInterfaceReady('Installation wizard');
+    extensionStartup.interfaceReady();
     console.log('Redirected to installation wizard\n');
 
     // Print setup message
@@ -3947,6 +3990,13 @@ function confirmFullAccountRemoval() {
 // Only the local setup page can initiate a fresh setup. No business data is synced
 // by these handlers; recovery files stay local and outside the active database.
 let setupExistingShop = false;
+let pendingExtensionStartup = null;
+function finishExtensionSetup() {
+  fs.rmSync(path.join(app.getPath('userData'), '.setup-review'), { force: true });
+  const start = pendingExtensionStartup;
+  pendingExtensionStartup = null;
+  if (start) start();
+}
 function assertSetupPage(event) {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
       event.senderFrame !== event.sender.mainFrame) {
@@ -4010,7 +4060,10 @@ ipcMain.handle('install:fresh', async (event, options = {}) => {
 // IPC handler for page navigation from install wizard
 ipcMain.on('load-page', (event, page) => {
   if (page === 'login' && mainWindow) {
-    fs.rmSync(path.join(app.getPath('userData'), '.setup-review'), { force: true });
+    if (pendingExtensionStartup) {
+      try { assertSetupPage(event); } catch { return; }
+    }
+    finishExtensionSetup();
     redirectToLogin();
   }
 });
@@ -4477,6 +4530,18 @@ function createTray() {
         { label: 'Updates & Recovery', click: () => openUpdateManager() },
         { label: 'Posnic Cloud...', click: () => openCloudManager() },
         { type: 'separator' },
+        {
+          label: extensionStartup.reason ? 'Exit extension safe mode' : 'Restart without extensions',
+          click: () => {
+            restartWithoutExtensions = !extensionStartup.reason;
+            if (extensionStartup.reason && !extensionStartup.exitSafeMode()) {
+              dialog.showErrorBox('Extension safe mode', 'Could not reset the startup safety record. Check profile storage before restarting.');
+              return;
+            }
+            relaunchAfterQuit = true;
+            app.quit();
+          }
+        },
         {
           label: 'Restart App',
           /* The flag rather than app.relaunch() here: the graceful shutdown has to
@@ -5676,6 +5741,14 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    beginExtensionStartup: (root) => {
+      const reason = extensionStartup.begin(root);
+      if (reason) {
+        console.warn('[Extensions] Safe mode:', reason);
+        try { tray?.rebuildMenu?.(); } catch { /* safe mode does not depend on the tray */ }
+      }
+      return reason;
+    },
     retirementGate: require('./retirement-gate')(app.getPath('userData')),
     maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
       app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(
@@ -5804,10 +5877,14 @@ function startServer() {
         const { ConnectorSupervisor } = require('./connector-runtime');
         const resourcesRoot = app.isPackaged ? process.resourcesPath : __dirname;
         const connectorKeyFile = path.join(resourcesRoot, 'asset-signing-key.pub');
+        const dedicatedConnectorKeyFile = path.join(resourcesRoot, 'connector-signing-key.pub');
         connectorSupervisor = new ConnectorSupervisor({
           root: path.join(app.getPath('userData'), 'connector-runtime'),
           publicKey: fs.existsSync(connectorKeyFile)
             ? fs.readFileSync(connectorKeyFile, 'utf8')
+            : null,
+          connectorPublicKey: fs.existsSync(dedicatedConnectorKeyFile)
+            ? fs.readFileSync(dedicatedConnectorKeyFile, 'utf8')
             : null,
           apiPort: () => apiPort(),
           appVersion: app.getVersion(),
@@ -5820,9 +5897,73 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(connectorSupervisor.startAll(adopt)).catch((e) =>
+        const startExtensionServices = async () => {
+          if (shutdownInProgress || extensionStartup.reason ||
+              fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) return;
+          const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+          const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
+          if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_KIT_DIR && process.env.POSNIC_EXTENSION_POLICY_SYNC !== '1') {
+            require(path.join(hostRoot, 'api/src/services/extension-offline-kit')).provision(global.mongooseConnection.db)
+              .catch(() => console.warn('[Extensions] Offline setup pending. Check the signed kit and branch.'));
+          }
+          const disabledConnectors = new Set();
+          let markPrepared, preparationFinished = false;
+          const prepared = new Promise(resolve => { markPrepared = resolve; });
+          const localState = (dependency, binding) => {
+            if (!preparationFinished || shutdownInProgress || extensionStartup.reason) return 'unknown';
+            if (disabledConnectors.has(binding.extensionId)) return 'disabled';
+            return connectorSupervisor.desktopState(dependency.name, dependency.version);
+          };
+          if (global.mongooseConnection?.db)
+            registry.bindDesktopObserver?.(global.mongooseConnection.db, localState);
+          if (global.mongooseConnection?.db && process.env.POSNIC_EXTENSION_POLICY_SYNC === '1') {
+            const policies = require(path.join(hostRoot, 'api/src/services/extension-device-policy'));
+            // Start policy sync immediately. Wait only for connector observations,
+            // with one bounded wait shared by all assignments on this startup.
+            const preparationDeadline = new Promise(resolve => {
+              const timer = setTimeout(resolve, 15000);
+              timer.unref();
+              prepared.then(() => { clearTimeout(timer); resolve(); });
+            });
+            const watcher = policies.watch(global.mongooseConnection.db, {
+              manual: process.platform === 'win32' && !!process.env.POSNIC_EXTENSION_CLOUD_CONFIG,
+              run: (db, scope) => policies.sync(db, fetch, async (dependency, binding) => {
+                await preparationDeadline;
+                return localState(dependency, binding);
+              }, scope),
+              active: () => !shutdownInProgress && !extensionStartup.reason && !fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))
+            });
+            app.once('will-quit', watcher.stop);
+          }
+          try {
+            if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
+              const results = await require(path.join(hostRoot, 'src/extension-desktop-connector')).prepare({
+                profile: app.getPath('userData'), db: global.mongooseConnection.db, storage:safeStorage,
+                register:(name,grant)=>connectorSupervisor.registerDesktop(name,grant),
+                descriptors: registry.list(), publicKey: fs.readFileSync(dedicatedConnectorKeyFile,'utf8'),
+              });
+              for (const result of results) {
+                if (result.state === 'disabled') disabledConnectors.add(result.id);
+                console.log('[extension desktop]', result.id, result.state, result.code || '');
+              }
+            }
+            await connectorSupervisor.startAll(adopt);
+          } finally {
+            preparationFinished = true;
+            markPrepared();
+          }
+        };
+        const launch = () => startExtensionServices().catch((e) =>
           console.warn('[connectors] failed to start:', e.message)
         );
+        // A new shop has no branch to match until the wizard finishes.
+        // Retain one launch for the wizard, including when polling is off.
+        if (result.needsWizard && (process.env.POSNIC_EXTENSION_KIT_DIR ||
+            process.env.POSNIC_EXTENSION_POLICY_SYNC === '1')) {
+          pendingExtensionStartup = launch;
+        } else {
+          launch();
+        }
       } catch (connErr) {
         console.warn('[connectors] runtime unavailable:', connErr.message);
       }
@@ -5975,6 +6116,7 @@ app.on('before-quit', async event => {
 
   event.preventDefault();
   shutdownInProgress = true;
+  extensionStartup.cleanQuit();
 
   /*
    * Say something, because this takes a while.
@@ -6127,7 +6269,11 @@ app.on('before-quit', async event => {
                   'POSNIC_UPLOADS_DIR', 'FILE_UPLOAD_PATH']) delete process.env[name];
               }
               console.log('[Shutdown] Restarting');
-              app.relaunch();
+              if (restartWithoutExtensions || process.argv.includes(extensionSafeFlag)) {
+                const args = process.argv.slice(1).filter(arg => arg !== extensionSafeFlag);
+                if (restartWithoutExtensions) args.push(extensionSafeFlag);
+                app.relaunch({ args });
+              } else app.relaunch();
               app.quit();
               return;
           }

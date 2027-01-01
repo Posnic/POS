@@ -382,9 +382,19 @@ module.exports = async function startServer(options = {}) {
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.join(__dirname, 'extension-signing-key.pub');
+    app.locals.extensionSafeReason = options.beginExtensionStartup?.(process.env.POSNIC_EXTENSIONS_ROOT) ||
+      (process.argv.includes('--disable-posnic-extensions') ? 'manual' : null);
+    app.locals.extensionSafeMode = !!app.locals.extensionSafeReason;
     try {
       const result = await require(path.join(apiPath, 'src/services/extension-package-loader'))
-        .initializeInstalledExtensions({ db: mongoose.connection.db });
+        .initializeInstalledExtensions({
+          db: mongoose.connection.db,
+          safeMode: app.locals.extensionSafeMode,
+          desktopPolicy: needsWizard || fs.existsSync(path.join(electronApp.getPath('userData'), '.setup-review'))
+            ? 'setup'
+            : process.env.POSNIC_EXTENSION_POLICY_SYNC === '1' ? 'paired'
+            : process.env.POSNIC_EXTENSION_KIT_DIR ? 'kit' : 'unconfigured',
+        });
       app.locals.releaseExtensionRuntime = result.release;
       for (const failure of result.failures)
         console.error('[EXTENSIONS] Package not activated:', failure.id || 'configuration', failure.code);

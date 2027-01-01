@@ -45,6 +45,7 @@
     "modules:backfill": "node scripts/module-defaults-backfill.js",
     "check:mongodb": "node scripts/check-mongodb-binaries.js",
     "test": "node --test \"tests/*.test.js\"",
+    "test:extensions": "node scripts/test-extension-marketplace.cjs",
     "clear:brand-seed": "node scripts/clear-brand-seed.js",
     "check:declared-deps": "node scripts/check-declared-deps.js",
     "sign:cert": "node scripts/find-signing-cert.js",
@@ -173,6 +174,7 @@
       "src/update-integration.js",
       "src/update-service.js",
       "src/extension-update-policy.js",
+      "src/extension-startup.js",
       "src/extension-file.js",
       "src/extension-update-feed.js",
       "src/extension-update-channel.json",
@@ -269,7 +271,9 @@
       "src/setup-region.js",
       "src/setup-region-data.js",
       "src/setup-recovery.js",
-      "src/setup-hardware-files.json"
+      "src/setup-hardware-files.json",
+      "src/extension-desktop-connector.js",
+      "src/extension-access-policy.js"
     ],
     "extraResources": [
       {
@@ -507,6 +511,10 @@
       {
         "from": "src/setup-hardware-files.json",
         "to": "setup-hardware-files.json"
+      },
+      {
+        "from": "src/connector-signing-key.pub",
+        "to": "connector-signing-key.pub"
       }
     ],
     "win": {

@@ -5,8 +5,9 @@ const crypto = require('node:crypto');
 
 const MAX_REQUEST = 768 * 1024;
 const MAX_RESPONSE = 4 * 1024 * 1024;
+class ConnectorError extends Error {}
 const fail = (code, status = 403) => {
-  throw Object.assign(new Error(code), { code, status });
+  throw Object.assign(new ConnectorError(code), { code, status });
 };
 
 // Operations are declared by the signed package. Transport destinations and
@@ -58,6 +59,7 @@ async function requestConnector({
   scope,
   actor,
   input,
+  db,
   load = configuration,
   fetcher = fetch,
 }) {
@@ -77,37 +79,74 @@ async function requestConnector({
     branchId = String(scope.branchId);
   if (![license, branchId, actor.userId].every((v) => /^[a-f0-9]{24}$/.test(v || '')))
     fail('extension_connector_scope_invalid');
-  const grants = (await load()).filter(
-    (grant) =>
-      grant.enabled === true &&
-      grant.extensionId === descriptor.id &&
-      grant.license === license &&
-      grant.branchId === branchId &&
-      grant.packageDigest === descriptor.packageDigest
-  );
-  if (grants.length !== 1) fail('extension_connector_not_provisioned', 503);
-  const grant = grants[0];
-  // A connector is a separately supervised local service, not a general HTTP
-  // proxy. Remote service access belongs inside that isolated connector.
-  let endpoint;
-  try {
-    endpoint = new URL(grant.endpoint);
-  } catch {
-    fail('extension_connector_configuration_invalid', 503);
-  }
+  let endpoint, secret;
+  const desktopScope = {
+    extensionId: descriptor.id,
+    license,
+    branchId,
+    packageDigest: descriptor.packageDigest,
+  };
   if (
-    endpoint.protocol !== 'http:' ||
-    endpoint.hostname !== '127.0.0.1' ||
-    !endpoint.port ||
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.search ||
-    endpoint.hash ||
-    endpoint.pathname !== '/v1/requests' ||
-    !path.isAbsolute(grant.secretFile || '')
-  )
-    fail('extension_connector_configuration_invalid', 503);
-  const secret = await fs.readFile(grant.secretFile);
+    descriptor.desktopConnector &&
+    (require('./extension-desktop-grants').active(desktopScope) ||
+      (process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE))
+  ) {
+    try {
+      ({ endpoint, secret } = await require('./extension-desktop-grants').resolve(
+        db,
+        desktopScope
+      ));
+    } catch {
+      fail('extension_connector_not_provisioned', 503);
+    }
+  } else if (process.env.POSNIC_EXTENSION_GRANT_KEK !== undefined) {
+    try {
+      const store = require('./extension-grants').grants(
+        db,
+        Buffer.from(process.env.POSNIC_EXTENSION_GRANT_KEK, 'base64')
+      );
+      ({ endpoint, secret } = await store.resolve({
+        extensionId: descriptor.id,
+        license,
+        branchId,
+        packageDigest: descriptor.packageDigest,
+      }));
+    } catch {
+      fail('extension_connector_not_provisioned', 503);
+    }
+  } else {
+    const grants = (await load()).filter(
+      (grant) =>
+        grant.enabled === true &&
+        grant.extensionId === descriptor.id &&
+        grant.license === license &&
+        grant.branchId === branchId &&
+        grant.packageDigest === descriptor.packageDigest
+    );
+    if (grants.length !== 1) fail('extension_connector_not_provisioned', 503);
+    const grant = grants[0];
+    // A connector is a separately supervised local service, not a general HTTP
+    // proxy. Remote service access belongs inside that isolated connector.
+
+    try {
+      endpoint = new URL(grant.endpoint);
+    } catch {
+      fail('extension_connector_configuration_invalid', 503);
+    }
+    if (
+      endpoint.protocol !== 'http:' ||
+      endpoint.hostname !== '127.0.0.1' ||
+      !endpoint.port ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      endpoint.pathname !== '/v1/requests' ||
+      !path.isAbsolute(grant.secretFile || '')
+    )
+      fail('extension_connector_configuration_invalid', 503);
+    secret = await fs.readFile(grant.secretFile);
+  }
   if (secret.length < 32 || secret.length > 256)
     fail('extension_connector_configuration_invalid', 503);
   const body = JSON.stringify({
@@ -161,8 +200,18 @@ async function requestConnector({
       fail('extension_connector_invalid_response', 502);
     return result.result;
   } catch (error) {
-    if (error.code?.startsWith('extension_connector_')) throw error;
-    fail('extension_connector_unavailable', 503);
+    // Once dispatched, even a malformed or missing acknowledgement may
+    // follow a successful provider write. Preserve existing transport codes.
+    const failure =
+      error instanceof ConnectorError
+        ? error
+        : Object.assign(new ConnectorError('extension_connector_unavailable'), {
+            code: 'extension_connector_unavailable',
+            status: 503,
+          });
+    if (permissions.includes('write') || permissions.includes('manage'))
+      failure.outcomeUnknown = true;
+    throw failure;
   } finally {
     clearTimeout(timer);
   }

@@ -1,4 +1,5 @@
 {
+  "lang_extension_checkout_pending": "יש להסדיר תשלומים ממתינים לפני הפעלה מחדש של Posnic. אין לחייב שוב.",
   "lang_branch_finish_sale": "לפני מעבר לסניף אחר יש להשלים את המכירה או להעביר אותה להמתנה.",
   "lang_branch_request_queued": "ממתינה בקופה זו. תישלח עם חידוש הסנכרון.",
   "lang_counter_acknowledge": "אישור קבלה",

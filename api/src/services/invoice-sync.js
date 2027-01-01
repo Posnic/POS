@@ -166,6 +166,9 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   if (!sale)
     return { status: false, data: null, message: 'The sale behind this invoice was not found' };
 
+  if (sale.external_sale?.paymentBasis === 'customer-credit')
+    return require('./extension-credit').recordPayment(invoice, payment, context);
+
   const before = snapshotFromSale(sale);
   if (!before) return { status: false, data: null, message: 'A parked cart cannot be paid' };
   if (before.balance <= 0) {
@@ -323,5 +326,6 @@ module.exports = {
   afterSaleSaved,
   afterSaleSettled,
   recordPayment,
+  recordCreditPayment: (...args) => require('./extension-credit').recordCreditPayment(...args),
   _round2: round2,
 };

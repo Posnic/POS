@@ -92,6 +92,14 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
   }
   const descriptor = {
     id: metadata.id,
+    desktopConnector: require('../../../src/extension-desktop-connector').declaration(
+      metadata.desktopConnector
+    ),
+    packageDirectory: root,
+    accessPolicy: require('../../../src/extension-access-policy').normalize(
+      metadata.accessPolicy,
+      metadata
+    ),
     version: metadata.version,
     initialState,
     search: require('./extension-search').contribution(metadata.contributes?.search),
@@ -107,6 +115,11 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
       metadata.commands
     ),
     requiredCapabilities: metadata.requiredCapabilities,
+    entityContributions: require('./extension-entity-contributions').declarations(
+      metadata.contributes?.entities,
+      Boolean(view),
+      require('../../../src/extension-access-policy').normalize(metadata.accessPolicy, metadata)
+    ),
     displayName:
       typeof metadata.displayName === 'string' ? metadata.displayName.slice(0, 100) : metadata.id,
     ...(view ? { view } : {}),
@@ -128,25 +141,140 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
   };
 }
 
+// A manager can leave a staged ZIP or assignment awaiting access review.
+// Never suppress a missing pointer for a previously installed package,
+// including an installation belonging to a different branch.
+async function awaitingFirstApproval(db, directory, extensionId) {
+  if (
+    fs.lstatSync(path.join(directory, 'current'), { throwIfNoEntry: false }) ||
+    fs.lstatSync(path.join(directory, 'previous'), { throwIfNoEntry: false })
+  )
+    return false;
+  const marker = path.join(directory, '.first-stage.json');
+  const staged = fs.lstatSync(marker, { throwIfNoEntry: false });
+  if (!staged && !db) return false;
+  // Older paired assignments predate the on-disk first-stage record.
+  const row = staged
+    ? JSON.parse(readExtensionFile(marker, 1024).toString('utf8'))
+    : await db
+        .collection('extension_device_assignments')
+        .findOne(
+          { extensionId, state: 'needs-approval' },
+          { projection: { version: 1, packageDigest: 1, releaseId: 1 } }
+        );
+  if (
+    !row ||
+    typeof row.packageDigest !== 'string' ||
+    typeof row.releaseId !== 'string' ||
+    typeof row.version !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(row.packageDigest) ||
+    !/^[a-f0-9]{64}$/.test(row.releaseId) ||
+    !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(row.version)
+  )
+    return false;
+  if (
+    !fs.lstatSync(path.join(directory, 'versions'), { throwIfNoEntry: false })?.isDirectory() ||
+    !fs
+      .lstatSync(path.join(directory, 'versions', row.version), { throwIfNoEntry: false })
+      ?.isDirectory() ||
+    !fs
+      .lstatSync(path.join(directory, '.archive-receipts', row.packageDigest, row.releaseId), {
+        throwIfNoEntry: false,
+      })
+      ?.isFile() ||
+    !fs
+      .lstatSync(path.join(directory, 'versions', row.version, 'manifest.json'), {
+        throwIfNoEntry: false,
+      })
+      ?.isFile()
+  )
+    return false;
+  if (staged) {
+    const manifest = readExtensionFile(
+      path.join(directory, 'versions', row.version, 'manifest.json'),
+      128 * 1024
+    );
+    if (crypto.createHash('sha256').update(manifest).digest('hex') !== row.packageDigest)
+      return false;
+  }
+  if (!db) return true;
+  return !(await db.collection('extension_installations').findOne(
+    {
+      extensionId,
+      $or: [
+        { enabled: true },
+        { packageDigest: { $exists: true } },
+        { accessConsent: { $exists: true } },
+      ],
+    },
+    { projection: { _id: 1 } }
+  ));
+}
+
 async function initializeInstalledExtensions({
   db,
+  safeMode = false,
+  desktopPolicy,
   root = process.env.POSNIC_EXTENSIONS_ROOT,
-  publicKey = process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
-    (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&
-      fs.readFileSync(process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE, 'utf8')),
+  publicKey,
 } = {}) {
+  const startup = runtime.beginStartup();
+  if (safeMode) {
+    return { loaded: [], failures: [], safeMode: true };
+  }
   if (!root) return { loaded: [], failures: [] };
+  // Recovery must not depend on a readable signing key or package directory.
+  if (publicKey === undefined) {
+    publicKey =
+      process.env.POSNIC_EXTENSIONS_PUBLIC_KEY ||
+      (process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE &&
+        fs.readFileSync(process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE, 'utf8'));
+  }
   if (!publicKey) return { loaded: [], failures: [{ code: 'extension_trust_key_missing' }] };
   const queueFailures = [];
   if (db) {
     try {
-      await require('./extension-install-queue').apply({ root, publicKey, db });
+      await require('./extension-install-queue').apply({ root, publicKey, db, desktopPolicy });
     } catch (error) {
       queueFailures.push({ code: error.code || error.message });
     }
   }
+  startup.check();
   const lock = await require('./extension-runtime-lock').acquireRuntimeLock(root);
-  runtime.clear();
+  const release = async () => {
+    startup.stop();
+    await lock.release();
+  };
+  try {
+    startup.check();
+    if (
+      queueFailures.some(({ code }) =>
+        ['extension_github_selection_changed', 'extension_release_withdrawn'].includes(code)
+      )
+    ) {
+      try {
+        await require('./extension-activation').restoreUncommitted({
+          root,
+          publicKey,
+          db,
+          startup,
+        });
+      } catch {
+        // An unverified prior release stays behind the activation journal.
+        // The scan reports that package separately and can load unrelated tools.
+      }
+      startup.check();
+    }
+    const result = await scanInstalled({ root, publicKey, db, queueFailures, startup });
+    startup.check();
+    return { ...result, release };
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+async function scanInstalled({ root, publicKey, db, queueFailures, startup }) {
+  const pending = [];
   const loaded = [],
     failures = queueFailures;
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -156,18 +284,69 @@ async function initializeInstalledExtensions({
       if (fs.existsSync(path.join(directory, 'activation.pending.json')))
         throw new Error('extension_activation_recovery_required');
       const pointer = path.join(directory, 'current');
+      if (!fs.existsSync(pointer) && (await awaitingFirstApproval(db, directory, entry.name)))
+        continue;
       const version = readExtensionFile(pointer, 100).toString('utf8').trim();
       if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version))
         throw new Error('extension_version_invalid');
       const verified = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
       if (verified.descriptor.id !== entry.name || verified.descriptor.version !== version)
         throw new Error('extension_identity_mismatch');
-      runtime.registerVerified(verified.descriptor, verified.packageDigest);
+      const { packageDigest } = verified;
+      const identity = { id: entry.name, version, packageDigest };
+      const changed = (code = 'extension_install_digest_changed') => {
+        throw Object.assign(new Error(code), { code, status: 409 });
+      };
+      const assertRelease = () => {
+        startup.check();
+        require('./extension-release-review').assertApprovedPackage(root, identity);
+        let active, journal;
+        try {
+          journal = fs.lstatSync(path.join(directory, 'activation.pending.json'), {
+            throwIfNoEntry: false,
+          });
+          active = readExtensionFile(pointer, 100).toString('utf8').trim();
+        } catch {
+          changed();
+        }
+        if (journal) changed('extension_activation_recovery_required');
+        if (active !== version) changed();
+      };
+      const verifyInstalled = () => {
+        assertRelease();
+        let current;
+        try {
+          current = loadVerifiedDirectory(path.join(directory, 'versions', version), publicKey);
+        } catch (error) {
+          if (/^extension_[a-z_]+$/.test(error.code)) changed(error.code);
+          // Do not expose filesystem paths or fragments of unreadable package files.
+          changed();
+        }
+        if (current.packageDigest !== packageDigest) changed();
+        return current.descriptor;
+      };
+      assertRelease();
+      const descriptor = { ...verified.descriptor, assertRelease };
+      for (const method of ['plan', 'finalize', 'readContext', 'readReceipt']) {
+        if (typeof descriptor[method] !== 'function') continue;
+        descriptor[method] = async (...args) => {
+          const current = verifyInstalled();
+          const reply = await current[method](...args);
+          // Recovery or a disk failure during execution invalidates the reply.
+          verifyInstalled();
+          return reply;
+        };
+      }
+      pending.push({ descriptor, packageDigest });
       loaded.push(entry.name);
     } catch (error) {
       failures.push({ id: entry.name, code: error.code || error.message });
     }
   }
-  return { loaded, failures, release: lock.release };
+  // No partial registry is visible while awaiting database checks.
+  startup.check();
+  for (const { descriptor, packageDigest } of pending)
+    runtime.registerVerified(descriptor, packageDigest);
+  return { loaded, failures };
 }
 module.exports = { loadVerifiedDirectory, initializeInstalledExtensions };

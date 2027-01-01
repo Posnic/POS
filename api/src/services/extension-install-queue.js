@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readExtensionFile } = require('../../../src/extension-file');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
-const { activateStagedVersion } = require('./extension-activation');
+const { activateStagedVersion, checkoutPending } = require('./extension-activation');
 function configuration() {
   const root = process.env.POSNIC_EXTENSIONS_ROOT;
   const publicKey =
@@ -15,13 +15,18 @@ function configuration() {
     throw Object.assign(new Error('extension_install_not_configured'), { status: 409 });
   return { root, publicKey };
 }
+const startupHolds = new Map();
 function file(root) {
   return path.join(root, '.activation-request.json');
 }
 function read(root) {
   const filename = file(root);
   try {
-    return JSON.parse(readExtensionFile(filename, 4096).toString('utf8'));
+    const request = JSON.parse(readExtensionFile(filename, 4096).toString('utf8'));
+    // Only a missing file means an empty queue. Never let JSON null or
+    // an incomplete request appear to leave the host open for installation.
+    validate(request);
+    return request;
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
@@ -30,6 +35,10 @@ function read(root) {
 function validate(request) {
   if (
     !request ||
+    (request.sourceVersion !== undefined && request.sourceVersion !== 1) ||
+    (request.privateUpdate !== undefined &&
+      (typeof request.privateUpdate !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(request.privateUpdate))) ||
     ['id', 'version', 'packageDigest', 'license', 'branchId'].some(
       (key) => typeof request[key] !== 'string'
     ) ||
@@ -41,7 +50,7 @@ function validate(request) {
   )
     throw Object.assign(new Error('extension_install_queue_invalid'), { status: 422 });
 }
-function queue({ root, publicKey, id, version, scope }) {
+function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate }) {
   const requested = {
     id,
     version,
@@ -59,31 +68,74 @@ function queue({ root, publicKey, id, version, scope }) {
   // Persist the identity read from the verified signed package, rather than
   // echoing HTTP fields into the activation journal.
   const request = {
+    sourceVersion: 1,
     id: verified.descriptor.id,
     version: verified.descriptor.version,
     license: String(scope.license),
     branchId: String(scope.branchId),
     packageDigest: verified.packageDigest,
+    ...(verified.descriptor.accessPolicy && { requiresConsent: true }),
+    ...(privateUpdate !== undefined && { privateUpdate }),
   };
+  validate(request);
+  require('./extension-release-review').assertAllowed({
+    root,
+    id,
+    packageDigest: verified.packageDigest,
+  });
+  if (beforeQueue) {
+    const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
+    return Promise.resolve(beforeQueue(descriptor)).then((result) => {
+      if (result?.waiting) return { id, version, waiting: result.waiting };
+      if (result?.sharedPlan) request.sharedPlan = result.sharedPlan;
+      if (result?.reviewedSource === true) request.reviewedSource = true;
+      if (result?.rollbackFrom) request.rollbackFrom = result.rollbackFrom;
+      return persist(root, request);
+    });
+  }
+  return persist(root, request);
+}
+function persist(root, request) {
   const existing = read(root);
   if (existing) {
     if (JSON.stringify(existing) === JSON.stringify(request)) return existing;
+    // Concurrent final approvals can observe the same complete set of grants.
+    if (
+      request.sharedPlan &&
+      existing.sharedPlan === request.sharedPlan &&
+      existing.id === request.id &&
+      existing.packageDigest === request.packageDigest
+    )
+      return existing;
     throw Object.assign(new Error('extension_install_already_queued'), { status: 409 });
   }
   const temporary = path.join(root, `.activation-${crypto.randomUUID()}.tmp`);
   const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
-    fs.writeFileSync(fd, JSON.stringify(request));
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
+    try {
+      fs.writeFileSync(fd, JSON.stringify(request));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.linkSync(temporary, file(root));
-  } finally {
-    fs.unlinkSync(temporary);
+    startupHolds.delete(root);
+  } catch (error) {
+    // A failed flush can leave the entire unpublished request on disk.
+    // Never unlink the shared queue or another installer's temporary file.
+    try {
+      fs.unlinkSync(temporary);
+    } catch (cleanup) {
+      if (cleanup.code !== 'ENOENT') error.cleanupCode = cleanup.code;
+    }
+    throw error;
   }
+  fs.unlinkSync(temporary);
   return request;
+}
+function assertCancellable(root, request) {
+  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json')))
+    throw Object.assign(new Error('extension_activation_recovery_required'), { status: 409 });
 }
 function cancel({ root, scope }) {
   const request = read(root);
@@ -91,11 +143,208 @@ function cancel({ root, scope }) {
   validate(request);
   if (request.license !== String(scope.license) || request.branchId !== String(scope.branchId))
     throw Object.assign(new Error('extension_install_scope_mismatch'), { status: 403 });
-  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json')))
-    throw Object.assign(new Error('extension_activation_recovery_required'), { status: 409 });
+  assertCancellable(root, request);
   fs.unlinkSync(file(root));
+  startupHolds.delete(root);
 }
-async function apply({ root, publicKey, db }) {
+async function readSource(db, scope, id, packageDigest, required = false) {
+  const filter = require('./extension-access').key(scope, { id });
+  const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
+  if (!pin && !required) return;
+  if (!pin?.source) throw Object.assign(new Error('Missing release approval.'), { status: 409 });
+  return pin.source;
+}
+function assertSource(id, source, decisions) {
+  const current = require('./extension-release-review').verdict(decisions, source);
+  if (current.status !== 'approved' || current.id !== id || current.version !== source.version)
+    throw Object.assign(
+      new Error('Release approval unavailable or withdrawn. Review the release again.'),
+      { status: 409 }
+    );
+  return true;
+}
+async function checkSource(db, scope, id, packageDigest, required = false) {
+  const source = await readSource(db, scope, id, packageDigest, required);
+  if (source) return assertSource(id, source, require('./extension-release-review').approvals());
+}
+// Report only the outcome to members of this queue. Never return another
+// branch's approval, repository or archive identity to the requesting shop.
+async function reviewPending(db, root, request) {
+  validate(request);
+  if (fs.existsSync(path.join(root, request.id, 'activation.pending.json'))) return 'recovering';
+  try {
+    const review = require('./extension-release-review');
+    const { id, packageDigest, sharedPlan } = request;
+    review.assertAllowed({ root, id, packageDigest });
+    await checkSource(db, request, id, packageDigest, request.reviewedSource);
+    if (sharedPlan) {
+      const impact = await require('./extension-shared-update').inspect(
+        db,
+        request,
+        request,
+        request.rollbackFrom
+      );
+      if (impact?.plan !== sharedPlan || impact.waiting) return 'review-required';
+    }
+    const filter = sharedPlan
+      ? { extensionId: id, 'pendingAccessConsent.sharedPlan': sharedPlan }
+      : require('./extension-access').key(request, request);
+    const rows = await db
+      .collection('extension_installations')
+      .find(
+        { ...filter, 'pendingAccessConsent.packageDigest': packageDigest },
+        {
+          projection: {
+            license: 1,
+            branch_id: 1,
+            accessRevision: 1,
+            quarantinedDigests: 1,
+            'pendingAccessConsent.revision': 1,
+            'pendingAccessConsent.revoked': 1,
+            'pendingAccessConsent.reviewedSource': 1,
+            'pendingAccessConsent.selectionDigest': 1,
+            'pendingAccessConsent.assignment': 1,
+            'pendingAccessConsent.archiveReview': 1,
+          },
+        }
+      )
+      .toArray();
+    if (!rows.length && request.requiresConsent) {
+      const current = await db.collection('extension_installations').findOne(
+        { ...require('./extension-access').key(request, request), enabled: true, packageDigest },
+        {
+          projection: {
+            quarantinedDigests: 1,
+            'accessConsent.packageDigest': 1,
+            'accessConsent.revoked': 1,
+          },
+        }
+      );
+      if (
+        current?.quarantinedDigests?.includes(packageDigest) ||
+        current?.accessConsent?.packageDigest !== packageDigest ||
+        current.accessConsent.revoked
+      )
+        return 'review-required';
+    }
+    for (const row of rows) {
+      if (
+        row.quarantinedDigests?.includes(packageDigest) ||
+        !Number.isSafeInteger(row.accessRevision) ||
+        row.accessRevision <= 0 ||
+        row.pendingAccessConsent?.revision !== row.accessRevision ||
+        row.pendingAccessConsent.revoked
+      )
+        return 'review-required';
+      if (sharedPlan && row.pendingAccessConsent?.reviewedSource)
+        await checkSource(
+          db,
+          { license: row.license, branchId: row.branch_id },
+          id,
+          packageDigest,
+          true
+        );
+      if (row.pendingAccessConsent?.selectionDigest)
+        await require('./extension-github').checkSelection(
+          db,
+          { license: row.license, branchId: row.branch_id },
+          request,
+          row.pendingAccessConsent.selectionDigest,
+          { root }
+        );
+      if (row.pendingAccessConsent?.assignment)
+        await require('./extension-device-policy').assertAssignment(
+          db,
+          { license: row.license, branchId: row.branch_id },
+          request,
+          row.pendingAccessConsent.assignment
+        );
+      const decision = row.pendingAccessConsent?.archiveReview;
+      if (decision) review.checkReceipt(root, request, decision);
+    }
+    if (request.privateUpdate)
+      review.checkReceipt(root, request, { sha256: request.privateUpdate, status: 'approved' });
+    review.assertApprovedPackage(root, request);
+    const hold = startupHolds.get(root);
+    if (hold === 'waiting-checkout' && !(await checkoutPending(db, id))) return;
+    return hold;
+  } catch (error) {
+    if (error.code === 'extension_activation_checkout_pending') return 'waiting-checkout';
+    return 'review-required';
+  }
+}
+// Earlier clients persisted the approved archive hash but not the delivery
+// channel. On connected tills never infer a ZIP identity from the version.
+function connectedLegacy(request, desktopPolicy) {
+  if (
+    request.sourceVersion === 1 ||
+    request.rollbackFrom ||
+    request.privateUpdate ||
+    (!request.sharedPlan && request.reviewedSource)
+  )
+    return false;
+  if (desktopPolicy === 'paired' || process.env.POSNIC_EXTENSION_POLICY_SYNC === '1') return true;
+  const file = process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
+  try {
+    return Boolean(file && fs.lstatSync(file, { throwIfNoEntry: false }));
+  } catch {
+    // An unreadable pairing file cannot establish a standalone installation.
+    return true;
+  }
+}
+// A manager may check the source before interrupting sales with a restart.
+// Never clear the hold or reuse the result as activation authority.
+async function checkPausedAssignment(db, root, scope, target) {
+  const pending = read(root);
+  if (
+    !pending ||
+    pending.sharedPlan ||
+    pending.license !== String(scope.license) ||
+    pending.branchId !== String(scope.branchId) ||
+    pending.id !== target?.id ||
+    pending.version !== target?.version
+  )
+    return 'changed';
+  const hold = await reviewPending(db, root, pending);
+  if (hold !== 'waiting-network' && hold !== 'waiting-kit') return 'changed';
+  const row = await db.collection('extension_installations').findOne(
+    {
+      ...require('./extension-access').key(scope, pending),
+      'pendingAccessConsent.packageDigest': pending.packageDigest,
+    },
+    { projection: { license: 1, branch_id: 1, packageDigest: 1, pendingAccessConsent: 1 } }
+  );
+  try {
+    const marketplace = require('./extension-marketplace');
+    const grant =
+      row?.pendingAccessConsent &&
+      marketplace.pendingSource(row, row.pendingAccessConsent, connectedLegacy(pending));
+    if (
+      !grant?.assignment &&
+      !grant?.archiveReview?.privateMarketplace &&
+      !grant?.archiveReview?.privateUpdate &&
+      !pending.privateUpdate
+    )
+      return 'changed';
+    if (!grant?.assignment)
+      await marketplace.verifyPending(pending, grant ? [grant] : [], pending.privateUpdate);
+    else
+      await require('./extension-device-policy').verifyStartup(
+        db,
+        pending,
+        [{ row, grant }],
+        hold === 'waiting-network' ? 'paired' : 'kit'
+      );
+  } catch (error) {
+    if (error.code === 'extension_assignment_offline') return 'offline';
+    if (error.code === 'extension_assignment_kit_unavailable') return 'missing-kit';
+    return 'changed';
+  }
+  const latest = read(root);
+  if (JSON.stringify(latest) !== JSON.stringify(pending)) return 'changed';
+  return 'confirmed';
+}
+async function apply({ root, publicKey, db, desktopPolicy }) {
   const request = read(root);
   if (!request) return null;
   validate(request);
@@ -105,15 +354,53 @@ async function apply({ root, publicKey, db }) {
   );
   if (verified.packageDigest !== request.packageDigest)
     throw new Error('extension_install_digest_changed');
+  require('./extension-release-review').assertAllowed({
+    root,
+    id: request.id,
+    packageDigest: verified.packageDigest,
+  });
+  if (!request.rollbackFrom)
+    await require('./extension-device-policy').assertPinned(db, request, request);
+  await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
+    desktopPolicy,
     root,
     publicKey,
     db,
     id: request.id,
     version: request.version,
+    requestedByShop: true,
+    privateUpdate: request.privateUpdate,
+    legacySource: connectedLegacy(request, desktopPolicy),
+    sharedPlan: request.sharedPlan,
+    reviewedSource: request.reviewedSource,
+    rollbackFrom: request.rollbackFrom,
     enableScopes: [{ license: request.license, branchId: request.branchId }],
+  }).catch((error) => {
+    const hold = {
+      extension_activation_checkout_pending: 'waiting-checkout',
+      extension_assignment_changed: 'review-required',
+      extension_assignment_offline: 'waiting-network',
+      extension_assignment_kit_unavailable: 'waiting-kit',
+      extension_assignment_setup_pending: 'waiting-setup',
+    }[error.code];
+    if (hold) startupHolds.set(root, hold);
+    throw error;
   });
   fs.unlinkSync(file(root));
+  startupHolds.delete(root);
   return result;
 }
-module.exports = { configuration, read, queue, cancel, apply };
+module.exports = {
+  configuration,
+  read,
+  queue,
+  cancel,
+  apply,
+  checkSource,
+  readSource,
+  assertSource,
+  assertCancellable,
+  reviewPending,
+  checkPausedAssignment,
+};
