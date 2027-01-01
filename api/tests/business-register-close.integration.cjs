@@ -1302,6 +1302,7 @@ test('active register and reprint share the outlet calendar, including nested sa
   f.repository.model.timeZone = 'Asia/Kolkata';
   const india = await f.repository.getCashRegisterModel(f.sessionId);
   assert.equal(india.data.register_closedate, '12/26/2026 08:53 am');
+  assert.equal(india.data.register_sales[0].date, '12/26/2026 08:52 am');
   assert.deepEqual(await rows.findOne(key), before);
 });
 test('a changed cashier assignment takes effect before checkout or resume', async () => {
