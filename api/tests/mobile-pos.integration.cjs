@@ -2283,10 +2283,14 @@ test('weighed cash refunds preserve thousandths, remaining value and damage disp
   assert.deepEqual((await confirm(first.data.review)).data, saved.data);
   assert.equal(await stock(), 9.825);
   assert.equal((await read()).lines[0].returnableQuantity, 0.175);
+  const billStore = db.collection('sales');
+  const billKey = { _id: entry.serverId };
+  const afterFirst = await billStore.findOne(billKey);
   assert.ok((await preview(0.176, 1)).status >= 400);
   const last = await preview(0.175, 1, true);
   assert.equal(last.status, 200, JSON.stringify(last.data));
   assert.equal(last.data.amount, 184);
+  const ready = await drafts.findOne({ _id: new ObjectId(last.data.review) });
   const final = await confirm(last.data.review);
   assert.equal(final.status, 200, JSON.stringify(final.data));
   assert.deepEqual((await confirm(last.data.review)).data, final.data);
@@ -2302,6 +2306,27 @@ test('weighed cash refunds preserve thousandths, remaining value and damage disp
   const reviews = db.collection('mobile_return_reviews');
   const key = { _id: new ObjectId(first.data.review) };
   const stored = await reviews.findOne(key);
+  // A restored bill must not let an old receipt screen issue a second refund.
+  const staleDraft = { ...ready, _id: new ObjectId() };
+  await reviews.insertOne(staleDraft);
+  const beforeReviews = await reviews.find({ journal: entry._id }).sort({ _id: 1 }).toArray();
+  const beforeLogs = await db.collection('stocklogs').countDocuments();
+  await billStore.replaceOne(billKey, afterFirst);
+  try {
+    const held = await read();
+    assert.equal(held.refundReviewRequired, true);
+    assert.equal(held.lines[0].returnKey, undefined);
+    assert.deepEqual(held.recordedCash.map((r) => r.amount), [131]);
+    assert.equal((await preview(0.175, 1, true)).status, 409);
+    assert.equal((await confirm(String(staleDraft._id))).status, 409);
+    assert.deepEqual(await reviews.find({ journal: entry._id }).sort({ _id: 1 }).toArray(), beforeReviews);
+    assert.deepEqual(await billStore.findOne(billKey), afterFirst);
+    assert.equal(await stock(), 9.825);
+    assert.equal(await db.collection('stocklogs').countDocuments(), beforeLogs);
+  } finally {
+    await reviews.deleteOne({ _id: staleDraft._id });
+    await billStore.replaceOne(billKey, bill);
+  }
   assert.equal(stored.payload.reason, undefined);
   assert.equal(stored.payload.items_return[0].item_quantity, 0.125);
   await reviews.updateOne(key, { $set: { 'payload.items_return.0.item_quantity': 0.126 } });
