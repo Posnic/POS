@@ -243,6 +243,10 @@ test('lost claim and receipt acknowledgements do not dispatch early or repeat a 
   const { scope, descriptor, actor, input } = fixture();
   const key = { license: scope.license, branch_id: scope.branchId, extensionId: descriptor.id };
   const namespaces = db.collection('extension_namespaces');
+  descriptor.finalize = state => {
+    state.finalized = true;
+    return state;
+  };
   const lost = new Set(['extension_namespaces', 'extension_command_receipts']);
   const unreliable = {
     collection(name, options) {
@@ -273,7 +277,27 @@ test('lost claim and receipt acknowledgements do not dispatch early or repeat a 
   assert.equal((await namespaces.findOne(key)).pending.phase, 'applied');
   const receipt = await db.collection('extension_command_receipts').findOne({ _id: pending.operationId });
   assert.equal(receipt.status, 'completed');
+  const receipts = db.collection('extension_command_receipts');
+  const applied = await namespaces.findOne(key);
+  assert.equal(applied.data.finalized, true);
+  await receipts.updateOne({ _id: receipt._id }, { $set: { 'result.revision': 77 } });
+  await assert.rejects(recoverNamespace(db, scope, descriptor, actor, effects),
+    { code: 'extension_recovery_required' });
+  assert.deepEqual(await namespaces.findOne(key), applied);
+  await receipts.deleteOne({ _id: receipt._id });
+  await namespaces.updateOne(key, { $set: { 'pending.phase': 'planned' } });
+  await assert.rejects(recoverNamespace(db, scope, descriptor, actor, effects),
+    { code: 'extension_recovery_required' });
+  assert.deepEqual(calls, [pending.operationId]);
+  await namespaces.updateOne(key, { $set: {
+    'pending.phase': 'applied', 'pending.receipt.result.revision': 88,
+  } });
+  await assert.rejects(recoverNamespace(db, scope, descriptor, actor, effects),
+    { code: 'extension_recovery_required' });
+  assert.equal(await receipts.findOne({ _id: receipt._id }), null);
+  await namespaces.replaceOne(key, applied);
   assert.deepEqual(await recoverNamespace(db, scope, descriptor, actor, effects), receipt.result);
+  assert.deepEqual(await receipts.findOne({ _id: receipt._id }), receipt);
   assert.deepEqual(await executeNamespace(db, scope, descriptor, actor, input, effects), receipt.result);
   assert.deepEqual(calls, [pending.operationId]);
   assert.equal((await namespaces.findOne(key)).pending, undefined);
@@ -309,7 +333,16 @@ test('rejected terminal cleanup requires the original failure and an unchanged j
   await assert.rejects(finish(), { code: 'extension_activation_operation_pending' });
   assert.equal((await states.findOne(key)).pending.phase, 'planned');
   await states.replaceOne(key, row);
+  const receipts = db.collection('extension_command_receipts');
+  const receiptKey = { _id: row.pending.operationId };
+  const lost = await terminalCleanup(db, scope, descriptor, row);
+  await receipts.updateOne(receiptKey, { $set: { failureCode: 'extension_other' } });
+  await assert.rejects(lost(), { code: 'extension_activation_operation_pending' });
+  assert.deepEqual(await states.findOne(key), row);
+  assert.equal(await terminalCleanup(db, scope, descriptor, row), undefined);
+  await receipts.deleteOne(receiptKey);
   await (await terminalCleanup(db, scope, descriptor, row))();
+  assert.deepEqual(await receipts.findOne(receiptKey), { ...receiptKey, ...row.pending.receipt });
   assert.equal((await states.findOne(key)).pending, undefined);
   await assert.rejects(executeNamespace(db, scope, descriptor, actor, input, {
     executeEffect: () => assert.fail('repeated rejected debit'),

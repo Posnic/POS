@@ -172,7 +172,9 @@ test('restore and restart expose unfinished stock work without granting access o
   }
 });
 
-test('restored final receipt releases only its own approved package without dispatching again', async t => {
+for (const interruptedBeforeInsert of [false, true])
+test('restored final receipt releases only its own approved package without dispatching again, before insert=' +
+  interruptedBeforeInsert, async t => {
   const { source, target, manager, scope, key, sale } = await fixture(t);
   const { id, publicKey, zip } = require('./helpers/extension-github-fixture.cjs');
   const { stageExtensionArchive } = require('../api/src/services/extension-installation');
@@ -197,13 +199,18 @@ test('restored final receipt releases only its own approved package without disp
     const col = source.collection(name, options);
     const update = col.updateOne.bind(col);
     col.updateOne = async (filter, change, opts) => {
+      if (interruptedBeforeInsert && name === 'extension_command_receipts')
+        throw Error('interrupted before receipt');
       if (change.$unset?.pending !== undefined) throw Error('interrupted after receipt');
       return update(filter, change, opts);
     };
     return col;
   } };
   await assert.rejects(executeNamespace(interrupted, scope, descriptor, actor, input, {}),
-    /interrupted after receipt/);
+    interruptedBeforeInsert ? /interrupted before receipt/ : /interrupted after receipt/);
+  // Exercise an older indexed receipt as well as a new, not-yet-indexed one.
+  if (!interruptedBeforeInsert)
+    await source.collection('extension_namespaces').updateOne(key, { $unset: { 'pending.receipt': '' } });
   const saved = await manager(source).runBackup();
   assert.equal(saved.success, true, saved.error);
   const restored = await manager(target).restoreBackup(saved.path);
@@ -219,15 +226,29 @@ test('restored final receipt releases only its own approved package without disp
     policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
   }, { pending: true, archiveReview: { sha256, status: 'approved' } });
   const receipts = target.collection('extension_command_receipts');
-  const receipt = await receipts.findOne({ _id: before.pending.operationId });
+  const stored = await receipts.findOne({ _id: before.pending.operationId });
   const blocked = { code: 'extension_activation_operation_pending' };
+  if (interruptedBeforeInsert) {
+    assert.equal(stored, null);
+    assert.ok(before.pending.receipt, 'terminal decision was not saved alongside the new state');
+    await states.updateOne(key, { $unset: { 'pending.receipt': '' } });
+    await assert.rejects(activate(), blocked);
+    await states.updateOne(key, { $set: {
+      'pending.receipt': { ...before.pending.receipt, result: { saved: false, revision: 1 } },
+    } });
+    await assert.rejects(activate(), blocked);
+    assert.equal(await receipts.countDocuments(), 0);
+    await states.replaceOne(key, before);
+  }
+  const receipt = stored || { _id: before.pending.operationId, ...before.pending.receipt };
   for (const change of [{ namespaceId: 'other' }, { digest: 'wrong' }, { status: 'rejected' },
     { result: { ...receipt.result, revision: 2 } }, { result: { ...receipt.result, saved: false } }]) {
-    await receipts.replaceOne({ _id: receipt._id }, { ...receipt, ...change });
+    await receipts.replaceOne({ _id: receipt._id }, { ...receipt, ...change }, { upsert: true });
     await assert.rejects(activate(), blocked);
     assert.deepEqual(await states.findOne(key), before);
   }
-  await receipts.replaceOne({ _id: receipt._id }, receipt);
+  if (interruptedBeforeInsert) await receipts.deleteOne({ _id: receipt._id });
+  else await receipts.replaceOne({ _id: receipt._id }, receipt);
   for (const change of [{ phase: 'planned' }, { packageDigest: 'f'.repeat(64) },
     { command: { type: 'read', changed: true } }]) {
     await states.updateOne(key, { $set: { pending: { ...before.pending, ...change } } });
@@ -242,6 +263,7 @@ test('restored final receipt releases only its own approved package without disp
   await assert.rejects(activate(), blocked);
   await payments.updateOne({ _id: 'pending-checkout' }, { $set: { status: 'cancelled' } });
   assert.deepEqual(await states.findOne(key), before);
+  assert.equal(await receipts.countDocuments(), interruptedBeforeInsert ? 0 : 1);
   assert.equal(queue.read(root).packageDigest, packageDigest);
   assert.equal((await target.collection('extension_installations').findOne(key)).enabled, false);
   assert.equal((await activate()).packageDigest, packageDigest);

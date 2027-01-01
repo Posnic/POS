@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { ObjectId } = require('mongodb');
 const fingerprint = require('../utils/order-request-fingerprint');
 const fail = (code, status = 409) => {
@@ -120,20 +121,23 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   const namespaces = durableCollection(db, 'extension_namespaces');
   const previous = await receipts.findOne({ _id: operationId });
   if (previous) {
-    if (previous.digest !== digest) fail('extension_request_conflict');
-    if (['completed', 'rejected'].includes(previous.status)) {
+    if (previous.digest !== digest || previous.namespaceId !== key._id) fail('extension_request_conflict');
+    if (!['completed', 'rejected'].includes(previous.status)) fail('extension_recovery_required');
+    const active = await namespaces.findOne(
+      { ...key, 'pending.operationId': operationId },
+      { projection: { pending: 1, revision: 1 } }
+    );
+    if (active) {
+      const receipt = decisionReceipt(key, active, previous.completedAt);
+      if (!receipt || !isDeepStrictEqual(previous, { _id: operationId, ...receipt }))
+        fail('extension_recovery_required');
       await namespaces.updateOne(
-        {
-          ...key,
-          'pending.operationId': operationId,
-          'pending.digest': digest,
-          'pending.phase': previous.status === 'completed' ? 'applied' : 'rejected',
-        },
+        { ...key, revision: active.revision, pending: { $eq: active.pending } },
         { $unset: { pending: '' } }
       );
-      if (previous.status === 'completed') return previous.result;
-      fail(previous.failureCode);
     }
+    if (previous.status === 'completed') return previous.result;
+    fail(previous.failureCode);
   }
   try {
     await namespaces.insertOne({ ...key, revision: 0, data: json(descriptor.initialState) });
@@ -158,9 +162,11 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     // request may have committed while this request was waiting for MongoDB.
     const completed = await receipts.findOne({ _id: operationId });
     if (completed) {
-      if (completed.digest !== digest) fail('extension_request_conflict');
+      if (completed.digest !== digest || completed.namespaceId !== key._id)
+        fail('extension_request_conflict');
       if (completed.status === 'completed') return completed.result;
       if (completed.status === 'rejected') fail(completed.failureCode);
+      fail('extension_recovery_required');
     }
     if (row.revision !== input.expectedRevision) fail('extension_revision_conflict');
     const resources = descriptor.contextNeeds?.[command.type] || [];
@@ -298,7 +304,11 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   )
     fail('extension_recovery_version_mismatch');
   if (row.pending.phase === 'planned') {
+    if (Object.hasOwn(row.pending, 'receipt')) fail('extension_recovery_required');
     assertStateVersion(row.pending.plan.state, descriptor, row.data?.version);
+    // Keep the compare-and-set input independent of any in-place changes
+    // made by a host effect or finalizer.
+    const claim = structuredClone(row.pending);
     const effectResults = [];
     for (const effect of row.pending.plan.effects) {
       effectResults.push(
@@ -320,16 +330,25 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       );
     }
     if (effectResults.some((result) => result?.rejected === true)) {
-      const failureCode = effectResults.find((result) => result?.rejected)?.failureCode;
+      const reason = effectResults.find((result) => result?.rejected)?.failureCode;
+      const failureCode =
+        typeof reason === 'string' && /^extension_[a-z_]{1,100}$/.test(reason)
+          ? reason
+          : 'extension_effect_rejected';
       await namespaces.updateOne(
-        { ...key, 'pending.operationId': operationId, 'pending.phase': 'planned' },
+        {
+          ...key,
+          ...versionFilter(row.data?.version),
+          revision: input.expectedRevision,
+          pending: { $eq: claim },
+        },
         {
           $set: {
             'pending.phase': 'rejected',
-            'pending.failureCode':
-              typeof failureCode === 'string' && /^extension_[a-z_]{1,100}$/.test(failureCode)
-                ? failureCode
-                : 'extension_effect_rejected',
+            'pending.failureCode': failureCode,
+            'pending.receipt': {
+              digest, namespaceId: key._id, status: 'rejected', failureCode, completedAt: new Date(),
+            },
           },
         }
       );
@@ -338,24 +357,30 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
         ? json(await descriptor.finalize(row.pending.plan.state, effectResults))
         : row.pending.plan.state;
       assertStateVersion(nextState, descriptor, row.data?.version);
+      const hostActions = row.pending.plan.effects.flatMap((effect, index) =>
+        ['payment.cash', 'payment.split'].includes(effect.kind) &&
+        effectResults[index]?.status === 'paid'
+          ? [{ type: 'cash-sale-completed', saleId: effectResults[index].saleId }]
+          : []
+      );
+      const result = completedResult({ ...row.pending, hostActions }, input.expectedRevision);
       await namespaces.updateOne(
         {
           ...key,
           ...versionFilter(row.data?.version),
           revision: input.expectedRevision,
-          'pending.operationId': operationId,
-          'pending.phase': 'planned',
+          pending: { $eq: claim },
         },
         {
           $set: {
             data: nextState,
             revision: input.expectedRevision + 1,
-            'pending.hostActions': row.pending.plan.effects.flatMap((effect, index) =>
-              ['payment.cash', 'payment.split'].includes(effect.kind) &&
-              effectResults[index]?.status === 'paid'
-                ? [{ type: 'cash-sale-completed', saleId: effectResults[index].saleId }]
-                : []
-            ),
+            'pending.hostActions': hostActions,
+            // Commit the receipt with the state. A restored till must never
+            // repeat an effect to fill a gap in the separate receipt index.
+            'pending.receipt': {
+              digest, namespaceId: key._id, status: 'completed', result, completedAt: new Date(),
+            },
             'pending.phase': 'applied',
           },
         }
@@ -364,59 +389,61 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     row = await namespaces.findOne(key);
     assertStateVersion(row.data, descriptor, originalVersion);
   }
-  if (row.pending?.operationId === operationId && row.pending.phase === 'rejected') {
-    await receipts.updateOne(
-      { _id: operationId },
-      {
-        $setOnInsert: {
-          digest,
-          namespaceId: key._id,
-          status: 'rejected',
-          failureCode: row.pending.failureCode,
-          completedAt: new Date(),
-        },
-      },
-      { upsert: true }
-    );
-    await namespaces.updateOne(
-      { ...key, 'pending.operationId': operationId, 'pending.phase': 'rejected' },
-      { $unset: { pending: '' } }
-    );
-    fail(row.pending.failureCode);
-  }
-  if (row.pending?.operationId !== operationId || row.pending?.phase !== 'applied') {
-    const completed = await receipts.findOne({ _id: operationId, digest, status: 'completed' });
+  if (row.pending?.operationId !== operationId) {
+    const completed = await receipts.findOne({
+      _id: operationId, namespaceId: key._id, digest, status: 'completed',
+    });
     if (completed) return completed.result;
     fail('extension_recovery_required');
   }
-  const result = completedResult(row.pending, input.expectedRevision);
-  await receipts.updateOne(
-    { _id: operationId },
-    {
-      $setOnInsert: {
-        digest,
-        namespaceId: key._id,
-        status: 'completed',
-        result,
-        completedAt: new Date(),
-      },
-    },
-    { upsert: true }
-  );
+  const receipt = decisionReceipt(key, row, row.pending.receipt?.completedAt ?? new Date());
+  if (!receipt || receipt.digest !== digest) fail('extension_recovery_required');
+  const id = { _id: operationId };
+  const saved = await receipts.updateOne(id, { $setOnInsert: receipt }, { upsert: true });
+  if (saved.matchedCount && !isDeepStrictEqual(await receipts.findOne(id), { ...id, ...receipt }))
+    fail('extension_recovery_required');
   await namespaces.updateOne(
-    { ...key, 'pending.operationId': operationId, 'pending.phase': 'applied' },
-    {
-      $unset: { pending: '' },
-    }
+    { ...key, revision: row.revision, pending: { $eq: row.pending } },
+    { $unset: { pending: '' } }
   );
-  return result;
+  if (receipt.status === 'rejected') fail(receipt.failureCode);
+  return receipt.result;
 }
+
 function completedResult(pending, revision) {
   const result = { ...pending.plan.result, revision: revision + 1 };
   // Only trusted effects may request host hardware, never a worker result.
   delete result.hostActions;
   if (pending.hostActions?.length) result.hostActions = pending.hostActions;
   return result;
+}
+
+function decisionReceipt(key, row, completedAt) {
+  const p = row.pending;
+  if (
+    !['applied', 'rejected'].includes(p.phase) ||
+    !Number.isSafeInteger(p.expectedRevision) ||
+    p.expectedRevision < 0 ||
+    row.revision !== p.expectedRevision + (p.phase === 'applied' ? 1 : 0)
+  )
+    return;
+  if (!(completedAt instanceof Date) || !Number.isFinite(completedAt.getTime())) return;
+  if (p.phase === 'applied' && !p.plan?.result) return;
+  if (
+    p.phase === 'rejected' &&
+    (typeof p.failureCode !== 'string' || !/^extension_[a-z_]{1,100}$/.test(p.failureCode))
+  )
+    return;
+  const receipt = {
+    namespaceId: key._id,
+    digest: p.digest,
+    completedAt,
+    ...(p.phase === 'applied'
+      ? { status: 'completed', result: completedResult(p, p.expectedRevision) }
+      : { status: 'rejected', failureCode: p.failureCode }),
+  };
+  if (Object.hasOwn(p, 'receipt') && !isDeepStrictEqual(p.receipt, receipt)) return;
+  return receipt;
 }
 
 // A backup can land between receipt insertion and journal cleanup. Only
@@ -429,10 +456,6 @@ async function terminalCleanup(db, scope, descriptor, row) {
     row._id !== key._id ||
     p?.packageDigest !== descriptor.packageDigest ||
     p.extensionVersion !== descriptor.version ||
-    !['applied', 'rejected'].includes(p.phase) ||
-    !Number.isSafeInteger(p.expectedRevision) ||
-    p.expectedRevision < 0 ||
-    row.revision !== p.expectedRevision + (p.phase === 'applied' ? 1 : 0) ||
     typeof p.actorId !== 'string' ||
     !/^[a-f0-9]{24}$/.test(p.actorId) ||
     typeof p.requestKey !== 'string' ||
@@ -441,28 +464,26 @@ async function terminalCleanup(db, scope, descriptor, row) {
     p.digest !== fingerprint({ actorId: p.actorId, command: p.command, expectedRevision: p.expectedRevision })
   )
     return;
-  const receipt = await db.collection('extension_command_receipts').findOne({
-    _id: p.operationId, namespaceId: key._id, digest: p.digest,
-  });
-  if (!receipt || receipt.namespaceId !== key._id || receipt.digest !== p.digest) return;
-  if (p.phase === 'applied') {
-    if (
-      receipt.status !== 'completed' ||
-      !p.plan?.result ||
-      !require('node:util').isDeepStrictEqual(receipt.result, completedResult(p, p.expectedRevision))
-    )
-      return;
-  } else if (
-    receipt.status !== 'rejected' ||
-    typeof p.failureCode !== 'string' ||
-    receipt.failureCode !== p.failureCode
-  )
-    return;
+  const receipts = durableCollection(db, 'extension_command_receipts');
+  const id = { _id: p.operationId };
+  const indexed = await receipts.findOne(id);
+  const receipt = decisionReceipt(key, row, indexed ? indexed.completedAt : p.receipt?.completedAt);
+  // Older backups have only the index. A missing index requires the exact
+  // receipt committed with the state, and conflicting copies always block.
+  if (!receipt) return;
+  const expected = { ...id, ...receipt };
+  if (indexed && !isDeepStrictEqual(indexed, expected)) return;
   return async () => {
-    const changed = await durableCollection(db, 'extension_namespaces').updateOne(
-      { ...key, revision: row.revision, pending: { $eq: p } },
-      { $unset: { pending: '' } }
-    );
+    const namespaces = durableCollection(db, 'extension_namespaces');
+    const unchanged = { ...key, revision: row.revision, pending: { $eq: p } };
+    if (!indexed) {
+      if (!(await namespaces.findOne(unchanged, { projection: { _id: 1 } })))
+        fail('extension_activation_operation_pending');
+      await receipts.updateOne(id, { $setOnInsert: receipt }, { upsert: true });
+    }
+    if (!isDeepStrictEqual(await receipts.findOne(id), expected))
+      fail('extension_activation_operation_pending');
+    const changed = await namespaces.updateOne(unchanged, { $unset: { pending: '' } });
     if (changed.modifiedCount !== 1) fail('extension_activation_operation_pending');
   };
 }
