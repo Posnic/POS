@@ -256,8 +256,23 @@ async function reconcile(db, row, source, config) {
   const paired = Boolean(source.authorization && !source.kitExpiresAt && !source.offlineBytes);
   if (row.ownerDeferred && !source.kitExpiresAt) throw Error('invalid_assignment');
   if (!validRevision(row, previous, paired)) return 'conflict';
+  let firstTransfer;
+  const checkTransfer = async () => {
+    try {
+      await checkDelivery();
+    } catch (error) {
+      // If pairing changed during this first transfer, retire only our
+      // provisional row. A newer policy or a successful retry owns its row.
+      if (firstTransfer && ['extension_assignment_changed', 'extension_assignment_setup_pending'].includes(error.code)) {
+        await collection(db).deleteOne({
+          _id, deliveryRevision: firstTransfer, transferPending: true,
+        });
+      }
+      throw error;
+    }
+  };
   const save = async (state, details = {}) => {
-    await checkDelivery();
+    await checkTransfer();
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
     if (row.ownerRevision)
       Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
@@ -266,7 +281,7 @@ async function reconcile(db, row, source, config) {
     // Downloads can finish out of order without a policy revision change.
     // Fence local transitions too, including a retry that returns to the same
     // approval state after staging. Keep equivalent polls byte-for-byte stable.
-    const changed = ['state', 'version', 'releaseId', 'packageDigest', 'stagingDigest', 'kitExpiresAt']
+    const changed = ['state', 'version', 'releaseId', 'packageDigest', 'stagingDigest', 'kitExpiresAt', 'transferPending']
       .some((field) => previous?.[field] !== value[field]);
     if (changed) value.deliveryRevision = crypto.randomUUID();
     else if (previous?.deliveryRevision) value.deliveryRevision = previous.deliveryRevision;
@@ -285,6 +300,7 @@ async function reconcile(db, row, source, config) {
     );
     if (!result.matchedCount && !result.upsertedCount) throw Error('assignment_changed');
     previous = value;
+    firstTransfer = value.transferPending ? value.deliveryRevision : undefined;
     return state;
   };
   if (mode === 'recommended' && !row.ownerAssigned) {
@@ -377,7 +393,12 @@ async function reconcile(db, row, source, config) {
   let descriptor = cachedPackage(config, previous, entry);
   if (!descriptor) {
     let bytes, verified;
-    if (paired) await checkDelivery();
+    // A hard exit while reading the first bundle must not erase the known
+    // requirement. Never persist a partial ZIP, credentials or an install pin.
+    if (paired && mode === 'required' && !previous) {
+      await save('unavailable', { version, transferPending: true });
+    }
+    if (paired) await checkTransfer();
     try {
       bytes =
         source.offlineBytes ||
