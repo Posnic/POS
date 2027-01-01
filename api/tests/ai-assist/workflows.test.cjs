@@ -99348,7 +99348,11 @@ test('Current price questions quote the saved item during a pending price or tax
  assert.match((await chat('what is the current price?')).answer,/59\.00.*tax change is awaiting confirmation/s);
  assert.equal((await read()).tax,18);
  await post('reviews/'+tax.proposal+'/confirm');
- assert.match((await chat('what is the price now?')).answer,/52\.50/);
+ for(const question of ['what is its price now?','what is the price now?','what is its current price?']){
+   const saved=await chat(question);
+   assert.match(saved.answer,/52\.50/,question+' '+saved.answer);
+   assert.doesNotMatch(saved.answer,/awaiting confirmation/);
+ }
  assert.equal((await read()).tax,5);
  await chat('how to find low stock ?');
  assert.doesNotMatch((await chat('what is the price now?')).answer,/52\.50|coke/i);

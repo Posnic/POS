@@ -4206,6 +4206,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       ['price', 'item_tax'].includes(review.catalog_kind)
     )
       fragment = { query: 'How much for it including tax', breakdown: true };
+    else if (reviewPriceQuestion && products.productForRead(req, last) && !req.body.cart_review)
+      fragment = { query: 'How much for 1 of them including tax', unit: true, qty: 1 };
     else if (!reviewPriceQuestion && (products.productForRead(req, last) || basket))
       fragment = spokenPrice?.qty
         ? {
