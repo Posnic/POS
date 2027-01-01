@@ -4239,10 +4239,40 @@ test('authenticated handset only reconciles a committed cash refund once after a
   ]) assert.equal((await check(fields)).status, 409);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), claim);
   // A matching return amount cannot establish how much cash was actually paid.
+  // A second posting for the other unit must fit the same original tender.
+  const secondReturn = (amount, detailAmount = amount) => {
+    const object = new ObjectId();
+    const id = 'RFS' + object;
+    const detail = recorded.items_return[0].returnArray;
+    return {
+      items: [],
+      return_refund_transactions: [
+        ...recorded.return_refund_transactions,
+        {
+          ...recorded.return_refund_transactions[0],
+          mobile_review_id: String(new ObjectId()), return_obj_id: object, return_id: id, amount,
+        },
+      ],
+      items_return: [
+        ...recorded.items_return,
+        { returnArray: {
+          ...detail, returnId: id, returnObjId: object, itemsTotalAmount: detailAmount,
+          returnValue: detail.returnValue.map((line) => ({ ...line, return_id: id })),
+        } },
+      ],
+    };
+  };
   const verifyPaymentConflicts = async () => {
     const payments = db.collection('mobile_sales');
     const savedReview = await reviews.findOne({ _id: claim._id });
     for (const [collection, original, patch] of [
+      [bills, recorded, secondReturn(10.51)],
+      [bills, recorded, secondReturn(10.5, 10.51)],
+      [bills, recorded, secondReturn(-1)],
+      [bills, recorded, secondReturn(10.499)],
+      [bills, recorded, secondReturn('10.50')],
+      [bills, recorded, { items_return: secondReturn(10.5).items_return }],
+      [bills, recorded, { return_refund_transactions: secondReturn(10.5).return_refund_transactions }],
       [bills, recorded, { paid_amount: 20.99 }],
       [bills, recorded, { sales_total: 20.99 }],
       [bills, recorded, { paid_amount: '21' }],
@@ -4257,13 +4287,23 @@ test('authenticated handset only reconciles a committed cash refund once after a
       const held = await status();
       assert.equal((await check()).status, 409, JSON.stringify(patch));
       assert.equal(held.refundReviewRequired, true, JSON.stringify(patch));
-      for (const field of ['cashStatus', 'returnJournal', 'pendingRefund', 'recordedCash', 'returnIds'])
+      for (const field of ['cashStatus', 'returnJournal', 'pendingRefund'])
         assert.equal(held[field], undefined);
+      // A missing second detail still leaves the first unit accounted for.
+      // An extra returned unit without a matching decrease in remaining stock does not.
+      if (savedReview.state === 'complete' && patch.return_refund_transactions) {
+        assert.deepEqual(held.recordedCash, [{ returnId: reference, amount: 1050 }]);
+        assert.deepEqual(held.returnIds, [reference]);
+      } else {
+        assert.equal(held.recordedCash, undefined);
+        assert.equal(held.returnIds, undefined);
+      }
       assert.equal((await confirm()).status, 409);
       assert.deepEqual(await reviews.findOne({ _id: claim._id }), savedReview);
       assert.deepEqual(await collection.findOne(id), conflicting);
       assert.equal(await stock(), opening);
       assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+      assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
       await collection.replaceOne(id, original);
     }
   };
@@ -4550,6 +4590,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual((await confirm()).data, first.data);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
   await verifyPaymentConflicts();
+  await bills.updateOne(key, { $set: secondReturn(10.5) });
+  assert.equal((await check()).status, 200);
+  assert.deepEqual((await confirm()).data, first.data);
+  assert.deepEqual((await status()).returnIds, reopened.returnIds);
+  await bills.replaceOne(key, recorded);
   // A completed review with a conflicting posting must not disappear silently.
   for (const patch of [
     { 'outcome.amount': 1049 },

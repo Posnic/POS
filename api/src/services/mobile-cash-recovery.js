@@ -58,6 +58,48 @@ function cashPaymentMatches(entry, bill) {
       (Array.isArray(bill.multi_payment) && bill.multi_payment.length === 0))
   );
 }
+// Reconcile all postings on the same bill before acknowledging any one of
+// them. A valid individual posting can still exceed the remaining cash.
+function returnsFit(total, bill) {
+  const transactions = bill.return_refund_transactions;
+  const returns = bill.items_return;
+  if (
+    !Array.isArray(transactions) ||
+    !Array.isArray(returns) ||
+    transactions.length !== returns.length
+  )
+    return false;
+  const details = new Map();
+  for (const row of returns) {
+    const detail = row?.returnArray;
+    if (!detail?.returnId || details.has(detail.returnId)) return false;
+    details.set(detail.returnId, detail);
+  }
+  let remaining = total;
+  for (const tx of transactions) {
+    const detail = details.get(tx?.return_id);
+    if (
+      !detail ||
+      typeof tx.amount !== 'number' ||
+      !/^[a-f0-9]{24}$/.test(String(tx.return_obj_id))
+    )
+      return false;
+    const amount = Math.round(tx.amount * 100);
+    if (
+      !Number.isSafeInteger(amount) ||
+      amount < 0 ||
+      amount > remaining ||
+      amount / 100 !== tx.amount ||
+      detail.itemsTotalAmount !== tx.amount ||
+      String(detail.returnObjId) !== String(tx.return_obj_id) ||
+      tx.return_id !== 'RFS' + String(tx.return_obj_id)
+    )
+      return false;
+    remaining -= amount;
+    details.delete(tx.return_id);
+  }
+  return true;
+}
 function withinLimit(req, amount) {
   const cap = Number(req.user.access?.pos?.refund_max_amount ?? 0);
   return Number.isFinite(cap) && cap >= 0 && (cap === 0 || amount <= cap);
@@ -157,7 +199,7 @@ async function reconcile(req, c, review, expected) {
   const scope = receiptScope(c, entry);
   // A lost reply must never run the refund again. Only reconcile against the exact posting.
   const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
-  if (!cashPaymentMatches(entry, bill)) blocked();
+  if (!cashPaymentMatches(entry, bill) || !returnsFit(entry.sale.total, bill)) blocked();
   const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
@@ -370,16 +412,17 @@ async function offerRecovery(req, c, page, pending) {
         ? bill.return_refund_transactions.map((tx) => tx?.mobile_review_id)
         : []
     );
-    if (bill && !cashPaymentMatches(row, bill)) {
-      if (
-        (claim && posted.has(claim.review)) ||
-        row.cashHistory?.some((saved) => posted.has(String(saved._id)))
-      ) {
-        row.refundReviewRequired = true;
-        pending.delete(row._id);
-      }
-      continue;
+    const linkedReview =
+      (claim && posted.has(claim.review)) ||
+      row.cashHistory?.some((saved) => posted.has(String(saved._id)));
+    const paid = bill && cashPaymentMatches(row, bill);
+    if (bill && linkedReview && (!paid || !returnsFit(row.sale.total, bill))) {
+      row.refundReviewRequired = true;
+      pending.delete(row._id);
     }
+    // Keep independently verified postings visible when another return is
+    // disputed. A changed tender invalidates the entire receipt.
+    if (!paid) continue;
     if (row.cashHistory?.length) {
       // Completed recoveries are history only. Do not grant a new return action.
       const history = [];
@@ -425,7 +468,7 @@ async function offerRecovery(req, c, page, pending) {
         continue;
       }
     }
-    if (!claim || !withinLimit(req, claim.amount / 100)) continue;
+    if (row.refundReviewRequired || !claim || !withinLimit(req, claim.amount / 100)) continue;
     const proof = recordedRefund(bill, c, claim.review, claim.amount, row.cashSelection);
     if (
       Object.hasOwn(row, 'cashOutcome') &&
