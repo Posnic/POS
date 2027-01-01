@@ -80212,13 +80212,14 @@ if(process.env.INVOICE_BROWSER_DIR)for(const width of [390,768,1280]){
 
 test('Community low stock purchase schedules explain the Cloud requirement and never create orders',async()=>{
   cloud=false;
-  for(const question of ['Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am',
+  for(const question of ['Prepare purchase orders whenever stock runs low with a limit of INR 30',
+    'Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am',
     'Each morning draft low stock POs up to ₹100 at 8:30 am',
     'Each morning draft low stock POs up to ₹100 inclusive of tax',
     'Every Monday draft low stock POs under 100 including delivery',
     'Every Monday draft low stock POs with a limit of 100 per supplier']){
     const reply=await ask(question);
-    assert.equal(reply.answer,'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',question);
+    assert.equal(reply.answer,'Scheduling purchase orders requires Posnic Cloud. Nothing was scheduled or sent.\nOpen Low Stock and select Restock to prepare an order.',question);
     assert.ok(!reply.schedule_setup&&!reply.proposal&&!reply.action);
   }
   assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
@@ -80231,11 +80232,14 @@ test('Community keeps budget replies on the latest scheduled purchase request wi
   const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
   for(const q of ['change the budget to ₹950','make it Rs 900 instead','Friday at 9 am','set the limit to 850']){
     const reply=await follow(q);
-    assert.equal(reply.answer,'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',q);
+    assert.equal(reply.answer,'Scheduling purchase orders requires Posnic Cloud. Nothing was scheduled or sent.\nOpen Low Stock and select Restock to prepare an order.',q);
     assert.ok(!reply.proposal&&!reply.action&&!reply.schedule_setup);
   }
   await follow('how to find low stock ?');
   assert.doesNotMatch((await follow('make it Rs 900 instead')).answer,/Scheduled reports/);
+  const sales=await follow('every morning tell me how much I sold yesterday');
+  assert.match(sales.answer,/Scheduled reports require Posnic Cloud/);
+  assert.match((await follow('Friday at 9 am')).answer,/Scheduled reports require Posnic Cloud/);
   assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
 

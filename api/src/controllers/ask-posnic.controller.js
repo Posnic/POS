@@ -1537,26 +1537,26 @@ class AskPosnicController {
           (budgetEdit && previous?.schedule_help === 'replenishment') ||
           (!watchEdit && !budgetEdit && previous?.schedule_help)
         ) {
+          const purchaseHelp =
+            recurringPurchases ||
+            requested?.report === 'replenishment' ||
+            (!requested && previous?.schedule_help === 'replenishment');
           const data = {
             intent: 'help',
             answer: namedWatch
               ? 'Product alerts require Posnic Cloud. Nothing was scheduled or sent.\nOpen Items to check the current quantity.'
               : requested?.stock_guide === 'low'
                 ? 'Set the product’s reorder level in Items, then check Low Stock.\nScheduled alerts require Posnic Cloud. Nothing was scheduled or sent.'
-                : 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
+                : purchaseHelp
+                  ? 'Scheduling purchase orders requires Posnic Cloud. Nothing was scheduled or sent.\nOpen Low Stock and select Restock to prepare an order.'
+                  : 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
           };
           data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
             question,
           });
           await platform.saveMessage(req, data.conversation_id, 'assistant', {
             ...data,
-            schedule_help: namedWatch
-              ? 'product_watch'
-              : recurringPurchases ||
-                  requested?.report === 'replenishment' ||
-                  previous?.schedule_help === 'replenishment'
-                ? 'replenishment'
-                : true,
+            schedule_help: namedWatch ? 'product_watch' : purchaseHelp ? 'replenishment' : true,
           });
           return res.json({ type: 'success', data });
         }
