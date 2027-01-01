@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Офлайн B2B електронна фактура",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Валутата не е записана",
   "lang_register_currency_conflict": "Валутите на тези смени се различават или липсват. Прегледайте смените поотделно или изберете по-кратък период.",
   "lang_assist_return_funds": "Записването на връщане не превежда пари. Проверете възстановяването на сумата отделно.",

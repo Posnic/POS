@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "فاتورة إلكترونية بين الشركات دون اتصال",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "لم تُسجّل العملة",
   "lang_register_currency_conflict": "العملات مختلفة أو غير مسجّلة في هذه الورديات. اعرض كل وردية على حدة أو اختر فترة أقصر.",
   "lang_assist_return_funds": "تسجيل المرتجع لا يحوّل الأموال. تحقّق من ردّ المبلغ بشكل منفصل.",

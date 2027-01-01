@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "E-invois B2B luar talian",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Mata wang tidak direkodkan",
   "lang_register_currency_conflict": "Mata wang syif ini berbeza atau tidak direkodkan. Lihat setiap syif secara berasingan atau pilih tempoh yang lebih singkat.",
   "lang_assist_return_funds": "Merekodkan pemulangan barang tidak memindahkan wang. Semak bayaran balik secara berasingan.",

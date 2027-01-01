@@ -1,4 +1,13 @@
 {
+  "Missing or changed seller registration. Check the original tax invoice.": [
+    "src/services/einvoice/offline.js"
+  ],
+  "No e-invoice needed for a walk-in or consumer bill.": [
+    "src/services/einvoice/offline.js"
+  ],
+  "Review ": [
+    "src/services/einvoice/export.js"
+  ],
   "A \"from\" date is required": [
     "src/controllers/categories.controller.js"
   ],

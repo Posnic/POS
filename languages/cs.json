@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline elektronická faktura B2B",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Měna není zaznamenána",
   "lang_register_currency_conflict": "Měny těchto směn se liší nebo chybí. Zobrazte jednotlivé směny nebo vyberte kratší období.",
   "lang_assist_return_funds": "Zaevidování vratky nepřevádí peníze. Vrácení peněz ověřte zvlášť.",

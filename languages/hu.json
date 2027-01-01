@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline B2B e-számla",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "A pénznem nincs rögzítve",
   "lang_register_currency_conflict": "Ezekben a műszakokban eltérő vagy hiányzó pénznemek vannak. Tekintse meg külön a műszakokat, vagy válasszon rövidebb időszakot.",
   "lang_assist_return_funds": "A visszáru rögzítése nem indít pénzátutalást. A visszafizetést külön ellenőrizze.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Faturë elektronike B2B pa internet",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Monedha nuk është regjistruar",
   "lang_register_currency_conflict": "Monedhat e këtyre turneve ndryshojnë ose mungojnë. Shikoni çdo turn veçmas ose zgjidhni një periudhë më të shkurtër.",
   "lang_assist_return_funds": "Regjistrimi i kthimit të mallit nuk transferon para. Verifikoni rimbursimin veçmas.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "离线 B2B 电子发票",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "未记录币种",
   "lang_register_currency_conflict": "这些班次的币种不同或缺少币种信息。请分别查看各班次或选择更短的日期范围。",
   "lang_assist_return_funds": "登记退货不会转账。请单独核实退款情况。",

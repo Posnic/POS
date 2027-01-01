@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ऑफ़लाइन B2B ई-इनवॉइस",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "मुद्रा दर्ज नहीं है",
   "lang_register_currency_conflict": "इन शिफ्टों में मुद्रा अलग है या उसकी जानकारी नहीं है। हर शिफ्ट अलग से देखें या छोटी अवधि चुनें।",
   "lang_assist_return_funds": "सामान की वापसी दर्ज करने से पैसे नहीं भेजे जाते। पैसे वापस किए गए हैं या नहीं, इसकी अलग से जाँच करें।",

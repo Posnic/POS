@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Factură electronică B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Moneda nu a fost înregistrată",
   "lang_register_currency_conflict": "Monedele acestor ture diferă sau lipsesc. Consultați fiecare tură separat sau alegeți o perioadă mai scurtă.",
   "lang_assist_return_funds": "Înregistrarea unui retur nu transferă bani. Verificați rambursarea separat.",

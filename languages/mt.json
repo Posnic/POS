@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Fattura elettronika B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Il-munita mhix irreġistrata",
   "lang_register_currency_conflict": "Il-muniti ta’ dawn ix-xiftijiet huma differenti jew mhumiex irreġistrati. Ara kull xift għalih jew agħżel perjodu iqsar.",
   "lang_assist_return_funds": "Ir-reġistrazzjoni ta’ ritorn ta’ oġġetti ma tittrasferixxix flus. Iċċekkja r-rifużjoni separatament.",

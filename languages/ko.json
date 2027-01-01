@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "오프라인 B2B 전자 송장",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "통화 미기록",
   "lang_register_currency_conflict": "각 근무조의 통화가 다르거나 통화 정보가 없습니다. 근무조별로 확인하거나 더 짧은 기간을 선택하세요.",
   "lang_assist_return_funds": "반품을 기록해도 돈이 이체되지 않습니다. 환불 여부를 별도로 확인하세요.",

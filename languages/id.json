@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Faktur elektronik B2B luring",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Mata uang tidak tercatat",
   "lang_register_currency_conflict": "Mata uang pada sif ini berbeda atau belum tercatat. Lihat setiap sif secara terpisah atau pilih rentang tanggal yang lebih pendek.",
   "lang_assist_return_funds": "Mencatat retur tidak mentransfer uang. Periksa pengembalian dana secara terpisah.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Facture électronique B2B hors ligne",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Devise non enregistrée",
   "lang_register_currency_conflict": "Les devises de ces services diffèrent ou ne sont pas renseignées. Consultez chaque service séparément ou choisissez une période plus courte.",
   "lang_assist_return_funds": "L’enregistrement d’un retour ne transfère pas d’argent. Vérifiez le remboursement séparément.",

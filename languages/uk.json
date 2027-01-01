@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Електронний рахунок B2B офлайн",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Валюту не вказано",
   "lang_register_currency_conflict": "У цих змінах указано різні валюти або валюту не вказано. Перегляньте зміни окремо або виберіть коротший період.",
   "lang_assist_return_funds": "Під час реєстрації повернення товару кошти не переказуються. Перевірте повернення коштів окремо.",

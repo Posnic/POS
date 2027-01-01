@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "オフラインの B2B 電子請求書",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "通貨の記録なし",
   "lang_register_currency_conflict": "シフトごとに通貨が異なるか、通貨の記録がありません。シフトを個別に表示するか、期間を短くしてください。",
   "lang_assist_return_funds": "返品を記録しても送金されません。返金は別途確認してください。",

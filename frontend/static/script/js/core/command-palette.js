@@ -15,6 +15,7 @@
     ['Sales Report', 'salereport', ['report', 'read'], 'graph analytics'],
     ['Items', 'items', ['item', 'read'], 'products stock inventory import export csv excel'],
     ['Add Item', 'items/new', ['item', 'write'], 'product create'],
+    ['GST 2.0 Readiness', 'gstreadiness', ['report', 'read'], 'offline e-invoice b2b gst invoice JSON readiness'],
     ['Item Report', 'itemreport', ['report', 'read'], 'product analytics'],
     ['Low Stock', 'lowstockitems', ['item', 'read'], 'reorder empty'],
     ['Stock Logs', 'stocklogs', ['branch', 'write'], 'movements audit'],
@@ -400,6 +401,9 @@
     for (const [name, hash, acl, keywords] of PAGES) {
       if (!aclCan(...acl)) continue;
       if (hash === 'taxsummaryreport' && (!PosnicPro.local || ![true, 'true', 1, '1'].includes(PosnicPro.local.get('module_tax_enable')))) continue;
+      if (hash === 'gstreadiness' && (!aclCan('sales','read') || !PosnicPro.local ||
+        ![true,'true',1,'1'].includes(PosnicPro.local.get('module_tax_enable')) ||
+        !['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase()))) continue;
       if (hash === 'billingoutlets' && !document.querySelector('#manage_li_billingoutlets a')) continue;
       const india = hash === 'taxsummaryreport' && ['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase());
       list.set(hash, { name, hash, keywords: india ? keywords + ' GSTR-1 GSTR1 GSTR-2B GSTR2B GSTR-3B GSTR3B annual reconciliation' : keywords, group: groupFor(hash, acl[0]), create: hash.endsWith('/new') });

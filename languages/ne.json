@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "अफलाइन B2B ई-बीजक",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "मुद्रा रेकर्ड गरिएको छैन",
   "lang_register_currency_conflict": "यी सिफ्टहरूमा मुद्रा फरक छ वा मुद्राको विवरण छैन। प्रत्येक सिफ्ट छुट्टै हेर्नुहोस् वा छोटो अवधि छान्नुहोस्।",
   "lang_assist_return_funds": "सामान फिर्ता भएको अभिलेख राख्दा रकम पठाइँदैन। रकम फिर्ता भए नभएको छुट्टै जाँच गर्नुहोस्।",

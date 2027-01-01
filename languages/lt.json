@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B e. sąskaita faktūra neprisijungus",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valiuta neužregistruota",
   "lang_register_currency_conflict": "Šių pamainų valiutos skiriasi arba nenurodytos. Peržiūrėkite pamainas atskirai arba pasirinkite trumpesnį laikotarpį.",
   "lang_assist_return_funds": "Užregistravus prekių grąžinimą pinigai nepervedami. Pinigų grąžinimą patikrinkite atskirai.",

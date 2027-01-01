@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "অফলাইন B2B ই-ইনভয়েস",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "মুদ্রা নথিভুক্ত হয়নি",
   "lang_register_currency_conflict": "এই শিফটগুলোর মুদ্রা আলাদা অথবা মুদ্রার তথ্য নেই। প্রতিটি শিফট আলাদাভাবে দেখুন বা আরও কম সময় বেছে নিন।",
   "lang_assist_return_funds": "ফেরত নথিভুক্ত করলে টাকা পাঠানো হয় না। টাকা ফেরত দেওয়া হয়েছে কি না আলাদাভাবে যাচাই করুন।",

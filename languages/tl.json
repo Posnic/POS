@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline na B2B e-invoice",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Hindi naitala ang salapi",
   "lang_register_currency_conflict": "Magkaiba o kulang ang impormasyon ng salapi sa mga shift na ito. Tingnan nang hiwalay ang bawat shift o pumili ng mas maikling panahon.",
   "lang_assist_return_funds": "Walang perang inililipat kapag itinala ang pagsasauli ng produkto. Suriin nang hiwalay ang pagsasauli ng pera.",

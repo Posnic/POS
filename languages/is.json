@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Rafrænn B2B-reikningur án nettengingar",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Gjaldmiðill ekki skráður",
   "lang_register_currency_conflict": "Gjaldmiðlar þessara vakta eru mismunandi eða óskráðir. Skoðaðu hverja vakt fyrir sig eða veldu styttra tímabil.",
   "lang_assist_return_funds": "Skráning á vöruskilum millifærir ekki fé. Athugaðu endurgreiðsluna sérstaklega.",
