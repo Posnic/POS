@@ -1273,7 +1273,7 @@ function recurringTask(question) {
 }
 
 function recurringReview(question) {
-  if (recurringTask(question)) return true;
+  if (recurringTask(question) || scheduledReviewScope(question)) return true;
   return (
     /\b(?:check|compare|review)\b/i.test(question) &&
     /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(
@@ -1360,7 +1360,74 @@ function proposalBudget(question) {
   return { clockQuestion, cap: (prefix || code || '') + amount.replaceAll(',', '') };
 }
 
+// These reports rank the entire outlet. An unsupported filter must not
+// silently turn into a broader draft or a one-time stock report.
+function scheduledReviewScope(question) {
+  const text = deliveryRequest(question)
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '');
+  if (
+    !unsupportedInterval.test(text) &&
+    !/\b(?:daily|weekly|monthly|(?:every|each) (?:day|week|month|morning|afternoon|evening|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|quarterly|fortnightly|schedule|automatically|monitor)\b/i.test(
+      text
+    )
+  )
+    return;
+  if (
+    /\b(?:stop|cancel|disable|pause|remove|unsubscribe|delete|never|don.t|do not|change|edit)\b/i.test(
+      text
+    )
+  )
+    return;
+  if (
+    /\b(?:outlets|branches|locations|stores|shops)\b/i.test(text) &&
+    /\b(?:compare|review|performance|sales)\b/i.test(text) &&
+    /\b(?:except|excluding|exclude|without|only|but not|apart from|other than)\b/i.test(text)
+  )
+    return {
+      clarification:
+        'Scheduled branch comparisons cover all your assigned outlets. Remove the outlet filter to review a schedule.',
+    };
+  const inventory = ['dormant_stock', 'clearance_review', 'slow_items'].filter((key) =>
+    monitors.get(key).matches(text)
+  );
+  if (!inventory.length) return;
+  if (unsupportedInterval.test(text))
+    return {
+      clarification:
+        'Choose daily, weekly or monthly delivery. I can’t schedule skipped weeks or custom intervals.',
+    };
+  const subject = text
+    .replace(
+      /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|afternoon|evening|night|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i,
+      ' '
+    )
+    .replace(/\bat \d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/i, ' ')
+    .replace(/[, ]+/g, ' ')
+    .trim()
+    .replace(/^(?:(?:please|can you|could you|automatically) )*/i, '')
+    .replace(
+      /^(?:check(?: for)?|prepare|review|monitor|track|list|show(?: me)?|email(?: me)?|send(?: me)?|find|identify|recommend|suggest|schedule|report on) /i,
+      ''
+    )
+    .replace(/^(?:an? |my |our |the )?(?:report (?:on|of) )?/i, '');
+  if (
+    inventory.length === 1 &&
+    /^(?:dead[- ]stock|dormant (?:stock|inventory)|unsold (?:items|products|stock)|slow[ -](?:moving|selling) (?:stock|inventory|items|products)|clearance (?:promotions?|recommendations?|ideas?|opportunities|review))(?: report| list| review)?$/i.test(
+      subject
+    )
+  )
+    return;
+  return {
+    clarification:
+      'Scheduled inventory reviews cover all eligible products in this outlet. Choose one report without extra filters.',
+  };
+}
+
 function setupFromQuestion(question) {
+  const scopeIssue = scheduledReviewScope(question);
+  if (scopeIssue) return { ...scopeIssue, reviewScopeIssue: true };
   const recurring = recurringTask(question);
   question = recurring || question;
   const namedStockout = require('./ai-assist-product-watch').stockoutTarget(question);

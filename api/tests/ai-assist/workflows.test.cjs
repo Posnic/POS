@@ -99418,3 +99418,47 @@ test('Spoken recurring tasks keep delivery times and do not discard extra condit
   'Check for slow moving items every month for vendor XYZ','Tell me if my sales drop a lot compared to yesterday'
  ])assert.equal(setupFromQuestion(q)?.report,undefined,q);
 });
+
+test('Filtered recurring reviews do not widen the outlet or fall back to a one-time report',async()=>{
+ const schedules=db.collection('ask_posnic_schedules');
+ await db.collection('users').updateOne({_id:owner},{$set:{email:'review@example.invalid','access.report.read':true,'access.sales.read':true,'access.item.read':true}});
+ const before=await schedules.countDocuments({});
+ for(const question of [
+  'Check for slow moving items every month for vendor XYZ',
+  'Every week send me slow moving products in Beverages',
+  'Review slow-moving stock monthly for supplier Sunrise',
+  'Every Monday show slow moving stock at my other outlet',
+  'Email me the dead stock report for Beverages monthly',
+  'Review dormant stock monthly for supplier Sunrise',
+  'Show clearance recommendations for Tea every week',
+  'Every month show slow moving products and low stock',
+  'Compare my outlets every week except Downtown',
+  'Check for slow moving items every other month'
+ ]){
+  const reply=await ask(question);
+  assert.equal(reply.intent,'schedule_setup',question+' '+reply.answer);
+  assert.match(reply.answer,/without extra filters|all your assigned outlets|custom intervals/,question);
+  assert.ok(!reply.schedule_setup&&!reply.schedule_request_id&&!reply.proposal&&!reply.presentation);
+ }
+ const draft=await ask('Check for slow moving products monthly at 6:30 pm');
+ assert.equal(draft.schedule_setup?.report,'slow_items',draft.answer);
+ assert.deepEqual([draft.schedule_setup.frequency,draft.schedule_setup.hour,draft.schedule_setup.minute],['monthly',18,30]);
+ assert.equal((await ask('Which slow moving products did we have last month?')).intent,'slow_items');
+ assert.equal(await schedules.countDocuments({}),before);
+});
+
+test('Community explains recurring review limits before offering general report help',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const question of [
+  'Show clearance recommendations for Tea every week',
+  'Review dormant stock monthly for supplier Sunrise',
+  'Check for slow moving items every month for vendor XYZ',
+  'Compare my outlets every week except Downtown'
+ ]){
+  const reply=await ask(question);
+  assert.equal(reply.intent,'help');
+  assert.match(reply.answer,/all (?:eligible products|your assigned outlets).*Nothing was scheduled or sent.*Posnic Cloud/s);
+  assert.ok(!reply.schedule_setup&&!reply.proposal&&!reply.action&&!reply.presentation);
+ }
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});

@@ -1587,6 +1587,7 @@ class AskPosnicController {
           (!requested && previous?.schedule_help === 'sales_drop');
         const namedWatch = !!requested?.stock_target || previous?.schedule_help === 'product_watch';
         if (
+          requested?.reviewScopeIssue ||
           requested?.stock_guide === 'low' ||
           requested?.report ||
           (recurringPurchases && requested?.clarification) ||
@@ -1609,6 +1610,10 @@ class AskPosnicController {
                   ? 'Scheduling purchase orders requires Posnic Cloud. Nothing was scheduled or sent.\nOpen Low Stock and select Restock to prepare an order.'
                   : 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
           };
+          if (requested?.reviewScopeIssue)
+            data.answer =
+              requested.clarification +
+              '\nNothing was scheduled or sent. Scheduling requires Posnic Cloud.';
           if (previewTopic && previous?.schedule_help) {
             data.answer =
               previewTopic === 'recipient'
