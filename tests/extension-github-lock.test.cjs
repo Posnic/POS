@@ -463,6 +463,11 @@ test('a repository lock cannot reuse a changed installation or lost execution re
     assert.ok(result.assets.find(asset => asset.id === stock.id).installedLock);
     f.calls.length = 0;
   };
+  f.reviews[1] = { ...stock, packageDigest: 'c'.repeat(64) };
+  await assert.rejects(f.list(), /Locked package identity changed/);
+  await assert.rejects(f.stage(), /reviewed/);
+  assert.equal(f.calls.includes('/assets/12'), false);
+  f.reviews[1] = stock;
   await list();
   f.installed = [];
   await assert.rejects(f.stage(), { code: 'extension_github_selection_changed' });

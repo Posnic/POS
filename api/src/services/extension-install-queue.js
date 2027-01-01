@@ -152,7 +152,11 @@ async function readSource(db, scope, id, packageDigest, required = false) {
   const pin = await db.collection('extension_release_pins').findOne({ ...filter, packageDigest });
   if (!pin && !required) return;
   if (!pin?.source) throw Object.assign(new Error('Missing release approval.'), { status: 409 });
-  return pin.source;
+  // Older pins stored the verified digest only on the parent record.
+  // Always check the signed repository decision against those staged bytes.
+  if (pin.source.packageDigest !== undefined && pin.source.packageDigest !== packageDigest)
+    throw Object.assign(new Error('Release identity changed. Review the release again.'), { status: 409 });
+  return { ...pin.source, packageDigest };
 }
 function assertSource(id, source, decisions) {
   const current = require('./extension-release-review').verdict(decisions, source);

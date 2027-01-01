@@ -562,6 +562,7 @@ async function runJourney(t, paired = false) {
       await page.getByText(/DEMO-CODE/).waitFor();
       clock += 6000;
       await button('Check authorization').click();
+      if (matched === 'mismatch') return;
       if (matched) {
         await page.getByText(/packages verified|Verify all 2 packages/).waitFor();
         assert.equal(await page.getByText(matched + ' of 2 packages verified.').count(), 1);
@@ -848,6 +849,30 @@ async function runJourney(t, paired = false) {
             assert.equal(fs.existsSync(path.join(root, name, 'activation.pending.json')), false);
           }
         };
+        // Exercise a pre-upgrade pin whose verified identity lives on the parent.
+        const parent = { license, branch_id: branchId, extensionId: id, packageDigest: queued.packageDigest };
+        const stripped = await db.collection('extension_release_pins').updateOne(parent,
+          { $unset: { 'source.packageDigest': '' } });
+        assert.equal(stripped.matchedCount, 1);
+        assert.equal(await queue.reviewPending(db, root, queued), undefined);
+        // A separately approved archive may authorize the same worker, but
+        // cannot stand in for the exact GitHub source selected by this shop.
+        for (const index of [1, 2]) {
+          const chosen = releases[index];
+          const changed = releases.map(row => row === chosen
+            ? { ...row, packageDigest: 'e'.repeat(64) } : row);
+          publish([...changed, {
+            id: chosen.id, version: chosen.version, packageDigest: chosen.packageDigest,
+            sha256: 'a'.repeat(64), source: 'archive', execution: 'trusted-node-v1', status: 'approved',
+          }]);
+          assert.equal(await queue.reviewPending(db, root, queued), 'review-required', chosen.id);
+          if (index === 1) {
+            await assert.rejects(queue.apply({ ...config, db }), /Release approval unavailable/);
+            assert.deepEqual(queue.read(root), queued);
+            assert.deepEqual(await installations.find({}).toArray(), before);
+            assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+          } else await blocked();
+        }
         publish([...releases.slice(0, 2), { ...releases[2], status: 'blocked' }]);
         assert.equal(await queue.reviewPending(db, root, queued), 'review-required');
         await blocked();
@@ -1015,10 +1040,10 @@ async function runJourney(t, paired = false) {
     // Same version, different pin must not be reported as installed.
     const mismatch = JSON.parse(saved);
     mismatch.extensions[id].packageDigest = 'f'.repeat(64);
-    await connect(JSON.stringify(mismatch), 1);
-    assert.equal(await verify.count(), 1);
-    await verify.click();
-    await page.getByText(/Locked package identity changed/).waitFor();
+    const beforeMismatch = downloads;
+    await connect(JSON.stringify(mismatch), 'mismatch');
+    await page.getByText(/Locked package identity changed/).waitFor({ timeout: 4000 });
+    assert.equal(downloads, beforeMismatch);
     assert.equal(await verify.count(), 0);
     assert.equal(await page.getByText(/Approved by Posnic ·/).count(), 0);
     assert.equal(await button('Save repository lock').count(), 0);
@@ -1027,7 +1052,7 @@ async function runJourney(t, paired = false) {
     // Repeated reviews can reach the local request ceiling. The manager
     // must see a usable error, with no pending request or repeated download.
     const priorDownloads = downloads;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const [response] = await Promise.all([
         page.waitForResponse(r => r.url().endsWith('/installation/github')),
         refresh.click(),
@@ -1037,9 +1062,10 @@ async function runJourney(t, paired = false) {
         assert.equal(response.headers()['cache-control'], 'no-store');
         break;
       }
-      await verify.waitFor();
+      await page.getByText(/Locked package identity changed/).waitFor({ timeout: 4000 });
+      assert.equal(await verify.count(), 0);
     }
-    await page.getByText(/Too many repository requests/).waitFor();
+    await page.getByText(/Too many repository requests/).waitFor({ timeout: 4000 });
     assert.equal(await refresh.isEnabled(), true);
     assert.equal(downloads, priorDownloads);
     assert.equal(queue.read(root), null);

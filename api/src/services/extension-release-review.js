@@ -280,7 +280,9 @@ function verdict(entries, asset) {
     !asset.sha256 ||
     entry.sha256 !== asset.sha256 ||
     (entry.packageDigest !== undefined &&
-      (typeof entry.packageDigest !== 'string' || !/^[a-f0-9]{64}$/.test(entry.packageDigest))) ||
+      (typeof entry.packageDigest !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(entry.packageDigest) ||
+        (asset.packageDigest !== undefined && entry.packageDigest !== asset.packageDigest))) ||
     (entry.assetId !== undefined && entry.assetId !== asset.assetId) ||
     !/^[a-z][a-z0-9.-]{2,99}$/.test(entry.id) ||
     !semver.valid(entry.version)

@@ -18,6 +18,7 @@ function installedMatch(rows, asset, digest) {
       row.repository === asset.repository &&
       row.version === asset.version &&
       (!digest || row.packageDigest === digest) &&
+      (!asset.packageDigest || row.packageDigest === asset.packageDigest) &&
       row.pin?.assetId === asset.assetId &&
       row.pin.sha256 === asset.sha256 &&
       row.pin.asset === asset.asset &&
@@ -619,7 +620,10 @@ function createSource({
         'Posnic approval for a locked release is missing or withdrawn. Installation is blocked.'
       );
     try {
-      return { assets: dependencies.resolve(s.manifest, s.repo, recent, locked), warnings };
+      const assets = dependencies.resolve(s.manifest, s.repo, recent, locked);
+      if (assets.some((a) => a.lockedDigest && a.packageDigest && a.lockedDigest !== a.packageDigest))
+        fail('Locked package identity changed. Check the version lock before downloading.');
+      return { assets, warnings };
     } catch (error) {
       if (error.code !== 'extension_manifest_invalid') throw error;
       if (warnings.length) return { assets: [], warnings, unresolved: true };
