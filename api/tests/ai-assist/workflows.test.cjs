@@ -70459,7 +70459,12 @@ test('sales trends combine Indian rupee labels without guessing ambiguous dollar
 });
 
 
-test('month-by-month turnover uses complete outlet months and keeps sparse currencies separate',async()=>{
+test('month-by-month turnover uses complete outlet months and keeps sparse currencies separate',async t=>{
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  await outlets.updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
   const moment=require('moment-timezone');
   const end=moment.tz('Asia/Kolkata').startOf('month');
   const start=end.clone().subtract(6,'months');
