@@ -1011,11 +1011,12 @@ function supplierIncrease(condition) {
 
 function alertCondition(question) {
   const match =
-    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me|alert me|notify me) (?:if|when|whenever)|tell me (?:if|when|whenever)) (.+)$/i.exec(
+    /^(?:(?:please|can you|could you|would you) )*(?:(?:let me know|warn me|alert me|notify me|email me) (?:if|when|whenever)|tell me (?:if|when|whenever)) (.+)$/i.exec(
       question.trim().replace(/\s+/g, ' ')
     );
   if (
     !match ||
+    (/\bemail me\b/i.test(question) && !monitors.get('sales_drop').matches(match[1])) ||
     (/\b(?:alert|notify) me\b/i.test(question) && !supplierIncrease(match[1])) ||
     (/\btell me if\b/i.test(question) &&
       !supplierIncrease(match[1]) &&
@@ -1392,14 +1393,25 @@ function setupFromQuestion(question) {
     };
   let decline;
   if (topics.length === 1 && topics[0][0] === 'sales_drop' && !expiry) {
-    const percentages = [...question.matchAll(/(\d+)\s*(?:%|percent\b)/gi)];
-    const rest = question
+    // Anchor words to the decline phrase so an unsupported fraction or
+    // compound amount cannot be reduced to its last number.
+    const thresholdText = question
+      .replace(/\bper cent\b/gi, 'percent')
+      .replace(
+        /\b(by|of|at least|drops?|falls?|decreases?|declines?|down)\s+(?!(?:by|of|at)\b)([a-z]+(?:[ -][a-z]+)?)\s*(?:%|percent\b)/gi,
+        (phrase, prefix, words) => {
+          const n = declineAmount(words.toLowerCase());
+          return n ? prefix + ' ' + n + '%' : phrase;
+        }
+      );
+    const percentages = [...thresholdText.matchAll(/(\d+)\s*(?:%|percent\b)/gi)];
+    const rest = thresholdText
       .replace(/\bwhenever\b/gi, '')
       .replace(/\bat\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b/gi, '')
       .replace(/\d+\s*(?:%|percent\b)/gi, '');
     decline = percentages.length ? Number(percentages[0][1]) : 20;
     if (
-      /[+.-]\s*\d+\s*(?:%|percent\b)/i.test(question) ||
+      /[+.-]\s*\d+\s*(?:%|percent\b)/i.test(thresholdText) ||
       percentages.length > 1 ||
       decline < 1 ||
       decline > 100 ||
@@ -1547,16 +1559,47 @@ function budgetReply(question) {
   return { ...clock, cap: cap || null };
 }
 
+function declineAmount(value) {
+  return /^\d+$/.test(value)
+    ? Number(value)
+    : value === 'one hundred'
+      ? 100
+      : require('./ai-assist-order-lines').spokenNumber(value);
+}
+
+// A percentage alone can refer to a discount or tax elsewhere. Consume only
+// a complete threshold reply and only for a pending sales decline alert.
+function declineReply(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '')
+    .trim();
+  const match =
+    /^(?:(?:actually|please),? )?(?:(?:make|set|change|update|lower|raise) (?:it|that|(?:the )?(?:alert )?(?:threshold|drop|decline))(?: to)? |(?:the )?(?:threshold|drop|decline) (?:of |to )?)?(?:at least )?([+-]?\d+(?:\.\d+)?|[a-z]+(?:[ -][a-z]+)?) *(?:%|per ?cent)(?: instead| please)?$/.exec(
+      text
+    );
+  if (!match) return null;
+  const value = match[1];
+  const amount = declineAmount(value);
+  if (amount === undefined && !/\d/.test(value) && value !== 'zero') return null;
+  return { decline: Number.isInteger(amount) && amount >= 1 && amount <= 100 ? amount : null };
+}
+
 // Only revise the latest unsaved preview. Keep the same create request so
 // submitting two versions cannot schedule duplicate deliveries.
 async function reviseClock(question, previous, context) {
   const clockEdit = clockReply(question);
   const budgetEdit = budgetReply(question);
   const watchEdit = require('./ai-assist-product-watch').thresholdReply(question);
-  if (!clockEdit && !budgetEdit && !watchEdit) return null;
+  const declineEdit = declineReply(question);
+  if (!clockEdit && !budgetEdit && !watchEdit && !declineEdit) return null;
   const last = await previous();
   const draft = last?.schedule_setup || last?.pending_schedule_clock;
-  const edit = clockEdit || (draft?.stock_target ? watchEdit : budgetEdit);
+  const edit =
+    clockEdit ||
+    (draft?.report === 'sales_drop' ? declineEdit : draft?.stock_target ? watchEdit : budgetEdit);
   if (!edit) return null;
   const { time, weekday } = edit;
   const namedStockout = draft?.report === 'stockout_alert' && !!draft.stock_target?.id;
@@ -1608,6 +1651,12 @@ async function reviseClock(question, previous, context) {
         clarification:
           'Choose one positive quantity for a below alert. To include zero, say “at or below 0”.',
       },
+      pending: draft,
+      requestId,
+    };
+  if (edit.decline === null)
+    return {
+      draft: { clarification: 'Choose a whole percentage from 1% to 100% for the sales decline.' },
       pending: draft,
       requestId,
     };
@@ -1673,6 +1722,7 @@ async function reviseClock(question, previous, context) {
     if (edit.inclusive === false) delete revised.stock_target.inclusive;
     else if (edit.inclusive) revised.stock_target.inclusive = true;
   }
+  if (edit.decline) revised.decline_percent = edit.decline;
   if (edit.cap) revised.proposal_limit = edit.cap;
   if (clock.clarification)
     return {

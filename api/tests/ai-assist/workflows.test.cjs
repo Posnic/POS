@@ -66223,6 +66223,101 @@ test('inventory reviews reserve pack demand and separate monthly dead stock from
   if(process.env.CLEAR_PROOF)fs.writeFileSync(process.env.CLEAR_PROOF+'.json',JSON.stringify({question,screens,direct,scope,today,records,sales,before,after,runs,transport:'isolated capture'},null,2));
 });
 
+if(process.env.ASSIST_DECLINE_EDIT)for(const width of [390,1280])
+test('sales decline alert widget carries the revised percentage into review at '+width,async t=>{
+ const dir=process.env.ASSIST_DECLINE_EDIT;
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.read':true,'access.sales.session_filter':false}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false);
+ await page.click('#ai-assist-launch');
+ const send=question=>sendTillQuestion(page,question);
+ const first=await send('Warn me if sales drop by twenty-five percent');
+ assert.equal(first.schedule_setup?.decline_percent,25,first.answer);
+ const timed=await send('at 8:30 am');
+ assert.equal(timed.schedule_setup?.minute,30,timed.answer);
+ const changed=await send('make that 15%');
+ assert.equal(changed.schedule_setup?.decline_percent,15,changed.answer);
+ assert.equal(changed.schedule_request_id,first.schedule_request_id);
+ await audit('decline-edit');
+ await panel.screenshot({path:path.join(dir,'threshold-'+width+'.png')});
+ const draft=await page.evaluate(()=>{
+   const link=Array.from(document.querySelectorAll('.assist-feed a')).filter(el=>el.textContent.trim()==='Review schedule').at(-1);
+   link.addEventListener('click',event=>event.preventDefault());
+   link.click();
+   return PosnicPro.pendingAssistSchedule;
+ });
+ assert.equal(draft?.decline_percent,15);
+ assert.equal(draft.hour,8);
+ assert.equal(draft.minute,30);
+ assert.equal(draft.schedule_request_id,first.schedule_request_id);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments(scope),0);
+});
+
+test('sales decline alerts accept spoken percentages without rounding or dropping qualifications',async()=>{
+ const plan=require('../../src/services/ask-posnic-schedule.service').setupFromQuestion;
+ assert.ok(!plan('Email me if sales dropped yesterday')?.report);
+ for(const [question,percent] of [
+   ['Warn me if sales drop by fifteen percent',15],
+   ['Alert me if daily sales fall by twenty-five per cent at 9 am',25],
+   ['Email me if sales drop by at least thirty two percent',32],
+   ['Warn me if sales fall by one hundred percent',100],
+   ['Warn me if sales fall by 17 per cent',17],
+ ]){
+   const setup=plan(question);
+   assert.equal(setup?.report,'sales_drop',question);
+   assert.equal(setup.decline_percent,percent);
+   if(question.includes('9 am'))assert.equal(setup.hour,9);
+ }
+ for(const amount of ['more than twenty percent','fifteen or twenty percent','one hundred and ten percent','one point five percent','15.5%','-15%','one percent and 20%','zero percent']){
+   const setup=plan('Warn me if sales drop by '+amount);
+   assert.ok(setup?.clarification,amount);
+   assert.ok(!setup.report);
+ }
+});
+
+test('sales decline preview revises the alert percentage before approval and triggers only at the chosen threshold',async()=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules'),sales=db.collection('sales');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.sales.read':true,'access.sales.session_filter':false}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const start=await ask('Notify me whenever daily sales decrease significantly.');
+  assert.equal(start.schedule_setup?.decline_percent,20,start.answer);
+  const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const timed=await follow('at 8:30 am');
+  assert.equal(timed.schedule_setup?.minute,30,timed.answer);
+  const revised=await follow('Actually make that fifteen percent instead');
+  assert.equal(revised.schedule_setup?.decline_percent,15,revised.answer);
+  assert.equal(revised.schedule_request_id,start.schedule_request_id);
+  assert.match(revised.answer,/15%/);
+  const invalid=await follow('change the threshold to 101%');
+  assert.ok(!invalid.schedule_setup);
+  assert.match(invalid.answer,/100/);
+  const ready=await follow('15%');
+  assert.equal(ready.schedule_request_id,start.schedule_request_id);
+  assert.equal(ready.schedule_setup?.hour,8);
+  assert.equal(ready.schedule_setup?.minute,30);
+  assert.equal(ready.schedule_setup?.decline_percent,15);
+  assert.equal(await col.countDocuments({}),0);
+  const input={...ready.schedule_setup,request_id:ready.schedule_request_id,timezone:'Asia/Kolkata',destination:'monitor@example.invalid'};
+  const saved=await post('schedules',input,{status:201});
+  const id=new ObjectId(saved._id),at=new Date('2003-03-05T03:00:00Z');
+  const sale=(day,sales_total,currencyCode)=>({...scope,date:new Date('2003-03-0'+day+'T12:00Z'),sales_total,currencyCode,currencyDigits:2,sale_process:'Add',payment_status:'Paid'});
+  await sales.insertMany([sale(3,100,'INR'),sale(4,85,'INR'),sale(3,100,'USD'),sale(4,85.01,'USD')]);
+  await col.updateOne({_id:id},{$set:{next_run_at:at}});
+  const captures=[];
+  const args={db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(row,data)=>{
+    captures.push(data.tables[0].rows);
+    return {status:'sent',provider:'smtp',reference:'isolated-threshold'};
+  }};
+  await Promise.all([runner.sweep(args),runner.sweep(args)]);
+  assert.deepEqual(captures,[[['INR','100.00','85.00','15.00%']]]);
+  const after=await follow('make it 25%');
+  assert.ok(!after.schedule_setup);
+  assert.match(after.answer,/already saved/i);
+  assert.equal((await col.findOne({_id:id})).decline_percent,15);
+  assert.equal(await col.countDocuments({}),1);
+});
+
 test('sales decline schedules compare completed outlet periods independently by currency and withhold quiet alerts',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const documents=require('../../src/services/report-document.service');
