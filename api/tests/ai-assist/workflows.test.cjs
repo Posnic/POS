@@ -10551,7 +10551,10 @@ test('catalog CSV import validates then creates and re-imports an existing item'
   const file=fs.readFileSync(path.resolve(__dirname,'../../../frontend/static/Import_sample_files/items.csv'),'utf8');
   const review=await upload(file);assert.equal(review.kind,'import');assert.equal(await db.collection('items').countDocuments(scope),0);
   await confirm(review.review);const count=await db.collection('items').countDocuments(scope);assert.ok(count>=1);
-  const repeat=await upload(file);assert.match(repeat.answer,new RegExp('update '+count+' existing'));
+  const repeat=await upload(file);
+  assert.equal(repeat.answer,'Update '+count+(count===1?' item':' items')+'.\nCheck prices, taxes and stock at this outlet before approving.');
+  assert.equal(repeat.changes.length,count);
+  assert.ok(repeat.changes.every(row=>row.action==='update'));
   await confirm(repeat.review);assert.equal(await db.collection('items').countDocuments(scope),count);
   const stale=await upload(file);
   const changed=await db.collection('items').findOne(scope);
