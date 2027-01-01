@@ -26,6 +26,7 @@
   "lang_extension_recovery_previous": "مراجعة الإصدار السابق",
   "lang_extension_cash_check": "تحقّق من عملية البيع الأصلية",
   "lang_extension_cash_back": "العودة إلى الاسترداد",
+  "lang_extension_cash_branch_changed": "تغيّر الفرع. راجع الفرع الأصلي قبل المتابعة.",
   "lang_extension_cash_unknown": "حالة الدفع غير مؤكدة. راجع عملية البيع وسجلات الصندوق قبل المتابعة. لا تستلم المبلغ مرة أخرى.",
   "lang_extension_cash_title": "مراجعة البيع النقدي",
   "lang_extension_cash_sale": "مرجع البيع",

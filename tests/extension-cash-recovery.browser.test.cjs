@@ -90,7 +90,26 @@ test('manager reviews a disabled cash sale without repeating an uncertain submis
   await check.check();
   await page.evaluate(() => { window.shop = 'different'; });
   await button('Finish interrupted sale').click();
+  await page.getByText(/The branch changed/).waitFor();
+  assert.equal(await page.getByRole('checkbox').count(), 0);
+  await button('Back to Recovery').press('Enter');
   await button('Review cash sales').waitFor();
+  assert.equal(await page.evaluate(() => posts.length), 2);
+  await page.evaluate(() => { window.shop = 'practice'; window.entry.resume = false; });
+  await open();
+  await start();
+  await input.fill('2');
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  assert.equal(await input.inputValue(), '2');
+  await page.evaluate(() => {
+    window.shop = 'different';
+    window.dispatchEvent(new Event('pageshow'));
+  });
+  assert.equal(await input.count(), 0);
+  assert.equal(await page.locator('.px-cash bdi').count(), 0);
+  assert.equal(await page.getByText('Demo Shop', { exact: true }).count(), 0);
   assert.equal(await page.evaluate(() => posts.length), 2);
   await page.evaluate(() => { window.restricted = true; });
   await open();

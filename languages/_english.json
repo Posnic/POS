@@ -26,6 +26,7 @@
   "lang_extension_recovery_previous": "Review previous version",
   "lang_extension_cash_check": "Check the original sale",
   "lang_extension_cash_back": "Back to Recovery",
+  "lang_extension_cash_branch_changed": "The branch changed. Check the original branch before continuing.",
   "lang_extension_cash_unknown": "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again.",
   "lang_extension_cash_title": "Review cash sale",
   "lang_extension_cash_sale": "Sale reference",

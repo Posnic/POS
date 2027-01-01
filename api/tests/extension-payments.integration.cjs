@@ -304,12 +304,9 @@ async function openRecovery(t, url, width) {
   const root = require('node:path').resolve(__dirname, '../../frontend');
   await page.setContent(require('node:fs').readFileSync(root + '/modules/extensions.html', 'utf8'));
   await page.addStyleTag({ path: root + '/static/style/css/bootstrap.min.css' });
+  await page.addScriptTag({ path: root + '/static/script/js/jquery.min.js' });
   await page.evaluate(() => {
     const { window, document } = globalThis;
-    window.$ = selector => ({
-      hide() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'none'; }); },
-      show() { document.querySelectorAll(selector).forEach(n => { n.style.display = 'block'; }); },
-    });
     document.documentElement.lang = 'de-DE';
     window.PosnicPro = {
       HideSideBarModal() {}, local: { get: () => 'practice' }, i18n: { t: (key, fallback) => fallback },
@@ -483,7 +480,7 @@ test('stock review keeps branch edits local and only requests a retry of existin
   assert.equal(await page.locator('.px-stock-row').count(), 25);
   await page.evaluate(() => {
     globalThis.PosnicPro.local.get = () => 'practice';
-    globalThis.dispatchEvent(new Event('storage'));
+    globalThis.jQuery(document).trigger('posnic:branch-changed');
   });
   await changed.waitFor({ timeout: 1500 });
   assert.equal(await changed.evaluate(element => element === document.activeElement), true);
@@ -833,9 +830,11 @@ test('disabled provider recovery requires the original verified capture without 
   assert.deepEqual(calls, { intents: 1, sessions: 1, reads: 4 });
 });
 
-for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen settles one branch ' + method + ' sale through real recovery routes', {
+for (const scenario of ['cash', 'card', 'split', 'dojo', 'split during branch change']) test('manager screen settles one branch ' + scenario + ' sale through real recovery routes', {
   skip: !process.env.PLAYWRIGHT_MODULE,
 }, async t => {
+  const switching = scenario === 'split during branch change';
+  const method = switching ? 'split' : scenario;
   const interrupted = method === 'cash' ? null : method === 'dojo' ? await interruptedCapture() :
     await interruptedTerminal(false, method);
   const f = interrupted?.f || await fixture(false, 'example.cash');
@@ -865,8 +864,38 @@ for (const method of ['cash', 'card', 'split', 'dojo']) test('manager screen set
     if (process.env.PRINT_EVIDENCE_DIR)
       await page.screenshot({ path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,
         'terminal-' + method + '.png'), fullPage: true });
+    if (switching) await page.evaluate(() => {
+      const api = globalThis.PosnicPro;
+      const send = api.request.bind(api);
+      api.request = (params, done, fail) => send(params, result => {
+        if (params.method === 'POST') globalThis.releaseReply = () => done(result);
+        else done(result);
+      }, fail);
+    });
     await click('Finish interrupted sale');
-    await page.getByText('Terminal sale recorded', { exact: true }).waitFor();
+    if (switching) {
+      await page.waitForFunction(() => typeof globalThis.releaseReply === 'function');
+      await page.evaluate(() => {
+        globalThis.PosnicPro.local.get = () => 'another';
+        const event = globalThis.jQuery.Event('posnic:branch-changed');
+        globalThis.jQuery(document).trigger(event);
+        if (event.isPropagationStopped() || event.isDefaultPrevented()) throw Error('Branch event interrupted');
+      });
+      const notice = page.getByRole('alert').filter({ hasText: /Do not take another payment/ });
+      await notice.waitFor({ timeout: 1500 });
+      assert.equal(await page.locator('.px-cash bdi, .px-cash dl, .px-cash input').count(), 0);
+      assert.equal(await notice.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => {
+        globalThis.PosnicPro.local.get = () => 'practice';
+        globalThis.releaseReply();
+      });
+      assert.ok(await notice.isVisible());
+      assert.equal(await page.getByText('Terminal sale recorded', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('Sample shop', { exact: true }).count(), 0);
+      if (process.env.PRINT_EVIDENCE_DIR)
+        await page.screenshot({ path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,
+          'terminal-branch-change.png'), fullPage: true });
+    } else await page.getByText('Terminal sale recorded', { exact: true }).waitFor();
     const row = await db.collection('extension_payments').findOne({ _id: interrupted.input.paymentId });
     assert.equal(row.status, 'paid');
     assert.equal(row.terminalRecoveryResumes[0].manager, String(manager));

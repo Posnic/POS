@@ -26,6 +26,7 @@
   "lang_extension_recovery_previous": "Vorherige Version prüfen",
   "lang_extension_cash_check": "Ursprünglichen Verkauf prüfen",
   "lang_extension_cash_back": "Zurück zur Wiederherstellung",
+  "lang_extension_cash_branch_changed": "Die Filiale hat sich geändert. Prüfen Sie die ursprüngliche Filiale, bevor Sie fortfahren.",
   "lang_extension_cash_unknown": "Zahlungsstatus unklar. Prüfen Sie Verkauf und Kassenjournal, bevor Sie fortfahren. Kassieren Sie kein weiteres Bargeld.",
   "lang_extension_cash_title": "Barverkauf prüfen",
   "lang_extension_cash_sale": "Verkaufsreferenz",

@@ -26,6 +26,7 @@
   "lang_extension_recovery_previous": "Vorige versie bekijken",
   "lang_extension_cash_check": "Controleer de oorspronkelijke verkoop",
   "lang_extension_cash_back": "Terug naar Herstel",
+  "lang_extension_cash_branch_changed": "Het filiaal is gewijzigd. Controleer het oorspronkelijke filiaal voordat u verdergaat.",
   "lang_extension_cash_unknown": "De betaalstatus is onzeker. Controleer de verkoop en het kasboek voordat u verdergaat. Neem geen tweede contante betaling aan.",
   "lang_extension_cash_title": "Contante verkoop controleren",
   "lang_extension_cash_sale": "Verkoopreferentie",

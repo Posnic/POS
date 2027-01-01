@@ -26,6 +26,7 @@
   "lang_extension_recovery_previous": "檢視先前版本",
   "lang_extension_cash_check": "核對原始交易",
   "lang_extension_cash_back": "返回復原頁面",
+  "lang_extension_cash_branch_changed": "分店已變更。請先確認原分店的紀錄再繼續。",
   "lang_extension_cash_unknown": "付款狀態未明。請先核對交易及收銀紀錄，切勿再次收款。",
   "lang_extension_cash_title": "核對現金交易",
   "lang_extension_cash_sale": "交易編號",

@@ -190,6 +190,20 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
+  function watchRecoveryBranch(checkBranch) {
+    recoveryEvents ??= new AbortController();
+    const { signal } = recoveryEvents;
+    for (const event of ["storage", "focus", "pageshow"])
+      window.addEventListener(event, checkBranch, { signal });
+    // The branch picker changes local storage in this window, which does
+    // not receive a browser storage event for its own write.
+    if (window.jQuery) {
+      const page = window.jQuery(document);
+      const changed = () => { checkBranch(); };
+      page.on("posnic:branch-changed", changed);
+      signal.addEventListener("abort", () => page.off("posnic:branch-changed", changed), { once: true });
+    }
+  }
   function stockReview(body, current) {
     const t = (key, fallback) => PosnicPro.i18n?.t?.("lang_extension_stock_" + key, fallback) || fallback;
     const endpoint = "/installation/stock-recovery";
@@ -233,9 +247,7 @@
       const version = ++view;
       if (!checkBranch()) return;
       if (version === 1) {
-        recoveryEvents ??= new AbortController();
-        for (const event of ["storage", "focus", "pageshow"])
-          window.addEventListener(event, checkBranch, { signal: recoveryEvents.signal });
+        watchRecoveryBranch(checkBranch);
       }
       const heading = el("h5", t("heading", "Stock sync"));
       heading.tabIndex = -1;
@@ -408,10 +420,30 @@
       alert.setAttribute("role", "alert");
       body.append(alert, action(t("back", "Back to Recovery"), back));
     };
-    const uncertain = () => stop(terminal ? t("terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.") : t("unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again."));
+    const paymentWarning = () => terminal ? t("terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.") : t("unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again.");
+    const uncertain = () => stop(paymentWarning());
+    let invalidated = false;
+    function checkBranch() {
+      if (invalidated || !body.isConnected) return false;
+      try {
+        current();
+        return true;
+      } catch {
+        // Ignore this view's replies even if the operator switches back.
+        invalidated = true;
+        branchName = "";
+        const notice = el("p", t("branch_changed", "The branch changed. Check the original branch before continuing.") + " " + paymentWarning(), "alert alert-warning");
+        notice.setAttribute("role", "alert");
+        notice.tabIndex = -1;
+        notice.dir = "auto";
+        body.replaceChildren(notice, action(t("back", "Back to Recovery"), back));
+        notice.focus();
+        return false;
+      }
+    }
     const locale = document.documentElement.lang || undefined;
     function detail(entry, tender) {
-      try { current(); } catch { return back(); }
+      if (!checkBranch()) return;
       screen(reviewLabel);
       const summary = el("dl", "");
       function field(label, value) {
@@ -484,7 +516,7 @@
       label.append(check, " " + (terminal ? t("terminal_verified", "I checked the approved terminal receipt and any cash received. Do not charge again.") : t("verified", "I verified the sale and cash received. No new payment is needed.")));
       const submit = action(terminal || entry.resume ? t("resume", "Finish interrupted sale") : t("record", "Record cash sale"), async () => {
         if (!check.checked || check.disabled || submit.disabled) return;
-        try { current(); } catch { return back(); }
+        if (!checkBranch()) return;
         submit.disabled = check.disabled = cancel.disabled = true;
         const note = el("p", t("saving", "Checking the sale…"));
         note.setAttribute("role", "status");
@@ -494,13 +526,13 @@
             id: item.id, paymentId: entry.paymentId, confirmation: entry.confirmation,
             ...(terminal ? { receiptVerified: true } : { cashReceived: true, tenderMinor: tender }),
           });
-          current();
+          if (!checkBranch()) return;
           if (result.status !== "paid" || result.saleId !== entry.saleId ||
               (!terminal && result.changeMinor !== tender - entry.valueMinor)) return uncertain();
           screen(terminal ? t("terminal_saved", "Terminal sale recorded") : t("saved", "Cash sale recorded"));
           body.append(summary, el("p", t("reconcile", "Match the saved sale to the original basket before re-enabling the extension. Do not check out this basket again.")),
             action(t("back", "Back to Recovery"), back));
-        } catch { if (body.isConnected) uncertain(); }
+        } catch { if (checkBranch()) uncertain(); }
       }, true);
       const cancel = action(t("cancel", "Cancel"), back);
       submit.disabled = true;
@@ -509,10 +541,11 @@
     }
     return action(openLabel, async () => {
       try {
-        current();
+        if (!checkBranch()) return;
+        watchRecoveryBranch(checkBranch);
         screen(terminal ? t("saving", "Checking the sale…") : t("loading", "Checking cash sales…"));
         const data = await request(endpoint + "?id=" + encodeURIComponent(item.id));
-        current();
+        if (!checkBranch()) return;
         branchName = data.branch;
         screen(openLabel);
         if (!data.items.length) body.append(el("p", terminal ? t("terminal_empty", "No authorized terminal sales to finish. Check any uncertain payment with the provider.") : t("empty", "No eligible cash sales found. Check the original sale before assuming it was paid.")));
@@ -527,7 +560,7 @@
         }
         body.append(action(t("back", "Back to Recovery"), back));
       } catch {
-        if (body.isConnected) stop(terminal ? t("terminal_unavailable", "Terminal recovery is unavailable. Check your branch and sales permissions.") : t("unavailable", "Cash recovery is unavailable. Check your branch and sales permissions."));
+        if (checkBranch()) stop(terminal ? t("terminal_unavailable", "Terminal recovery is unavailable. Check your branch and sales permissions.") : t("unavailable", "Cash recovery is unavailable. Check your branch and sales permissions."));
       }
     });
   }
@@ -844,12 +877,9 @@
             }
             renderPage(item.paymentReview);
             if (!recoveryEvents) {
-              recoveryEvents = new AbortController();
-              const checkBranch = () => {
+              watchRecoveryBranch(() => {
                 try { current(); } catch { clearReview(); }
-              };
-              for (const event of ["storage", "focus", "pageshow"])
-                window.addEventListener(event, checkBranch, { signal: recoveryEvents.signal });
+              });
             }
           } else message.textContent += " · " + (required?.mismatch
             ? label("lang_extension_recovery_hold", "Unfinished operation. Do not repeat the transaction.")
