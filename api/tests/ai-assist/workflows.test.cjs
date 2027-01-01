@@ -57982,6 +57982,22 @@ test('supplier debt wording keeps named, dated and payment history questions out
   }
 });
 
+test('Community supplier balance follow-ups explain the selected supplier without live totals',async()=>{
+  cloud=false;subscriptionState='community';
+  const start=await ask('Can you show all outstanding balances we owe to vendors?');
+  const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+  for(const [question,label] of [['Lake Foods only','Lake Foods'],['River Foods மட்டும்','River Foods'],['all vendors','Supplier balance']]){
+    const answer=await follow(question);
+    assert.equal(answer.mode,'purchase_guide',answer.answer);
+    assert.ok(answer.answer.includes(label),answer.answer);
+    assert.equal(answer.answer.split('\n').length,2);
+    assert.ok(!answer.scope&&!answer.presentation&&!answer.action&&!answer.manual_supplier_branch);
+  }
+  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+start.conversation_id)),/manual_supplier_branch/);
+  await follow('how to find low stock ?');
+  assert.notEqual((await follow('Lake Foods only')).mode,'purchase_guide');
+});
+
 test('pending supplier balances reconcile paid totals, credits and unknown purchases with authenticated exports',async()=>{
   const invoices=db.collection('receivings');
   await invoices.deleteMany(scope);

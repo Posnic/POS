@@ -199,11 +199,38 @@ function guidance(question, community, user, features) {
     /^(?:how (?:do i|can i|to)|where (?:do i|can i)) (?:check|see|find|view) (?:(?:a|the|my|our) )?(?:supplier|vendor) (?:balances?|dues|payments)[?.!]*$/i.test(
       question.trim()
     );
-  if (community && matches(text) && /\p{Script=Tamil}/u.test(text))
-    return 'Purchases பகுதியில் கொள்முதலைத் திறந்து Supplier invoices and payments என்பதைத் தேர்ந்தெடுக்கவும்.\nமொத்த பாக்கிக்கு Supplier balance, ஒவ்வொரு பில்லுக்கும் Outstanding பார்க்கவும்.';
-  const target = community && balanceTarget(question);
-  if (!how && !(target && !target.follow) && !(community && matches(text))) return;
-  return 'In Purchases, open the order and expand Supplier invoices and payments.\nCheck Supplier balance for the total and Outstanding for each bill.';
+  if (how) return balanceSteps(false);
+}
+
+function balanceSteps(tamil, name) {
+  if (tamil)
+    return (
+      (name
+        ? 'Purchases பகுதியில் “' + name + '” கொள்முதலைத் திறக்கவும்.'
+        : 'Purchases பகுதியில் கொள்முதலைத் திறந்து Supplier invoices and payments என்பதைத் தேர்ந்தெடுக்கவும்.') +
+      '\nமொத்த பாக்கிக்கு Supplier balance, ஒவ்வொரு பில்லுக்கும் Outstanding பார்க்கவும்.'
+    );
+  return (
+    (name
+      ? 'In Purchases, open an order for “' + name + '”.'
+      : 'In Purchases, open the order and expand Supplier invoices and payments.') +
+    '\nCheck Supplier balance for the total and Outstanding for each bill.'
+  );
+}
+
+// Community can explain how to inspect a supplier without reading any bills.
+async function manualBalance(req, question) {
+  const target = balanceTarget(question);
+  if (target?.follow) {
+    if (!req.body.conversation_id) return;
+    const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    if (prior?.manual_supplier_branch !== String(req.tenantContext.branchId)) return;
+  } else if (!target && !matches(question)) return;
+  const name = target?.name;
+  if (name && !/^[\p{L}\p{M}\d .&’'_-]+$/u.test(name)) return;
+  return balanceSteps(/\p{Script=Tamil}/u.test(question), name);
 }
 
 async function chatTarget(req, question) {
@@ -1254,6 +1281,7 @@ async function confirm(req, res) {
 
 module.exports = {
   chatTarget,
+  manualBalance,
   creditPurchases,
   creditChoice,
   onAccount,

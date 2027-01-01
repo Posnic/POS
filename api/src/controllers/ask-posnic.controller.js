@@ -2011,6 +2011,7 @@ class AskPosnicController {
         req.assistAccess.cloud && ['card', 'customer'].includes(creditRequest?.kind);
       const itemLog = stockReceived.historyQuestion(question);
       const purchasePage = itemLog ? 'items' : 'purchaseorders';
+      let manualSupplier;
       const purchaseHelp =
         !req.body.checkout_draft &&
         ((itemLog && stockReceived.itemGuide(req, question)) ||
@@ -2023,6 +2024,8 @@ class AskPosnicController {
           ) ||
           orderCheck.guidance(question, communityPurchases) ||
           purchaseReturn.guidance(question, communityPurchases) ||
+          (communityPurchases &&
+            (manualSupplier = await supplierBalances.manualBalance(req, question))) ||
           supplierBalances.guidance(
             question,
             communityPurchases,
@@ -2057,7 +2060,14 @@ class AskPosnicController {
                 price_guide: { intent: priceGuide.intent, period: priceGuide.period },
               }
             : data;
-        await platform.saveMessage(req, conversation_id, 'assistant', savedGuide);
+        await platform.saveMessage(
+          req,
+          conversation_id,
+          'assistant',
+          manualSupplier
+            ? { ...savedGuide, manual_supplier_branch: String(req.tenantContext.branchId) }
+            : savedGuide
+        );
         return res.json({ type: 'success', data });
       }
       if (req.assistAccess.cloud) {
@@ -8755,6 +8765,7 @@ class AskPosnicController {
           message.payload.product_field ||
           message.payload.quoted_price ||
           message.payload.manual_bill_line ||
+          message.payload.manual_supplier_branch ||
           message.payload.awaiting_bill_line ||
           message.payload.bill_line_focus ||
           message.payload.manual_cash_branch ||
@@ -8779,6 +8790,7 @@ class AskPosnicController {
           delete payload.quote_profit;
           delete payload.assumed_unit_cost;
           delete payload.manual_bill_line;
+          delete payload.manual_supplier_branch;
           delete payload.awaiting_bill_line;
           delete payload.bill_line_focus;
           delete payload.manual_cash_branch;
