@@ -2785,6 +2785,15 @@ class AskPosnicController {
               mobileReport?.guide || answer
             ));
           const data = { intent: 'help', mode: 'directory', answer: localized, conversation_id };
+          // Keep the localized guide and native report shortcut. The web
+          // destination still requires the directory's current page access.
+          if (
+            !mobileReport &&
+            answer &&
+            assistant.lowStockDirections(question) &&
+            directory.canNavigate(req.user, 'lowstockitems')
+          )
+            data.link = '#/lowstockitems';
           if (guide && req.assistAccess.state === 'community') data.cloud_offer = 'signup';
           if (product?.tool) data.tool = product.tool;
           if (answer === directory.supportGuide) data.tool = 'support';
@@ -4192,9 +4201,14 @@ class AskPosnicController {
       }
       const capability = intent.endsWith('_action')
         ? 'actions'
-        : ['receipt_help', 'offline_help', 'refund_help', 'features_help', 'unknown'].includes(
-              intent
-            )
+        : [
+              'receipt_help',
+              'offline_help',
+              'refund_help',
+              'features_help',
+              'low_stock_help',
+              'unknown',
+            ].includes(intent)
           ? 'help'
           : 'insights';
       if (req.assistAccess?.cloud === false && capability !== 'help') {
@@ -4623,6 +4637,37 @@ class AskPosnicController {
             : data
         );
         return res.json({ type: 'success', message: 'Next step', data });
+      }
+      if (intent === 'low_stock_help') {
+        const canRead = require('../services/assist-directory').canNavigate(
+          req.user,
+          'lowstockitems'
+        );
+        const data = {
+          intent: 'help',
+          period,
+          conversation_id: conversationId,
+          mode: 'direct',
+          source: 'Low Stock',
+          verified: true,
+          metrics: [],
+          citations: [],
+          ...(canRead ? { link: '#/lowstockitems' } : {}),
+          answer: canRead
+            ? 'Open Low Stock for this branch to see items at or below their alert level.' +
+              (canPrepare(req, 'purchase_order')
+                ? '\nTo reorder, select Restock beside an item.'
+                : '')
+            : 'Ask your manager for permission to view items, then open Low Stock.',
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', {
+          intent: data.intent,
+          mode: data.mode,
+          verified: data.verified,
+          citations: data.citations,
+        });
+        return res.json({ type: 'success', message: 'Answer', data });
       }
       if (
         followup.download &&

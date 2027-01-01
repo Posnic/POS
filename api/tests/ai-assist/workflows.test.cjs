@@ -15214,6 +15214,17 @@ test('partial receiving directions explain outstanding quantities and respect pu
   assert.match((await staff()).answer,/Ask someone/);
 });
 
+test('low stock link follows the current operator without document excerpts',async()=>{
+  const stockHelp=await ask('how to find low stock ?');
+  assert.equal(stockHelp.mode,'directory');
+  assert.equal(stockHelp.link,'#/lowstockitems');
+  assert.match(stockHelp.answer,/^Open Low Stock.*branch.*\n.*Restock/);
+  assert.equal(stockHelp.citations,undefined);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
+  const limitedHelp=await post('ask',{question:'where is low stock?'},{bearer:staffToken});
+  assert.match(limitedHelp.answer,/admin for access/i);
+  assert.equal(limitedHelp.link,undefined);
+});
 test('short page directions distinguish how to find stock from a live stock request',async()=>{
   for(const edition of [false,true]){
     cloud=edition;

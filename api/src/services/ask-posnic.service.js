@@ -558,7 +558,35 @@ function isTenderCollection(question) {
   );
 }
 
+// Match the entire navigation request. Keep dates, outlet filters, item names
+// in any script and action requests out of the page shortcut.
+function lowStockDirections(question) {
+  const request = String(question || '')
+    .toLowerCase()
+    .replace(/[\s-]+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/^please | please$/g, '')
+    .replace(/^hw /, 'how ')
+    .replace(/^wher /, 'where ')
+    .replace(/\bchek\b/, 'check')
+    .replace(/\blo (?=stock\b)/, 'low ')
+    .replace(/\blow (?:stok|stck|stoc|sotck)\b/, 'low stock')
+    .replace(/^(low stock(?: list| report)?) where$/, 'where is $1');
+  const destination = request.replace(
+    /^(?:where (?:is|are)|(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:find|check|open|see|view)) (?:the |my )?/,
+    ''
+  );
+  return (
+    destination !== request &&
+    /^(?:low ?stock(?: list| report| page| items| products)?|(?:what(?: is|['’]?s)|wats|(?:items|products)(?: that are)?) running low)$/.test(
+      destination
+    )
+  );
+}
+
 function intentFrom(question) {
+  if (lowStockDirections(question)) return 'low_stock_help';
   if (require('./ai-assist-team-metrics').cashierMetric(question)) return 'cashier_comparison';
   if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
   if (reportLanguage.zeroTaxSales(question)) return 'zero_tax_sales';
@@ -1820,6 +1848,7 @@ module.exports = {
   normalizeCalendarPhrases,
   dateRange,
   intentFrom,
+  lowStockDirections,
   isTenderCollection,
   answerHelp,
   answerOverview,

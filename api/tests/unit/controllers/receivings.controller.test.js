@@ -199,6 +199,7 @@ const buildCollectionMock = () => {
   };
   const col = {
     countDocuments: jest.fn().mockResolvedValue(0),
+    findOne: jest.fn().mockResolvedValue(null),
     find: jest.fn().mockReturnValue(findCursor),
     aggregate: jest.fn().mockReturnValue({ toArray: aggToArray }),
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
