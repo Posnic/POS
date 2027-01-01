@@ -15,6 +15,7 @@ for (const name of ['two', 'twob']) {
       const requests = [];
       const label = '<i>synthetic</i>';
       window.PosnicPro = {
+        timeZone: () => 'Asia/Kolkata',
         local: { get: () => label },
         get: (params, ok, fail) => requests.push({ params, ok, fail }),
       };
@@ -23,6 +24,11 @@ for (const name of ['two', 'twob']) {
       }
       const page = window.$('#gstr_' + name);
       const report = window.PosnicPro[name === 'two' ? 'gstrTwo' : 'gstrTwob'];
+      for (const file of ['datepicker.min', 'i18n/datepicker.en']) {
+        window.eval(read('static/style/plugins/datepicker/' + file + '.js'));
+      }
+      report.showDataTablePage();
+      const initial = requests.pop();
       const inputs = page.find('input[id^="gst_form_"]');
       const button = page.find('button[onclick*="gstrJson"]');
       const load = (month) => {
@@ -40,6 +46,7 @@ for (const name of ['two', 'twob']) {
       assert.equal(current.params.data.ending_date, '02/29/2024');
       current.ok(result('P2'));
       old.ok(result('P1'));
+      initial.ok(result('P0'));
       const cells = page.find('tbody td');
       assert.equal(cells.eq(0).text(), 'P2');
       assert.equal(cells.eq(1).text(), label);
@@ -57,7 +64,17 @@ for (const name of ['two', 'twob']) {
       report.gstrJson();
       assert.equal(json.purchases[0].item_receiving_id, 'P2');
       assert.equal(json.period.ending_date, '02/29/2024');
-      inputs.val('March-2024').trigger('change');
+      inputs.first().data('datepicker').selectDate(new window.Date(2024, 0, 1));
+      assert.equal(inputs.first().val(), 'January-2024');
+      assert.equal(page.find('.period').text(), '');
+      assert.equal(button.prop('disabled'), true);
+      load('March-2024').ok(result('P3'));
+      inputs.last().data('datepicker').selectDate(new window.Date(2024, 3, 1));
+      assert.equal(inputs.last().val(), 'April-2024');
+      assert.equal(button.prop('disabled'), true);
+      const typing = load('April-2024');
+      inputs.val('March-2024').trigger('input');
+      typing.ok(result('P4'));
       assert.equal(button.prop('disabled'), true);
       assert.equal(page.find('tbody tr').length, 0);
       json = null;

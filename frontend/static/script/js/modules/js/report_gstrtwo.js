@@ -88,21 +88,18 @@ PosnicPro.gstrTwo = {
         var dateTime = new Date();
         var currentDateTimeCentralTimeZone = new Date(dateTime.toLocaleString('en-US', {timeZone: timeZone}));
 
-        $('#gst_form_two_daterange_one').datepicker({
+        $('#gstr_two input[id^="gst_form_"]').datepicker({
             language: 'en',
             dateFormat: 'MM-yyyy',
             autoClose: true,
             minView: 'months',
-            view: 'months'
+            view: 'months',
+            // Calendar selection sets the input value without firing a native change.
+            onSelect: function (formatted, date, picker) {
+                picker.$el.trigger('change.purchaseRegister');
+            }
         });
-        $('#gst_form_two_daterange_two').datepicker({
-            language: 'en',
-            dateFormat: 'MM-yyyy',
-            autoClose: true,
-            minView: 'months',
-            view: 'months'
-        });
-        var date_string = moment(currentDateTimeCentralTimeZone, "YYYY/MM/DD").format("MMMM-YYYY");
+        var date_string = moment(currentDateTimeCentralTimeZone).locale("en").format("MMMM-YYYY");
         $("#gst_form_two_daterange_one,#gst_form_two_daterange_two").val(date_string);
 
         //call get receiving details
