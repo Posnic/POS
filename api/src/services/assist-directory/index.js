@@ -37,12 +37,35 @@ function rank(rows, terms, names) {
     .filter((r) => !terms.length || r.score === terms.length)
     .map((r) => r.row);
 }
+// Normalize short navigation questions only when the whole destination is
+// the current outlet's stock page. Keep item names and date filters intact.
+function stockNavigation(text) {
+  const destination = text
+    .replace(/ (?:in|for|at) (?:my|our|this|the current) (?:shop|store|branch|outlet)$/, '')
+    .replace(
+      /^low ?stock (where|how) (?:can|do) (?:i|we) (see|find|check|view|open) (?:it|this)$/,
+      '$1 can i $2 low stock'
+    )
+    .replace(/^(how|where) (i|we) (can|do) /, '$1 $3 $2 ')
+    .replace(/^how (find|see|check|view|open) /, 'how to $1 ');
+  return (
+    /^(?:(?:how|where) (?:to|(?:can|do) (?:i|we)) (?:find|see|check|view|open)|where is) (?:the |my )?low ?stock(?: items| products| list| report| page)?$/.test(
+      destination
+    ) ||
+    /^how (?:to|(?:do|can) (?:i|we)) (?:know|find out) (?:which|what) (?:items|products) to (?:reorder|restock)$/.test(
+      destination
+    )
+  );
+}
+
 function directionQuestion(question) {
   // Strip courtesy phrases only around a question. "Show me low stock" still
   // asks for live data, and a branch or product name remains part of the query.
+  const request = words(question).replace(/^please /, '');
+  if (!/[^\p{ASCII}]/u.test(question) && stockNavigation(request.replace(/ please$/, '')))
+    return 'how to find low stock';
   return (
-    words(question)
-      .replace(/^please /, '')
+    request
       .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
       // At the counter people often name the page before asking how to open it.
       // Only invert an explicit navigation question, never a plain data request.

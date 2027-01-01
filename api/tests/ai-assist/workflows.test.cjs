@@ -8922,6 +8922,24 @@ test('menu visibility lists explicit exclusions independently of selling channel
   await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':false}});
   await post('ask',{question:q},{bearer:staffToken,status:403});
 });
+test('short stock directions preserve access and leave scoped questions for reports',()=>{
+ const dir=require('../../src/services/assist-directory');
+ const staff=read=>({usertype:'employee',access:{item:{read,write:false},receiving:{write:false}}});
+ for(const q of ['where i can see low stock items','how find low stock','low stock where can i see it']){
+   assert.ok(dir.needsDirections(q),q);
+   assert.match(dir.pageDirections(q,staff(false)),/admin for access to Low Stock/,q);
+   const guide=dir.pageDirections(q,staff(true));
+   assert.match(guide,/Open Low Stock/,q);
+   assert.doesNotMatch(guide,/Restock/,q);
+ }
+ for(const q of ['show low stock','we have coke already ?','which items are running low',
+    'how do i see low stock yesterday','where can i see low stock for outlet 2',
+    'how find low stock for Coke','low stock where can i see it for Acme',
+    'how find low stock in another outlet','how find low stock 2026']){
+   assert.doesNotMatch(dir.pageDirections(q)||'',/Open Low Stock/,q);
+ }
+});
+
 test('catalog questions after sales and creation distinguish an existing listing, tax quote and low stock help',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const sales=await ask('what is the sales today ?');
@@ -8947,7 +8965,13 @@ test('catalog questions after sales and creation distinguish an existing listing
    assert.match(r.answer,question.includes('two')?/94\.40/:/47\.20/);
    assertRead(r);
  }
- for(const question of ['How to see all low stock products?','Where can I find low stock items?','How to find low stock?']){
+ for(const question of [
+   'How to see all low stock products?', 'Where can I find low stock items?', 'How to find low stock?',
+   'how find low stock', 'how i can find low stock', 'where i can see low stock items',
+   'where is low stock in this branch', 'low stock where can i see it',
+   'how can i see low stock for this outlet', 'how to check low stock for my shop',
+   'how do i know which items to reorder',
+ ]){
    const r=await chat(question);
    assert.match(r.answer,/Open Low Stock/,question+' '+r.answer);
    assert.ok(r.answer.split('\n').length<=2);
