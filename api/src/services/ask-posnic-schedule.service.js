@@ -1810,19 +1810,23 @@ function clockReply(question) {
   // A weekday alone can be an answer to an unrelated question. Require a time,
   // an edit verb or "instead" and consume the whole reply before using the last preview.
   const day =
-    /^(?:(?:please|pls) )?(?:(make|change|move|set) (?:it|that|the day)(?: to)? )?(?:on )?([a-z]+)(?: at (.+?))?( instead)?(?: please| pls)?[.!?]*$/i.exec(
+    /^(?:(?:please|pls) )?(?:(make|change|move|set) (?:it|that|the day)(?: to)? )?(?:on )?([a-z]+)\.?(?:,? (?:(at) )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight))?( instead)?(?: please| pls)?[.!?]*$/i.exec(
       text
     );
-  if (day && (day[1] || day[3] || day[4])) {
-    const weekday = days.indexOf(day[2].toLowerCase().replace(/s$/, ''));
+  if (day && (day[1] || day[4] || day[5])) {
+    const label = day[2].toLowerCase();
+    const weekday = days.findIndex(
+      (name) => name === label || name + 's' === label || name.slice(0, 3) === label
+    );
     if (weekday >= 0) {
-      if (!day[3]) return { weekday };
-      const time = /^(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)$/i.exec(day[3]);
-      return time ? { weekday, time: time[1].replace(/([ap])\.? ?m\.?$/i, '$1m') } : null;
+      if (!day[4]) return { weekday };
+      // “Fri 6” may be a date. Without “at”, require a clock or meridiem.
+      if (!day[3] && /^\d+$/.test(day[4])) return null;
+      return { weekday, time: day[4].replace(/([ap])\.? ?m\.?$/i, '$1m') };
     }
   }
   const match =
-    /^(?:please )?(?:(?:make|change|move|set) (?:it|that|the time)(?: to)? |instead )?(?:at )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)(?: instead)?(?: please)?[.!?]*$/i.exec(
+    /^(?:(?:please|pls) )?(?:(?:make|change|move|set) (?:it|that|the time)(?: to)? |instead )?(?:at )?(\d{1,2}(?::\d{1,2})?(?: ?[ap]\.? ?m\.?)?|noon|midnight)(?: instead)?(?: please| pls)?[.!?]*$/i.exec(
       text
     );
   if (!match || (/^\d+$/.test(match[1]) && !/\bat\b/i.test(text))) return null;

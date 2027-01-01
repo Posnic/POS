@@ -94140,6 +94140,34 @@ for(const [zone,expectedUTC] of [
  await assert.rejects(service.save(ctx,{...input,weekday:1}),{status:409});
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),1);
 });
+test('report preview clock understands short weekday edits without creating or sending a report',async()=>{
+  const service=require('../../src/services/ask-posnic-schedule.service');
+  const first=await ask('Email me a low stock report every Monday at 8 am');
+  const ctx={licenseId:license,branchId:branch,userId:owner};
+  assert.ok(first.schedule_request_id);
+  for(const text of ['Fri','Fri 6','Fri 6 pm or 7 pm','not friday 6pm','sell 6 coke on Fri','Fri 6pm and send now','Fri 6pm IST']){
+    assert.equal(await service.reviseClock(text,async()=>first,ctx),null,text);
+  }
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  let latest;
+  for(const [text,weekday,hour,minute] of [
+    ['fri 6pm instead',5,18,0],['make that Sat noon',6,12,0],['move it to fri at 6pm',5,18,0],
+    ['change it to Tuesday 6 pm',2,18,0],['Fri, 6:30 p.m. please',5,18,30],['pls make it 7pm',5,19,0]
+  ]){
+    latest=await follow(text);
+    assert.equal(latest.schedule_request_id,first.schedule_request_id,text);
+    assert.deepEqual(latest.schedule_setup,{...first.schedule_setup,weekday,hour,minute},text);
+  }
+  const schedules=db.collection('ask_posnic_schedules');
+  assert.equal(await schedules.countDocuments({}),0);
+  const input={...latest.schedule_setup,request_id:latest.schedule_request_id,destination:'operator@example.invalid'};
+  await service.save(ctx,input);
+  await service.save(ctx,input);
+  const rows=await schedules.find({}).toArray();
+  assert.equal(rows.length,1);
+  assert.deepEqual([rows[0].weekday,rows[0].hour,rows[0].minute],[5,19,0]);
+});
+
 test('report preview clock keeps weekday and alert rules after invalid time and protects saved reports',async()=>{
   const service=require('../../src/services/ask-posnic-schedule.service');
   const first=await ask('Email me a low stock report every Monday at 8 am');
