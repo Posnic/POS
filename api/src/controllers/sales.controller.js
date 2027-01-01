@@ -270,7 +270,7 @@ const writeSaleAudit = async (req, action, entityId, description, changes) => {
       actor_name: user.username || user.name || user.email || null,
       license: user.license || user.licenseId || BaseModel.license,
       branch_id: resolveBranchId(user, req.session) || BaseModel.currentBranch,
-      amount: changes && typeof changes.total === 'number' ? changes.total : undefined,
+      amount: action === 'refund' ? changes?.amount : changes?.total,
       reason: description,
       details: changes && typeof changes === 'object' ? changes : undefined,
     });
