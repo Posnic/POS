@@ -1301,13 +1301,25 @@ test.each([
   expect(result.tool?.intent).toBe(allowed ? 'clearance_review' : undefined);
 });
 
+test.each(['ten percent', '10%', 'ten per cent'])(
+  'daily sales alerts preserve the exact requested decline for %s',
+  (condition) => {
+    const { setupFromQuestion } = require('../../../src/services/ask-posnic-schedule.service');
+    const setup = setupFromQuestion('Alert me if daily sales drop by ' + condition);
+    expect(setup).toMatchObject({ report: 'sales_drop', frequency: 'daily', decline_percent: 10 });
+    expect(setup.clarification).toBeUndefined();
+  }
+);
+
 test.each([
   '0%',
   '101%',
   '1.5%',
   '-5%',
   'more than 10%',
-  'ten percent',
+  'more than ten percent',
+  'ten or fifteen percent',
+  'ten point five percent',
   '5% vs last year',
   '10% for cash sales',
 ])('sales alerts do not silently replace the requested condition %s', (condition) => {
