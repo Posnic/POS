@@ -389,10 +389,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     if (completed) return completed.result;
     fail('extension_recovery_required');
   }
-  const result = { ...row.pending.plan.result, revision: input.expectedRevision + 1 };
-  // Only trusted effects may request host hardware, never a worker result.
-  delete result.hostActions;
-  if (row.pending.hostActions?.length) result.hostActions = row.pending.hostActions;
+  const result = completedResult(row.pending, input.expectedRevision);
   await receipts.updateOne(
     { _id: operationId },
     {
@@ -414,6 +411,62 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   );
   return result;
 }
+function completedResult(pending, revision) {
+  const result = { ...pending.plan.result, revision: revision + 1 };
+  // Only trusted effects may request host hardware, never a worker result.
+  delete result.hostActions;
+  if (pending.hostActions?.length) result.hostActions = pending.hostActions;
+  return result;
+}
+
+// A backup can land between receipt insertion and journal cleanup. Only
+// reconcile a terminal receipt. Never run a restored plan or return hardware
+// actions to the installer. The caller holds the host activation lock.
+async function terminalCleanup(db, scope, descriptor, row) {
+  const key = identity(scope, descriptor.id);
+  const p = row.pending;
+  if (
+    row._id !== key._id ||
+    p?.packageDigest !== descriptor.packageDigest ||
+    p.extensionVersion !== descriptor.version ||
+    !['applied', 'rejected'].includes(p.phase) ||
+    !Number.isSafeInteger(p.expectedRevision) ||
+    p.expectedRevision < 0 ||
+    row.revision !== p.expectedRevision + (p.phase === 'applied' ? 1 : 0) ||
+    typeof p.actorId !== 'string' ||
+    !/^[a-f0-9]{24}$/.test(p.actorId) ||
+    typeof p.requestKey !== 'string' ||
+    !/^[a-zA-Z0-9:_-]{16,160}$/.test(p.requestKey) ||
+    p.operationId !== hash(`${key._id}:${p.requestKey}`) ||
+    p.digest !== fingerprint({ actorId: p.actorId, command: p.command, expectedRevision: p.expectedRevision })
+  )
+    return;
+  const receipt = await db.collection('extension_command_receipts').findOne({
+    _id: p.operationId, namespaceId: key._id, digest: p.digest,
+  });
+  if (!receipt || receipt.namespaceId !== key._id || receipt.digest !== p.digest) return;
+  if (p.phase === 'applied') {
+    if (
+      receipt.status !== 'completed' ||
+      !p.plan?.result ||
+      !require('node:util').isDeepStrictEqual(receipt.result, completedResult(p, p.expectedRevision))
+    )
+      return;
+  } else if (
+    receipt.status !== 'rejected' ||
+    typeof p.failureCode !== 'string' ||
+    receipt.failureCode !== p.failureCode
+  )
+    return;
+  return async () => {
+    const changed = await durableCollection(db, 'extension_namespaces').updateOne(
+      { ...key, revision: row.revision, pending: { $eq: p } },
+      { $unset: { pending: '' } }
+    );
+    if (changed.modifiedCount !== 1) fail('extension_activation_operation_pending');
+  };
+}
+
 async function recoverNamespace(db, scope, descriptor, actor, dependencies) {
   const row = await db.collection('extension_namespaces').findOne(identity(scope, descriptor.id));
   if (!row?.pending) return { recovered: false };
@@ -606,6 +659,7 @@ async function setInstalled(db, scope, descriptor, actor, installed) {
 }
 module.exports = {
   assertStateVersion,
+  terminalCleanup,
   readNamespace,
   executeNamespace,
   recoverNamespace,

@@ -279,6 +279,43 @@ test('lost claim and receipt acknowledgements do not dispatch early or repeat a 
   assert.equal((await namespaces.findOne(key)).pending, undefined);
 });
 
+test('rejected terminal cleanup requires the original failure and an unchanged journal', async () => {
+  const { scope, descriptor, actor, input } = fixture();
+  const { terminalCleanup } = require('../src/services/extension-namespace');
+  descriptor.packageDigest = 'b'.repeat(64);
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: descriptor.id };
+  const interrupted = {
+    collection(name, options) {
+      const col = db.collection(name, options);
+      const update = col.updateOne.bind(col);
+      col.updateOne = async (filter, change, opts) => {
+        if (change.$unset?.pending !== undefined) throw Error('lost rejection response');
+        return update(filter, change, opts);
+      };
+      return col;
+    },
+  };
+  await assert.rejects(executeNamespace(interrupted, scope, descriptor, actor, input, {
+    executeEffect: async () => ({ rejected: true, failureCode: 'extension_stock_unavailable' }),
+  }), /lost rejection response/);
+  const states = db.collection('extension_namespaces');
+  const row = await states.findOne(key);
+  assert.equal(row.pending.phase, 'rejected');
+  assert.equal(await terminalCleanup(db, scope, descriptor, {
+    ...row, pending: { ...row.pending, failureCode: 'extension_other' },
+  }), undefined);
+  const finish = await terminalCleanup(db, scope, descriptor, row);
+  await states.updateOne(key, { $set: { 'pending.phase': 'planned' } });
+  await assert.rejects(finish(), { code: 'extension_activation_operation_pending' });
+  assert.equal((await states.findOne(key)).pending.phase, 'planned');
+  await states.replaceOne(key, row);
+  await (await terminalCleanup(db, scope, descriptor, row))();
+  assert.equal((await states.findOne(key)).pending, undefined);
+  await assert.rejects(executeNamespace(db, scope, descriptor, actor, input, {
+    executeEffect: () => assert.fail('repeated rejected debit'),
+  }), { code: 'extension_stock_unavailable' });
+});
+
 test('upgrade advances above imported fences without deleting items or replaying stock', async () => {
   const f = fixture();
   const token = require('node:crypto').createHash('sha256')

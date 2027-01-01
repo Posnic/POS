@@ -172,6 +172,90 @@ test('restore and restart expose unfinished stock work without granting access o
   }
 });
 
+test('restored final receipt releases only its own approved package without dispatching again', async t => {
+  const { source, target, manager, scope, key, sale } = await fixture(t);
+  const { id, publicKey, zip } = require('./helpers/extension-github-fixture.cjs');
+  const { stageExtensionArchive } = require('../api/src/services/extension-installation');
+  const { loadVerifiedDirectory } = require('../api/src/services/extension-package-loader');
+  const queue = require('../api/src/services/extension-install-queue');
+  const review = require('../api/src/services/extension-release-review');
+  const access = require('../api/src/services/extension-access');
+  const { executeNamespace } = require('../api/src/services/extension-namespace');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'terminal-receipt-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const version = '1.0.0';
+  const { sha256, packageDigest } = await stageExtensionArchive(await zip(version), { root, publicKey });
+  const approval = { id, version, sha256, packageDigest, execution: 'trusted-node-v1', status: 'approved' };
+  t.mock.method(review, 'approvals', () => [approval]);
+  const verified = loadVerifiedDirectory(path.join(root, id, 'versions', version), publicKey);
+  const descriptor = { ...verified.descriptor, packageDigest, readContext: undefined, finalize: undefined,
+    plan: async () => ({ state: { count: 1 }, effects: [], result: { saved: true } }) };
+  const actor = { userId: String(scope.actorId), permissions: ['read', 'manage'] };
+  const input = { requestKey: 'lost-after-final-receipt', expectedRevision: 0, command: { type: 'read' } };
+  await source.collection('extension_installations').updateOne(key, { $set: { packageDigest } });
+  const interrupted = { collection(name, options) {
+    const col = source.collection(name, options);
+    const update = col.updateOne.bind(col);
+    col.updateOne = async (filter, change, opts) => {
+      if (change.$unset?.pending !== undefined) throw Error('interrupted after receipt');
+      return update(filter, change, opts);
+    };
+    return col;
+  } };
+  await assert.rejects(executeNamespace(interrupted, scope, descriptor, actor, input, {}),
+    /interrupted after receipt/);
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const restored = await manager(target).restoreBackup(saved.path);
+  assert.equal(restored.success, true, restored.error);
+  queue.queue({ root, publicKey, id, version, scope });
+  const activate = () => queue.apply({ root, publicKey, db: target });
+  const states = target.collection('extension_namespaces');
+  const before = await states.findOne(key);
+  assert.equal(before.pending.phase, 'applied');
+  await assert.rejects(activate(), { code: 'extension_access_approval_required' });
+  await access.save(target, scope, descriptor, actor, {
+    packageDigest, expectedRevision: 4, permissions: ['orders.read'],
+    policyDigest: require('../src/extension-access-policy').digest(descriptor.accessPolicy),
+  }, { pending: true, archiveReview: { sha256, status: 'approved' } });
+  const receipts = target.collection('extension_command_receipts');
+  const receipt = await receipts.findOne({ _id: before.pending.operationId });
+  const blocked = { code: 'extension_activation_operation_pending' };
+  for (const change of [{ namespaceId: 'other' }, { digest: 'wrong' }, { status: 'rejected' },
+    { result: { ...receipt.result, revision: 2 } }, { result: { ...receipt.result, saved: false } }]) {
+    await receipts.replaceOne({ _id: receipt._id }, { ...receipt, ...change });
+    await assert.rejects(activate(), blocked);
+    assert.deepEqual(await states.findOne(key), before);
+  }
+  await receipts.replaceOne({ _id: receipt._id }, receipt);
+  for (const change of [{ phase: 'planned' }, { packageDigest: 'f'.repeat(64) },
+    { command: { type: 'read', changed: true } }]) {
+    await states.updateOne(key, { $set: { pending: { ...before.pending, ...change } } });
+    await assert.rejects(activate(), blocked);
+  }
+  await states.replaceOne(key, before);
+  approval.status = 'blocked';
+  await assert.rejects(activate(), { code: 'extension_release_withdrawn' });
+  approval.status = 'approved';
+  const payments = target.collection('extension_payments');
+  await payments.insertOne({ ...key, _id: 'pending-checkout', status: 'submitting' });
+  await assert.rejects(activate(), blocked);
+  await payments.updateOne({ _id: 'pending-checkout' }, { $set: { status: 'cancelled' } });
+  assert.deepEqual(await states.findOne(key), before);
+  assert.equal(queue.read(root).packageDigest, packageDigest);
+  assert.equal((await target.collection('extension_installations').findOne(key)).enabled, false);
+  assert.equal((await activate()).packageDigest, packageDigest);
+  assert.equal(queue.read(root), null);
+  const expected = { ...before };
+  delete expected.pending;
+  assert.deepEqual(await states.findOne(key), expected);
+  assert.deepEqual(await receipts.find().toArray(), [receipt]);
+  assert.deepEqual(await target.collection('sales').find().toArray(), [sale]);
+  assert.equal((await target.collection('extension_installations').findOne(key)).enabled, true);
+  descriptor.plan = () => assert.fail('replanned a completed request');
+  assert.deepEqual(await executeNamespace(target, scope, descriptor, actor, input, {}), receipt.result);
+});
+
 test('restoring an unbound deduction preserves its evidence but requires reconciliation', async t => {
   const { source, target, manager, scope } = await fixture(t);
   const item = { _id: new ObjectId(), license: scope.license, branch_id: scope.branchId,

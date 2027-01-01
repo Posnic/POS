@@ -6,7 +6,7 @@ const { ObjectId } = require('mongodb');
 const { acquireRuntimeLock } = require('./extension-runtime-lock');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
 const runtime = require('./extension-runtime');
-const { assertStateVersion } = require('./extension-namespace');
+const { assertStateVersion, terminalCleanup } = require('./extension-namespace');
 const { readExtensionFile } = require('../../../src/extension-file');
 const fail = (code) => {
   throw Object.assign(new Error(code), { code, status: 409 });
@@ -322,10 +322,31 @@ async function activateStagedVersion({
       .collection('extension_namespaces')
       .find(
         { extensionId: id },
-        { projection: { license: 1, branch_id: 1, lifecycle: 1, pending: 1, 'data.version': 1 } }
+        { projection: { license: 1, branch_id: 1, lifecycle: 1, revision: 1, pending: 1, 'data.version': 1 } }
       )
       .toArray();
-    if (namespaces.some((row) => row.pending)) fail('extension_activation_operation_pending');
+    const unfinished = namespaces.filter((row) => row.pending);
+    let cleanup;
+    if (unfinished.length) {
+      // A restored installation has no active grant. Only a fresh shop
+      // approval of the same package can finish a saved terminal receipt.
+      const state = unfinished[0];
+      const approved = consentRows.find(({ row, grant }) =>
+        row.enabled === false && !row.accessConsent && grant === row.pendingAccessConsent &&
+        row.version === version && row.packageDigest === verified.packageDigest &&
+        String(row.license) === String(state.license) && String(row.branch_id) === String(state.branch_id)
+      );
+      if (
+        requestedByShop && !sharedPlan && !rollbackFrom && normalized.length === 1 &&
+        unfinished.length === 1 && approved && state.lifecycle?.enabled !== false &&
+        state.lifecycle?.installed !== false && !(await checkoutPending(db, id))
+      ) {
+        const current = pointer(directory, 'current');
+        if (!current || current === version)
+          cleanup = await terminalCleanup(db, normalized[0], targetDescriptor, state);
+      }
+      if (!cleanup) fail('extension_activation_operation_pending');
+    }
     assertStateCompatibility(namespaces, verified.descriptor);
     const journalFile = path.join(directory, 'activation.pending.json');
     let journal;
@@ -559,6 +580,12 @@ async function activateStagedVersion({
         review.checkReceipt(root, targetDescriptor, { sha256: privateUpdate, status: 'approved' });
       review.assertApprovedPackage(root, targetDescriptor);
       if (!resuming) atomicWrite(journalFile, JSON.stringify(journal));
+    }
+    // Approval and source checks have succeeded. A lost acknowledgement
+    // here leaves the activation journal available for a safe restart.
+    if (cleanup) {
+      await cleanup();
+      require('./extension-release-review').assertApprovedPackage(root, targetDescriptor);
     }
     if (!journal.beforePromotion && journal.previous && journal.previous !== version)
       atomicWrite(path.join(directory, 'previous'), journal.previous + '\n');
