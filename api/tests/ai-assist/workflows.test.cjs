@@ -9237,7 +9237,7 @@ test('counter browser carries sales into default tax creation, reorder watch and
  const row=await read();
  assert.equal(row.selling_price,40);assert.equal(row.tax,18);assert.equal(row.tax_type,'exclusive');
  assert.equal(String(row.tax_id),String(standard));
- for(const q of ['we have coke already ?','Coke is already added?','Coke added already?'])await send(q,/coke.*already exists/i);
+ for(const q of ['is it there now?','is Coke saved?','do i have Coke or not?','we have coke already ?','Coke is already added?','Coke added already?'])await send(q,/coke.*already exists/i);
  const actions='#ai-assist-chat .assist-record-actions';
  assert.equal(await page.$eval(actions+' a',el=>el.getAttribute('href')),'#/items/'+row._id);
  await page.click(actions+' .assist-inline-action');
@@ -9247,7 +9247,7 @@ test('counter browser carries sales into default tax creation, reorder watch and
  const watch=await send('Prepare purchase orders whenever stock runs low with a limit of INR 30',/new shortage/i);
  assert.equal(watch.schedule_setup.frequency,'watch');
  assert.match(proof.at(-1).visible,/INR 30[.]00/);
- for(const q of ['how find low stcok','where i can see low stok','how to find low stock ?']){
+ for(const q of ['how find low stcok','where i can see low stok','where can i check which products need to be restocked?','how do i check if i need to order more stock?','how to find low stock ?']){
    const result=await send(q,/Open Low Stock/i);
    assert.ok(result.answer.trim().split('\n').length<=3);
    assert.equal(result.citations,undefined);
@@ -9276,6 +9276,37 @@ test('counter browser carries sales into default tax creation, reorder watch and
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
  assert.deepEqual(errors,[]);
 });
+test('saved product pronouns reload the original item and do not follow a reused name',async()=>{
+ const {items,read}=await taxCorrectionFixture();
+ const start=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const created=await chat('add coke to the items price 40rs plus tax');
+ assert.match(created.answer,/18% default tax/);
+ const original=await read();
+ await setMode('read');
+ await items.updateOne({_id:original._id},{$set:{name:'Coke Classic'}});
+ await item('SECOND',{name:'Coke',selling_price:75});
+ const found=await chat('is it there now?');
+ assert.equal(found.intent,'item_availability',found.answer);
+ assert.match(found.answer,/Coke Classic .*already exists/i);
+ assert.doesNotMatch(found.answer,/SECOND/);
+ const quote=await chat('how much is that with tax?');
+ assert.match(quote.answer,/47\.20/);
+ const again=await chat('did we already add it?');
+ assert.match(again.answer,/Coke Classic .*already exists/i);
+ await items.updateOne({_id:original._id},{$set:{is_deleted:true}});
+ const gone=await chat('do we already have it?');
+ assert.equal(gone.intent,'price_estimate_help',gone.answer);
+ assert.doesNotMatch(gone.answer,/SECOND|already exists/i);
+ const named=await chat('is Coke saved?');
+ assert.match(named.answer,/SECOND/);
+ await chat('what is the sales today ?');
+ const unrelated=await chat('is it there now?');
+ assert.doesNotMatch(unrelated.answer,/SECOND|already exists/i);
+ assert.equal(await items.countDocuments(scope),2);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('catalog questions after sales and creation distinguish an existing listing, tax quote and low stock help',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const sales=await ask('what is the sales today ?');
@@ -9286,7 +9317,7 @@ test('catalog questions after sales and creation distinguish an existing listing
  assert.equal(before.selling_price,40);
  await setMode('read');
  const assertRead=r=>assert.ok(!r.action&&!r.cash_review&&!r.proposal&&!r.catalog_review&&!r.citations,r.answer);
- for(const question of ['we have coke already ?','Did we add Coke already?','Was Coke added already?','Have I created Coke before?',
+ for(const question of ['is it there now?', 'did we already add it?', 'do we already have it?', 'is Coke saved?', 'do i have Coke or not?', 'we have coke already ?','Did we add Coke already?','Was Coke added already?','Have I created Coke before?',
    'Check if Coke exists','Is Coke in the system?','We got Coke or not?','Coke is there or not?',
    'Coke already there?','Has Coke been added yet?','Is there Coke in the catalog?','Does this shop carry Coke?',
    'Can you check for Coke in items?','Is Coke added to items?',
@@ -9309,6 +9340,8 @@ test('catalog questions after sales and creation distinguish an existing listing
    'where is low stock in this branch', 'low stock where can i see it',
    'how can i see low stock for this outlet', 'how to check low stock for my shop',
    'how do i know which items to reorder',
+   'where can i see which items are going to run out?', 'where can i check which products need to be restocked?',
+   'how do i check if i need to order more stock?',
  ]){
    const r=await chat(question);
    assert.match(r.answer,/Open Low Stock/,question+' '+r.answer);

@@ -2160,10 +2160,13 @@ function listingSubject(input, question) {
   const checked = prefix.test(input);
   const text = input.replace(prefix, '');
   const match =
+    /^is (it|this|that|this item|that item) (?:already )?there now$/i.exec(text) ||
+    (!/ (?:in stock|available|on hand) or not$/i.test(text) &&
+      /^(?:do )?(?:i|we|you) (?:already )?have (.+?) or not$/i.exec(text)) ||
     /^(?:did (?:we|i|you) (?:already )?(?:add|create|list|save)|have (?:we|i|you) (?:already )?(?:added|created|listed|saved)) (.+?)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| before| yet)?$/i.exec(
       text
     ) ||
-    /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
+    /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed|saved)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
       text
     ) ||
     /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system)(?: already| yet)?$/i.exec(
@@ -2355,14 +2358,21 @@ async function catalogPresence(req, name, prefs, question, counted) {
   });
   const pending = previous?.pendingItemTax;
   const review = await require('./ai-assist-catalog').pendingCreationName(req, previous, prefs);
+  const clarifyItem = () => ({
+    intent: 'price_estimate_help',
+    answer: 'Which item name or SKU should I check?',
+    conversation_id: req.body.conversation_id,
+  });
+  let reference;
   if (/^(?:it|this|that|this item|that item)$/i.test(name)) {
-    name = pending?.name || review?.name || previous?.catalogItemName;
-    if (!name)
-      return {
-        intent: 'price_estimate_help',
-        answer: 'Which item name or SKU should I check?',
-        conversation_id: req.body.conversation_id,
-      };
+    // A pending creation has no saved ID. Once saved, follow the original
+    // item through renames without picking up a different item with its old name.
+    name = pending?.name || review?.name;
+    if (!name && !req.body.cart_review) {
+      reference = require('./ai-assist-product-context').productForRead(req, previous);
+      if (!reference && !previous?.catalogTargetId) name = previous?.catalogItemName;
+    }
+    if (!name && !/^[a-f0-9]{24}$/i.test(reference)) return clarifyItem();
   }
   await dashboard.ensureContext(req);
   const { licenseId: license, branchId: branch_id } = req.tenantContext;
@@ -2377,12 +2387,19 @@ async function catalogPresence(req, name, prefs, question, counted) {
     unit: 1,
     items_expiry_date: 1,
   };
+  const target = reference
+    ? { _id: new (require('mongodb').ObjectId)(reference) }
+    : { $or: [{ name }, { itemid: name }] };
   const exact = await items
-    .find({ ...filter, $or: [{ name }, { itemid: name }] }, { projection })
+    .find({ ...filter, ...target }, { projection })
     .collation({ locale: 'en', strength: 2 })
     .limit(5)
     .toArray();
   const { activeCatalog } = require('./ask-posnic-catalog');
+  if (reference) {
+    if (!exact.length) return clarifyItem();
+    name = exact[0].name;
+  }
   // "Got 7 Up?" may be a whole product name. Prefer that exact match before treating the number as quantity.
   if (counted && !exact.length) return null;
   const data = { intent: 'item_availability', catalogItemName: name };

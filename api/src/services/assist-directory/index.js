@@ -53,7 +53,10 @@ function stockNavigation(text) {
     /^(?:(?:how|where) (?:to|(?:can|do) (?:i|we)) (?:find|see|check|view|open)|where is) (?:the |my )?low ?stock(?: items| products| list| report| page)?$/.test(
       destination
     ) ||
-    /^how (?:to|(?:do|can) (?:i|we)) (?:know|find out) (?:which|what) (?:items|products) to (?:reorder|restock)$/.test(
+    /^(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:know|find out|find|see|check|view) (?:which|what) (?:items|products) (?:to (?:reorder|restock)|need (?:reordering|restocking|to be (?:reordered|restocked))|are (?:about|going) to run out)$/.test(
+      destination
+    ) ||
+    /^how (?:to|(?:do|can) (?:i|we)) (?:check|know|find out) (?:if|whether) (?:i|we) need to (?:order|buy) more stock$/.test(
       destination
     )
   );
