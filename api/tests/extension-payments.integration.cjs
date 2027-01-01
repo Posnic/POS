@@ -251,7 +251,7 @@ async function checkoutPackages(t, id = 'example.inventory') {
   return { f, id, stage, restart, root, queue, runtime, releases, scope, actorId };
 }
 
-async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery') {
+async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery', shop = db) {
   const express = require('express');
   const app = express();
   const manager = new ObjectId();
@@ -261,7 +261,7 @@ async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery') {
     authenticate(req, res, next) {
       const role = req.get('Authorization');
       req.isApiKey = role === 'key';
-      req.db = db;
+      req.db = shop;
       req.tenantContext = { licenseId: scope.license, branchId: scope.branchId };
       req.user = {
         _id: role === 'other' ? second : manager,
@@ -533,6 +533,104 @@ for (const afterInsert of [false, true]) {
     assert.deepEqual(calls, { intents: 1, sessions: 1, reads: 4 });
   });
 }
+
+test('restored uncertain terminal sale is read-only for the authorized branch manager', {
+  skip: !process.env.PLAYWRIGHT_MODULE,
+}, async t => {
+  const { f, input, calls } = await interruptedCapture();
+  const originalCalls = { ...calls };
+  const { scope, extensionId: id } = f.context;
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  const source = client.db('recovery_source_' + new ObjectId());
+  const target = client.db('recovery_target_' + new ObjectId());
+  const payment = await db.collection('extension_payments').findOne({ _id: input.paymentId });
+  await source.collection('branches').insertOne(await db.collection('branches').findOne({ _id: scope.branchId }));
+  await source.collection('extension_installations').insertOne({
+    ...key, enabled: true, version: '1.1.0', packageDigest: 'e'.repeat(64),
+  });
+  await source.collection('extension_installations').insertOne({
+    ...key, extensionId: 'example.idle', enabled: true, version: '1.1.0',
+  });
+  await source.collection('extension_payments').insertMany([
+    payment,
+    { ...payment, _id: 'other-branch', branch_id: new ObjectId(), saleId: new ObjectId() },
+    { ...payment, _id: 'other-shop', license: new ObjectId(), saleId: new ObjectId() },
+    { ...payment, _id: 'final-sale', status: 'paid', saleId: new ObjectId() },
+  ]);
+  const fs = require('node:fs');
+  const root = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'hold-review-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const manager = database => {
+    const Backup = require('../../src/backup-manager');
+    const backup = new Backup({ userDataPath: root, dbName: database.databaseName, getMongoUri: () => mongo.getUri() });
+    backup.grantBackupPath(root);
+    backup.saveConfig({ path: root });
+    return backup;
+  };
+  const copy = await manager(source).runBackup();
+  assert.equal(copy.success, true, copy.error);
+  const restore = await manager(target).restoreBackup(copy.path);
+  assert.equal(restore.success, true, restore.error);
+  const { request, url } = await paymentRecoveryClient(t, scope, 'recovery', target);
+  assert.deepEqual((await request(id, 'no-sales')).items, []);
+  await request(id, 'staff', 403);
+  const result = await request(id);
+  assert.deepEqual(result.items, [{
+    id, version: '1.1.0', enabled: false, busy: true,
+    paymentReview: { items: [{
+      saleId: String(payment.saleId), valueMinor: payment.valueMinor, cash: false,
+      currencyCode: payment.currency.currencyCode, currencyDigits: payment.currency.currencyDigits,
+    }], more: false },
+  }]);
+  await request(id, 'revoked', 403);
+  const terminal = await paymentRecoveryClient(t, scope, 'terminal-recovery', target);
+  await terminal.request(id, 'manager', 409);
+  const page = await openRecovery(t, url, 320);
+  const panel = page.getByRole('group', { name: 'Recovery for ' + id });
+  await panel.getByText(/Do not take another payment/).waitFor();
+  assert.ok((await panel.innerText()).includes(String(payment.saleId)));
+  assert.match(await panel.innerText(), /GBP/);
+  assert.deepEqual(await panel.getByRole('button').allTextContents(), ['Refresh']);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await panel.getByRole('button').press('Enter');
+  await panel.getByText(/Do not take another payment/).waitFor();
+  assert.equal(await panel.evaluate(node => node === document.activeElement), true);
+  for (const lang of ['de', 'ar', 'zh-TW']) {
+    const strings = JSON.parse(fs.readFileSync(require('node:path').resolve(__dirname, '../../languages', lang + '.json')));
+    const labels = Object.fromEntries(Object.entries(strings).filter(([name]) => name.startsWith('lang_extension_cash_')));
+    labels.lang_refresh = strings.lang_refresh;
+    await page.evaluate(async ({ lang, labels }) => {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      globalThis.PosnicPro.i18n.t = (key, fallback) => labels[key] || fallback;
+      await globalThis.PosnicPro.extensions.showDataTablePage('recovery');
+    }, { lang, labels });
+    assert.ok((await panel.innerText()).includes(labels.lang_extension_cash_terminal_unknown));
+    assert.equal(await panel.locator('bdi').first().getAttribute('dir'), 'ltr');
+    assert.equal(await panel.getByRole('button').innerText(), labels.lang_refresh);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (process.env.PRINT_EVIDENCE_DIR)
+      await page.screenshot({ fullPage: true, path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,
+        'restored-hold-' + lang + '.png') });
+  }
+  const payments = target.collection('extension_payments');
+  assert.deepEqual(await payments.findOne({ _id: input.paymentId }), payment);
+  await payments.insertOne({ ...key, saleId: { toHexString: 'invalid' }, status: 'pending' });
+  const malformed = (await request(id)).items[0].paymentReview;
+  assert.equal(malformed.more, true);
+  assert.deepEqual(malformed.items, result.items[0].paymentReview.items);
+  await payments.insertMany(Array.from({ length: 12 }, (_, index) => ({
+    ...key, status: 'pending', method: 'cash', saleId: new ObjectId(), valueMinor: 1000 + index,
+    currency: { currencyCode: 'KWD', currencyDigits: 3 }, createdAt: new Date(),
+  })));
+  const bounded = (await request(id)).items[0].paymentReview;
+  assert.ok(bounded.items.length <= 10 && bounded.items.some(row => row.cash));
+  assert.equal(bounded.more, true);
+  await payments.updateMany(key, { $set: { status: 'cancelled' } });
+  assert.deepEqual((await request(id)).items, []);
+  assert.equal(await target.collection('sales').countDocuments(), 0);
+  assert.deepEqual(calls, originalCalls);
+});
 
 test('disabled provider recovery requires the original verified capture without contacting a terminal', async t => {
   const { f, input, calls } = await interruptedCapture();

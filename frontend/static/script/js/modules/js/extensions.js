@@ -332,7 +332,17 @@
     }
     return entry;
   }
+  function recoveryAmount(entry, value, locale) {
+    const digits = entry.currencyDigits;
+    const minor = String(value).padStart(digits + 1, "0");
+    const exact = digits ? minor.slice(0, -digits) + "." + minor.slice(-digits) : minor;
+    return new Intl.NumberFormat(locale, { style: "currency", currency: entry.currencyCode,
+      currencyDisplay: "code", minimumFractionDigits: digits, maximumFractionDigits: digits })
+      .format(exact);
+  }
+
   function paymentRecovery(body, item, current, terminal) {
+    const amount = (entry, value) => recoveryAmount(entry, value, locale);
     const t = (key, fallback) => PosnicPro.i18n?.t?.("lang_extension_cash_" + key, fallback) || fallback;
     const endpoint = terminal ? "/installation/terminal-recovery" : "/installation/cash-recovery";
     const openLabel = terminal ? t("terminal_open", "Review terminal sales") : t("open", "Review cash sales");
@@ -370,14 +380,6 @@
     };
     const uncertain = () => stop(terminal ? t("terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.") : t("unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again."));
     const locale = document.documentElement.lang || undefined;
-    function amount(entry, value) {
-      const digits = entry.currencyDigits;
-      const minor = String(value).padStart(digits + 1, "0");
-      const exact = digits ? minor.slice(0, -digits) + "." + minor.slice(-digits) : minor;
-      return new Intl.NumberFormat(locale, { style: "currency", currency: entry.currencyCode,
-        currencyDisplay: "code", minimumFractionDigits: digits, maximumFractionDigits: digits })
-        .format(exact);
-    }
     function detail(entry, tender) {
       try { current(); } catch { return back(); }
       screen(reviewLabel);
@@ -743,7 +745,38 @@
         if (item.busy) {
           const required = item.requiredPackage;
           const label = (key, fallback) => PosnicPro.i18n?.t?.(key, fallback) || fallback;
-          message.textContent += " · " + (required?.mismatch
+          if (item.paymentReview && inventory.canRecoverCash === true) {
+            const review = item.paymentReview;
+            const warning = document.createElement("div");
+            warning.className = "alert alert-warning";
+            warning.setAttribute("role", "alert");
+            warning.style.overflowWrap = "anywhere";
+            warning.textContent = !review.more && review.items.every(entry => entry.cash)
+              ? label("lang_extension_cash_unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again.")
+              : label("lang_extension_cash_terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.");
+            const locale = document.documentElement.lang || undefined;
+            for (const entry of review.items) {
+              const line = document.createElement("div");
+              line.className = "mt-3 pt-2 border-top";
+              const ref = document.createElement("bdi");
+              ref.className = "d-block text-monospace mb-1";
+              ref.style.fontSize = "0.8125rem";
+              ref.dir = "ltr";
+              ref.textContent = entry.saleId;
+              const total = document.createElement("bdi");
+              total.textContent = recoveryAmount(entry, entry.valueMinor, locale);
+              total.className = "font-weight-bold";
+              line.append(label("lang_extension_cash_sale", "Sale reference"), ref,
+                label("lang_extension_cash_due", "Sale total"), " ", total);
+              warning.append(line);
+            }
+            if (review.more) {
+              const more = document.createElement("div");
+              more.textContent = label("lang_extension_cash_more", "Some records need separate review. Check the till journal.");
+              warning.append(more);
+            }
+            panel.append(warning);
+          } else message.textContent += " · " + (required?.mismatch
             ? label("lang_extension_recovery_hold", "Unfinished operation. Do not repeat the transaction.")
             : label("lang_extension_recovery_unfinished", "Unfinished operation. Check the original transaction before retrying."));
           if (required) {
@@ -776,7 +809,8 @@
           }
           var refresh = document.createElement("button");
           refresh.className = "btn btn-light mr-2 mb-2";
-          refresh.textContent = label("lang_extension_recovery_refresh", "Refresh status");
+          refresh.textContent = item.paymentReview ? label("lang_refresh", "Refresh") :
+            label("lang_extension_recovery_refresh", "Refresh status");
           refresh.onclick = function () {
             current();
             return PosnicPro.extensions.showDataTablePage("recovery", null, item.id);

@@ -56,7 +56,53 @@ function requiredPackage(state, row) {
     },
   };
 }
-async function list(db, scope, actor) {
+// A restore disables the installation and removes its consent. The manager
+// can compare references with the till journal, but cannot authorize a payout
+// or resume a capture from these fields.
+async function paymentReview(db, scope, extensionId) {
+  const rows = await db
+    .collection('extension_payments')
+    .find({
+      license: scope.license,
+      branch_id: scope.branchId,
+      extensionId,
+      status: { $nin: ['paid', 'cancelled', 'rejected'] },
+    })
+    .project({
+      _id: 0,
+      saleId: 1,
+      valueMinor: 1,
+      method: 1,
+      'currency.currencyCode': 1,
+      'currency.currencyDigits': 1,
+    })
+    .sort({ createdAt: 1, _id: 1 })
+    .limit(11)
+    .toArray();
+  if (!rows.length) return;
+  const items = [];
+  for (const row of rows.slice(0, 10)) {
+    const { currencyCode, currencyDigits } = row.currency || {};
+    const saleId = typeof row.saleId?.toHexString === 'function' && row.saleId.toHexString();
+    if (
+      !/^[a-f0-9]{24}$/.test(saleId) ||
+      !Number.isSafeInteger(row.valueMinor) || row.valueMinor <= 0 ||
+      typeof currencyCode !== 'string' || !/^[A-Z]{3}$/.test(currencyCode) ||
+      !Number.isInteger(currencyDigits) || currencyDigits < 0 || currencyDigits > 4
+    )
+      continue;
+    items.push({
+      saleId,
+      valueMinor: row.valueMinor,
+      currencyCode,
+      currencyDigits,
+      cash: row.method === 'cash',
+    });
+  }
+  return { items, more: rows.length > items.length };
+}
+
+async function list(db, scope, actor, paymentGuard) {
   const rows = await db
     .collection('extension_installations')
     .find(
@@ -76,9 +122,43 @@ async function list(db, scope, actor) {
       digestType: { $type: '$pending.packageDigest' },
     })
     .toArray();
+  const byId = new Map(states.map((state) => [state.extensionId, state]));
+  const reviews = new Map();
+  if (paymentGuard) {
+    const candidates = rows.filter((row) => {
+      const state = byId.get(row.extensionId);
+      return (
+        typeof row.extensionId === 'string' &&
+        /^[a-z][a-z0-9.-]{2,99}$/.test(row.extensionId) &&
+        state?.lifecycle?.installed !== false &&
+        (!row.enabled || state?.busy)
+      );
+    });
+    if (candidates.length) {
+      await paymentGuard();
+      // An offline restore can contain many inactive installations. Avoid
+      // scanning the branch payment history once for every idle extension.
+      const active = candidates.length === 1
+        ? [candidates[0].extensionId]
+        : await db.collection('extension_payments').distinct('extensionId', {
+            license: scope.license,
+            branch_id: scope.branchId,
+            extensionId: { $in: candidates.map((row) => row.extensionId) },
+            status: { $nin: ['paid', 'cancelled', 'rejected'] },
+          });
+      for (const row of candidates) {
+        if (!active.includes(row.extensionId)) continue;
+        const review = await paymentReview(db, scope, row.extensionId);
+        if (review) reviews.set(row.extensionId, review);
+      }
+      if (reviews.size) await paymentGuard();
+    }
+  }
   return rows.flatMap((row) => {
-    const state = states.find((entry) => entry.extensionId === row.extensionId) || {};
-    const { lifecycle, busy } = state;
+    const state = byId.get(row.extensionId) || {};
+    const { lifecycle } = state;
+    const review = reviews.get(row.extensionId);
+    const busy = state.busy || !!review;
     // Restore strips grants and disables installations. Keep unfinished
     // work visible as read-only evidence without offering a recovery action.
     if (lifecycle?.installed === false || (!row.enabled && !busy)) return [];
@@ -88,6 +168,7 @@ async function list(db, scope, actor) {
         version: row.version,
         enabled: row.enabled === true && lifecycle?.enabled !== false,
         ...(busy ? { busy: true, ...requiredPackage(state, row) } : {}),
+        ...(review && { paymentReview: review }),
         ...(actor && !busy ? { confirmation: confirmation(scope, actor, row, lifecycle) } : {}),
       },
     ];

@@ -454,8 +454,13 @@ function createRouter({
   );
   installer.get('/recovery', async (req, res) => {
     try {
-      const items = await require('../services/extension-recovery').list(req.db, req.installScope);
       const canRecoverCash = activeManager(req.user) && access.allowed(req.user, 'sales', 'write');
+      const items = await require('../services/extension-recovery').list(
+        req.db,
+        req.installScope,
+        undefined,
+        canRecoverCash ? managerGuard(req, req.installScope, true) : undefined
+      );
       res.set('Cache-Control', 'no-store').json({
         items,
         canRecoverCash,
