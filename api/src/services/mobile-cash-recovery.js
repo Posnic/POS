@@ -329,8 +329,15 @@ async function offerRecovery(req, c, page, pending) {
     if (row.cashHistory?.length) {
       // Completed recoveries are history only. Do not grant a new return action.
       const history = [];
+      const posted = new Set(
+        Array.isArray(bill?.return_refund_transactions)
+          ? bill.return_refund_transactions.map((tx) => tx?.mobile_review_id)
+          : []
+      );
       for (const saved of row.cashHistory) {
-        const amount = Math.round(saved.amount * 100);
+        // Only flag reviews independently linked by this receipt's ledger.
+        if (!posted.has(String(saved._id))) continue;
+        const amount = Number.isFinite(saved.amount) ? Math.round(saved.amount * 100) : NaN;
         const outcome = saved.outcome;
         if (
           !Number.isSafeInteger(amount) ||
@@ -339,9 +346,12 @@ async function offerRecovery(req, c, page, pending) {
           amount / 100 !== saved.amount ||
           (saved.payloadType !== 'missing' && saved.payload?.sales_id !== String(row.serverId)) ||
           outcome?.review !== String(saved._id) ||
-          outcome.amount !== amount
-        )
+          outcome.amount !== amount ||
+          !cashPlanMatches(saved)
+        ) {
+          row.refundReviewRequired = true;
           continue;
+        }
         const proof = recordedRefund(
           bill,
           c,
@@ -350,12 +360,20 @@ async function offerRecovery(req, c, page, pending) {
           saved.payloadType === 'missing' ? null : saved.payload,
           row
         );
-        if (proof && isDeepStrictEqual(proof, outcome))
+        if (proof && isDeepStrictEqual(proof, outcome)) {
           history.push({ returnId: proof.returnId, amount: proof.amount });
+        } else {
+          row.refundReviewRequired = true;
+        }
       }
       if (history.length) {
         row.recordedCash = history;
-        if (!claim) row.recordedIds = history.map((item) => item.returnId);
+        if (!claim || row.refundReviewRequired)
+          row.recordedIds = history.map((item) => item.returnId);
+      }
+      if (row.refundReviewRequired) {
+        pending.delete(row._id);
+        continue;
       }
     }
     if (!claim || !withinLimit(req, claim.amount / 100)) continue;
