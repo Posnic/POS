@@ -1716,7 +1716,9 @@ async function receipts(req) {
       if (row.refundReviewRequired) {
         pending.delete(row._id);
         unresolvedCash.add(row._id);
-        return false;
+        // Preserve the handover warning and block actions. Completed claims
+        // still need independent receipt verification for read-only history.
+        return !historical.has(row._id) && Boolean(row.cashHistory?.length);
       }
       const plan = pending.get(row._id);
       const claim = historical.get(row._id);
@@ -1736,14 +1738,14 @@ async function receipts(req) {
       pending.delete(row._id);
       unresolvedCash.add(row._id);
     }
-    // A receipt join alone cannot prove a prior mobile cash return. Never
-    // restore its action or remaining quantities after a failed review match.
-    for (const row of page) {
-      if (row.sale.payment.method !== 'cash' || !row.mobileReviews?.length) continue;
-      const verified = new Set(row.recordedIds || []);
-      if ((row.returnIds || []).some((ref) => !verified.has(String(ref)))) {
-        unresolvedCash.add(row._id);
-      }
+  }
+  // A receipt join alone cannot prove a prior cash return. This also
+  // applies to legacy requests without verified recovery history.
+  for (const row of page) {
+    if (row.sale.payment.method !== 'cash' || !row.mobileReviews?.length) continue;
+    const verified = new Set(row.recordedIds || []);
+    if ((row.returnIds || []).some((ref) => !verified.has(String(ref)))) {
+      unresolvedCash.add(row._id);
     }
   }
   for (const [journal, value] of historical) {
