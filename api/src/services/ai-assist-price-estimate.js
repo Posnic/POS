@@ -4229,8 +4229,11 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   }
   const count =
     readPrice && !simulation && req.body.conversation_id && productPrice.possibleCount(text);
+  // A unit-price reference resets a previous multi-unit quote. Do not let
+  // the named-price parser treat the possessive “its” as a catalog item.
   let detail =
     readPrice &&
+    !priceReference(text).unit &&
     (simulation?.prompt ||
       (fragment?.unit ||
       fragment?.breakdown ||

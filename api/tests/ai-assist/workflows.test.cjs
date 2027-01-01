@@ -9105,11 +9105,14 @@ test('tax-inclusive price follows a saved product and a catalog lookup without t
   assert.equal((await chat('we have coke already ?')).intent,'item_availability');
   await quote('What is the price of it including GST?',4720);
   await quote('How much for two of those after applicable taxes?',9440);
+  await item('POSSESSIVE',{name:'Its',selling_price:77});
   await quote('What is its price with tax?',4720);
+  await quote('How much for two of those after applicable taxes?',9440);
+  await quote('What is its price including GST?',4720);
   assert.deepEqual(await read(),row);
   await chat('how to find low stock ?');
   await item('LITERAL',{name:'It',selling_price:77});
-  for(const reply of [await chat('How much is it with tax?'),await ask('How much is it with tax?')]){
+  for(const reply of [await chat('How much is it with tax?'),await ask('How much is it with tax?'),await ask('What is its price with tax?')]){
     assert.match(reply.answer,/Which item/);
     assert(!reply.presentation&&!reply.proposal);
   }
