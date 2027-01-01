@@ -173,7 +173,7 @@ async function reconcile(req, c, review, expected) {
     !cashPlanMatches(row) ||
     row.transfer ||
     row.replacement ||
-    !['processing', 'complete'].includes(row.state)
+    !['processing', 'complete', 'rejected'].includes(row.state)
   )
     blocked();
   // Checking an existing posting never grants the right to create another.
@@ -199,7 +199,33 @@ async function reconcile(req, c, review, expected) {
   const scope = receiptScope(c, entry);
   // A lost reply must never run the refund again. Only reconcile against the exact posting.
   const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
-  if (!cashPaymentMatches(entry, bill) || !returnsFit(entry.sale.total, bill)) blocked();
+  if (!cashPaymentMatches(entry, bill)) blocked();
+  if (row.state === 'rejected') {
+    // A closed review is not an acknowledgement. A stale receipt, a pending
+    // ledger entry or a different handset must retain the ordinary warning.
+    const transactions = bill.return_refund_transactions ?? [];
+    if (
+      expected ||
+      row.cashReview !== 1 ||
+      !entry.digest ||
+      entry.digest !== row.digest ||
+      ['transfer', 'replacement', 'recovery', 'outcome'].some((k) => Object.hasOwn(row, k)) ||
+      row.version !== require('../utils/refund-version').version(bill) ||
+      row.payload?.expected_return_count !== transactions.length ||
+      !returnsFit(entry.sale.total, {
+        ...bill,
+        return_refund_transactions: transactions,
+        items_return: bill.items_return ?? [],
+      }) ||
+      transactions.some((tx) => String(tx.mobile_review_id) === review)
+    )
+      blocked();
+    throw Object.assign(new Error('This review is closed. Check refund history at the till.'), {
+      status: 409,
+      closedCashReview: review,
+    });
+  }
+  if (!returnsFit(entry.sale.total, bill)) blocked();
   const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||

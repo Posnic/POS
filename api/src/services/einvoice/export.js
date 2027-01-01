@@ -133,6 +133,23 @@ function itemRow(item, index, inter) {
   };
 }
 
+function hasExportableStatus(sale) {
+  return (
+    ['Add', 'Edit'].includes(sale.sale_process) &&
+    ![1, '1', true].includes(sale.del_status) &&
+    !sale.cancelled &&
+    !sale.irn &&
+    ![sale.is_deleted, sale.deleted, sale.training, sale.is_training].some((v) =>
+      [1, '1', true, 'true'].includes(v)
+    ) &&
+    !['cancel', 'cancelled', 'draft', 'void'].includes(String(sale.status).toLowerCase()) &&
+    !sale.tax_adjustments?.length &&
+    !['Cancelled', 'Void'].includes(sale.payment_status) &&
+    !sale.items_return?.length &&
+    !sale.einvoice?.irn
+  );
+}
+
 // A single regular domestic goods invoice in the notified 1.1 format.
 // Keep review metadata outside the IRP document. No network or writes.
 function prepareInvoice({ sale, branch, state, now = new Date() }) {
@@ -153,21 +170,7 @@ function prepareInvoice({ sale, branch, state, now = new Date() }) {
           /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(sale.date)),
       'document date'
     );
-    requireField(
-      ['Add', 'Edit'].includes(sale.sale_process) &&
-        ![1, '1', true].includes(sale.del_status) &&
-        !sale.cancelled &&
-        !sale.irn &&
-        ![sale.is_deleted, sale.deleted, sale.training, sale.is_training].some((v) =>
-          [1, '1', true, 'true'].includes(v)
-        ) &&
-        !['cancel', 'cancelled', 'draft', 'void'].includes(String(sale.status).toLowerCase()) &&
-        !sale.tax_adjustments?.length &&
-        !['Cancelled', 'Void'].includes(sale.payment_status) &&
-        !sale.items_return?.length &&
-        !sale.einvoice?.irn,
-      'invoice status'
-    );
+    requireField(hasExportableStatus(sale), 'invoice status');
     requireField(
       sale.customer_gst_type === 'regular' &&
         (!sale.supply_type || sale.supply_type === 'B2B') &&
@@ -268,4 +271,4 @@ function prepareInvoice({ sale, branch, state, now = new Date() }) {
     };
   }
 }
-module.exports = { prepareInvoice };
+module.exports = { prepareInvoice, hasExportableStatus };

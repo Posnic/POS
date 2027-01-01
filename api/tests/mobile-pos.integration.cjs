@@ -4471,6 +4471,49 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const review = String(claim._id);
   await reviews.insertOne(claim);
   const confirm = (extra = {}) => call('/mobile/v1/returns/confirm', { review, ...extra });
+  const refused = { ...claim, digest: journal.digest, cashReview: 1, state: 'rejected' };
+  const closedKey = { _id: claim._id };
+  const initialStock = await stock();
+  const initialMovements = await db.collection('stocklogs').countDocuments();
+  const initialRegisters = await db.collection('cashregister').find().toArray();
+  await reviews.replaceOne(closedKey, refused);
+  const closed = await confirm();
+  assert.equal(closed.status, 409);
+  assert.equal(closed.data.error.code, 'cash_review_closed');
+  assert.equal(closed.data.error.review, review);
+  assert.deepEqual(await confirm(), closed);
+  assert.deepEqual(await reviews.findOne(closedKey), refused);
+  for (const change of [
+    { device: 'other' },
+    { userId: new ObjectId() },
+    { branchId: new ObjectId() },
+    { license: new ObjectId() },
+    { digest: 'changed' },
+    { version: 'different' },
+    { state: 'processing' },
+    { state: 'ready' },
+    { cashReview: 0 },
+    { transfer: {} },
+    { replacement: {} },
+    { outcome: {} },
+    { recovery: {} },
+    { payload: { ...payload, sales_id: String(new ObjectId()) } },
+    { payload: { ...payload, expected_return_count: 1 } },
+  ]) {
+    await reviews.replaceOne(closedKey, { ...refused, ...change });
+    const ambiguous = await confirm();
+    // The linked-return handler hides reviews from other devices and actors
+    // before passing in-scope cash conflicts to the recovery handler.
+    const field = Object.keys(change)[0];
+    const outside = ['device', 'userId', 'branchId', 'license'].includes(field);
+    assert.equal(ambiguous.status, outside ? 404 : 409, field);
+    assert.equal(ambiguous.data.error.code, undefined);
+    assert.equal(ambiguous.data.error.review, undefined);
+  }
+  assert.equal(await stock(), initialStock);
+  assert.equal(await db.collection('stocklogs').countDocuments(), initialMovements);
+  assert.deepEqual(await db.collection('cashregister').find().toArray(), initialRegisters);
+  await reviews.replaceOne(closedKey, claim);
   assert.equal((await confirm()).status, 409);
   assert.deepEqual(await bills.findOne(key), before);
   const result = await service.returnSalesOrder(payload, {
@@ -4487,6 +4530,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const logs = await db.collection('stocklogs').countDocuments();
   const drawers = await db.collection('cashregister').find().toArray();
   assert.equal(recorded.return_refund_transactions.length, 1);
+  await reviews.replaceOne(closedKey, refused);
+  const contradictory = await confirm();
+  assert.equal(contradictory.status, 409);
+  assert.equal(contradictory.data.error.code, undefined);
+  await reviews.replaceOne(closedKey, claim);
   // The same cashier may reopen this bill on a replacement phone after a lost reply.
   const replacementPhone = async (actor, cashRecovery = '1') =>
     (await mobile.receipts({
