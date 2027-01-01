@@ -620,6 +620,7 @@ router.get(
   bindController(salesController.itemSalesReportTable)
 );
 // T3: the generic tax filing report - totals per rate class over a period.
+router.post('/gstPreparation', bindController(salesController.gstPreparation));
 router.get('/taxCompliance', bindController(salesController.taxCompliance));
 router.post('/taxCompliance', bindController(salesController.taxCompliance));
 router.get('/taxSummaryReportTable', bindController(salesController.taxSummaryReportTable));

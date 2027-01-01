@@ -60,6 +60,8 @@ const receivingItemSchema = new mongoose.Schema({
 const receivingSchema = new mongoose.Schema(
   {
     supplier_invoice_number: { type: String, trim: true, maxlength: 100 },
+    supplier_invoice_date: String,
+    supplier_no_cess: Boolean,
     wording_snapshot: { type: mongoose.Schema.Types.Mixed, immutable: true },
     // PHP model exposes both an internal Mongo _id and a human-friendly
     // receiving_id that uses the branch's receiving_prefix (RID) plus a
@@ -2151,6 +2153,14 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     if (id && !prior)
       return { status: false, data: null, message: 'Purchase not found in this branch.' };
     const addToStock = purchaseStockChoice(data.add_to_stock, prior);
+    if (
+      data.supplier_invoice_date !== undefined &&
+      data.supplier_invoice_date !== '' &&
+      (typeof data.supplier_invoice_date !== 'string' ||
+        !require('moment-timezone').utc(data.supplier_invoice_date, 'YYYY-MM-DD', true).isValid())
+    ) {
+      return { status: false, data: null, message: 'Check the supplier invoice date.' };
+    }
     let kenyaPurchase = false;
     let taxScope = {};
     if (
@@ -2440,6 +2450,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         cgst_tax: parseFloat(csgstValue),
         sgst_tax: parseFloat(csgstValue),
         tax_fields: taxFields,
+        ...(data.supplier_no_cess === true && indianGstSetting === 'gst_on' ? { cess_tax: 0 } : {}),
       });
     }
 
@@ -2608,6 +2619,12 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     }
     if (data.supplier_invoice_number !== undefined) {
       updateData.supplier_invoice_number = data.supplier_invoice_number.trim();
+    }
+    if (data.supplier_invoice_date !== undefined) {
+      updateData.supplier_invoice_date = data.supplier_invoice_date;
+    }
+    if (data.supplier_no_cess !== undefined) {
+      updateData.supplier_no_cess = data.supplier_no_cess === true && indianGstSetting === 'gst_on';
     }
 
     if (data.invoice_total_declared !== undefined && String(data.invoice_total_declared) !== '') {

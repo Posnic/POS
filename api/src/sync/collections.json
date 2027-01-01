@@ -42,6 +42,7 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "gst_statement_reviews": "Append-only review of locally supplied statements and local book revisions, never a posting or an automatic grant of credit.",
     "tax_pack_jobs": "Temporary export metadata scoped to the user and source installation, expires after one day.",
     "tax_pack_parts": "Temporary export contents must not replicate independently of their access-controlled job.",
     "tax_report_reviews": "A review binds to an exact local source fingerprint and sync coverage, never a different installation's data.",

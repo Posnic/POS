@@ -361,7 +361,8 @@
       if (!aclCan(...acl)) continue;
       if (hash === 'taxsummaryreport' && (!PosnicPro.local || ![true, 'true', 1, '1'].includes(PosnicPro.local.get('module_tax_enable')))) continue;
       if (hash === 'billingoutlets' && !document.querySelector('#manage_li_billingoutlets a')) continue;
-      list.set(hash, { name, hash, keywords, group: groupFor(hash, acl[0]), create: hash.endsWith('/new') });
+      const india = hash === 'taxsummaryreport' && ['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase());
+      list.set(hash, { name, hash, keywords: india ? keywords + ' GSTR-1 GSTR1 GSTR-2B GSTR2B GSTR-3B GSTR3B annual reconciliation' : keywords, group: groupFor(hash, acl[0]), create: hash.endsWith('/new') });
     }
     const blocked = new Set(),
       permitted = new Set();
