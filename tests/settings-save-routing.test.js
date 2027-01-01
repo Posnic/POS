@@ -16,13 +16,13 @@ function setup() {
     $.fn.valid = () => true;
     const requests = [];
     let receiptSaves = 0;
-    w.PosnicPro = {
+    w.PosnicPro = { authority: require('./helpers/ui-authority'),
         local: { get: () => 'super_admin' },
         settings: { _moduleToggleIds: ['module_demo_data_enable'], _printDocs: { header: '', footer: '' }, _modulesRemoteBranch: () => null, tableOrderLimitValue: () => 1 },
         receiptDesignerEditor: { save: () => { receiptSaves++; } },
         put: request => requests.push({ url: request.url, data: JSON.parse(request.data) })
     };
-    for (const method of ['saveModulesTab', 'updateCommonSetting']) {
+    for (const method of ['saveModulesTab', 'updateCommonSetting', 'quickSaleChanges']) {
         const fn = blockAt(source, '    ' + method + ': function (');
         w.eval('PosnicPro.settings.' + method + ' = ' + fn.slice(fn.indexOf('function')));
     }
@@ -122,4 +122,30 @@ test('the single Core Save includes changed account sharing only after the branc
     next();
     assert.equal(sharing, 1, 'unchanged account sharing must not be overwritten');
     h.dom.window.close();
+});
+
+test('Core saves only changed, editable Quick Sale defaults', () => {
+    const h = setup();
+    try {
+        const name = h.$('<input id="quick_sale_name">').appendTo('#tax_discount_add').val('Service').data('saved', 'Service');
+        const method = h.$('<select id="quick_sale_method"><option>Cash</option><option>Card</option></select>')
+            .appendTo('#tax_discount_add').data('saved', 'Cash');
+        const save = () => {
+            h.w.PosnicPro.settings.updateCommonSetting();
+            return h.requests.at(-1).data;
+        };
+        const original = save();
+        assert.equal(original.quick_sale_name, undefined);
+        assert.equal(original.quick_sale_method, undefined);
+        name.val('  Repair  ');
+        method.val('Card');
+        const changes = save();
+        assert.equal(changes.quick_sale_name, 'Repair');
+        assert.equal(changes.quick_sale_method, 'Card');
+        name.val('   ');
+        method.prop('disabled', true);
+        const cleared = save();
+        assert.equal(cleared.quick_sale_name, '');
+        assert.equal(cleared.quick_sale_method, undefined);
+    } finally { h.dom.window.close(); }
 });

@@ -30,8 +30,22 @@
         var country = String(branch.branch_country || branch.country || branch.sortname || PosnicPro.local.get('country_setting') || '').trim().toLowerCase();
         return country ? ['india', 'in', 'ind'].includes(country) : ['gst_on', 'enable', true, 'true'].includes(branch.indian_gst) || ['enable', true, 'true'].includes(branch.gst);
     }
-    var sampleQuoteQr;
+    var sampleQuoteQr, selectedKural, selectedKuralRequest;
     function loadQuoteQr() {
+        var policy = design.quoteFooter;
+        if (policy && policy.source === 'thirukkural' && policy.order === 'fixed') {
+            var number = policy.selectedNumber;
+            if (!Number.isInteger(number) || number < 1 || number > 1330 || !PosnicPro.post) return;
+            if (selectedKural && selectedKural.number === number || selectedKuralRequest === number) return;
+            var requestRevision = editorRevision;
+            selectedKuralRequest = number;
+            PosnicPro.post({ url: 'setting/receiptQuotePreview', data: JSON.stringify({ number: number }) }, function (res) {
+                if (requestRevision !== editorRevision || selectedKuralRequest !== number) return;
+                selectedKuralRequest = null;
+                if (res.type === 'success' && res.data && res.data.number === number) { selectedKural = res.data; schedulePreview(); }
+            });
+            return;
+        }
         if (sampleQuoteQr || !design.quoteFooter || !design.quoteFooter.showQr) return;
         PosnicPro.post({ url: 'setting/receiptDesignQr', data: JSON.stringify({ text: 'https://www.posnic.com/tools/thirukural/1' }) }, function (res) {
             if (res.type === 'success' && res.data && schema.image(res.data.src)) { sampleQuoteQr = res.data.src; schedulePreview(); }
@@ -44,7 +58,10 @@
         var sampleQuote = design.quoteFooter && design.quoteFooter.source === 'thirukkural'
             ? { source: 'thirukkural', number: 1, text: 'அகர முதல எழுத்தெல்லாம் ஆதி\nபகவன் முதற்றே உலகு.', qr: design.quoteFooter.showQr ? sampleQuoteQr : undefined }
             : design.quoteFooter && design.quoteFooter.source === 'custom'
-                ? { source: 'custom', text: (design.quoteFooter.quotes || [])[0] || '' } : null;
+                ? { source: 'custom', text: (design.quoteFooter.quotes || [])[design.quoteFooter.order === 'fixed' ? design.quoteFooter.selectedNumber - 1 : 0] || '' } : null;
+        if (design.quoteFooter && design.quoteFooter.source === 'thirukkural' && design.quoteFooter.order === 'fixed') {
+            sampleQuote = selectedKural && selectedKural.number === design.quoteFooter.selectedNumber ? Object.assign({}, selectedKural, { qr: design.quoteFooter.showQr ? selectedKural.qr : undefined }) : null;
+        }
         return Object.assign({}, branch, printOptions(), { receipt_designs: design, receipt_quote: sampleQuote, sales_id: 'S-000128', created_date: new Date().toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
             customer_name: 'Alex Morgan', customer_phone: '+1 202 555 0148', customer_email: 'alex@example.com', customer_address: '24 Market Street',
             customer_gstin: '', customer_tax_number: layout().blocks.some(function (b) { return b.field === 'customer_tax_number'; }) ? 'TAX-123456' : '',
@@ -211,6 +228,18 @@
         if (schema.textTypes.indexOf(b.type) !== -1) {
             html += '<label for="rd-block-size">' + esc(t('Block text size')) + '</label><select id="rd-block-size" data-prop="fontSize"><option value="">' + esc(t('Use default')) + '</option>' + [8,9,10,11,12,13,14,16,18,20,24,28,32].map(function (n) { return '<option value="' + n + '"' + (b.fontSize === n ? ' selected' : '') + '>' + n + ' px</option>'; }).join('') + '</select><label class="rd-inline"><input type="checkbox" data-prop="bold" ' + (b.bold ? 'checked' : '') + '> ' + esc(t('Bold text')) + '</label>';
         }
+        if (b.type === 'totals') {
+            [['subtotal', t('Subtotal')], ['grandTotal', t('Grand total')]].forEach(function (row) {
+                var key = row[0], size = b[key + 'Size'], weight = b[key + 'Weight'];
+                html += '<fieldset style="margin:10px 0;padding:8px"><legend>' + esc(row[1]) + '</legend>' +
+                    '<label>' + esc(t('Text weight')) + '<select data-prop="' + key + 'Weight">' +
+                    [['',t('Use block setting')],['normal',t('Normal')],['medium',t('Medium')],['bold',t('Bold')],['black',t('Black (extra bold)')]].map(function (opt) {
+                        return '<option value="' + opt[0] + '"' + (weight === opt[0] ? ' selected' : '') + '>' + esc(opt[1]) + '</option>';
+                    }).join('') + '</select></label><label>' + esc(t('Text size (px)')) +
+                    '<input class="form-control" type="number" min="8" max="32" step="1" data-prop="' + key + 'Size" placeholder="' + esc(t('Use block setting')) + '" value="' + esc(String(size || '')) + '"></label></fieldset>';
+            });
+            html += '<p class="rd-help">' + esc(t('Black is the heaviest text. Native text printers use normal or bold at the printer’s standard size. Print a sample before billing.')) + '</p>';
+        }
         if (b.type === 'divider') {
             html += '<label for="rd-line-style">' + esc(t('Line style')) + '</label><select id="rd-line-style" data-prop="lineStyle">' + ['solid', 'dashed', 'dotted'].map(function (s) { return '<option value="' + s + '"' + ((b.lineStyle || 'dashed') === s ? ' selected' : '') + '>' + esc(t(s.charAt(0).toUpperCase() + s.slice(1))) + '</option>'; }).join('') + '</select>';
             html += '<label for="rd-line-thickness">' + esc(t('Line thickness')) + '</label><select id="rd-line-thickness" data-prop="thickness">' + [1,2,3,4].map(function (n) { return '<option value="' + n + '"' + ((b.thickness || 1) === n ? ' selected' : '') + '>' + n + ' px</option>'; }).join('') + '</select>';
@@ -319,8 +348,19 @@
             status(xhr && xhr.responseJSON && xhr.responseJSON.message || t('Could not save designs. Your changes are still here.'), true);
         });
     }
+    function behaviourChanged() {
+        if (!savedOptions || !$('#receipt-print-behaviour #printall').length) return false;
+        var original=JSON.parse(savedOptions), current=printOptions();
+        return original.printall!==current.printall || original.bill_print_copies!==current.bill_print_copies;
+    }
+    function resetBehaviour() {
+        if (!savedOptions) return;
+        var original=JSON.parse(savedOptions);
+        $('#printall').prop('checked',original.printall==='true');
+        $('#bill_print_copies').val(original.bill_print_copies);
+    }
     async function saveBehaviour() {
-        var button = $('#save-print-behaviour'), note = $('#print-behaviour-status');
+        var button = $('#save-print-behaviour, [data-print-save]'), note = $('#print-behaviour-status, [data-print-status]');
         if (button.prop('disabled')) return;
         var values = printOptions(), payload = { printall: values.printall, bill_print_copies: values.bill_print_copies };
         button.prop('disabled', true);
@@ -328,6 +368,8 @@
             button.prop('disabled', false);
             return;
         }
+        button.prop('disabled', true);
+        note.text(t('Saving…'));
         PosnicPro.put({ url: 'setting/updateCommonSettings', data: JSON.stringify(payload) }, function (res) {
             button.prop('disabled', false);
             if (res.type !== 'success') { note.text(res.message || PosnicPro.i18n.t('lang_print_save_failed', 'Could not save print settings.')); return; }
@@ -340,15 +382,73 @@
             note.text(xhr && xhr.responseJSON && xhr.responseJSON.message || PosnicPro.i18n.t('lang_print_save_failed', 'Could not save print settings.'));
         });
     }
+    function openQuoteManager() {
+        var draft = (design.quoteFooter && design.quoteFooter.quotes || []).slice();
+        if (!draft.length) draft.push('');
+        var trigger = box.find('#rd-manage-quotes')[0];
+        var dialog = document.createElement('dialog');
+        dialog.className = 'rd-quotes-dialog';
+        dialog.setAttribute('aria-labelledby', 'rd-quotes-title');
+        dialog.innerHTML = '<header><div><h3 id="rd-quotes-title">' + esc(t('My receipt quotes')) + '</h3><p>' + esc(t('Add one quote per row. Line breaks stay inside that quote.')) + '</p></div><button type="button" data-q="cancel" aria-label="' + esc(t('Close quote manager')) + '">×</button></header><div class="rd-quote-rows"></div><p class="rd-quotes-error" role="alert"></p><footer><button type="button" data-q="add">' + esc(t('+ Add quote')) + '</button><span class="rd-quotes-count"></span><button type="button" data-q="cancel">' + esc(t('Cancel')) + '</button><button type="button" data-q="apply" class="btn btn-primary">' + esc(t('Apply quotes')) + '</button></footer><small>' + esc(t('Apply updates your draft. Save designs to store changes for this branch.')) + '</small>';
+        (box.closest('dialog')[0] || document.body).appendChild(dialog);
+        function close() { if (dialog.open && dialog.close) dialog.close(); dialog.remove(); if (trigger && trigger.isConnected) trigger.focus(); }
+        function render(focusIndex) {
+            $(dialog).find('.rd-quotes-error').empty();
+            $(dialog).find('.rd-quote-rows').html(draft.map(function (text, i) {
+                return '<div class="rd-quote-row" data-index="' + i + '"><label for="rd-quote-entry-' + i + '">' + esc(t('Quote {number}').replace('{number}', i + 1)) + '</label><textarea id="rd-quote-entry-' + i + '" dir="auto" rows="3" maxlength="600" placeholder="' + esc(t('Enter your quote')) + '">' + esc(text) + '</textarea><div class="rd-quote-row-actions"><button type="button" data-q="up" aria-label="' + esc(t('Move quote {number} up').replace('{number}', i + 1)) + '" ' + (!i ? 'disabled' : '') + '>↑</button><button type="button" data-q="down" aria-label="' + esc(t('Move quote {number} down').replace('{number}', i + 1)) + '" ' + (i === draft.length - 1 ? 'disabled' : '') + '>↓</button><button type="button" data-q="remove">' + esc(t('Remove')) + '</button></div></div>';
+            }).join(''));
+            $(dialog).find('.rd-quotes-count').text(draft.length + ' / 200');
+            $(dialog).find('[data-q="add"]').prop('disabled', draft.length >= 200);
+            if (focusIndex != null) $(dialog).find('textarea').eq(focusIndex).trigger('focus');
+        }
+        $(dialog).on('input', 'textarea', function () { $(this).removeAttr('aria-invalid'); $(dialog).find('.rd-quotes-error').empty(); draft[Number($(this).closest('[data-index]').attr('data-index'))] = this.value; });
+        $(dialog).on('click', '[data-q]', function () {
+            var action = this.getAttribute('data-q');
+            var index = Number($(this).closest('[data-index]').attr('data-index'));
+            if (action === 'cancel') return close();
+            if (action === 'add' && draft.length < 200) { draft.push(''); return render(draft.length - 1); }
+            if (action === 'remove') { draft.splice(index, 1); if (!draft.length) draft.push(''); return render(Math.max(0, index - 1)); }
+            if (action === 'up' || action === 'down') {
+                var next = index + (action === 'up' ? -1 : 1);
+                if (next < 0 || next >= draft.length) return;
+                var value = draft[index]; draft[index] = draft[next]; draft[next] = value;
+                return render(next);
+            }
+            if (action === 'apply') {
+                var quotes = draft.map(function (text) { return text.trim(); });
+                if (!quotes.length || quotes.some(function (text) { return !text || text.length > 600; })) {
+                    var invalid = quotes.findIndex(function (text) { return !text || text.length > 600; });
+                    $(dialog).find('.rd-quotes-error').text(t('Enter a quote in each row, or remove empty rows. Each quote can have up to 600 characters.'));
+                    $(dialog).find('textarea').eq(Math.max(0, invalid)).attr('aria-invalid', 'true').trigger('focus');
+                    return;
+                }
+                checkpoint();
+                design.quoteFooter = Object.assign({}, design.quoteFooter, { quotes: quotes });
+                if (design.quoteFooter.order === 'fixed') {
+                    design.quoteFooter.selectedNumber = Math.min(design.quoteFooter.selectedNumber || 1, quotes.length);
+                    box.find('#rd-quote-number').val(design.quoteFooter.selectedNumber);
+                }
+                updateQuoteControls(); changed(); close();
+            }
+        });
+        dialog.addEventListener('cancel', function (event) { event.preventDefault(); close(); });
+        render();
+        if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+        $(dialog).find('textarea').first().trigger('focus');
+    }
     function updateQuoteControls() {
         var source = box.find('#rd-quote-source').val();
         box.find('.rd-quote-qr-options').prop('hidden', source !== 'thirukkural');
         box.find('#rd-quote-qr-size').prop('disabled', !box.find('#rd-quote-qr').prop('checked'));
-        box.find('#rd-quote-list, label[for="rd-quote-list"]').prop('hidden', source !== 'custom');
+        box.find('.rd-custom-quotes').prop('hidden', source !== 'custom');
+        var quotes = design.quoteFooter && design.quoteFooter.quotes || [];
+        box.find('#rd-quote-count').text(t('{count} / 200 quotes').replace('{count}', quotes.length));
+        box.find('.rd-fixed-quote').prop('hidden', source === 'none' || box.find('#rd-quote-order').val() !== 'fixed');
+        box.find('#rd-quote-number').attr('max', source === 'thirukkural' ? 1330 : Math.max(1, quotes.length));
         box.find('#rd-quote-order, label[for="rd-quote-order"], .rd-quote-settings > small').prop('hidden', source === 'none');
     }
     function load(data) {
-        closeWorkspace(); editorRevision++; printing = false;
+        $('.rd-quotes-dialog').remove(); closeWorkspace(); editorRevision++; printing = false; selectedKuralRequest = null;
         clearTimeout(qrTimer); clearTimeout(previewTimer);
         engine = PosnicPro.receiptDesigner; schema = engine.contract; branch = data;
         box = $('#receipt-designer'); if (!box.length) return;
@@ -365,14 +465,14 @@
             '<aside class="rd-preview"><div class="rd-section-heading"><h4>' + esc(t('Live preview')) + '</h4><select class="rd-preview-fit" aria-label="' + esc(t('Preview zoom')) + '"><option value="page">' + esc(t('Fit whole receipt')) + '</option><option value="width">' + esc(t('Fit width')) + '</option></select></div><div class="rd-preview-stage"><div class="rd-preview-page"></div></div><div class="rd-preview-footer"><strong class="rd-preview-name"></strong><span class="rd-dimensions"></span><span class="rd-sample-label">' + esc(t('Sample sale')) + '</span></div></aside></div>' +
             '<section class="rd-print-options"><div class="rd-document-settings"><label for="rd-custom-heading">' + esc(t('Optional document heading')) + '</label><input id="rd-custom-heading" class="form-control" maxlength="60" value="' + esc(design.customHeading || '') + '"><small>' + esc(t('Blank adds no heading. Display text does not change the document type.')) + '</small><label><input type="checkbox" id="rd-branding" ' + (design.showBranding !== false ? 'checked' : '') + '> ' + esc(t('Show footer text')) + '</label><label for="rd-branding-text">' + esc(t('Footer text')) + '</label><textarea id="rd-branding-text" class="form-control" rows="2" maxlength="200" placeholder="Made with Posnic &middot; posnic.com" data-t-placeholder="lang_made_with_posnic_posnic_com">' + esc(design.brandingText || '') + '</textarea><small>' + esc(t('Leave blank to use the default. Applies to all paper sizes.')) + '</small></div><div class="rd-existing-options"></div></section>');
         var quotePolicy = design.quoteFooter || { source: 'none', order: 'sequential', quotes: [] };
-        box.find('.rd-print-options').prepend('<fieldset class="rd-quote-settings"><legend><lang class="lang_receipt_quotes">Receipt quotes</lang></legend><label for="rd-quote-source"><lang class="lang_library">Library</lang></label><select id="rd-quote-source" class="form-control"><option value="none" data-t="lang_off">Off</option><option value="thirukkural" data-t="lang_thirukkural_1_330_tamil_couplets">Thirukkural - 1,330 Tamil couplets</option><option value="custom" data-t="lang_my_quotes">My quotes</option></select><label for="rd-quote-order"><lang class="lang_order">Order</lang></label><select id="rd-quote-order" class="form-control"><option value="sequential" data-t="lang_in_bill_number_order">In bill-number order</option><option value="random" data-t="lang_random">Random</option></select><div class="rd-quote-qr-options"><label class="rd-checkbox"><input type="checkbox" id="rd-quote-qr"> <lang class="lang_quote_qr_meaning">QR for Tamil and English meaning</lang></label><label for="rd-quote-qr-size"><lang class="lang_quote_qr_size">QR size</lang></label><select id="rd-quote-qr-size" class="form-control"><option value="18">18 mm</option><option value="22">22 mm</option><option value="26">26 mm</option></select></div><small>Saved with each new sale. Reprints keep the same quote. Bill-number order can skip numbers and runs separately on offline tills. Remove your greeting text block if you want only a quote.</small><label for="rd-quote-list"><lang class="lang_my_quotes_separate_entries_with_a_blank_li">My quotes - separate entries with a blank line</lang></label><textarea id="rd-quote-list" class="form-control" rows="4"></textarea></fieldset>');
+        box.find('.rd-print-options').prepend('<fieldset class="rd-quote-settings"><legend><lang class="lang_receipt_quotes">Receipt quotes</lang></legend><label for="rd-quote-source"><lang class="lang_library">Library</lang></label><select id="rd-quote-source" class="form-control"><option value="none" data-t="lang_off">Off</option><option value="thirukkural" data-t="lang_thirukkural_1_330_tamil_couplets">Thirukkural - 1,330 Tamil couplets</option><option value="custom" data-t="lang_my_quotes">My quotes</option></select><label for="rd-quote-order"><lang class="lang_order">Order</lang></label><select id="rd-quote-order" class="form-control"><option value="sequential" data-t="lang_in_bill_number_order">In bill-number order</option><option value="random" data-t="lang_random">Random</option><option value="fixed">' + esc(t('Use a specific number')) + '</option></select><div class="rd-fixed-quote"><label for="rd-quote-number">' + esc(t('Quote / Kural number')) + '</label><input id="rd-quote-number" class="form-control" type="number" min="1" step="1" value="1"><small>' + esc(t('Use this quote on every new bill until you change it.')) + '</small></div><div class="rd-quote-qr-options"><label class="rd-checkbox"><input type="checkbox" id="rd-quote-qr"> <lang class="lang_quote_qr_meaning">QR for Tamil and English meaning</lang></label><label for="rd-quote-qr-size"><lang class="lang_quote_qr_size">QR size</lang></label><select id="rd-quote-qr-size" class="form-control"><option value="18">18 mm</option><option value="22">22 mm</option><option value="26">26 mm</option></select></div><small>' + esc(t('Saved with each new sale. Reprints keep the same quote. Random may repeat a quote. Bill-number order can skip numbers and runs separately on offline tills. Remove your greeting text block if you want only a quote.')) + '</small><div class="rd-custom-quotes"><button type="button" class="btn btn-outline-primary" id="rd-manage-quotes">' + esc(t('Manage my quotes')) + '</button> <span id="rd-quote-count"></span><small>' + esc(t('One numbered entry per quote. Saved with this branch’s receipt settings.')) + '</small></div></fieldset>');
         box.find('#rd-quote-source').val(quotePolicy.source);
         box.find('#rd-quote-order').val(quotePolicy.order);
         box.find('#rd-quote-qr').prop('checked', quotePolicy.showQr === true);
         box.find('#rd-quote-qr-size').val(String(quotePolicy.qrSizeMm || 22));
         updateQuoteControls();
         loadQuoteQr();
-        box.find('#rd-quote-list').val(quotePolicy.quotes.join('\n\n'));
+        box.find('#rd-quote-number').val(quotePolicy.selectedNumber || 1);
         box.find('.rd-preview-footer').append('<label>' + esc(t('Tax on printed receipt')) + '<select id="rd-tax-display"><option value="breakdown">' + esc(t('Show tax breakdown')) + '</option><option value="total">' + esc(t('Show one tax total')) + '</option><option value="hidden">' + esc(t('Hide tax lines')) + '</option></select></label>');
         box.find('#rd-tax-display').on('change', function () {
             var totals = layout().blocks.find(function (block) { return block.type === 'totals'; });
@@ -406,13 +506,13 @@
             checkpoint(); design.showBranding = this.checked; changed();
         }).on('input.receiptDesigner', '#rd-branding-text', function () {
             checkpoint(); design.brandingText = this.value; changed();
-        }).on('change.receiptDesigner', '#rd-quote-source,#rd-quote-order,#rd-quote-list,#rd-quote-qr,#rd-quote-qr-size', function () {
+        }).on('change.receiptDesigner', '#rd-quote-source,#rd-quote-order,#rd-quote-number,#rd-quote-qr,#rd-quote-qr-size', function () {
             checkpoint();
-            design.quoteFooter = { qrSizeMm: Number(box.find('#rd-quote-qr-size').val()) || 22, showQr: box.find('#rd-quote-qr').prop('checked'), source: box.find('#rd-quote-source').val(), order: box.find('#rd-quote-order').val(), quotes: box.find('#rd-quote-list').val().split(/\n\s*\n/).map(function (q) { return q.trim(); }).filter(Boolean) };
+            design.quoteFooter = { qrSizeMm: Number(box.find('#rd-quote-qr-size').val()) || 22, showQr: box.find('#rd-quote-qr').prop('checked'), source: box.find('#rd-quote-source').val(), order: box.find('#rd-quote-order').val(), selectedNumber: Number(box.find('#rd-quote-number').val()), quotes: design.quoteFooter && design.quoteFooter.quotes || [] };
             updateQuoteControls();
             loadQuoteQr();
             changed();
-        }).on('input.receiptDesigner', '#rd-custom-heading', function () {
+        }).on('click.receiptDesigner', '#rd-manage-quotes', openQuoteManager).on('input.receiptDesigner', '#rd-custom-heading', function () {
             checkpoint(); design.customHeading = this.value; changed();
         }).on('click.receiptDesigner', '[data-default-format]', function () {
             var next = this.getAttribute('data-default-format');
@@ -438,7 +538,7 @@
             else if (action === 'cancel-reset') { box.find('.rd-reset-confirm').prop('hidden', true); box.find('[data-action="reset-template"]').trigger('focus'); }
             else if (action === 'confirm-reset') { checkpoint(); design.layouts[format] = engine.standardLayout(format); selected = null; renderEditor(); changed(); box.find('[data-action="reset-template"]').trigger('focus'); }
             else if (action === 'hardware') $('#open_hardware_manager').trigger('click');
-            else if (action === 'undo' && undo.length) { design = undo.pop(); renderEditor(); status(t(dirty() ? PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes') : PosnicPro.i18n.t('lang_rd_all_designs_saved', 'All designs saved'))); }
+            else if (action === 'undo' && undo.length) { design = undo.pop(); var q = design.quoteFooter || { source: 'none', order: 'sequential' }; box.find('#rd-quote-source').val(q.source); box.find('#rd-quote-order').val(q.order); box.find('#rd-quote-number').val(q.selectedNumber || 1); box.find('#rd-quote-qr').prop('checked', q.showQr === true); box.find('#rd-quote-qr-size').val(String(q.qrSizeMm || 22)); updateQuoteControls(); loadQuoteQr(); renderEditor(); status(t(dirty() ? PosnicPro.i18n.t('lang_rd_unsaved_changes', 'Unsaved changes') : PosnicPro.i18n.t('lang_rd_all_designs_saved', 'All designs saved'))); }
             else if (action === 'select') { selected = selected === id ? null : id; renderList(); }
             else if (action === 'remove' && at >= 0 && schema.required.indexOf(layout().blocks[at].type) === -1) { checkpoint(); layout().blocks.splice(at, 1); renderList(); changed(); }
             else if (action === 'up' || action === 'down') move(id, at + (action === 'up' ? -1 : 1));
@@ -451,7 +551,7 @@
         }).on('input.receiptDesigner change.receiptDesigner', '[data-prop]', function (event) {
             if (event.type === 'change' && this.tagName === 'TEXTAREA') return;
             var b = layout().blocks.find(function (v) { return v.id === selected; }); if (!b) return;
-            var key = this.getAttribute('data-prop'); var value = this.type === 'checkbox' ? this.checked : ['width', 'thickness', 'fontSize', 'nameMaxChars'].indexOf(key) !== -1 ? (this.value === '' ? undefined : Number(this.value)) : this.value;
+            var key = this.getAttribute('data-prop'); var value = this.type === 'checkbox' ? this.checked : ['width', 'thickness', 'fontSize', 'subtotalSize', 'grandTotalSize', 'nameMaxChars'].indexOf(key) !== -1 ? (this.value === '' ? undefined : Number(this.value)) : this.value;
             if (b[key] === value) return;
             checkpoint(); b[key] = value;
             if (key === 'labelText' && !value.trim()) delete b.labelText;
@@ -491,5 +591,5 @@
         });
         renderEditor();
     }
-    PosnicPro.receiptDesignerEditor = { load: load, save: save, printSample: printSample };
+    PosnicPro.receiptDesignerEditor = { behaviourChanged, resetBehaviour, saveBehaviour, load: load, save: save, printSample: printSample };
 }());

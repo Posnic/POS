@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { runWithTenant } = require('../db/tenant-context');
 const scope = require('./price-scope');
 const service = require('./price-sheet');
@@ -10,7 +11,7 @@ function canWriteItems(user) {
   if (!user) return false;
   const role = String(user.usertype || user.role || '').toLowerCase();
   const access = resolveAccess(user);
-  if (['owner', 'admin', 'super_admin'].includes(role)) return true;
+  if (accountAuthority.moduleAdminType(role)) return true;
   if (['manager', 'store_manager'].includes(role) && !access.pos) return true;
   if (
     role === 'api' &&

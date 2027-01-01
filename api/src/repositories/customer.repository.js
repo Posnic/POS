@@ -1,3 +1,4 @@
+const { validateBirthDate } = require('../helpers/customer-birth-date');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
 // src/repositories/customer.repository.js
 const BaseModel = require('../models/base.model');
@@ -162,6 +163,7 @@ class CustomerRepository extends BaseModel {
    */
   async create(customerData) {
     const collection = await this.getCollection(this.collectionName);
+    validateBirthDate(customerData.date_of_birth);
     const normalizedData = { ...customerData };
     if (typeof normalizedData.email !== 'string' || !normalizedData.email.trim()) {
       delete normalizedData.email;
@@ -206,6 +208,7 @@ class CustomerRepository extends BaseModel {
    */
   async update(id, updateData) {
     const collection = await this.getCollection(this.collectionName);
+    validateBirthDate(updateData.date_of_birth);
     const normalizedData = { ...updateData };
     const unsetEmail =
       Object.prototype.hasOwnProperty.call(normalizedData, 'email') &&

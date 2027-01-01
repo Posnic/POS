@@ -87,6 +87,51 @@ function perShopKey(req) {
   return shop ? `${shop}|${ip}` : ip;
 }
 
+// Automatic floor reads must not spend every other phone's or the till's
+// allowance when staff share a public IP. Only a server-signed handset identity
+// gets its own read budget, including password-signed-in phones. Authentication,
+// revocation and branch checks still
+// run at the route; this key never grants access. Login, pairing, writes and
+// unsigned callers retain the original shop/IP allowance. The legacy floor
+// POST is a read too; table creation and other POST routes are still writes.
+const captainFloorReads = new Set([
+  '/sales/getTablesWithActiveOrders',
+  '/sales/getListKot',
+  '/sales/pendingOnlineOrders',
+  '/captain/v1/bill',
+  '/captain/v1/kitchen-ready',
+  '/captain/v1/tables',
+]);
+function perAvailabilityKey(req) {
+  const base = perShopKey(req);
+  const floorRead =
+    (req.method === 'GET' && captainFloorReads.has(req.path)) ||
+    (req.method === 'POST' && req.path === '/sales/getTablesWithActiveOrders');
+  if (!floorRead) return base;
+  const match = /^Bearer ([^\s]+)$/i.exec(req.headers?.authorization || '');
+  if (!match) return base;
+  try {
+    const secret = require('../db/tenant-context').currentSecret('JWT_SECRET');
+    if (!secret) return base;
+    const token = require('jsonwebtoken').verify(match[1], secret, { algorithms: ['HS256'] });
+    if (
+      !/^[A-Za-z0-9_-]{6,64}$/.test(token.device_id || '') ||
+      !/^[a-f0-9]{24}$/i.test(token.id || '') ||
+      (token.captain_session !== undefined && !/^[a-f0-9]{24}$/i.test(token.captain_session)) ||
+      (token.branch_id && !/^[a-f0-9]{24}$/i.test(token.branch_id))
+    )
+      return base;
+    // Reissuing a token or reapproving the same phone must not reset its budget.
+    const identity = require('crypto')
+      .createHash('sha256')
+      .update(JSON.stringify([token.id, token.device_id]))
+      .digest('hex');
+    return `${base}|captain-read:${identity}`;
+  } catch {
+    return base;
+  }
+}
+
 /**
  * Key for a limiter guarding credentials: per client, across every shop.
  *
@@ -130,4 +175,11 @@ function perPlacedOrderKey(req) {
   return order ? `${base}|${order}` : base;
 }
 
-module.exports = { perShopKey, perClientKey, perPlacedOrderKey, clientAddress, shopOf };
+module.exports = {
+  perShopKey,
+  perAvailabilityKey,
+  perClientKey,
+  perPlacedOrderKey,
+  clientAddress,
+  shopOf,
+};

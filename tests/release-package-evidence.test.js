@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {validateEvidence,platforms}=require('../scripts/check-release-package-evidence.cjs');
+const {validateEvidence,platforms,readRelease}=require('../scripts/check-release-package-evidence.cjs');
 const {expectedNames}=require('../scripts/check-distribution-packages.cjs');
 function fixture(){
  const version='1.9.3',commit='a'.repeat(40),assets=[];
@@ -11,6 +11,15 @@ function fixture(){
  })}));return {reports,assets,version,commit};
 }
 const check=f=>validateEvidence(f.reports,f.assets,f.version,f.commit);
+test('look up an unpublished draft by exact tag and preserve all package digests',()=>{
+ const f=fixture(),tag='v'+f.version;
+ const release=readRelease(args=>{
+  assert.deepEqual(args,['release','view',tag,'--repo','Posnic/POS','--json','tagName,assets']);
+  return JSON.stringify({tagName:tag,assets:f.assets});
+ },tag);
+ check({...f,assets:release.assets});
+ assert.throws(()=>readRelease(()=>JSON.stringify({tagName:'v0.1.0',assets:f.assets}),tag),/Unexpected release tag/);
+});
 test('all nine formats across four native platform/architecture pairs are required',()=>{const f=fixture();assert.equal(f.assets.length,9);check(f);});
 for(const [label,mutate] of [
  ['unexpected executable',f=>f.assets.push({name:'extra.exe',digest:'sha256:'+'b'.repeat(64)})],

@@ -7,7 +7,7 @@ test('searchable editor saves a draft then publishes selected branches without a
   const calls = [];
   const state = { revision: 0, profiles: [], assignments: {} };
   const data = { state, writable: true, locales: ['en'], branches: [{ id: 'b', name: 'Shop' }], labels: [{ id: 'posnic.lang_takeaway', english: 'Takeaway', module: 'Posnic' }, { id: 'posnic.lang_product', english: 'Product', module: 'Posnic' }] };
-  dom.window.PosnicPro = { local: { get: () => 'super_admin' }, i18n: { t: (_, v) => v },
+  dom.window.PosnicPro = { authority: require('./helpers/ui-authority'), local: { get: () => 'super_admin' }, i18n: { t: (_, v) => v },
     get: (_, cb) => cb({ type: 'success', data }),
     put: (req, cb) => { calls.push(req); const draft = JSON.parse(req.data); state.revision++; state.profiles = [{ id: 'p', draft }]; cb({ type: 'success', data: state }); },
     post: (req, cb) => { calls.push(req); state.revision++; cb({ type: 'success', data: state }); }
@@ -38,7 +38,7 @@ test('pagination reaches every label and preserves draft edits across search, si
   const dom = new JSDOM('<div id="wording-editor"></div>', { runScripts: 'outside-only' });
   const data = { state: { revision: 0, profiles: [{ id: 'p', draft: { name: 'Shop', locale: 'en', rules: [], overrides: {} } }], assignments: {} }, writable: true, locales: ['en'], branches: [],
     labels: Array.from({ length: 131 }, (_, i) => ({ id: 'posnic.label' + i, english: 'Label ' + i, module: 'Core' })) };
-  dom.window.PosnicPro = { local: { get: () => 'super_admin' }, i18n: { t: (_, v) => v }, get: (_, cb) => cb({ type: 'success', data }) };
+  dom.window.PosnicPro = { authority: require('./helpers/ui-authority'), local: { get: () => 'super_admin' }, i18n: { t: (_, v) => v }, get: (_, cb) => cb({ type: 'success', data }) };
   dom.window.eval(fs.readFileSync('frontend/static/script/js/modules/js/wording-editor.js', 'utf8'));
   dom.window.PosnicPro.wordingEditor.open();
   const q = s => dom.window.document.querySelector(s);

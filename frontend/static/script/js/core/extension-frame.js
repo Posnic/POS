@@ -12,6 +12,7 @@
     "command",
     "recover",
     "receipt",
+    "productLabel",
     "sales",
     "salesReport",
     "exportReport",
@@ -146,11 +147,12 @@
   function sanitizeDocument(html) {
     if (typeof html !== 'string' || html.length > 2 * 1024 * 1024) throw Error('Document is too large.');
     var template=document.createElement('template');template.innerHTML=html;
-    var tags=new Set(['STYLE','DIV','SPAN','P','BR','B','STRONG','I','EM','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH','COLGROUP','COL','IMG','H1','H2','H3','HR']);
+    var tags=new Set(['STYLE','ARTICLE','SECTION','DIV','SPAN','P','BR','B','STRONG','I','EM','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH','COLGROUP','COL','IMG','H1','H2','H3','HR']);
     var attrs=new Set(['class','style','width','height','colspan','rowspan','align','valign','border','cellpadding','cellspacing','alt']);
     template.content.querySelectorAll('*').forEach(function(node){
       if(!tags.has(node.tagName)){node.remove();return;}
       Array.from(node.attributes).forEach(function(attr){
+        if(attr.name==='data-receipt-design'&&/^(58|80|112|a4|a5|letter)$/.test(attr.value))return;
         if(attr.name==='src'&&node.tagName==='IMG'&&/^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=\s]+$/.test(attr.value))return;
         if(!attrs.has(attr.name))node.removeAttribute(attr.name);
       });
@@ -163,10 +165,64 @@
     overlay.style.cssText='position:fixed;inset:16px;z-index:100000;background:white;box-shadow:0 0 0 40px #0008;display:flex;flex-direction:column;padding:16px;gap:12px';
     var title=document.createElement('strong');title.textContent=String(value.title||'Document preview')+' · '+String(value.orderId||'');bar.appendChild(title);
     var print=document.createElement('button');print.textContent='Print';print.style.margin='0 12px';print.onclick=function(){frame.contentWindow.postMessage({type:'posnic-print-document'},'*');};bar.appendChild(print);
+    // Shipping labels must never inherit the receipt or Windows A4 printer.
+    // Keep this device preference on this computer, separate from shop sync.
+    var printer=host.electronAPI && host.electronAPI.printer;
+    var settings=host.PosnicPro && host.PosnicPro.printSettings;
+    var profile=settings && settings.resolveDocument(value);
+    if((profile || typeof value.onPrint === 'function') && printer) {
+      var feedback=document.createElement('span'), pdf=document.createElement('button'), setup=document.createElement('button');
+      feedback.setAttribute('role','status');pdf.textContent='Save PDF';setup.textContent='Print settings';
+      setup.onclick=function(){overlay.remove();host.location.hash='/settings/print';};
+      async function submit(savePdf){
+        print.disabled=true;pdf.disabled=true;feedback.textContent=savePdf?'Preparing PDF…':'Preparing document…';
+        try {var result=typeof value.onPrint === 'function' ? await value.onPrint(savePdf) : await settings.printDocument(profile,safe,savePdf);
+          if(result && result.cancelled){feedback.textContent='Cancelled. Nothing was submitted.';return;}
+          if(!result || !result.success)throw Error(result && result.error || 'Printing did not confirm submission. Check the queue before retrying.');
+          feedback.textContent=result.saved?'PDF saved.':'Submitted to the printer. Check the printed output.';
+        }catch(error){feedback.textContent=error.message;}finally{print.disabled=false;pdf.disabled=false;}
+      }
+      print.onclick=function(){return submit(false);};pdf.onclick=function(){return submit(true);};
+      bar.append(pdf,setup,feedback);
+    } else if(value.printPurpose==='shipping-label' && printer && typeof printer.print==='function') {
+      var controls=document.createElement('div'), devices=document.createElement('select'), paper=document.createElement('select'), status=document.createElement('span');
+      devices.setAttribute('aria-label','Shipping label printer');
+      paper.setAttribute('aria-label','Shipping label paper size');
+      status.setAttribute('role','status');
+      controls.style.cssText='display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px';
+      var sizes={'100x150':[100000,150000],'102x152':[102000,152000],'A5':[148000,210000]};
+      [['','Choose label paper size'],['100x150','100 × 150 mm'],['102x152','102 × 152 mm (4 × 6 in)'],['A5','A5 - 148 × 210 mm']].forEach(function(entry){var option=document.createElement('option');option.value=entry[0];option.textContent=entry[1];paper.appendChild(option);});
+      var key='posnic.shipping-label-print', saved={};
+      try{saved=JSON.parse(host.localStorage.getItem(key)||'{}')||{};}catch(_){}
+      paper.value=value.paperSize==='A5'?'A5':(sizes[saved.paper]?saved.paper:'');
+      var placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Choose shipping label printer';devices.appendChild(placeholder);
+      controls.append(devices,paper,status);bar.appendChild(controls);print.disabled=true;
+      Promise.resolve().then(function(){return printer.list();}).then(function(list){
+        if(!Array.isArray(list))throw Error('Printer list unavailable.');
+        list.forEach(function(device){var option=document.createElement('option');option.value=device.name;option.textContent=device.displayName||device.name;devices.appendChild(option);});
+        if(list.some(function(device){return device.name===saved.printer;}))devices.value=saved.printer;
+        print.disabled=false;
+      }).catch(function(){status.textContent='Could not load printers. Close the preview and try again.';});
+      print.onclick=async function(){
+        var name=devices.value, size=sizes[paper.value];
+        if(!name||!size){status.textContent='Choose the label printer and its paper size first.';return;}
+        print.disabled=true;devices.disabled=true;paper.disabled=true;status.textContent='Sending labels to '+name+'…';
+        try{
+          var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
+          var html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+safe+'<style>@page{size:'+size[0]/1000+'mm '+size[1]/1000+'mm;margin:0}html,body{margin:0;padding:0}</style></body></html>';
+          var result=await printer.print(html,{printerName:name,pageSize:{width:size[0],height:size[1]},fitLabelWidth:true,exactPageSize:true,silent:true,copies:1,landscape:false,printBackground:true});
+          if(!result||!result.success)throw Error(result&&result.error||'Printer did not confirm submission. Check its queue before retrying.');
+          try{host.localStorage.setItem(key,JSON.stringify({printer:name,paper:paper.value}));}catch(_){}
+          status.textContent='Labels sent to '+name+'. Check the printed output.';
+        }catch(error){status.textContent=error.message||'Labels could not be printed. Check the printer queue before retrying.';}
+        finally{print.disabled=false;devices.disabled=false;paper.disabled=false;}
+      };
+    }
     var close=document.createElement('button');close.textContent='Close preview';close.onclick=function(){overlay.remove();};bar.appendChild(close);
     frame.title=value.title||'Document preview';frame.setAttribute('sandbox','allow-scripts allow-modals');frame.setAttribute('referrerpolicy','no-referrer');frame.style.cssText='width:100%;flex:1;border:1px solid #ddd';
     var policy="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
-    frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+safe+'<script nonce="'+nonce+'">window.addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="posnic-print-document")window.print();});</script></body></html>';
+    var preview=profile && settings.documentPreview ? settings.documentPreview(profile,safe) : safe;
+    frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"></head><body>'+preview+'<script nonce="'+nonce+'">window.addEventListener("message",function(e){if(e.source===parent&&e.data&&e.data.type==="posnic-print-document")window.print();});</script></body></html>';
     overlay.appendChild(bar);overlay.appendChild(frame);document.body.appendChild(overlay);close.focus();
     return {opened:true};
   }
@@ -179,5 +235,7 @@
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
     return { downloaded: true };
   }
+  // Core printing uses the host preview independently of installed extensions.
+  host.PosnicDocumentPreview = { show: showDocument, sanitize: sanitizeDocument };
   host.PosnicExtensionFrame = { mount: mount, sanitizeDocument: sanitizeDocument, showDocument: showDocument, downloadDocument: downloadDocument };
 })(window);

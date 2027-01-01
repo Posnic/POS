@@ -12,6 +12,20 @@ const a4 = read('api/src/json/print_a4html.txt');
 const logo = 'data:image/png;base64,logo';
 const qr = 'data:image/png;base64,qr';
 
+test('branch selection reaches printed totals and raw thermal reprints', () => {
+    const { dom, $, branch, data, preview } = till();
+    data.items_total = 1234567.89;
+    data.country = 'Kenya';
+    for (const [format, expected] of [['auto', '1,234,567.89'], ['indian', '12,34,567.89']]) {
+        data.number_format = format;
+        const html = preview.documentFor(branch, data, '80');
+        assert.ok($('<div>').html(html).find('.print-total').text().includes(expected));
+        assert.equal(preview.rawData(html).total, 1234567.89);
+        assert.equal(preview.rawData(html).numberLocale, format === 'indian' ? 'en-IN' : 'en-KE');
+    }
+    dom.window.close();
+});
+
 function till() {
     const dom = new JSDOM('<!doctype html><div id="tender_receipt_preview"></div><ul id="tender_amount_list"></ul>' +
         '<div class="print-modal-body"><span class="print-title">Existing receipt</span></div>' +
@@ -439,3 +453,141 @@ for (const layout of ['80', '58', 'a4']) {
         dom.window.close();
     });
 }
+
+test('offscreen payment sidebar ignores pending and subsequent cart changes', async () => {
+    const { dom, win, $, preview } = till();
+    try {
+        $.expr.pseudos.visible = () => true;
+        $('body').append('<div class="sidebarview" id="infobar-settings-sidebar-tender-details"><div id="tenderpage"></div></div><input id="sales_description">');
+        let reads = 0;
+        win.PosnicPro.get = () => { reads++; };
+        preview.show();
+        $('#sales_description').trigger('input');
+        $('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');
+        $('.tendered_total').text('42');
+        await new Promise(resolve => setTimeout(resolve, 200));
+        assert.equal(reads, 1);
+    } finally { dom.window.close(); }
+});
+
+test('legacy thermal receipt sends one discount and zero rounding to the printer', () => {
+    const { dom, win, branch, data, preview } = till();
+    const html = preview.documentFor(branch, {...data, items_subtotal:8760, items_total:7884, discount:0,
+        sale_extra_discount:1314, round_off:0}, '80');
+    const raw = win.PosnicPro.receiptData(html);
+    assert.equal(raw.discount,1314);
+    assert.equal(Number(raw.roundOff),0);
+    const printed = require('../src/escpos-receipt').renderSale(raw).toString('latin1');
+    assert.match(printed,/Discount[^\n]*1,?314/);
+    assert.doesNotMatch(printed,/Extra discount|Round off|Adjustments/i);
+    dom.window.close();
+});
+for (const layout of ['58', '80', 'a4']) {
+    test(layout + ': legacy preview hides setup markers and keeps real shop details', () => {
+        const { dom, $, branch, data, preview } = till();
+        function render(header, print, location, contacts = {}) {
+            const details = { ...contacts, header_print: header, printing_address: print, store_address: location };
+            return $('<div>').html(preview.documentFor({ ...branch, ...details }, { ...data, ...details }, layout));
+        }
+        const empty = render(' default ', ' Not provided ', '');
+        assert.doesNotMatch(empty.text(), /not provided|default/i);
+        assert.equal(empty.find('.print_store_address').text(), '');
+        const phone = empty.find('.print_store_telephone').parent();
+        assert.equal(phone.css('display'), 'none');
+        assert.equal(empty.find('.print_store_email').parent().css('display'), 'none');
+        const populated = render('', '', '', { store_alternativephone: '5550123', store_email: 'shop@example.org' });
+        const telephone = populated.find('.print_store_telephone').parent();
+        assert.notEqual(telephone.css('display'), 'none');
+        assert.match(telephone.text(), /5550123/);
+        assert.equal(populated.find('.print_store_email').text(), 'shop@example.org');
+        const fallback = render('<p>DEFAULT</p>', 'Not provided', '12 Market Road');
+        assert.equal(fallback.find('.header-content').text(), '');
+        assert.equal(fallback.find('.print_store_address').text(), '12 Market Road');
+        const custom = render('Default Market', '8 Default Lane', 'Other');
+        assert.equal(custom.find('.header-content').text(), 'Default Market');
+        assert.equal(custom.find('.print_store_address').text(), '8 Default Lane');
+        dom.window.close();
+    });
+}
+
+for (const layout of ['58', '80', '112', 'a4']) {
+    test(layout + ': branch opt-in shows MRP and real savings exactly once', () => {
+        const { dom, $, branch, data, preview } = till();
+        const receipt = { ...data, items_total: 1750, discount: 50, items: [
+            { ...data.items[0], receipt_mrp: 1000, item_quantity: 2, total_amount: 1800 }
+        ] };
+        const render = changes => $('<div>').html(preview.documentFor(branch, { ...receipt, ...changes }, layout));
+        assert.equal(render({}).find('.receipt-savings').length, 0);
+        const shown = render({ print_savings: true });
+        assert.match(shown.find('.receipt-savings').text(), /You saved.*250\.00/);
+        assert.doesNotMatch(shown.find('.receipt-savings').text(), /MRP|Price|Gift Wrap/);
+        assert.equal(shown.text().split('Gift Wrap Roll').length, 2);
+        const header = shown.find(layout === 'a4' ? 'th.lineitem_qty' : '.invoice-table .item-qty').first();
+        const qty = layout === 'a4' ? header : header.parent();
+        assert.equal(qty.next().text().trim(), 'MRP');
+        assert.equal(qty.next().next().text().trim(), 'Price');
+        assert.match(shown.find('.receipt-mrp').last().text(), /1,?000\.00/);
+        const native = preview.rawData(shown.html());
+        if (layout !== 'a4') {
+            assert.equal(native.items[0].mrp, 1000);
+            assert.equal(native.items[0].sellingPrice, 900);
+            assert.equal(native.items[0].amount, 1800);
+        }
+        assert.match(native.savings.highlight, /You saved.*250\.00/);
+        assert.doesNotMatch(native.footer, /You saved/);
+        for (const changes of [{ items_total: 2000 }, { items_return: [{}] }, { items: data.items }]) {
+            assert.equal(render({ print_savings: true, ...changes }).find('.receipt-savings').length, 0);
+        }
+        dom.window.close();
+    });
+}
+
+test('counter receipt preview follows the checkout instant and outlet date order', () => {
+    const { dom, win, $, branch, preview, settings } = till();
+    try {
+        win.eval(read('frontend/static/script/js/moment-timezone-with-data.min.js'));
+        const sales = read('frontend/static/script/js/modules/js/sales.js');
+        const start = sales.indexOf('PosnicPro.sales.checkoutDate = function');
+        win.eval(sales.slice(start, sales.indexOf('\n};', start) + 3));
+        win.PosnicPro.timeZone = () => 'America/New_York';
+        win.moment.now = () => Date.parse('2026-12-26T02:14:38Z');
+        settings.client_dateformat = 'mm/dd/yyyy';
+        const picker = $('<input id="time-format">').appendTo('body');
+        const stamp = () => preview.cartData(branch).created_date;
+        picker.val('2026/12/25 09:14 PM');
+        assert.equal(stamp(), '12/25/2026 9:14 PM');
+        settings.client_dateformat = 'dd/mm/yyyy';
+        picker.val('2026/07/15 12:05 AM');
+        assert.equal(stamp(), '15/07/2026 12:05 AM');
+        settings.allow_sale_date_edit = 'false';
+        assert.equal(stamp(), '25/12/2026 9:14 PM');
+        win.moment.now = () => Date.parse('2026-11-01T06:24:34Z');
+        assert.equal(stamp(), '01/11/2026 1:24 AM');
+        win.PosnicPro.timeZone = () => 'Asia/Kolkata';
+        assert.equal(stamp(), '01/11/2026 11:54 AM');
+        picker.addClass('commonEditDate').val(win.moment('2026-07-15T02:00:00Z').format('YYYY/MM/DD hh:mm A'));
+        assert.equal(stamp(), '15/07/2026 7:30 AM');
+        win.PosnicPro.sales.paymentOnlyMode = true;
+        win.PosnicPro.sales.EditRecentSaleParams = { created_date: 'original' };
+        assert.equal(stamp(), 'original');
+    } finally { dom.window.close(); }
+});
+
+test('percentage bill discount prints the rate and subtracts money only once', () => {
+    const { dom, win, branch, data, preview } = till();
+    const bill = { ...data, items_subtotal: 1200, items_total: 1000, discount: 0, tax: 0,
+        extra_discount_type: 'percent', extra_discount: 16.6666666667, sale_extra_discount: 200, round_off: 0 };
+    for (const format of ['58', '80', 'a4']) {
+        const html = preview.documentFor(branch, bill, format);
+        assert.match(html, /16\.67%/);
+        if (format === 'a4') continue;
+        const raw = win.PosnicPro.receiptData(html);
+        assert.equal(raw.discount, 200);
+        assert.equal(raw.discountPercent, 16.67);
+        assert.equal(raw.percentageAmount, 200);
+        const mixed = require('../src/escpos-receipt').renderSale({ ...raw, discount: 250 }).toString('latin1');
+        assert.match(mixed, /Discount[^\n]*50[\s\S]*Discount \(16\.67%\)[^\n]*200/);
+        assert.match(require('../src/escpos-receipt').renderSale(raw).toString('latin1'), /Discount \(16\.67%\)[^\n]*200/);
+    }
+    dom.window.close();
+});

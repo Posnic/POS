@@ -64,6 +64,31 @@ class ItemsController extends BaseController {
     this.service = new ItemService();
   }
 
+  async linkedVariants(req, res) {
+    try {
+      const context = await this.ensureContext(req);
+      const allowed = req.user?.branch_access;
+      if (
+        !context.branchId ||
+        !context.licenseId ||
+        !this.checkPermission('item', 'read', req.user) ||
+        !this.checkPermission('item', 'write', req.user) ||
+        (Array.isArray(allowed) &&
+          allowed.length &&
+          !allowed.some((b) => String(b.branch_id || b) === String(context.branchId)))
+      )
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      const data = await require('../services/linked-variants')(
+        this.service.repository,
+        req.body || {},
+        { ...context, user: req.user }
+      );
+      return this.success(res, data, 'Linked variants');
+    } catch (error) {
+      return this.error(res, error.message || 'Check the variant file.', 400);
+    }
+  }
+
   async printableMenu(req, res) {
     try {
       if (req.user?.access?.item?.read === false || req.user?.access?.setting?.read === false) {
@@ -1468,6 +1493,7 @@ class ItemsController extends BaseController {
       const InstallService = require('../services/install.service');
       const installer = new InstallService();
       const result = await installer.reseedDemoData({
+        keepExisting: req.body?.keepExisting === true,
         branchId: this.model?.branchId || null,
         licenseId: this.model?.licenseId || null,
         user: req.user,
@@ -1504,6 +1530,7 @@ class ItemsController extends BaseController {
       await this.ensureContext(req);
       const { listDemoPacks } = require('../../utils/demoData');
       const packs = listDemoPacks();
+      let signupTrade = null;
 
       /*
        * Plus the website's per-currency trades, when this shop's currency has
@@ -1519,8 +1546,9 @@ class ItemsController extends BaseController {
           .collection('branches')
           .findOne(
             { _id: new OIDC(String(this.model.branchId)) },
-            { projection: { currency_value: 1, country: 1 } }
+            { projection: { currency_value: 1, country: 1, business_type: 1, businessType: 1 } }
           );
+        signupTrade = br?.business_type || br?.businessType;
         const cur =
           br && Array.isArray(br.currency_value) && br.currency_value[0]
             ? br.currency_value[0].currency_text
@@ -1556,6 +1584,14 @@ class ItemsController extends BaseController {
         current = null;
       }
 
+      // Prefer the loaded pack. For a fresh shop, preselect its signup trade.
+      // Resolve aliases such as fashion_boutique using the same catalogue as setup.
+      const preferred = current || signupTrade;
+      if (preferred && !packs.some((p) => p.key === preferred)) {
+        const { getDemoDataByType } = require('../../utils/demoData');
+        const catalogue = getDemoDataByType(preferred);
+        current = packs.find((p) => getDemoDataByType(p.key) === catalogue)?.key || null;
+      } else if (preferred) current = preferred;
       return this.success(res, { packs, current }, 'success');
     } catch (error) {
       console.error('Error in listDemoPacks:', error);
@@ -1589,6 +1625,10 @@ class ItemsController extends BaseController {
 
   async purgeDemoData(req, res) {
     try {
+      const clearRelatedSales = req.body?.clear_related_sales === true;
+      if (clearRelatedSales && !this.checkPermission('sales', 'delete', req.user)) {
+        return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      }
       if (req.user?.access?.item?.delete === false) {
         return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
@@ -1597,6 +1637,7 @@ class ItemsController extends BaseController {
         branchId: this.model?.branchId || null,
         licenseId: this.model?.licenseId || null,
         user: req.user,
+        clearRelatedSales,
       });
       if (!result.status) return this.sendError(res, result.message, 400);
       return this.success(res, result.data, result.message);

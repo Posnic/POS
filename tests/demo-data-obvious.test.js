@@ -72,14 +72,12 @@ test('the dashboard says how many of each kind, and removes them from there', ()
   for (const id of ['demo_data_card_counts', 'demo_card_remove', 'demo_card_keep']) {
     assert.ok(DASH_HTML.includes(`id="${id}"`), `#${id} is missing from the dashboard card`);
   }
-  assert.ok(DASH_HTML.includes('lang_demo_card_help'), 'the card does not say the figures on the page include the samples');
+  assert.ok(DASH_HTML.includes('lang_demo_card_clean_start_help'), 'the card does not say the figures on the page include the samples');
   assert.match(DASH_JS, /PosnicPro\.demoSamples\.load\(function \(status\) \{/, 'the card does not read the count');
   assert.match(DASH_JS, /if \(!status \|\| !status\.on \|\| !\(Number\(status\.total\) > 0\)\)/, 'the card shows with nothing to show');
   assert.match(DASH_JS, /on\('click', '#demo_card_remove', function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);/);
-  /* Kept for a month, not for ever: somebody interrupted at the counter
-     should be asked again. */
-  assert.match(DASH_JS, /30 \* 24 \* 60 \* 60 \* 1000/, 'keeping them quiets the card for ever');
-  assert.match(DASH_JS, /PosnicPro\.local\.set\('demo_card_kept', String\(Date\.now\(\)\)\)/);
+  assert.match(DASH_JS, /PosnicPro\.demoSamples\.keep\(\)/);
+  assert.match(samples, /30 \* 24 \* 60 \* 60 \* 1000/);
 });
 
 test('each kind is named by a key a translator is actually offered', () => {
@@ -103,7 +101,7 @@ test('one removal, reached from all three doors', () => {
     'the samples are removed before the switch is off');
   assert.match(remove, /module_demo_data_enable: false/);
   assert.match(remove, /PosnicPro\.settings\._demoWasOn = false;/, 'the next settings save would ask to remove them again');
-  assert.match(remove, /harmless = \/nothing\|no sample\|not found\/i\.test\(msg\)/, 'nothing to remove is reported as a failure');
+  assert.doesNotMatch(remove, /harmless = \/nothing\|no sample\|not found\/i\.test\(msg\)/, 'a failed cleanup must not be reclassified as success by its error text');
   /* All three doors, one implementation. */
   assert.match(JS, /removeAll: function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);\s*\},/, 'the settings page keeps its own copy of the deletion');
   assert.match(SHELL, /on\('click', '#demo_data_bar_remove', function \(\) \{\s*PosnicPro\.demoSamples\.remove\(\);/);
@@ -131,19 +129,19 @@ test('the Demo Data page has the door out, with the promise beside it', () => {
   const pane = HTML.slice(HTML.indexOf('id="v-pills-demodata"'), HTML.indexOf('id="v-pills-quotes"'));
   assert.ok(pane.includes('id="fc_demoremove"'), 'the page offers no way to remove the samples');
   assert.ok(pane.includes('id="demo_remove_all"'), 'there is no button');
-  assert.ok(pane.includes('lang_demoremove_safe'), 'nothing on the page promises the shop its own work is safe');
+  assert.ok(pane.includes('lang_demo_clean_start_scope'), 'nothing on the page promises the shop its own work is safe');
 });
 
 test('every wording that removes samples says what is NOT removed', () => {
   /* The fear the owner reported, in each place it is decided. */
   const pane = HTML.slice(HTML.indexOf('id="v-pills-demodata"'), HTML.indexOf('id="v-pills-quotes"'));
-  assert.match(pane, /Nothing you created yourself is removed/, 'the page');
-  assert.match(samples, /Nothing you created yourself is removed/, 'the confirmation shared by all three doors');
+  assert.match(pane, /including mixed sales/, 'the page');
+  assert.match(samples, /including mixed sales/, 'the confirmation shared by all three doors');
   const featureConfirm = JS.slice(JS.indexOf('PosnicPro.settings.confirmDemoOff = function'));
-  assert.match(featureConfirm.slice(0, 1200), /Nothing you created yourself is removed/, 'the Features switch');
-  assert.match(JS, /Off removes the samples and nothing of your own/, 'the feature card still says only "Off removes them"');
+  assert.match(featureConfirm.slice(0, 1200), /including mixed sales/, 'the Features switch');
+  assert.match(JS, /Off removes demo products and every sale containing them/, 'the feature card still says only "Off removes them"');
   assert.match(pane, /Records you created yourself are never touched/, 'swapping trades does not promise it either');
-  assert.match(DASH_HTML, /Removing them takes nothing you created yourself/, 'the dashboard card');
+  assert.match(DASH_HTML, /including mixed sales/, 'the dashboard card');
 });
 
 test('the bar and the card are painted from theme variables', () => {
@@ -157,4 +155,52 @@ test('the bar and the card are painted from theme variables', () => {
   }
   const bare = all.match(/(?<![-\w(,\s])color:\s*#[0-9a-f]{3,6}/gi) || [];
   assert.deepStrictEqual(bare, [], 'a colour spelled out by hand where a theme could want a say');
+});
+
+test('Start fresh is prominent and keeping samples quiets both notices for this user and branch', () => {
+  for (const surface of [HEADER, DASH_HTML, HTML]) assert.match(surface, /lang_demo_start_fresh">Start fresh/);
+  assert.ok(HTML.indexOf('id="demo_remove_all"') < HTML.indexOf('id="demo_pack_reset"'));
+  assert.match(read('frontend','layouts','sidebar.html'), /settings\/demodata" data-search-aliases="start fresh/);
+  const store = new Map([['branch_id_set','A'],['userid','owner']]);
+  const app = { local: {get:k=>store.get(k), set:(k,v)=>store.set(k,v)} };
+  let hidden;
+  require('node:vm').runInNewContext(samples, {PosnicPro:app, $:selector=>({hide(){hidden=selector;}})});
+  const demo = app.demoSamples;
+  demo._status = {on:true,total:8};
+  assert.equal(demo.showable(),true);
+  demo.keep();
+  assert.equal(hidden,'#demo_data_bar,#demo_data_card');
+  assert.equal(demo.showable(),false);
+  store.set('branch_id_set','B');
+  assert.equal(demo.showable(),true);
+  store.set('branch_id_set','A');
+  store.set('userid','cashier');
+  assert.equal(demo.showable(),true);
+  store.set('userid','owner');
+  store.set(demo.keepKey(),String(Date.now()-31*86400000));
+  assert.equal(demo.showable(),true);
+});
+
+test('the complete English warning survives translation extraction and cancel makes no write', () => {
+  const en = JSON.parse(read('languages','_english.json'));
+  let prompt, accept;
+  const writes = [];
+  const app = {i18n:{t:(key,fallback)=>en[key] || fallback},
+    put:(req,done)=>{writes.push(req);done();}, delete:req=>writes.push(req)};
+  require('node:vm').runInNewContext(samples, {PosnicPro:app,$:()=>({prop(){}}),
+    swal:opts=>{prompt=opts;return {then(ok,cancel){accept=ok;cancel();}};}});
+  app.demoSamples.remove();
+  assert.equal(prompt.customClass, 'demo-start-fresh');
+  assert.equal(prompt.focusCancel, true);
+  assert.equal(prompt.reverseButtons, true);
+  assert.equal(prompt.buttonsStyling, false);
+  assert.equal((prompt.html.match(/<p>/g) || []).length, 4);
+  assert.match(prompt.html, /including mixed sales/);
+  assert.match(prompt.text,/including mixed sales/);
+  assert.match(prompt.text,/only your own products stay/);
+  assert.match(prompt.text,/cannot undo/);
+  assert.equal(writes.length,0);
+  accept();
+  assert.deepEqual(writes.map(r=>r.url),['settings/group/features','items/demo']);
+  assert.equal(JSON.parse(writes[1].data).clear_related_sales,true);
 });

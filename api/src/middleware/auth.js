@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const jwt = require('jsonwebtoken');
 const { promisify } = require('util');
 const crypto = require('crypto');
@@ -17,12 +18,42 @@ const { authCookieOptions } = require('../utils/auth-cookie');
 const handsets = require('../utils/handsets');
 const authVersion = require('../utils/auth-version');
 
-const continueWithTenant = async (req, res, next, currentUser) => {
+const logoutOnly = Symbol('verified browser sign-out');
+
+const continueWithTenant = async (req, res, next, currentUser, registration) => {
+  if (currentUser.activate === false || currentUser.isActive === false) {
+    return res.status(401).json({ type: 'error', message: 'This account is disabled.' });
+  }
   req.user = currentUser;
   res.locals = res.locals || {};
   res.locals.user = currentUser;
   try {
+    if (registration !== undefined) {
+      const { workingBranch } = require('../utils/web-pos-registration');
+      const branch = await workingBranch(registration, currentUser);
+      if (!branch) {
+        return res.status(401).json({ status: 'error', message: 'Please sign in again.' });
+      }
+      req.webPosRegistration = registration;
+      req.webPosBranchId = branch;
+      if (req.session) {
+        if (String(req.session.selectedBranchId) !== branch) {
+          delete req.session.selectedRegisterId;
+          delete req.session.register_id;
+          delete req.session.branch_name;
+        }
+        req.session.selectedBranchId = branch;
+        req.session.branch_id = branch;
+      }
+    }
     await attachTenantContext(req, currentUser);
+    if (
+      req.session &&
+      req.webPosBranchId &&
+      String(req.tenantContext?.branchId) === req.webPosBranchId
+    ) {
+      req.session.branch_name = req.tenantContext.branchName;
+    }
     if (req.captainSession)
       await require('../services/captain-access').verifySession(req, currentUser);
 
@@ -61,6 +92,13 @@ const continueWithTenant = async (req, res, next, currentUser) => {
     }
 
     const tenant = req.tenantContext || {};
+    const counters = process.env.POSNIC_COUNTER_MESSAGES_DB;
+    if (tenant.validated && /^posnic_t_[a-z0-9_-]+$/.test(counters || '')) {
+      // A shared process must only advertise polling to the configured shop.
+      // A standalone till checks its local assignment when reading the inbox.
+      const shop = require('../db/tenant-context').currentTenant();
+      if (!shop || shop.db.databaseName === counters) res.set('X-Posnic-Counters', '1');
+    }
     return runWithRequestContext(
       {
         currentBranch: tenant.branchId || null,
@@ -79,7 +117,20 @@ const continueWithTenant = async (req, res, next, currentUser) => {
         .json({ error: { code: error.code || 'CAPTAIN_PERMISSION', message: error.message } });
     }
     if (error instanceof TenantContextError) {
+      // A verified Web POS registration can outlive its working branch.
+      // Only the logout route supplies a terminal handler. Never continue
+      // to a branch operation or silently switch to another outlet.
+      if (
+        error.code === 'BRANCH_UNAVAILABLE' &&
+        req.webPosRegistration &&
+        !req.handsetDevice &&
+        !req.captainSession &&
+        req[logoutOnly]
+      ) {
+        return req[logoutOnly](req, res);
+      }
       return res.status(error.statusCode).json({
+        ...(error.code ? { code: error.code } : {}),
         type: 'error',
         status: false,
         message: error.message,
@@ -151,7 +202,7 @@ const {
 // for fast session restoration, while still keeping the 'id' field
 // so existing Node verification continues to work.
 const signLegacyToken = (user, req, branchId, expiresIn) => {
-  authVersion.stampSession(req, user);
+  authVersion.stampSession(req, user, req.webPosRegistration);
   const userId = user._id?.toString?.() || user.id || user._id;
   const sessionId = req.sessionID || req.session?.id;
   const encryptedSessionId = encryptSessionId(sessionId);
@@ -166,6 +217,7 @@ const signLegacyToken = (user, req, branchId, expiresIn) => {
     email: user.email || '',
     usertype: user.usertype || user.role || '',
     session_id: encryptedSessionId,
+    ...(req.webPosRegistration ? { webPosRegistration: req.webPosRegistration } : {}),
     // Branch context (PHP: $_SESSION['PosnicPro']['settings']['_id'])
     branch_id: branchId
       ? String(branchId)
@@ -260,7 +312,7 @@ const auth = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser);
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     /*
      * Only a BAD TOKEN is a 401 here. This catch used to stamp every
@@ -349,6 +401,11 @@ const findUserByApiKey = async (key) => {
   return model.findOne({ apikey: key }).select('+apikey +license +branch_access').lean();
 };
 
+const protectLogout = (req, res, next, logout) => {
+  req[logoutOnly] = logout;
+  return protect(req, res, next);
+};
+
 const protect = async (req, res, next) => {
   try {
     /*
@@ -391,7 +448,7 @@ const protect = async (req, res, next) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
         // If session userId is invalid, fall through to JWT-based restore
       } catch (e) {
@@ -460,7 +517,7 @@ const protect = async (req, res, next) => {
       req.headers['x-branch-id'] = String(decoded.branch_id);
     if (req.session && !req.captainSession) {
       req.session.userId = currentUser.id || currentUser._id?.toString();
-      authVersion.stampSession(req, currentUser);
+      authVersion.stampSession(req, currentUser, decoded.webPosRegistration);
       // Restore branch_id from JWT if session doesn't have it (PHP: $_SESSION['PosnicPro']['settings']['_id'])
       if (!req.session.branch_id && decoded.branch_id) {
         req.session.branch_id = decoded.branch_id;
@@ -471,7 +528,7 @@ const protect = async (req, res, next) => {
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    return continueWithTenant(req, res, next, currentUser);
+    return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
   } catch (error) {
     next(error);
   }
@@ -498,6 +555,14 @@ const isLoggedIn = async (req, res, next) => {
         return next();
       }
 
+      if (
+        decoded.webPosRegistration !== undefined &&
+        !(await require('../utils/web-pos-registration').active(
+          decoded.webPosRegistration,
+          currentUser
+        ))
+      )
+        return next();
       // THERE IS A LOGGED IN USER
       res.locals.user = currentUser;
       return next();
@@ -532,7 +597,7 @@ const optionalProtect = async (req, res, next) => {
       try {
         const currentUser = await findUserByIdentifier(req.session.userId);
         if (currentUser && authVersion.current(currentUser, req.session)) {
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, req.session.webPosRegistration);
         }
       } catch (_) {
         /* fall through */
@@ -558,9 +623,9 @@ const optionalProtect = async (req, res, next) => {
           // Restore session from JWT (same as protect does)
           if (req.session && !req.captainSession) {
             req.session.userId = currentUser.id || currentUser._id?.toString();
-            authVersion.stampSession(req, currentUser);
+            authVersion.stampSession(req, currentUser, decoded.webPosRegistration);
           }
-          return continueWithTenant(req, res, next, currentUser);
+          return continueWithTenant(req, res, next, currentUser, decoded.webPosRegistration);
         }
       } catch (_) {
         /* fall through */
@@ -583,7 +648,7 @@ const effectiveType = (user) => String(user?.usertype || user?.role || '').toLow
 const restrictTo = (...roles) => {
   return (req, res, next) => {
     const type = effectiveType(req.user);
-    const allowed = roles.includes(type) || (type === 'super_admin' && roles.includes('admin'));
+    const allowed = accountAuthority.matchesRole(type, roles);
     if (!allowed) {
       return next(new AppError('You do not have permission to perform this action', 403));
     }
@@ -598,7 +663,7 @@ const restrictTo = (...roles) => {
 // Prevent unauthorized access to user data
 const restrictToUser = (req, res, next) => {
   // Allow the tenant's top accounts to access any user's data
-  if (['admin', 'super_admin'].includes(effectiveType(req.user))) return next();
+  if (accountAuthority.adminType(effectiveType(req.user))) return next();
 
   // User can only access their own data
   if (req.params.id !== req.user.id) {
@@ -627,6 +692,7 @@ module.exports = {
   createSendToken,
   auth,
   protect,
+  protectLogout,
   optionalProtect,
   isLoggedIn,
   restrictTo,

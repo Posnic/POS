@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const uploadsRoot = require('../utils/uploads-path');
 // src/controllers/receivings_controller.js
 const mongoose = require('mongoose');
@@ -24,7 +25,7 @@ function permittedReportBranches(req) {
     const permitted = new Set(access.map((b) => String(b.branch_id || b)));
     if (ids.some((id) => !permitted.has(id))) return null;
   } else if (
-    !['owner', 'admin', 'super_admin', 'superadmin'].includes(
+    !accountAuthority.legacyAdminType(
       String(req.user?.usertype || req.user?.role || '').toLowerCase()
     )
   ) {
@@ -214,6 +215,7 @@ class ReceivingsController extends BaseController {
         req.params.id,
         {
           all: req.body?.all === true,
+          ...(req.body?.add_to_stock !== undefined && { add_to_stock: req.body.add_to_stock }),
           lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
           close_short: req.body?.close_short === true,
         },
@@ -344,6 +346,7 @@ class ReceivingsController extends BaseController {
       // Update the status to "Received"
       const data = {
         ...existingReceiving.data,
+        ...(req.body?.add_to_stock !== undefined && { add_to_stock: req.body.add_to_stock }),
         status: 'Received',
       };
 
@@ -969,7 +972,8 @@ class ReceivingsController extends BaseController {
       }
       const result = await Receiving.receivingReportPage(data, options);
       if (result.status === true) {
-        const list = this.mongoDateFilter(this.mongoIDFilter(result.data?.list || []));
+        // Preserve the business timestamp formatted in each outlet’s time zone.
+        const list = this.mongoIDFilter(result.data?.list || []);
         return this.success(
           res,
           {
@@ -1749,6 +1753,7 @@ class ReceivingsController extends BaseController {
             date: { $gte: fromDate, $lte: toDate },
             gst: 'enable',
             license: new ObjectId(req.user.license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -1763,18 +1768,20 @@ class ReceivingsController extends BaseController {
           {
             $group: {
               _id: {
+                document_id: '$_id',
                 item_receiving_id: '$receiving_id',
+                supplier_invoice_number: '$supplier_invoice_number',
                 item_date: '$date',
                 item_supplier_state: '$supplier_state',
                 supplier_gst_type: '$supplier_gst_type',
                 item_supplier_gst_number: '$supplier_gst_number',
                 item_tax: '$items.tax',
-                item_total: '$items.total_amount',
-                item_igst_tax: '$items.igst_tax',
-                item_cgst_tax: '$items.cgst_tax',
-                item_sgst_tax: '$items.sgst_tax',
-                csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
+                itc_eligible: '$itc_eligible',
               },
+              item_total: { $sum: '$items.total_amount' },
+              item_igst_tax: { $sum: '$items.igst_tax' },
+              item_cgst_tax: { $sum: '$items.cgst_tax' },
+              item_sgst_tax: { $sum: '$items.sgst_tax' },
             },
           },
           { $sort: { _id: 1 } },
@@ -1782,23 +1789,24 @@ class ReceivingsController extends BaseController {
         .toArray();
 
       const receivingValues = receivingList.map((item) => {
-        const multipleValue =
-          item._id.item_igst_tax > 0 ? item._id.item_igst_tax : item._id.csgst_multiply;
+        const multipleValue = item.item_igst_tax + item.item_cgst_tax + item.item_sgst_tax;
 
         return {
           item_receiving_id: item._id.item_receiving_id || '',
+          supplier_invoice_number: item._id.supplier_invoice_number || '',
+          itc_eligible: item._id.itc_eligible !== false,
           item_date: item._id.item_date
             ? new Date(item._id.item_date).toLocaleDateString('en-GB')
             : '',
           item_supplier_state: item._id.item_supplier_state || '',
           supplier_gst_type: item._id.supplier_gst_type || '',
           item_supplier_gst_number: item._id.item_supplier_gst_number || '',
-          item_total: Math.round(item._id.item_total * 100) / 100,
+          item_total: Math.round(item.item_total * 100) / 100,
           item_tax: Math.round(item._id.item_tax * 100) / 100,
-          item_subtotal: Math.round((item._id.item_total - multipleValue) * 100) / 100,
-          item_igst_tax: Math.round(item._id.item_igst_tax * 100) / 100,
-          item_cgst_tax: Math.round(item._id.item_cgst_tax * 100) / 100,
-          item_sgst_tax: Math.round(item._id.item_sgst_tax * 100) / 100,
+          item_subtotal: Math.round((item.item_total - multipleValue) * 100) / 100,
+          item_igst_tax: Math.round(item.item_igst_tax * 100) / 100,
+          item_cgst_tax: Math.round(item.item_cgst_tax * 100) / 100,
+          item_sgst_tax: Math.round(item.item_sgst_tax * 100) / 100,
         };
       });
 
@@ -2090,13 +2098,16 @@ class ReceivingsController extends BaseController {
    */
   async updateStatus(req, res) {
     try {
-      if (!this.checkPermission('receiving', 'edit', req.user)) {
+      if (!this.checkPermission('receiving', 'write', req.user)) {
         return this.error(res, 'Unauthorized', 403);
       }
 
       const id = String(req.params.id || '').trim();
       const status = String(req.body?.status || '').trim();
       if (!ObjectId.isValid(id)) return this.error(res, 'A valid receiving id is required', 400);
+
+      if (status === 'cancelled' && !this.checkPermission('receiving', 'delete', req.user))
+        return this.error(res, 'Unauthorized', 403);
 
       const allowed = Receiving?.schema?.path?.('status')?.enumValues || [
         'draft',
@@ -2107,26 +2118,25 @@ class ReceivingsController extends BaseController {
         return this.error(res, `status must be one of: ${allowed.join(', ')}`, 400);
       }
 
-      const collection = currentConnection(mongoose.connection).db.collection('receivings');
-      const result = await collection.findOneAndUpdate(
-        { _id: new ObjectId(id) },
-        {
-          $set: {
-            status,
-            /* Kept in step with the label the rest of the product reads, using
-               the same mapping the model applies on save. */
-            receiving_status:
-              status === 'received' ? 'Received' : status === 'cancelled' ? 'Cancelled' : 'Open',
-            updated_date: new Date(),
-            updated_by: req.user?.name || req.user?.email || 'system',
-          },
-        },
-        { returnDocument: 'after' }
-      );
-
-      const doc = result && result.value ? result.value : result;
-      if (!doc || !doc._id) return this.error(res, 'Receiving not found', 404);
-
+      await this.ensureContext(req);
+      const collection = await new BaseModel('receivings').getCollection('receivings');
+      const filter = {
+        _id: new ObjectId(id),
+        license: new ObjectId(String(BaseModel.license)),
+        branch_id: new ObjectId(String(BaseModel.currentBranch)),
+      };
+      const existing = await collection.findOne(filter);
+      if (!existing) return this.error(res, 'Receiving not found in this branch', 404);
+      // Status changes must use the stock ledger, never merely relabel a document.
+      const result =
+        status === 'cancelled'
+          ? await Receiving.voidReceiving(id, String(req.body?.reason || '').trim(), {})
+          : await Receiving.receivingInsertUpdate(
+              { ...existing, status: status === 'received' ? 'Received' : 'Ordered' },
+              id
+            );
+      if (!result.status) return this.error(res, result.message, 400);
+      const doc = await collection.findOne(filter);
       return this.success(res, doc, 'Status updated successfully');
     } catch (error) {
       console.error('Error in ReceivingsController.updateStatus:', error);

@@ -209,6 +209,13 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
     return await hardwareManager.listPrinters({ fresh: true });
   });
 
+  ipcMain.handle('printer:describe-queue', async (_event, name) => {
+    if (process.platform !== 'win32') throw Error('Check the printer details in your operating system.');
+    const queues = await hardwareManager.listPrinters({ fresh: true });
+    if (!queues.some(q => q.name === name)) throw Error('Refresh printers and choose an installed queue.');
+    return require('./windows-spooler').describeQueue(name);
+  });
+
   ipcMain.handle('printer:get-default', async () => {
     return await hardwareManager.getDefaultPrinter();
   });
@@ -368,6 +375,13 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
 
       const requestId = options.jobId || 'receipt:' + require('crypto').createHash('sha256').update(JSON.stringify(sale || {})).digest('hex');
       const results = [];
+      if (options.printers?.length && targets.some(t => !t.name)) {
+        const chosen = await hardwareManager.getDefaultPrinter?.();
+        const name = typeof chosen === 'string' ? chosen : chosen?.name;
+        if (!name) throw new Error('Choose a receipt printer in Hardware Manager.');
+        if (targets.some(t => t.name.toLowerCase() === name.toLowerCase())) throw new Error('Choose each sales printer once.');
+        for (const target of targets) if (!target.name) target.name = name;
+      }
       for (const target of targets) {
         /* Rendered per target: an 80mm roll is 48 columns and a 58mm roll is
            32, so the same bytes cannot serve both. Getting this wrong wraps the
@@ -378,6 +392,20 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
         const logo = await pictureDots('logo', paperWidth, true);
         /* eslint-disable-next-line no-await-in-loop -- cached per width. */
         const footerImage = await pictureDots('footerImage', paperWidth, false);
+        const media = require('./receipt-media');
+        const destination = target.name || (!options.printers?.length && options.printerName !== 'default' && options.printerName)
+          || (await hardwareManager.getDefaultPrinter?.())?.name;
+        const route = media.driverOptions(target, destination);
+        if (route) {
+          if (!destination || destination === 'default') throw new Error('Select a receipt printer.');
+          if (route.outputMethod === 'save-pdf') throw new Error('Use receipt preview to save a PDF.');
+          const html = media.saleDocument({ ...sale, logo, footerImage }, paperWidth);
+          const sent = await hardwareManager.printHTML(html, route);
+          for (let copy = 1; copy <= target.copies; copy++) {
+            results.push({ printer: destination, copy, ...sent });
+          }
+          continue;
+        }
         const bytes = await renderReceipt({ ...(sale || {}), logo, footerImage }, {
           paperWidth,
           /* A printer that cannot be taught a glyph spells the currency
@@ -505,8 +533,9 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
   ipcMain.handle('printer:print-pdf', async (event, bytes, kind, paperSize) => {
     const saved = require('./device-preferences').documentPrintSettings();
     const profile = kind === 'invoice' || kind === 'quotation' ? saved[kind] :
+      kind === 'report' ? saved.documents?.report || {} :
       kind === 'menu' ? { paperSize: ['a4', 'a5', 'letter'].includes(paperSize) ? paperSize : 'a4' } : {};
-    if (profile.printerName && profile.printerName !== 'default') {
+    if (profile.method !== 'save-pdf' && profile.printerName && profile.printerName !== 'default') {
       const printers = await hardwareManager.listPrinters();
       if (!printers.some((printer) => printer.name === profile.printerName)) {
         return { success: false, error: 'The selected ' + kind + ' printer is unavailable. Check Print settings.' };
@@ -548,7 +577,8 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
       const current = _loadPrefs(true);
       const next = { item_print_languages: settings.itemLanguages || current.item_print_languages, receipt_printers: JSON.stringify(settings.sales),
         receipt_printer: settings.sales[0].name, print_width: settings.sales[0].pageSize,
-        document_print_profiles: { invoice: settings.invoice, quotation: settings.quotation } };
+        document_print_profiles: { invoice: settings.invoice, quotation: settings.quotation,
+          ...(settings.documents || current.document_print_profiles?.documents ? { documents: settings.documents || current.document_print_profiles.documents } : {}) } };
       _savePrefs(next);
       return { success: true, settings };
     } catch (error) { return { success: false, error: error.message }; }
@@ -747,6 +777,10 @@ function setupHardwareIPC(hardwareManager, kotManager, billManager) {
   });
 
   // ── Cash Drawer Handlers ─────────────────────────────
+  const drawerActions = require('./cash-drawer-actions')(hardwareManager, path.join(app.getPath('userData'), 'drawer-sale-claims'));
+  ipcMain.handle('cashDrawer:after-sale', (_event, id) => drawerActions.afterSale(id));
+  ipcMain.handle('cashDrawer:manual', () => drawerActions.manual());
+
   ipcMain.handle('cashDrawer:load-config', () => {
     return hardwareManager.loadCashDrawerConfig();
   });

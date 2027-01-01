@@ -555,6 +555,10 @@
                             </div>
                         </div>
                         <div style="display:flex;align-items:center;gap:10px;padding:12px 20px;background:#fff;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,0.08);">
+                            <input type="checkbox" id="cdManualOpen" checked style="width:20px;height:20px;">
+                            <label for="cdManualOpen" style="cursor:pointer;font-weight:600;">Allow manual opening from Sales</label>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:10px;padding:12px 20px;background:#fff;border-radius:10px;">
                             <input type="checkbox" id="cdAutoOpen" style="width:20px;height:20px;">
                             <label for="cdAutoOpen" style="cursor:pointer;font-weight:600;color:#2c3e50;font-size:15px;">Auto-open on every sale</label>
                         </div>
@@ -1607,7 +1611,9 @@
             const autoOpen    = document.getElementById('cdAutoOpen').checked;
             const printerName = document.getElementById('cdPrinterSelect').value;
 
-            const config = { method: 'printer', printerName, pin, autoOpenOnSale: autoOpen };
+            const previous = await cd().loadConfig() || {};
+            const method = printerName === (previous.printerName || '') ? previous.method || 'printer' : 'printer';
+            const config = { ...previous, method, printerName, pin, manualOpen: document.getElementById('cdManualOpen').checked, autoOpenOnSale: autoOpen };
             const result = await cd().saveConfig(config);
             cdShowStatus(result.success ? '✅ Settings saved!' : `❌ ${result.error}`, result.success ? 'success' : 'error');
         }
@@ -2380,6 +2386,7 @@
                 const pinRadio = document.querySelector(`input[name="cdPin"][value="${cfg.pin || 0}"]`);
                 if (pinRadio) pinRadio.checked = true;
 
+                document.getElementById('cdManualOpen').checked = cfg.manualOpen !== false;
                 document.getElementById('cdAutoOpen').checked = !!cfg.autoOpenOnSale;
 
                 if (cfg.printerName) {
@@ -2508,6 +2515,10 @@
                         + '<select class="' + idPrefix + '-size" style="padding:5px 6px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;">'
                             + _sizeOptions(mine && mine.pageSize) + '</select>'
                     + '</span>';
+                // This panel edits copies and paper only. Preserve the receipt method.
+                if (containerId === 'rpPrinterList' && (!mine || mine.printMode)) row.dataset.printMode = mine ? mine.printMode : 'driver';
+                if (containerId === 'rpPrinterList' && mine && mine.receiptOutput) row.receiptOutput = mine.receiptOutput;
+                if (containerId === 'rpPrinterList' && mine && mine.receiptLayout) row.receiptLayout = mine.receiptLayout;
                 container.appendChild(row);
             });
         }
@@ -2522,6 +2533,9 @@
                 const copiesEl = row.querySelector('input[type=number]');
                 const sizeEl = row.querySelector('select');
                 out.push({
+                    ...(row.receiptOutput ? { receiptOutput: row.receiptOutput } : {}),
+                    ...(row.receiptLayout ? { receiptLayout: row.receiptLayout } : {}),
+                    ...(row.dataset.printMode ? { printMode: row.dataset.printMode } : {}),
                     name: cb.getAttribute('data-printer-name') || '',
                     copies: Math.max(1, parseInt(copiesEl && copiesEl.value, 10) || 1),
                     pageSize: (sizeEl && sizeEl.value) || '80mm'

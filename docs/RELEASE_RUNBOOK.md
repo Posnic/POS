@@ -2,6 +2,10 @@
 
 How a release goes out, and how to take one back.
 
+For every candidate, start a [desktop acceptance record](DESKTOP_RELEASE_QA.md#release-record).
+Follow the [test procedure](DESKTOP_RELEASE_QA.md) before publication, including
+checkout, upgrade and physical printer checks on the final packages.
+
 This exists because the second half is the half nobody writes down. Shipping is
 rehearsed every time; undoing a bad release is attempted once, under pressure,
 by whoever is available.
@@ -231,7 +235,9 @@ something. That is the point of it.
 
 ## Before publishing installers publicly
 
-Not yet done, and each one blocks a public binary release:
+Verify each item for the candidate. Any outstanding item blocks public release.
+
+- [ ] Desktop acceptance record reviewed, with package hashes and physical output reconciled
 
 - [ ] Code signing certificate obtained and configured
 - [ ] `Get-AuthenticodeSignature` reports `Valid` on a clean machine

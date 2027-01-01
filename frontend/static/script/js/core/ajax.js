@@ -82,7 +82,10 @@ PosnicPro.request = function (params, callback, failure = null) {
         var headers = {};
         if (typeof params.idempotencyKey === 'string' && /^[a-zA-Z0-9:_-]{16,160}$/.test(params.idempotencyKey)) headers['Idempotency-Key'] = params.idempotencyKey;
         var activeBranch = PosnicPro.local && PosnicPro.local.get('branch_id_set');
-        if (activeBranch && params.url !== 'users/changeBranch') headers['X-Branch-Id'] = activeBranch;
+        // Login and branch selection establish scope. A previous login's branch
+        // may no longer exist, especially after a sandbox refresh.
+        var selectingBranch = ['users/verify', 'users/ssoAuth', 'users/ssoClientLogin', 'users/logOut', 'users/userBranchSelection', 'users/userDefaultBranchSet', 'users/changeBranch'].indexOf(params.url) !== -1;
+        if (activeBranch && !selectingBranch) headers['X-Branch-Id'] = activeBranch;
         if (typeof billingWindowId !== 'undefined' && billingWindowId && params.url === 'users/changeBranch') {
             window.alert('This window belongs to one branch. Open another outlet from the main window.'); return;
         }
@@ -126,6 +129,11 @@ PosnicPro.request = function (params, callback, failure = null) {
         request.done(function (data, _status, xhr) {
             var csrfToken = xhr.getResponseHeader('X-CSRF-TOKEN');
             if (csrfToken) { PosnicPro.csrfToken = csrfToken; }
+            if (xhr.getResponseHeader('X-Posnic-Counters') === '1') {
+                PosnicPro.counterInboxEnabled = true;
+                if (params.url !== 'registers/counterMessages' && PosnicPro.bellFeed && PosnicPro.bellFeed.checkCounters)
+                    PosnicPro.bellFeed.checkCounters(selectingBranch || (method === 'POST' && /^registers\//.test(params.url)));
+            }
             callback(data);
         });
 
@@ -149,6 +157,13 @@ PosnicPro.request = function (params, callback, failure = null) {
                 } catch (e) {
                     response = null;
                 }
+            }
+
+            // A newly loaded sign-in page can submit before any credentialed
+            // read has supplied its token. This rejection precedes verification.
+            if (xhr.status === 403 && refreshed && response && response.code === 'CSRF_TOKEN_MISMATCH' &&
+                    params.url === 'users/verify' && method === 'POST' && !params.retriedLoginCsrf) {
+                return PosnicPro.request(Object.assign({}, params, { retriedLoginCsrf: true }), callback, failure);
             }
 
             if (xhr.status === 422 && String(params.url).replace(/^\//, '') === 'sales/updateOrder' &&
@@ -208,7 +223,13 @@ PosnicPro.request = function (params, callback, failure = null) {
             if (noSessionYet) {
                 console.debug('[auth] no session yet on the sign-in screen, which is expected:', url);
             } else if (!quietFailure && !isThemeSettingsMissing && response && response.message) {
-                PosnicPro.alert(response.type || 'error', response.message);
+                // Background polls can all fail for the same stale selection.
+                // Keep each denial and its failure callback, never change branches or replay writes.
+                var branchDenied = xhr.status === 403 && response.code === 'BRANCH_UNAVAILABLE';
+                if (!branchDenied || !PosnicPro.branchWarningAt || Date.now() - PosnicPro.branchWarningAt >= 60000) {
+                    if (branchDenied) PosnicPro.branchWarningAt = Date.now();
+                    PosnicPro.alert(response.type || 'error', response.message);
+                }
             }
 
             /*

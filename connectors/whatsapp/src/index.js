@@ -40,7 +40,7 @@ const api = {
 };
 
 const wa = {
-  create(branchId, deviceId) {
+  async create(branchId, deviceId) {
     /* Lazy so the module loads without the dependency tree (tests, and a
        bundle whose install is still finishing). */
     const { Client, LocalAuth } = require('whatsapp-web.js');
@@ -50,7 +50,7 @@ const wa = {
         paths: [path.dirname(require.resolve('whatsapp-web.js'))],
       }));
     } catch (_) { /* a system browser still works when Puppeteer is nested elsewhere */ }
-    const executablePath = require('./chrome-executable').chromeExecutable({ puppeteer });
+    const executablePath = await require('./chrome-executable').chromeExecutable({ puppeteer });
     const key = String(branchId).replace(/[^A-Za-z0-9_-]/g, '');
     const client = new Client({
       authStrategy: new LocalAuth({ clientId: key, dataPath: path.join(DATA_DIR, '.wwebjs_auth') }),

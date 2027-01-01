@@ -7,6 +7,7 @@
   'use strict';
   // Presentation labels mirror json/tax_profiles.json; regression tests keep them aligned.
   const countryLabels = {
+    KE: ['VAT', 'KRA PIN'],
     IN: ['GST', 'GSTIN'],
     US: ['Sales Tax', "Seller's Permit"],
     GB: ['VAT', 'VAT No.'],
@@ -27,6 +28,8 @@
   };
   const countryAliases = {
     australia: 'AU',
+    kenya: 'KE',
+    ken: 'KE',
     canada: 'CA',
     france: 'FR',
     germany: 'DE',
@@ -58,6 +61,11 @@
       data.branch_country || data.country || data.sortname || fallbackCountry || ''
     ).trim();
     return countryAliases[country.toLowerCase()] || country.toUpperCase();
+  }
+  function numberLocale(data, fallbackCountry) {
+    if (data.number_format === 'indian') return 'en-IN';
+    if (data.number_format === 'international' || countryCode(data, fallbackCountry) === 'KE')
+      return 'en-KE';
   }
   function taxLabel(data, fallbackCountry) {
     const labels = countryLabels[countryCode(data, fallbackCountry)];
@@ -181,7 +189,7 @@
       if (
         !q ||
         !['none', 'custom', 'thirukkural'].includes(q.source) ||
-        !['sequential', 'random'].includes(q.order)
+        !['sequential', 'random', 'fixed'].includes(q.order)
       )
         throw new Error('Choose a valid quote library and order.');
       if (
@@ -193,6 +201,16 @@
       const quotes = q.quotes.map((text) => text.trim()).filter(Boolean);
       if (q.source === 'custom' && !quotes.length) throw new Error('Add at least one quote.');
       out.quoteFooter = { source: q.source, order: q.order, quotes };
+      if (q.order === 'fixed' && q.source !== 'none') {
+        const maximum = q.source === 'thirukkural' ? 1330 : quotes.length;
+        if (
+          !Number.isInteger(q.selectedNumber) ||
+          q.selectedNumber < 1 ||
+          q.selectedNumber > maximum
+        )
+          throw new Error('Choose a quote number between 1 and ' + maximum + '.');
+        out.quoteFooter.selectedNumber = q.selectedNumber;
+      }
       if (q.qrSizeMm !== undefined) {
         if (![18, 22, 26].includes(q.qrSizeMm))
           throw new Error('Choose a QR size of 18, 22 or 26 mm.');
@@ -305,6 +323,22 @@
         if (block.type === 'store' && block.showEmail === false) b.showEmail = false;
         if (textTypes.includes(block.type)) {
           b.bold = block.bold === true;
+          if (block.type === 'totals') {
+            for (const row of ['subtotal', 'grandTotal']) {
+              const weight = block[row + 'Weight'];
+              if (weight != null && weight !== '') {
+                if (!['normal', 'medium', 'bold', 'black'].includes(weight))
+                  throw new Error('Choose a valid receipt text weight.');
+                b[row + 'Weight'] = weight;
+              }
+              const size = block[row + 'Size'];
+              if (size != null && size !== '') {
+                if (!Number.isInteger(size) || size < 8 || size > 32)
+                  throw new Error('Receipt amount size must be between 8 and 32 px.');
+                b[row + 'Size'] = size;
+              }
+            }
+          }
           if (block.fontSize != null && block.fontSize !== '') {
             const fontSize = Number(block.fontSize);
             if (!Number.isFinite(fontSize) || fontSize < 8 || fontSize > 32)
@@ -361,7 +395,115 @@
     });
     return out;
   }
+  // Older installs persisted these display markers in optional shop fields.
+  // Only match whole values so a real name such as "Default Market" survives.
+  function optionalStoreText(value) {
+    const text = String(value == null ? '' : value).trim();
+    return /^(default|not provided|not available|not set|n\/a|null|undefined)$/i.test(text)
+      ? ''
+      : text;
+  }
+  function storeAddress(data) {
+    return optionalStoreText(data.printing_address) || optionalStoreText(data.store_address);
+  }
+  // MRP is per sold unit and tax inclusive. Compare with the final bill once,
+  // never add discount aliases or use cash tendered (which may include change).
+  function savings(data) {
+    if (
+      data.print_savings !== true ||
+      !Array.isArray(data.items) ||
+      !data.items.length ||
+      data.items_return?.length ||
+      data.transferred_bill ||
+      data.items_total == null ||
+      String(data.items_total).trim() === ''
+    )
+      return null;
+    const total = Number(data.items_total);
+    if (!Number.isFinite(total) || total < 0) return null;
+    let retail = 0;
+    const rows = [];
+    for (const item of data.items) {
+      const mrp = Number(item.receipt_mrp);
+      const qty = Number(item.item_quantity ?? item.quantity);
+      const amount = Number(item.total_amount ?? item.total);
+      if (
+        item.return ||
+        !(mrp > 0 && qty > 0 && amount >= 0) ||
+        !Number.isFinite(mrp * qty + amount)
+      )
+        return null;
+      retail += mrp * qty;
+      rows.push({ name: item.item_name || item.name || '', mrp, price: amount / qty });
+    }
+    const digits = data.currencyDigits;
+    const scale = Number.isInteger(digits) && digits >= 0 && digits <= 4 ? 10 ** digits : 100;
+    const saved = Math.round(retail * scale) - Math.round(total * scale);
+    return Number.isSafeInteger(saved) && saved > 0 ? { rows, saved: saved / scale } : null;
+  }
+  // Share only the sale-time comparison. A reprint must never use today's catalog price.
+  function saleSavings(sale, enabled, digits) {
+    if (!enabled || !sale || (sale.sale_process && !['Add', 'Edit'].includes(sale.sale_process)))
+      return null;
+    return savings({
+      print_savings: enabled,
+      items: sale.items,
+      items_return: sale.items_return,
+      transferred_bill: sale.transferred_bill,
+      items_total: sale.sales_total ?? sale.items_total ?? sale.grand_total,
+      currencyDigits: digits,
+    });
+  }
+
+  function savingsText(summary, money, label, sale) {
+    if (!summary) return '';
+    const highlight = label('lang_receipt_you_saved', 'You saved') + ' ' + money(summary.saved);
+    const total =
+      label('lang_total', 'Total') +
+      ' ' +
+      money(sale.sales_total ?? sale.items_total ?? sale.grand_total);
+    const lines = summary.rows.map(
+      (row, i) =>
+        (sale.items[i].item_quantity ?? sale.items[i].quantity) +
+        ' × ' +
+        String(row.name).replace(/\s+/g, ' ').trim() +
+        '\n' +
+        label('lang_mrp', 'MRP') +
+        ' ' +
+        money(row.mrp) +
+        '  ·  ' +
+        label('lang_price_title', 'Price') +
+        ' ' +
+        money(row.price)
+    );
+    // Leave room for the invoice number and download URL in a document caption.
+    // Never truncate a price. The full comparison is always in the PDF.
+    const totals = total + '\n' + highlight;
+    const text = lines.join('\n') + '\n\n' + totals;
+    return text.length <= 740 ? text : totals;
+  }
+
+  function savingsHtml(data, translate, money, escape) {
+    const summary = savings(data);
+    if (!summary) return '';
+    const label = (key, fallback) => escape(translate(key, fallback));
+    return (
+      '<div class="receipt-savings gift_receipt_element" style="margin:8px 0 12px;line-height:1.4;white-space:normal">' +
+      '<div class="receipt-saved-total" style="border:1px dashed currentColor;text-align:center;padding:5px;font-weight:bold;font-size:115%;break-inside:avoid">' +
+      label('lang_receipt_you_saved', 'You saved') +
+      ' ' +
+      money(summary.saved) +
+      '</div></div>'
+    );
+  }
   return {
+    savings,
+    savingsHtml,
+    saleSavings,
+    savingsText,
+    optionalStoreText: optionalStoreText,
+    storeAddress: storeAddress,
+    numberLocale: numberLocale,
     countryCode: countryCode,
     taxLabel: taxLabel,
     taxRegistrationLabel: taxRegistrationLabel,

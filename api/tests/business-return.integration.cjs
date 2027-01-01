@@ -37,9 +37,14 @@ async function returned({
   roundOff = false,
   original = amount * quantity,
   storedExtra = {},
+  branchExtra = {},
+  lineExtra = {},
   registerMode,
   unitConversion,
   submittedReturnUnit,
+  returnDays,
+  interrupted = false,
+  submit = (payload, options) => repository.returnSalesOrder(payload, options),
 } = {}) {
   const license = new ObjectId(),
     branchId = new ObjectId(),
@@ -51,7 +56,7 @@ async function returned({
   BaseModel.loggedUserName = 'Test manager';
   await db
     .collection('branches')
-    .insertOne({ _id: branchId, license, currency: 'INR', time_zone: 'Asia/Kolkata' });
+    .insertOne({ _id: branchId, license, currency: 'INR', time_zone: 'Asia/Kolkata', sales_return_days: returnDays, ...branchExtra });
   await db.collection('items').insertOne({
     _id: itemId,
     license,
@@ -69,6 +74,7 @@ async function returned({
     tax: 0,
     tax_type: 'inclusive',
     ...(unitConversion ? { item_unit: unitConversion.unit, unit_conversion: unitConversion } : {}),
+    ...lineExtra,
   };
   const invoiceDate = new Date(Date.now() - 7 * 86400000);
   await db.collection('sales').insertOne({
@@ -77,6 +83,7 @@ async function returned({
     branch_id: branchId,
     sale_process: 'Add',
     payment_status: 'Paid',
+    payment_mode: 'Cash',
     date: invoiceDate,
     updated_date: invoiceDate,
     sales_total: original,
@@ -85,6 +92,7 @@ async function returned({
     items_return: [],
     items_return_total: 0,
     ...storedExtra,
+    user_id: BaseModel.loggedUser,
   });
   const registerId = new ObjectId();
   if (registerMode)
@@ -97,7 +105,7 @@ async function returned({
       register_status: registerMode === 'closed' ? 'Closed' : 'Opened',
       register_opendate: new Date(Date.now() - 60000),
     });
-  const result = await repository.returnSalesOrder(
+  const result = await submit(
     {
       ...(registerMode ? { return_register_id: String(registerId) } : {}),
       sales_id: String(saleId),
@@ -126,7 +134,7 @@ async function returned({
     },
     { deviceId: registerMode === 'wrong-device' ? 'other-till' : 'refund-till' }
   );
-  assert.equal(result.status, !registerMode || registerMode === 'valid', JSON.stringify(result));
+  assert.equal(result.status, !interrupted && returnDays === undefined && (!registerMode || registerMode === 'valid'), JSON.stringify(result));
   const stored = await db.collection('sales').findOne({ _id: saleId });
   return {
     result,
@@ -142,6 +150,350 @@ async function returned({
     },
   };
 }
+
+test('returning the only sold unit records one return and one matching register refund', async () => {
+  const { stored, registerId } = await returned({ amount: 125, quantity: 1, registerMode: 'valid' });
+  assert.equal(stored.items.length, 0);
+  assert.equal(stored.items_return.length, 1);
+  const receipt = stored.items_return[0].returnArray;
+  assert.equal(receipt.returnValue.length, 1);
+  assert.equal(Number(receipt.returnValue[0].item_quantity), 1);
+  assert.equal(stored.return_refund_transactions.length, 1);
+  const refund = stored.return_refund_transactions[0];
+  assert.equal(refund.return_id, receipt.returnId);
+  assert.equal(refund.amount, 125);
+  const session = await db.collection('cashregister').findOne({ _id: new ObjectId(registerId) });
+  assert.equal(session.refund_locks.length, 0);
+  assert.equal(session.refund_postings.length, 1);
+  assert.equal(session.register_sales.length, 1);
+  assert.equal(session.register_sales[0].register_amount, -125);
+  assert.equal(session.register_sales[0].refund_id, receipt.returnId);
+  assert.equal(session.register_sales[0].register_paymentmode, 'Cash');
+  assert.equal(refund.cashregister_id, registerId);
+});
+
+test('receipt, ledger, till and equal-value tax rows share the refund reference', async () => {
+  const { stored, registerId } = await returned({
+    registerMode: 'valid',
+    branchExtra: { indian_gst: 'gst_on' },
+    storedExtra: { gst: 'enable', customer_gst_type: 'regular' },
+  });
+  const receipt = stored.items_return[0].returnArray;
+  const session = await db.collection('cashregister').findOne({ _id: new ObjectId(registerId) });
+  assert.deepEqual(session.refund_postings.map((row) => row.refund_id), [receipt.returnId]);
+  assert.deepEqual(session.register_sales.map((row) => row.refund_id), [receipt.returnId]);
+  assert.deepEqual(stored.return_refund_transactions.map((row) => row.return_id), [receipt.returnId]);
+  assert.equal(receipt.returnValue[0].return_id, receipt.returnId);
+
+  // Exercise historical line references and identical tax amounts without changing the live journal.
+  const lines = 'items_return.0.returnArray.returnValue';
+  const legacy = { ...receipt.returnValue[0], return_id: 'old-line-id' };
+  await db.collection('sales').updateOne({ _id: stored._id }, { $set: { [lines]: [legacy, legacy] } });
+  const { runWithTenant } = require('../src/db/tenant-context');
+  const report = await runWithTenant({ db, connection: db }, () => repository.gstOneReportPage({
+    branch_id: stored.branch_id,
+    license: stored.license,
+    starting_date: stored.date,
+    ending_date: new Date(),
+  }));
+  assert.equal(report.status, true, report.message);
+  assert.deepEqual(report.data.returns_data.map((row) => row.return_id), [receipt.returnId, receipt.returnId]);
+});
+
+test('refund preview leaves sale, stock, till and logs unchanged before one confirmed return', async () => {
+  const f = await returned({
+    quantity: 1,
+    amount: 125,
+    registerMode: 'valid',
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 1, price: 125 },
+    async submit(body, options) {
+      const snapshot = () => Promise.all(['sales', 'items', 'cashregister', 'stocklogs'].map(
+        (name) => db.collection(name).find().sort({ _id: 1 }).toArray()
+      ));
+      const before = await snapshot();
+      const request = { ...body, expected_return_count: 0 };
+      const preview = await repository.returnSalesOrder(request, { ...options, preview: true });
+      assert.deepEqual(await snapshot(), before);
+      assert.equal(preview.status, true);
+      assert.equal(preview.data.return_amount, 125);
+      assert.equal(preview.data.expected_return_count, 0);
+      assert.match(preview.data.receipt_version, /^[a-f0-9]{64}$/);
+      assert.equal(preview.data.stock_effects[0].restock, 1);
+      const again = await repository.returnSalesOrder({ ...request, preview: true }, options);
+      assert.deepEqual(again.data, preview.data);
+      assert.deepEqual(await snapshot(), before);
+      const result = await repository.returnSalesOrder(request, options);
+      assert.equal(result.status, true);
+      const after = await snapshot();
+      assert.equal(after[3].length, before[3].length + 1);
+      assert.equal((await repository.returnSalesOrder(request, options)).statusCode, 409);
+      assert.deepEqual(await snapshot(), after);
+      return result;
+    },
+  });
+  assert.equal(f.item.available_quantity, 11);
+  assert.equal(f.stored.return_refund_transactions.length, 1);
+  const drawer = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+  assert.deepEqual(drawer.register_sales.map((row) => row.register_amount), [-125]);
+  assert.equal(drawer.refund_postings.length, 1);
+});
+
+for (const [label, extra, fields, paid, shares] of [
+  ['recorded price', 0, {}, 250, [125, 125]],
+  ['three decimals', 0.003, { currencyCode: 'KWD', currencyDigits: 3, extra_discount_type: 'fixed' }, 249.997, [124.998, 124.999]],
+  ['zero decimals', 3, { currencyCode: 'JPY', currencyDigits: 0, extra_discount_type: 'fixed' }, 247, [123, 124]],
+  ['fixed discount', 5.01, { extra_discount_type: 'amount' }, 244.99, [122.49, 122.5]],
+  ['percentage', 10, { extra_discount_type: 'percent' }, 225, [112.5, 112.5]],
+  ['receipt rounding', 0, { sales_round_off: -0.01 }, 249.99, [125, 124.99]],
+]) {
+  test('partial refund allocates ' + label + ' from the saved receipt across visits', async () => {
+    const f = await returned({
+      quantity: 2,
+      amount: 125,
+      original: paid,
+      extra,
+      storedExtra: fields,
+      lineExtra: { tax_amount: 20, cgst_tax: 10, sgst_tax: 10 },
+      registerMode: 'valid',
+      unitConversion: { unit: 'box', base_unit: 'piece', factor: 1, price: 125 },
+      async submit(body, options) {
+        let result;
+        for (const [count, share] of shares.entries()) {
+          const request = {
+            ...body,
+            items: [],
+            items_return: [{ ...body.items_return[0], total_amount: 250, item_price: 999 }],
+            expected_return_count: count,
+          };
+          const preview = await repository.returnSalesOrder(request, { preview: true });
+          assert.equal(preview.data.return_amount, share);
+          result = await repository.returnSalesOrder(request, options);
+          assert.equal(result.status, true, JSON.stringify(result));
+          assert.equal(result.data.return_amount, share);
+          assert.equal((await repository.returnSalesOrder(request, options)).statusCode, 409);
+          const sale = await db.collection('sales').findOne({ _id: new ObjectId(body.sales_id) });
+          assert.equal(sale.items_total, count ? 0 : shares[1]);
+          if (!count) {
+            assert.equal(sale.items[0].total_amount, 125);
+            assert.equal(sale.items[0].tax_amount, 10);
+          }
+          const line = sale.items_return[count].returnArray.returnValue[0];
+          assert.equal(line.item_price, 125);
+          assert.equal(line.cgst_tax, 5);
+          assert.equal(line.sgst_tax, 5);
+        }
+        return result;
+      },
+    });
+    assert.equal(f.stored.items_return_total, paid);
+    assert.equal(f.stored.return_refund_transactions.length, 2);
+    assert.equal(f.item.available_quantity, 12);
+    assert.equal(
+      await db.collection('stocklogs').countDocuments({ view_item_id: f.item._id, process: 'Return Sale' }),
+      2
+    );
+    const drawer = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+    assert.equal(drawer.refund_postings.length, 2);
+    assert.deepEqual(drawer.register_sales.map((row) => row.register_amount), shares.map((v) => -v));
+  });
+}
+
+test('mobile confirmation binds the claimed review, rechecks access and recovers a lost reply', async () => {
+  const service = require('../src/services/sale.service');
+  const f = await returned({
+    amount: 125,
+    quantity: 2,
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 1, price: 125 },
+    async submit(body) {
+      const payload = {
+        sales_id: body.sales_id,
+        items_return: [{ ...body.items_return[0], total_amount: 250 }],
+        expected_return_count: 0,
+        reason: 'Wrong size',
+      };
+      const post = (input, options) => service.returnSalesOrder(input, options);
+      const preview = await post(payload, { preview: true });
+      assert.equal(preview.data.return_amount, 125);
+      const review = new ObjectId();
+      const expires = new Date(Date.now() + 60000);
+      const sale = db.collection('sales');
+      const key = { _id: new ObjectId(payload.sales_id) };
+      const before = await sale.findOne(key);
+      const device = 'synthetic-handset';
+      const reviews = db.collection('mobile_return_reviews');
+      await reviews.insertOne({
+        _id: review,
+        state: 'processing',
+        license: before.license,
+        branchId: before.branch_id,
+        userId: before.user_id,
+        device,
+        payload,
+        expires,
+        amount: 125,
+        version: preview.data.receipt_version,
+      });
+      const opts = {
+        mobileReviewId: String(review),
+        reviewDevice: device,
+        expectedRefund: 125,
+        expectedVersion: preview.data.receipt_version,
+        reviewExpires: expires,
+        beforeRefund: async () => {},
+      };
+      for (const [changes, context] of [
+        [{}, { expectedRefund: 250 }],
+        [{}, { expectedVersion: '0'.repeat(64) }],
+        [{}, { reviewExpires: new Date(0) }],
+        [{}, { reviewDevice: 'other-handset' }],
+        [{}, { mobileReviewId: String(new ObjectId()) }],
+        [{}, { beforeRefund: undefined }],
+        [{}, { beforeRefund: async () => false }],
+        [{ expected_return_count: undefined }, {}],
+        [{ expected_return_count: 1 }, {}],
+        [{ reason: 'changed' }, {}],
+        [{}, { reviewExpires: new Date(expires.getTime() + 1000) }],
+        [{}, { reviewDevice: 'another-handset' }],
+        [{ items_return: [{ ...payload.items_return[0], item_name: 'changed' }] }, {}],
+        [{ items_return: [{ ...payload.items_return[0], item_quantity: 2 }] }, {}],
+      ]) {
+        const denied = await post({ ...payload, ...changes }, { ...opts, ...context });
+        assert.equal(denied.status, false, JSON.stringify(changes));
+        assert.deepEqual(await sale.findOne(key), before);
+      }
+      for (const field of ['license', 'branchId', 'userId']) {
+        const saved = await reviews.findOne({ _id: review });
+        await reviews.updateOne({ _id: review }, { $set: { [field]: new ObjectId() } });
+        const denied = await post(payload, opts);
+        assert.equal(denied.statusCode, 409, field);
+        assert.deepEqual(await sale.findOne(key), before);
+        await reviews.updateOne({ _id: review }, { $set: { [field]: saved[field] } });
+      }
+      // Even a claimed review must match the independently recomputed amount.
+      await reviews.updateOne({ _id: review }, { $set: { amount: 250 } });
+      assert.equal((await post(payload, { ...opts, expectedRefund: 250 })).statusCode, 409);
+      await reviews.updateOne({ _id: review }, { $set: { amount: 125 } });
+      assert.deepEqual(await sale.findOne(key), before);
+      let checks = 0;
+      const revoked = await post(payload, {
+        ...opts,
+        beforeRefund: async () => {
+          if (++checks === 2) throw Object.assign(new Error('Access revoked'), { statusCode: 403 });
+        },
+      });
+      assert.equal(revoked.statusCode, 403);
+      assert.deepEqual(await sale.findOne(key), before);
+      await sale.updateOne(key, { $set: { sales_total: 200 } });
+      assert.equal((await post(payload, opts)).statusCode, 409);
+      await sale.updateOne(key, { $set: { sales_total: 250 } });
+      checks = 0;
+      const raced = await post(payload, {
+        ...opts,
+        beforeRefund: async () => {
+          if (++checks === 2) await sale.updateOne(key, { $set: { sales_total: 201 } });
+        },
+      });
+      assert.equal(raced.statusCode, 409);
+      await sale.updateOne(key, { $set: { sales_total: 250 } });
+      assert.deepEqual(await sale.findOne(key), before);
+      // Lose the reply after commit. Recover from the same scoped transaction as the mobile caller.
+      await assert.rejects(async () => {
+        const committed = await post(payload, opts);
+        assert.equal(committed.status, true, JSON.stringify(committed));
+        throw new Error('Synthetic lost mobile acknowledgement');
+      }, /Synthetic lost mobile acknowledgement/);
+      const saved = await sale.findOne({
+        ...key,
+        license: before.license,
+        branch_id: before.branch_id,
+        user_id: before.user_id,
+        'return_refund_transactions.mobile_review_id': String(review),
+        refund_reconciliation_pending: { $exists: false },
+        return_refund_lock: { $exists: false },
+      });
+      assert.ok(saved);
+      assert.equal(saved.return_refund_transactions.length, 1);
+      const tx = saved.return_refund_transactions[0];
+      assert.equal(tx.amount, 125);
+      assert.equal(tx.return_id, saved.items_return[0].returnArray.returnId);
+      assert.equal((await post(payload, opts)).statusCode, 409);
+      assert.deepEqual(await sale.findOne(key), saved);
+      return { status: true, data: { return_id: tx.return_id } };
+    },
+  });
+  assert.equal(f.item.available_quantity, 11);
+  assert.equal(await db.collection('stocklogs').countDocuments({ view_item_id: f.item._id }), 1);
+});
+
+test('return line conflicts use translated 409 without mutating the receipt or drawer', async () => {
+  const controller = Object.create(require('../src/controllers/sales.controller'));
+  // The fixture already installed an isolated branch and database.
+  controller.ensureContext = async () => {};
+  const f = await returned({
+    quantity: 1,
+    amount: 125,
+    registerMode: 'valid',
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 1, price: 125 },
+    lineExtra: { line_id: 'saved-key' },
+    async submit(body) {
+      const headers = { 'x-device-id': 'refund-till' };
+      const device = require('../src/utils/device-id.util').getRequestDeviceId({ headers });
+      await db.collection('cashregister').updateOne(
+        { _id: new ObjectId(body.return_register_id) },
+        { $set: { lock_device_id: device } }
+      );
+      const snapshot = () => Promise.all(
+        ['sales', 'items', 'cashregister', 'stocklogs'].map((name) =>
+          db.collection(name).find().sort({ _id: 1 }).toArray()
+        )
+      );
+      const before = await snapshot();
+      const send = async (payload, write = true) => {
+        const res = {
+          status(code) { this.code = code; return this; },
+          json(data) { this.body = data; return this; },
+        };
+        await controller.returnSales({
+          body: payload,
+          headers,
+          user: { _id: BaseModel.loggedUser, access: { sales: { write }, pos: { refund: true } } },
+        }, res);
+        return res;
+      };
+      const line = body.items_return[0];
+      const mismatch = { ...line, item_id: String(new ObjectId()) };
+      for (const invalid of [mismatch, { ...line, line_id: 'bad key!' }]) {
+        for (const field of ['items_return', 'items']) {
+          const request = { ...body, [field]: [invalid] };
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const result = await send(request);
+            assert.equal(result.code, 409);
+            assert.equal(result.body.message, 'Invalid item');
+            assert.deepEqual(await snapshot(), before);
+          }
+        }
+      }
+      assert.equal((await send({ ...body, items_return: [mismatch] }, false)).code, 403);
+      assert.equal((await send({ ...body, sales_id: String(new ObjectId()) })).code, 404);
+      assert.deepEqual(await snapshot(), before);
+      const valid = { ...body, expected_return_count: 0 };
+      await require('mongoose').connect(process.env.MONGODB_URI);
+      const committed = await send(valid);
+      assert.equal(committed.code, 200, JSON.stringify(committed.body));
+      assert.equal(committed.body.data.return_amount, 125);
+      const after = await snapshot();
+      assert.equal((await send(valid)).code, 409);
+      assert.deepEqual(await snapshot(), after);
+      return { status: committed.body.type === 'success', data: committed.body.data };
+    },
+  });
+  assert.equal(f.item.available_quantity, 11);
+  assert.equal(f.stored.return_refund_transactions.length, 1);
+  assert.equal(await db.collection('stocklogs').countDocuments({ view_item_id: f.item._id }), 1);
+  const drawer = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+  assert.deepEqual(drawer.register_sales.map((row) => row.register_amount), [-125]);
+});
+
 
 test('partial return restores base stock and preserves the selling-unit snapshot', async () => {
   const conversion = { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 32 };
@@ -190,6 +542,133 @@ test('actual partial/full return writes reconcile with Business and preserve the
     assert.equal(itemEntries[1].quantities[0].returnedMilli, returnedQuantity * 1000);
   }
 });
+
+for (const [savedType, retryType] of [
+  ['price', 'percent'],
+  ['percent', 'price'],
+  [undefined, 'percent'],
+  ['price', undefined],
+]) {
+  test(`legacy zero-discount replay from ${savedType} to ${retryType} preserves stock and till`, async () => {
+    const f = await returned({
+      quantity: 3,
+      registerMode: 'valid',
+      unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+      async submit(payload, options) {
+        const post = (data) => repository.returnSalesOrder(structuredClone(data), options);
+        const first = await post({ ...payload, extra_discount_type: savedType });
+        assert.equal(first.status, true);
+        const key = { _id: new ObjectId(payload.sales_id) };
+        const original = await db.collection('sales').findOne(key);
+        const retry = await post({ ...payload, extra_discount: '0.00', extra_discount_type: retryType });
+        assert.equal(retry.statusCode, 409);
+        assert.deepEqual(await db.collection('sales').findOne(key), original);
+        const item = new ObjectId(payload.items[0].item_id);
+        assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 15);
+        const till = await db.collection('cashregister').findOne({ _id: new ObjectId(payload.return_register_id) });
+        assert.equal(till.refund_postings.length, 1);
+        assert.deepEqual(till.register_sales.map((row) => row.register_amount), [-100]);
+        assert.equal(till.refund_locks.length, 0);
+        assert.equal(await db.collection('stocklogs').countDocuments({ view_item_id: item, process: 'Return Sale' }), 1);
+
+        // Returning both remaining units is a different legacy operation.
+        const next = await post({
+          ...payload,
+          items: [],
+          items_return: payload.items,
+          extra_discount_type: retryType,
+        });
+        assert.equal(next.status, true, JSON.stringify(next));
+        return next;
+      },
+    });
+    assert.equal(f.stored.items_return_total, 300);
+    assert.equal(f.stored.return_refund_transactions.length, 2);
+    assert.equal(f.stored.items.length, 0);
+    assert.equal(f.item.available_quantity, 25);
+    const till = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+    assert.deepEqual(till.register_sales.map((row) => row.register_amount), [-100, -200]);
+  });
+}
+
+test('stale receipt cannot refund again but a new visit can return an identical unit', async () => {
+  const f = await returned({
+    quantity: 3,
+    registerMode: 'valid',
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+    async submit(payload, options) {
+      const post = (body) => repository.returnSalesOrder(body, options);
+      const read = async () => {
+        const sale = await db.collection('sales').findOne({ _id: new ObjectId(payload.sales_id) });
+        const item = await db.collection('items').findOne({ _id: new ObjectId(payload.items[0].item_id) });
+        const till = await db.collection('cashregister').findOne({ _id: new ObjectId(payload.return_register_id) });
+        return [sale.items_return.length, sale.return_refund_transactions.length, sale.items_return_total,
+          sale.items[0].item_quantity, item.available_quantity, till.refund_postings.length,
+          till.register_sales.map((row) => row.register_amount), till.refund_locks.length];
+      };
+      const first = await post({ ...payload, expected_return_count: 0 });
+      assert.equal(first.status, true);
+      const second = {
+        ...payload,
+        items: [{ ...payload.items[0], item_quantity: 1, total_amount: 100 }],
+        expected_return_count: 1,
+      };
+      for (const count of [0, 2, -1, null, '1', 1.5]) {
+        const stale = await post({ ...second, expected_return_count: count, extra_discount_type: 'price' });
+        assert.equal(stale.statusCode, 409, JSON.stringify(stale));
+      }
+      assert.equal((await post(payload)).statusCode, 409);
+      assert.deepEqual(await read(), [1, 1, 100, 2, 15, 1, [-100], 0]);
+      const fresh = await post(second);
+      assert.equal(fresh.status, true, JSON.stringify(fresh));
+      assert.notEqual(first.data.sale_id, fresh.data.sale_id);
+      assert.equal((await post(second)).statusCode, 409);
+      assert.deepEqual(await read(), [2, 2, 200, 1, 20, 2, [-100, -100], 0]);
+      return fresh;
+    },
+  });
+  assert.equal(f.stored.return_refund_lock, undefined);
+  assert.equal(f.stored.refund_reconciliation_pending, undefined);
+});
+
+async function competingRefund(t, versioned) {
+  const proto = require('mongodb').Collection.prototype;
+  const write = proto.updateOne;
+  t.after(() => { proto.updateOne = write; });
+  const f = await returned({
+    quantity: 3,
+    registerMode: 'valid',
+    unitConversion: { unit: 'box', base_unit: 'piece', factor: 5, price: 100 },
+    async submit(payload, options) {
+      const request = versioned ? { ...payload, expected_return_count: 0 } : payload;
+      let winner;
+      proto.updateOne = async function (filter, update, ...args) {
+        if (this.collectionName === 'sales' && update.$set?.return_refund_lock) {
+          proto.updateOne = write;
+          winner = await repository.returnSalesOrder({ ...request, extra_discount_type: 'price' }, options);
+        }
+        return write.call(this, filter, update, ...args);
+      };
+      const loser = await repository.returnSalesOrder(request, options);
+      assert.equal(winner.status, true);
+      assert.equal(loser.statusCode, 409);
+      return winner;
+    },
+  });
+  assert.equal(f.item.available_quantity, 15);
+  assert.equal(f.stored.items_return_total, 100);
+  assert.equal(f.stored.return_refund_transactions.length, 1);
+  assert.equal(f.stored.return_refund_lock, undefined);
+  const till = await db.collection('cashregister').findOne({ _id: new ObjectId(f.registerId) });
+  assert.deepEqual(till.register_sales.map((row) => row.register_amount), [-100]);
+  assert.equal(till.refund_locks.length, 0);
+}
+
+test('a competing refund between reading the receipt and locking it wins only once', (t) =>
+  competingRefund(t, true));
+
+test('a legacy zero-discount retry cannot win the lock after a competing format posts', (t) =>
+  competingRefund(t, false));
 
 test('the actual refund writer persists only verified register attribution and rejects foreign or stale sessions', async () => {
   const f = await returned({ registerMode: 'valid' });
@@ -334,3 +813,95 @@ test('returning feet from a mixed pipe bill preserves the full length and restor
   await repository.returnSalesOrder(payload, {});
   assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 10.6096);
 });
+
+
+test('configured return cutoff refuses an old invoice before stock or refund writes', async () => {
+  const outcome = await returned({ returnDays: 1 });
+  assert.equal(outcome.result.status, false);
+  assert.match(outcome.result.message, /outside this branch/);
+  assert.equal(outcome.item.available_quantity, 10);
+  assert.equal(outcome.stored.return_refund_lock, undefined);
+  assert.equal(outcome.stored.return_refund_transactions, undefined);
+});
+
+for (const stage of ['invoice', 'invoice reply', 'stock', 'drawer', 'acknowledgement']) {
+  test('standalone refund interruption at ' + stage, async (t) => {
+    const proto = require('mongodb').Collection.prototype;
+    const write = proto.updateOne;
+    let injected = false, activeChecked = false;
+    t.after(() => { proto.updateOne = write; });
+    proto.updateOne = async function (filter, update, ...args) {
+      const target = this.collectionName === 'sales' && update.$push?.return_refund_transactions
+        ? 'invoice' : this.collectionName === 'items' ? 'stock'
+        : this.collectionName === 'cashregister' && update.$push?.refund_postings
+          ? 'drawer' : null;
+      if (!injected && (stage === target || (stage === 'invoice reply' && target === 'invoice') || (stage === 'acknowledgement' && target === 'drawer'))) {
+        injected = true;
+        if (target === 'invoice') {
+          const registers = db.collection('cashregister');
+          const session = await registers.findOne({ 'refund_locks.invoice_id':filter._id });
+          const active = await require('../src/services/business-return-register').recoverRefund(
+            {registers, sales:this}, session, session.refund_locks[0], BaseModel.loggedUser, 'Writer active');
+          assert.equal(active, false);
+          assert.equal((await registers.findOne({_id:session._id})).refund_locks.length,1);
+          activeChecked = true;
+        }
+        if (stage === 'acknowledgement' || stage === 'invoice reply') await write.call(this, filter, update, ...args);
+        throw Error('Synthetic interruption at ' + stage);
+      }
+      return write.call(this, filter, update, ...args);
+    };
+    const f = await returned({ registerMode: 'valid', interrupted: true,
+      unitConversion: { unit: 'ft', base_unit: 'm', factor: 0.3048, price: 100 } });
+    proto.updateOne = write;
+    assert.ok(injected);
+    if (stage.startsWith('invoice')) assert.ok(activeChecked);
+    const registers = db.collection('cashregister');
+    const key = { _id: new ObjectId(f.registerId) };
+    const read = () => registers.findOne(key);
+    const repo = new (require('../src/repositories/register.repository'))({
+      branchId: BaseModel.currentBranch, licenseId: BaseModel.license,
+      user: { _id: BaseModel.loggedUser, usertype: 'cashier' },
+      getCollection: async name => db.collection(name),
+    });
+    const close = () => repo.registercloseUpdate({
+      cash_register_id: f.registerId, lock_device_id: 'refund-till', closing_reason: 'Synthetic recovery'
+    });
+    if (stage === 'invoice') {
+      assert.equal(f.stored.items_return.length, 0);
+      assert.equal(f.item.available_quantity, 10);
+      assert.equal((await close()).status, false);
+      const row = await read();
+      assert.equal(row.refund_locks.length, 0);
+      assert.equal(row.refund_cancellations.length, 1);
+      assert.equal(row.register_sales?.length || 0, 0);
+      assert.equal((await close()).data.closing_expected, 0);
+      return;
+    }
+    assert.equal(f.stored.items_return.length, 1);
+    assert.equal(f.stored.return_refund_transactions.length, 1);
+    assert.equal(f.result.statusCode, 409);
+    if (stage === 'stock' || stage === 'invoice reply') {
+      assert.equal(f.item.available_quantity, 10);
+      const repeat = await repository.returnSalesOrder({sales_id:String(f.stored._id), items_return:f.stored.items, return_register_id:f.registerId}, {deviceId:'refund-till'});
+      assert.equal(repeat.statusCode,409);
+      assert.match(repeat.message,/unfinished refund/);
+      assert.ok(f.stored.refund_reconciliation_pending);
+      assert.equal((await close()).status, false);
+      assert.equal((await read()).register_status, 'Opened');
+      assert.equal((await read()).refund_locks.length, 1);
+      return;
+    }
+    assert.equal(f.item.available_quantity, 10.3048);
+    if (stage === 'drawer') {
+      assert.equal((await close()).status, false);
+      assert.equal((await read()).register_status, 'Opened');
+    }
+    const row = await read();
+    assert.equal(row.refund_locks.length, 0);
+    assert.equal(row.refund_postings.length, 1);
+    assert.equal(row.register_sales.length, 1);
+    assert.equal(row.register_sales[0].register_amount, -100);
+    assert.equal((await close()).data.closing_expected, -100);
+  });
+}

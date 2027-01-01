@@ -9,23 +9,26 @@
 
   /* name, hash, acl [module, perm], keywords for matching */
   var PAGES = [
-    ['New Sale', 'sales/new', ['sales', 'write'], 'bill billing pos sell tender'],
+    ['New Sale', 'sales/new', ['sales', 'write'], 'bill billing pos sell tender extra discount additional discount final bill total'],
     ['Sales History', 'sales', ['sales', 'read'], 'invoices orders list my sales sold by cashier payment filter'],
+    ['Tax Summary', 'taxsummaryreport', ['report', 'read'], 'tax compliance accountant pack registers exceptions expenses sales purchases credits'],
     ['Sales Report', 'salereport', ['report', 'read'], 'graph analytics'],
     ['Items', 'items', ['item', 'read'], 'products stock inventory import export csv excel'],
     ['Add Item', 'items/new', ['item', 'write'], 'product create'],
+    ['GST 2.0 Readiness', 'gstreadiness', ['report', 'read'], 'offline e-invoice b2b gst invoice JSON readiness'],
     ['Item Report', 'itemreport', ['report', 'read'], 'product analytics'],
     ['Low Stock', 'lowstock', ['item', 'read'], 'reorder empty'],
     ['Stock Logs', 'stocklogs', ['branch', 'write'], 'movements audit'],
     ['Categories', 'categories', ['category', 'read'], 'groups import export csv excel'],
     ['Customers', 'customers', ['customer', 'read'], 'clients import export csv excel'],
-    ['Add Customer', 'customers/new', ['customer', 'write'], 'client'],
+    ['Add Customer', 'customers/new', ['customer', 'write'], 'client birthday date of birth dob'],
     ['Customer Report', 'customerreport', ['customer', 'read'], 'analytics'],
     ['Suppliers', 'suppliers', ['supplier', 'read'], 'vendors import export csv excel'],
     ['Add Supplier', 'suppliers/new', ['supplier', 'write'], 'vendor create'],
     ['Supplier Report', 'supplierreport', ['report', 'read'], 'vendor analytics'],
     ['Receivings', 'receivings', ['receiving', 'read'], 'purchases grn'],
-    ['New Purchase', 'receivings/new', ['receiving', 'write'], 'purchase'],
+    ['Receive stock', 'receivings/new', ['receiving', 'write'], 'stock entry goods receipt add stock new purchase received'],
+    ['Create purchase order', 'purchaseorders/new', ['receiving', 'write'], 'order stock supplier expected delivery'],
     ['Receiving Report', 'receivingreport', ['report', 'read'], 'purchase analytics'],
     ['Expenses', 'expenses', ['expense', 'read'], 'costs spend import export csv excel'],
     ['Add Expense', 'expenses/new', ['expense', 'write'], 'cost create'],
@@ -47,6 +50,66 @@
   ];
 
   var ACTIONS = [
+    {
+      name: 'Keyboard shortcuts', group: 'Settings', keywords: 'key bindings hotkeys keyboard shortcuts cashier keytips F1 show hints',
+      visible: () => typeof PosnicPro.showKeys === 'function',
+      run: () => PosnicPro.showKeys(true),
+    },
+    {
+      name: 'Linked variants', nameKey: 'lang_lv_linked_variants', group: 'Inventory',
+      keywords: 'import export CSV product family combinations attributes add update variants',
+      visible: function () { return aclCan('item', 'read') && aclCan('item', 'write') && !!PosnicPro.linkedVariants; },
+      run: function () {
+        hasher.setHash('items');
+        PosnicPro.linkedVariants.open();
+      },
+    },
+    {
+      name: 'Print shelf / product labels', nameKey: 'lang_print_shelf_labels', group: 'Inventory',
+      keywords: 'label design company name move layout MRP discount price barcode QR sticker percentage offer promotion custom message',
+      visible: function () { return aclCan('item', 'read'); },
+      run: function () {
+        hasher.setHash('items');
+        let attempts = 0;
+        const timer = setInterval(function () {
+          if (location.hash !== '#/items' || ++attempts > 35) { clearInterval(timer); return; }
+          if (document.getElementById('view_print_lable') && window.PosnicShelfLabels) {
+            clearInterval(timer); window.PosnicShelfLabels.open();
+          }
+        }, 200);
+      },
+    },
+    {
+      name: 'Birthday WhatsApp greetings', keywords: 'birthday date of birth dob automatic greetings messaging',
+      visible: function () { return PosnicPro.messaging && PosnicPro.messaging.can('manage_settings') && PosnicPro.messaging.can('manage_automation') && ![false, 'false'].includes(PosnicPro.local.get('module_messaging_enable')); },
+      run: function () {
+        hasher.setHash('settings/messagingmodule');
+        var tries = 0, timer = setInterval(function () {
+          if (++tries > 35 || location.hash !== '#/settings/messagingmodule') { clearInterval(timer); return; }
+          if (document.getElementById('message_customer_options')) {
+            PosnicPro.messageCentre.show('automatic');
+            var field = document.getElementById('birthday_enabled');
+            if (field) { clearInterval(timer); field.scrollIntoView({block:'center'}); field.focus(); }
+          }
+        }, 100);
+      },
+    },
+
+    {
+      name: 'Add customer to current sale', keywords: 'new customer client birthday F3',
+      visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('customer', 'write'); },
+      run: function () { hasher.setHash('sales/customers/new'); },
+    },
+    {
+      name: 'Create product during sale', keywords: 'new item product',
+      visible: function () { return location.hash === '#/sales/new' && aclCan('sales', 'write') && aclCan('item', 'write'); },
+      run: function () { hasher.setHash('items/new/sale'); },
+    },
+    {
+      name: 'Open cash drawer', nameKey: 'lang_open_cash_drawer', keywords: 'till cash drawer manual open',
+      visible: function () { return aclCan('sales', 'write') && PosnicPro.sales && PosnicPro.sales.canOpenDrawer(); },
+      run: function () { PosnicPro.sales.openDrawer(); },
+    },
     {
       name: 'Help & feedback',
       nameKey: 'lang_help_feedback',
@@ -293,12 +356,27 @@
     }
     return true;
   }
+  function taxReportsEnabled() {
+    if (!PosnicPro.local) return false;
+    try {
+      const settings = JSON.parse(PosnicPro.local.get('general_settings') || '{}');
+      const flag = settings.module_tax_enable ?? PosnicPro.local.get('module_tax_enable');
+      return flag == null || [true, 'true', 1, '1'].includes(flag);
+    } catch (_) {
+      return false;
+    }
+  }
   function commands() {
     const list = new Map();
+    const taxEnabled = taxReportsEnabled();
     for (const [name, hash, acl, keywords] of PAGES) {
       if (!aclCan(...acl)) continue;
+      if ((hash === 'taxsummaryreport' || hash === 'gstreadiness') && !taxEnabled) continue;
+      if (hash === 'gstreadiness' && (!aclCan('sales','read') ||
+        !['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase()))) continue;
       if (hash === 'billingoutlets' && !document.querySelector('#manage_li_billingoutlets a')) continue;
-      list.set(hash, { name, hash, keywords, group: groupFor(hash, acl[0]), create: hash.endsWith('/new') });
+      const india = hash === 'taxsummaryreport' && ['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase());
+      list.set(hash, { name, hash, keywords: india ? keywords + ' GSTR-1 GSTR1 GSTR-2B GSTR2B GSTR-3B GSTR3B annual reconciliation' : keywords, group: groupFor(hash, acl[0]), create: hash.endsWith('/new') });
     }
     const blocked = new Set(),
       permitted = new Set();
@@ -348,10 +426,59 @@
       });
     }
     for (const hash of blocked) if (!permitted.has(hash)) list.delete(hash);
+    // A standalone document editor is distinct from saving the current cart.
+    for (const [module, name] of [['quotes', 'New quotation'], ['invoices', 'New invoice']]) {
+      if (list.has(module) && aclCan('sales', 'write') && !blocked.has(module + '/new')) {
+        list.set(module + '/new', { name, hash: module + '/new', keywords: 'create ' + module, group: 'Sales', create: true });
+      }
+    }
+    if (list.has('settings/salesteam') && aclCan('user','write') && aclCan('branch','write') &&
+        PosnicPro.shiftWidget?._setting('sales_team_enable',false)) {
+      list.set('settings/salesteamreport',{hash:'settings/salesteamreport',name:'Sales Team monthly report',group:'Reports',keywords:'net sales incentives commissions salesperson CSV'});
+      for (const [control,name,keywords] of [
+        ['team-people','Sales Team · People and badges','add salesperson seller scan QR badge'],
+        ['team-plans','Incentive plans','commission percentage slabs bonus goals'],
+        ['team-rules','Salesperson at checkout','required default cashier'],
+      ]) list.set('settings/salesteam@'+control,{hash:'settings/salesteam',control,name,keywords,group:'Settings'});
+    } else list.delete('settings/salesteam');
+    if (PosnicPro.desktopSettings?.canManageMaintenance?.() && aclCan('branch', 'write') && list.has('settings/systemstatus')) {
+      list.set('settings/systemstatus@desktop-maintenance-access', {
+        hash: 'settings/systemstatus', control: 'desktop-maintenance-access',
+        name: 'Manage maintenance access', group: 'Settings',
+        phrases: ['technician access', 'temporary installation approval', 'revoke maintenance access'],
+        keywords: 'support account permissions backups updates technician'
+      });
+    }
+    if (aclCan('branch', 'write')) {
+      const activeBranch = PosnicPro.local.get('branch_id_set');
+      if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype')) && /^[a-f0-9]{24}$/i.test(activeBranch)) {
+        list.set('branch-admin-grant', { hash: 'branches/' + activeBranch + '/edit', control: 'branch-admin-email',
+          name: 'Branch Admin access', group: 'Settings', keywords: 'delegate administrator issue revoke branch credential' });
+      }
+      if (/^[a-f0-9]{24}$/i.test(activeBranch)) {
+        list.set('branch-number-format', { hash: 'branches/' + activeBranch + '/edit', control: 'number_format',
+          name: 'Number format', group: 'Settings', keywords: 'regional branch number grouping thousands separator receipt dashboard' });
+      }
+      list.set('settings/print', { hash: 'settings/printers', name: 'Printing settings', group: 'Settings', keywords: 'printer paper receipt ESC/POS HTML PDF copies orientation landscape portrait custom size calibration default printer margins' });
+      for (const [id,name] of Object.entries({
+        'receipt-detect':'Detect printer paper automatically','receipt-model':'Find paper by printer model',
+        'receipt-paper':'Custom receipt paper size and margins','receipt-orientation':'Receipt orientation portrait landscape',
+        'receipt-driver':'Windows printer driver details','receipt-output-colour':'Receipt colour or black and white',
+        'receipt-output-scale':'Receipt print scale','receipt-output-dialog':'Print dialogue or silent printing',
+        'receipt-output-background':'Print background colours and images'
+      })) {
+        if (document.getElementById(id)) list.set('settings/print@'+id,{hash:'settings/printers',control:id,name,group:'Settings',keywords:'printer receipt color settings'});
+      }
+      for (const button of document.querySelectorAll('#document-print-settings [data-print-tab]')) {
+        if (button.hidden || !button.id) continue;
+        list.set('settings/print@' + button.id, { hash: 'settings/printers', control: button.id,
+          name: button.textContent.trim() + ' print settings', group: 'Settings', keywords: 'printer paper copies PDF HTML ESC/POS orientation custom size roll narrow 512 dots calibration margins' });
+      }
+    }
     for (const action of ACTIONS)
       if (action.visible()) list.set(action.name, { ...action,
         name: action.nameKey ? PosnicPro.i18n.t(action.nameKey, action.name) : action.name,
-        group: 'Settings' });
+        group: action.group || 'Settings' });
     for (const label of document.querySelectorAll('#v-pills-tabContent label[for]')) {
       const pane = label.closest('[role=tabpanel][id^="v-pills-"]');
       const control = document.getElementById(label.htmlFor);
@@ -566,7 +693,20 @@
         return;
       }
       const field = node(entry.control);
-      if (!field || !field.closest('.tab-pane.active')) return;
+      if (field?.dataset.team && field.closest('.tab-pane.active')) field.click();
+      if (field && field.hasAttribute('data-print-tab')) field.click();
+      const printPanel = field && field.closest('[data-print-panel]');
+      if (printPanel) {
+        const trigger = Array.from(document.querySelectorAll('#document-print-settings [data-print-tab]')).find(button => button.dataset.printTab === printPanel.dataset.printPanel);
+        if (trigger) trigger.click();
+      }
+      if (printPanel) {
+        for(let parent=field.closest('details');parent;parent=parent.parentElement.closest('details')) parent.open=true;
+      }
+      const branchPanel = field && field.closest('#branchedit_new .record-form-panel');
+      if (branchPanel && field.closest('#branchedit_new').getClientRects().length) {
+        if (branchPanel.hidden) node(branchPanel.getAttribute('aria-labelledby')).click();
+      } else if (!field || (!field.closest('#branch-admin-card') && !field.closest('.tab-pane.active'))) return;
       const pane = field.closest('.tab-pane');
       if (pane && !pane.classList.contains('active')) {
         const trigger = document.querySelector('a[href="#' + CSS.escape(pane.id) + '"]');
@@ -619,7 +759,7 @@
       }, () => PosnicPro.alert('warning', PosnicPro.i18n.t('lang_item_unavailable', 'Item unavailable')));
     });
     action('Stock logs', 'stocklogs', () => go('stocklogs', item => PosnicPro.stocklogs.filterItem(item)));
-    action('Make purchase', 'receivings/new', () => go('receivings/new', item => PosnicPro.receivings.addPickedItem(item.id)));
+    action('Receive stock', 'receivings/new', () => go('receivings/new', item => PosnicPro.receivings.addPickedItem(item.id)));
     action('Show item report', 'itemreport', () => go('itemreport', item => PosnicPro.itemreport.selectItem(item)));
     actions.push({ name: 'Back to search results', back: true });
     renderList(actions);
@@ -797,6 +937,9 @@
       { url: 'extensions/v1', quietStatuses: [403, 404] },
       (r) => {
         if (!opened || token !== session || scope() !== searchScope) return;
+        if (r.canManage) catalog.push({hash:'extensions/installation', name:'Extension updates',
+          group:'Extensions', keywords:'check update installed extensions available updates private extension download signed package',
+          phrases:['update extension','extension updates'], extension:true});
         for (const ext of r.extensions || []) {
           if (ext.enabled === false || ext.installed === false) continue;
           const hash = 'extensions/' + encodeURIComponent(ext.id);
@@ -839,14 +982,18 @@
       () => {},
     );
   }
-  PosnicPro.palette = { open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
+  function shortcutPages() {
+    return commands().filter(entry => entry.hash && !entry.control && !entry.run)
+      .map(({ hash, name, group }) => ({ hash, name, group }));
+  }
+  PosnicPro.palette = { shortcutPages, open, close, takeItem, resetSession, toggle: () => (opened ? close() : open()) };
   document.addEventListener('click', (e) => {
     if (e.target.closest('#posnic-header-search, #posnic-mobile-search')) open();
   });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (!e.repeat) PosnicPro.palette.toggle();
+      if (!e.repeat && !document.querySelector('#sale_keys[open]')) PosnicPro.palette.toggle();
     }
   });
   window.addEventListener('hashchange', () => {

@@ -32,6 +32,7 @@ jest.mock('../../../src/controllers/settings.controller', () => {
     deleteTax: make,
     getUnitAll: make,
     previewReceiptQr: make,
+    previewReceiptQuote: make,
     getUnitAjaxList: make,
     addUnit: make,
     editUnit: make,
@@ -141,6 +142,48 @@ describe('settings.routes', () => {
         'public, max-age=86400, stale-while-revalidate=604800'
       );
       expect(next).toHaveBeenCalled();
+    }
+  });
+});
+
+describe('branch configuration permissions', () => {
+  const { DEFAULT_ROLES, ROLE_KEYS } = require('../../../src/constants/roles.constants');
+  const cashier = {
+    usertype: 'staff',
+    access: DEFAULT_ROLES.find((role) => role.key === ROLE_KEYS.CASHIER).access,
+  };
+  const routes = router.stack.filter(
+    ({ route }) =>
+      route &&
+      /^\/(general|updateGeneralSetting|(add|edit|delete)(Tax|Unit|TaxGroup|Denom|DenomForm|DenomData|Payment|PaymentData|PaymentForm)|paymentsKey|phonepepaymentsKey|kioskPayment)$/.test(
+        route.path
+      )
+  );
+
+  function check(route, user) {
+    const next = jest.fn();
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    route.stack[0].handle({ user }, res, next);
+    return { res, next };
+  }
+
+  test('all configuration writers check effective access before validation', () => {
+    expect(routes).toHaveLength(26);
+    for (const { route } of routes) {
+      for (const user of [cashier, {}, { access: { branch: { read: true, write: false } } }]) {
+        const { res, next } = check(route, user);
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(next).not.toHaveBeenCalled();
+      }
+      for (const user of [
+        { usertype: 'owner' },
+        { usertype: 'admin' },
+        { access: { branch: { write: true } } },
+      ]) {
+        const { res, next } = check(route, user);
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(res.status).not.toHaveBeenCalled();
+      }
     }
   });
 });

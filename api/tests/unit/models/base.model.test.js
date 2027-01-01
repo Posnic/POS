@@ -19,6 +19,10 @@
 
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 
+// This native-driver suite replaces mongodb entirely. Only the BSON type is
+// needed from Mongoose; loading its driver against that partial mock is invalid.
+jest.mock('mongoose', () => ({ Types: { ObjectId: jest.requireActual('bson').ObjectId } }));
+
 jest.mock('../../../src/utils/helpers', () => ({
   formatDate: jest.fn((d) => (d instanceof Date ? '2024-01-01' : String(d))),
 }));

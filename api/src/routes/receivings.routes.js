@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const { requireActions: messagingPermission } = require('../utils/messaging-access');
 const express = require('express');
 const router = express.Router();
@@ -24,6 +25,32 @@ const bindController = (handler) => {
 
 // Apply authentication middleware to all routes
 router.use(protect);
+router.use((req, res, next) => {
+  const user = req.user;
+  const receive = user?.access?.pos?.purchase_receive;
+  const readOnly =
+    ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+    req.path.toLowerCase() === '/exportreceivings';
+  if (
+    !readOnly &&
+    receive === false &&
+    !accountAuthority.moduleAdminType(user.usertype || user.role)
+  ) {
+    return res
+      .status(403)
+      .json({ type: 'error', message: 'Your role cannot change goods receipts.' });
+  }
+  if (
+    !readOnly &&
+    req.body?.source_po_id &&
+    receive === true &&
+    user.access.pos.purchase_order_write === false &&
+    !user.access.pos.supplier_bill_pay
+  ) {
+    req.body.payment_mode = 'On account';
+  }
+  next();
+});
 
 // POST /api/receivings - Create a new receiving
 router.post('/', bindController(receivingsController.create));

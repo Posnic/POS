@@ -431,3 +431,59 @@ test('overview status filters precede pagination and preserve branch isolation',
   req.query={status:'cancelled'};assert.equal((await inventory.list(req)).rows.length,0);
   req.query={status:'bad'};await assert.rejects(inventory.list(req),/Invalid inventory status/);
 });
+
+async function editRequest() {
+  const { shopId, branchId, staffId, rows } = await inventory.catalogue(req);
+  req.params = { id: String(row._id) };
+  req.body = {
+    scope: { shopId, branchId, staffId },
+    detailsRevision: rows[0].detailsRevision,
+    name: 'New beans',
+  };
+}
+test('edit item and switch supplier without changing stock or overwriting another edit', async () => {
+  await editRequest();
+  const supplier = {
+    _id: new ObjectId(),
+    license: row.license,
+    branch_id: row.branch_id,
+    name: 'Co-op',
+  };
+  await db.collection('suppliers').insertOne(supplier);
+  req.body.supplierId = String(supplier._id);
+  await db.collection('items').updateOne({ _id: row._id }, { $inc: { available_quantity: 2 } });
+  const result = await inventory.editDetails(req);
+  assert.equal(result.item.name, 'New beans');
+  assert.equal(result.item.supplierName, 'Co-op');
+  assert.equal(result.item.quantity, 12000);
+  assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+  await assert.rejects(inventory.editDetails(req), { status: 409 });
+});
+test('item edits enforce branch, staff, permissions and field limits', async () => {
+  await editRequest();
+  const valid = req.body;
+  for (const [patch, status] of [
+    [{ name: ' ' }, 400],
+    [{ quantity: 50 }, 400],
+    [{ scope: { ...valid.scope, staffId: 'other' } }, 409],
+  ]) {
+    req.body = { ...valid, ...patch };
+    await assert.rejects(inventory.editDetails(req), { status });
+  }
+  const other = {
+    _id: new ObjectId(),
+    license: row.license,
+    branch_id: new ObjectId(),
+    name: 'Other',
+  };
+  await db.collection('suppliers').insertOne(other);
+  req.body = { ...valid, supplierId: String(other._id) };
+  await assert.rejects(inventory.editDetails(req), { status: 409 });
+  req.user.usertype = 'staff';
+  req.user.access = { item: { read: true, write: true } };
+  await assert.rejects(inventory.editDetails(req), { status: 403 });
+  req.body = valid;
+  req.user.access.item.write = false;
+  await assert.rejects(inventory.editDetails(req), { status: 403 });
+  assert.equal((await db.collection('items').findOne({ _id: row._id })).name, 'Beans');
+});

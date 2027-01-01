@@ -21,6 +21,7 @@
 const FEATURES = [
   // module on/off - the list setting.model calls TOGGLES
   'staff_shifts_enable',
+  'sales_team_enable',
   'staff_tips_enable',
   'staff_roster_enable',
   'cash_register_enable',
@@ -101,6 +102,7 @@ const PREFERENCES = [
   'print_url',
   'print_logoimg',
   'print_sale_notes',
+  'print_savings',
   'receipt_barcode',
   'customer_print',
   'roundOff',
@@ -119,8 +121,12 @@ const PREFERENCES = [
   'default_supplier',
   'default_tax',
   'sales_prefix',
+  'sales_customer_fields',
   'sales_search_fields',
   'sales_exact_numeric_codes',
+  'sales_ask_quantity',
+  'quick_sale_name',
+  'quick_sale_method',
   'sales_search_display_fields',
   /* When the bill number starts again at one, and whether the year is printed
      on it. CGST Rule 46(b) makes the financial year the unit of uniqueness in

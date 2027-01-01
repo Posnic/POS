@@ -145,8 +145,7 @@ Var POSNIC_POWERSHELL
   
   ; Kill all possible process names (fast mode)
   DetailPrint "Terminating running instances..."
-  nsExec::ExecToLog 'taskkill /F /IM "Posnic.exe" /T'
-  nsExec::ExecToLog 'taskkill /F /IM "posnic.exe" /T'
+  nsExec::ExecToLog 'taskkill /F /IM "${APP_EXECUTABLE_FILENAME}" /T'
   
   ; Minimal wait for process termination
   DetailPrint "Waiting 500ms for process cleanup..."

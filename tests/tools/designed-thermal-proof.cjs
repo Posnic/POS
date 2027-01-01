@@ -20,6 +20,11 @@ if (!electron.app) {
   return;
 }
 const { app, BrowserWindow } = electron;
+// Keep independent proof tools off the same Chromium cache and the till's profile.
+const proofProfile = path.join(require('node:os').tmpdir(), 'posnic-proof-' + path.basename(__filename, '.cjs'));
+fs.mkdirSync(proofProfile, {recursive:true});
+app.setPath('userData', proofProfile);
+app.setPath('sessionData', proofProfile);
 const assert = require('node:assert/strict');
 const { rasterize, renderDesignedReceipt } = require('../../src/escpos-unicode');
 const output = process.argv[2];
@@ -102,7 +107,8 @@ app.whenReady().then(async () => {
       assert.match(settled, /UPI/);
       assert.match(settled, /500.00/);
       assert.match(settled, /340.00/);
-      assert.match(settled, /class="rd-number">5<\/td>/);
+      const total = new w.DOMParser().parseFromString(settled, 'text/html').querySelector('.rd-total-quantity .rd-number');
+      assert.equal(total?.textContent.trim(), '5', 'settled receipt shows all five units in the total row');
     }
     dom.window.close();
     await assert.rejects(renderDesignedReceipt('<article class="rd-document" data-receipt-design="80"></article>', '80'), /blank/);

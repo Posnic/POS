@@ -267,20 +267,11 @@
                 PosnicPro.local.set('useBranchForm', true);
                 PosnicPro.local.set('language', '');
                 $("#body").addClass("body");
-                db.currentbranch.get('1').then(function (data) {
-                    if (data.user_id === response.data['sid']) {
-                        $(response.data['print_type']).each(function (index, val) {
-                            if (data.branch_id === val.branch_id.$oid) {
-                                PosnicPro.local.set('print_type', val.printing_design);
-                            }
-                        });
-                        PosnicPro.local.set("branch_id_set", data.branch_id);
-                        PosnicPro.local.set('branchname', data.branch_name);
-                        PosnicPro.users.selectedUserBranchDisplay(data.branch_id);
-                    } else {
-                        PosnicPro.users.selectedBranch(response);
-                    }
-                }).catch(function () {
+                db.currentbranch.get('1').then(function (saved) {
+                    var preferred = saved && saved.user_id && saved.user_id === response.data.sid
+                        ? saved.branch_id : null;
+                    PosnicPro.users.selectedBranch(response, preferred);
+                }, function () {
                     PosnicPro.users.selectedBranch(response);
                 });
             } else {

@@ -1,6 +1,6 @@
 {
   "name": "posnic",
-  "version": "1.9.4",
+  "version": "1.11.1",
   "description": "Free, offline-first point-of-sale software for retail and restaurants, with open source POS code and billing workflows. Posnic source is AGPL-3.0-only; packages contain separately licensed components.",
   "main": "src/main.js",
   "desktopName": "com.posnic.app.desktop",
@@ -60,6 +60,8 @@
     "check:advisories": "node scripts/check-advisories.js",
     "release:sbom": "node scripts/generate-release-sboms.js",
     "art": "node scripts/make-installer-art.js",
+    "setup": "node scripts/setup-server.js",
+    "setup:shop": "node scripts/setup-shop.js",
     "recover": "node scripts/recover-access.js"
   },
   "lint-staged": {
@@ -133,6 +135,8 @@
       "src/cloud-login-recovery.js",
       "src/browser-cloud-auth.js",
       "src/cloud-shop-identity.js",
+      "src/replica-enrolment.js",
+      "src/retirement-gate.js",
       "src/shop-profiles.js",
       "src/verify-shop-recovery.js",
       "src/shop-profiles.html",
@@ -159,12 +163,19 @@
       "src/download-mongodb.bat",
       "src/start-bundled-mongodb.bat",
       "src/mongodb-manager.js",
+      "src/local-mongo-ownership.js",
+      "src/database-restart.js",
       "src/local-ports.js",
       "src/backup-manager.html",
       "src/backup-manager.js",
+      "src/portable-backup.js",
+      "src/maintenance-access.js",
       "src/update-integration.js",
       "src/update-service.js",
       "src/extension-update-policy.js",
+      "src/extension-file.js",
+      "src/extension-update-feed.js",
+      "src/extension-update-channel.json",
       "src/update-manager.html",
       "src/log-viewer.html",
       "src/support-request.html",
@@ -172,10 +183,12 @@
       "src/hardware-manager.html",
       "src/hardware-manager.js",
       "src/hardware-ipc.js",
+      "src/cash-drawer-actions.js",
       "src/kot-manager.js",
       "src/bill-manager.js",
       "src/print-window-guard.js",
       "src/receipt-page-layout.js",
+      "src/receipt-media.js",
       "src/print-pdf.js",
       "src/windows-spooler.js",
       "src/print-temp-files.js",
@@ -210,6 +223,7 @@
       "src/escpos-kot.js",
       "src/printer-targets.js",
       "src/device-preferences.js",
+      "src/document-print-profile.js",
       "src/raw-print-service.js",
       "src/windows-print-queue.js",
       "src/windows-printer-transport.js",
@@ -298,6 +312,10 @@
         "to": "server.js"
       },
       {
+        "from": "src/listen-local-api.js",
+        "to": "listen-local-api.js"
+      },
+      {
         "from": "src/uploads-migration.js",
         "to": "uploads-migration.js"
       },
@@ -314,10 +332,6 @@
         "to": "src/extension-worker.js"
       },
       {
-        "from": "src/extension-file.js",
-        "to": "src/extension-file.js"
-      },
-      {
         "from": "src/database-health.js",
         "to": "database-health.js"
       },
@@ -328,6 +342,14 @@
       {
         "from": "src/credentials-store.js",
         "to": "credentials-store.js"
+      },
+      {
+        "from": "src/windows-database-key.js",
+        "to": "windows-database-key.js"
+      },
+      {
+        "from": "src/windows-database-key.ps1",
+        "to": "windows-database-key.ps1"
       },
       {
         "from": "src/print-document-store.js",
@@ -685,7 +707,7 @@
     "husky": "^9.1.7",
     "icon-gen": "^5.0.0",
     "jquery": "^3.7.1",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "jsdom": "30.1.1",
     "lint-staged": "^17.6.0",
     "png-to-ico": "^3.0.2",
@@ -694,16 +716,19 @@
   },
   "dependencies": {
     "@serialport/parser-readline": "^13.0.0",
+    "@zip.js/zip.js": "2.29.0",
     "electron-log": "^5.4.4",
     "electron-updater": "^6.8.9",
-    "mongodb": "7.7.0",
+    "mongodb": "7.10.0",
     "pdf-to-printer": "^5.8.1",
+    "semver": "7.8.6",
     "serialport": "^13.0.0",
     "unzipper": "0.12.5"
   },
   "overrides": {
     "sharp": "$sharp",
-    "js-yaml": "^4.3.2"
+    "electron-updater": { "semver": "$semver" },
+    "js-yaml": "^4.3.3"
   },
   "repository": {
     "type": "git",

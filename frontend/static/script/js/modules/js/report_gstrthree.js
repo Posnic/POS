@@ -261,7 +261,7 @@ PosnicPro.gstrThree = {
                 $('.to-year').text(two[1]);
                 $(".legal-name").html(PosnicPro.local.get('branchname'));
                 var currency = PosnicPro.local.get('currencySign');
-                var gstn_number = $('#branch_gstin_number').val();
+                var gstn_number = PosnicPro.local.get('branchgstin') || '';
                 $(".company_gstin").text(gstn_number);
                 var data = response.data;
                 $('#gstrthree_sale_item').children('tbody').text('');

@@ -38,6 +38,7 @@ const saleItemSchema = new mongoose.Schema(
     },
     barcode: String,
     sku: String,
+    parcel_charge: { type: Number, min: 0 },
     quantity: {
       type: Number,
       required: true,
@@ -81,6 +82,7 @@ const saleItemSchema = new mongoose.Schema(
     translations: { type: [{ _id: false, locale: String, name: String }], default: undefined },
 
     // PHP-compatible item-level mirror fields (from Api/src/model/sales_model.php::$itemsale)
+    receipt_mrp: { type: Number, min: 0 },
     sale_inline_item_price: {
       type: Number,
       default: 0,
@@ -290,6 +292,9 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    parked_checkout_attempt: String,
+    parked_stock_local: Boolean,
+    parked_release_pending: Boolean,
     billing_transaction_id: {
       type: String,
       trim: true,
@@ -397,6 +402,10 @@ const saleSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    einvoice_seller: mongoose.Schema.Types.Mixed,
+    einvoice_currency: String,
+    customer_legal_name: String,
+    customer_pincode: String,
     customer_address: {
       type: String,
       trim: true,
@@ -463,6 +472,13 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    currencyDigits: Number,
+    currencyCode: String,
+    registrationId: String,
+    tax_currency: String,
+    tax_timezone: String,
+    cash_received: Number,
+    change_due: Number,
     payment_status: {
       type: String,
       default: PAYMENT_STATUS.COMPLETED,
@@ -687,6 +703,9 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+
+    salesperson_credit: { type: mongoose.Schema.Types.Mixed },
+    salesperson_origin: { type: mongoose.Schema.Types.Mixed, select: false },
 
     /* What an aggregator kept, in money, at the rate configured when the sale
        was made. Stored rather than recomputed: a partner's rate changes, and
@@ -1011,6 +1030,7 @@ saleSchema.pre('save', async function () {
               item_base_price: src.item_base_price,
             }
           : {}),
+        ...(src.receipt_mrp > 0 ? { receipt_mrp: src.receipt_mrp } : {}),
         sale_inline_item_price: src.sale_inline_item_price != null ? src.sale_inline_item_price : 0,
         sale_inline_discount_value:
           src.sale_inline_discount_value != null ? src.sale_inline_discount_value : 0,
@@ -1026,6 +1046,7 @@ saleSchema.pre('save', async function () {
         item_discount: src.item_discount != null ? src.item_discount : 0,
         item_discount_percentage:
           src.item_discount_percentage != null ? src.item_discount_percentage : 0,
+        parcel_charge: Number(src.parcel_charge) || 0,
         item_quantity: src.item_quantity != null ? src.item_quantity : 0,
         item_available_quantity:
           src.item_available_quantity != null ? src.item_available_quantity : 0,
@@ -1126,6 +1147,10 @@ saleSchema.pre('save', async function () {
  * Sales History's whitelisted sorts (bill total, item count, business date)
  * each walk one of these; created_date already rides the default listing.
  */
+saleSchema.index(
+  { license: 1, branch_id: 1, 'salesperson_credit.at': 1 },
+  { partialFilterExpression: { 'salesperson_credit.at': { $exists: true } } }
+);
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });

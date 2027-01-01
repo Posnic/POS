@@ -1,15 +1,10 @@
 'use strict';
 
 const mockCreateTransport = jest.fn();
-const mockConvert = jest.fn();
 const mockSendMail = jest.fn();
 
 jest.mock('nodemailer', () => ({
   createTransport: mockCreateTransport,
-}));
-
-jest.mock('html-to-text', () => ({
-  convert: mockConvert,
 }));
 
 const { Email, sendEmail } = require('../../../src/utils/email');
@@ -41,7 +36,6 @@ describe('email utils', () => {
   });
 
   test('send renders through the shared layout and converts to text', async () => {
-    mockConvert.mockReturnValue('Hello');
     mockSendMail.mockResolvedValue({ message: 'ok' });
     mockCreateTransport.mockReturnValue({ sendMail: mockSendMail, options: {} });
 
@@ -52,12 +46,13 @@ describe('email utils', () => {
     const sent = mockSendMail.mock.calls[0][0];
     expect(sent.html).toContain('Welcome aboard');
     expect(sent.html).toContain('http://x');
-    expect(mockConvert).toHaveBeenCalled();
+    expect(sent.text).toContain('Welcome aboard, User!');
+    expect(sent.text).not.toContain('<table');
     expect(mockSendMail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'user@example.com',
         subject: 'Welcome',
-        text: 'Hello',
+        text: expect.stringContaining('http://x'),
       })
     );
   });

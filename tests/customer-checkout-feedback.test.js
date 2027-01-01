@@ -139,7 +139,7 @@ test('a late default-customer lookup cannot replace a typed or chosen customer',
  try {
   w.PosnicPro.local.set=()=>{};
   w.PosnicPro.get=(_p,done)=>done({type:'success',data:{customer:{customer_id:'default',customer_name:'Walk-in'}}});
-  w.eval('var params={};'+source.slice(callback,end)+'});');
+  w.eval("var params={}, requestedBranch=PosnicPro.local.get('branch_id_set');"+source.slice(callback,end)+'});');
   assert.equal($('#sales_new_customer_name').val(),'Typed customer');
   assert.equal($('#sales_new_customer_id').val(),'chosen');
  } finally {dom.window.close();}

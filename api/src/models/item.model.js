@@ -41,6 +41,7 @@ const itemSchema = new mongoose.Schema(
     hsndescription: { type: String, trim: true },
     itemid: { type: String, trim: true },
     item_status: { type: String, trim: true },
+    parcel_charge: { type: Number, min: 0, default: 0 },
     track_inventory: { type: Boolean, default: false },
     negative_stock: { type: Boolean, default: false },
     image: { type: String, trim: true },
@@ -295,6 +296,7 @@ class ItemModel {
     unit_id: { type: 'String', select: true },
     selling_units: { type: 'Array', select: true },
     stock_locations: { type: 'Array', select: true },
+    parcel_charge: { type: 'Number', select: true },
     track_inventory: { type: 'Boolean', select: true },
     ecommerce: { type: 'Boolean', select: true },
     available_for_sale: { type: 'Boolean', select: true },
@@ -323,6 +325,7 @@ class ItemModel {
     // Variant family link (V1) - the edit page's family strip reads these.
     variant_group_id: { type: 'ObjectId', select: true },
     variant_axis: { type: 'String', select: true },
+    variant_attributes: { type: 'Array', select: true },
     variant_value: { type: 'String', select: true },
     variant_parent_name: { type: 'String', select: true },
     /* IC0: the form wrote these long before the map knew them - any read

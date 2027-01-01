@@ -1,10 +1,11 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { resolveAccess } = require('../utils/access-resolver');
 
 function remoteDiscountPolicy(user) {
   if (process.env.POSNIC_BUSINESS_DECISIONS !== '1' || !user) return null;
   const access = resolveAccess(user);
-  if (['admin', 'super_admin'].includes(user.usertype || user.role))
+  if (accountAuthority.adminType(user.usertype || user.role))
     return { maxDiscountBasisPoints: 10000 };
   if (
     access.dashboard?.read !== true ||

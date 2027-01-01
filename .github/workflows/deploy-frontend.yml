@@ -1,31 +1,16 @@
-# Deploys the shop UI to the tenant instance whenever frontend/ changes.
-#
-# Until this existed nothing shipped frontend/ anywhere: deploy-api.yml covers
-# api/ only, so the 17 shops ran whatever snapshot was last copied across by
-# hand. They were months behind the repo and nobody could tell, because the
-# pages still worked -- they were simply the wrong ones.
-#
-# The pages are gulp output. layouts/, modules/ and modals/ are assembled into
-# frontend/public/, and that is what the tenants actually serve, so the build
-# has to run here rather than relying on whatever public/ someone happened to
-# commit or leave lying around.
-#
-# Uses the same switches as deploy-api.yml:
-#   variable DEPLOY_ENABLED = true
-#   secrets  DEPLOY_SSH_KEY / DEPLOY_HOST / DEPLOY_USER
 name: Deploy frontend (tenant shops)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "frontend/**"
-      - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
 
 concurrency:
   group: deploy-frontend
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # Least privilege for GITHUB_TOKEN.
 #
@@ -37,10 +22,22 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: vars.DEPLOY_ENABLED == 'true'
+    environment: posnic-production-approval
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify the approved main revision
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
 
       - uses: actions/setup-node@v7
         with:
@@ -104,6 +101,12 @@ jobs:
       # The CDN workflow learned this on day one; this one learns it now.
       # The mirror principle survives via the retention step below: newest 3
       # per bundle family stay, older ones go.
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Sync to the tenant instance
         run: |
           rsync -az --delete \

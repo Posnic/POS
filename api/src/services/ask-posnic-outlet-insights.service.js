@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
 
 const { ObjectId } = require('mongodb');
@@ -26,7 +27,7 @@ async function authorized(req) {
   );
   const financials =
     user &&
-    (['role', 'usertype'].some((key) => ['admin', 'super_admin'].includes(user[key])) ||
+    (['role', 'usertype'].some((key) => accountAuthority.adminType(user[key])) ||
       user.access?.dashboard?.financials === true);
   if (!financials || user.access?.sales?.session_filter === true)
     throw forbidden(

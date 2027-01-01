@@ -5,8 +5,12 @@ const countryCode = require('../utils/branch-country');
 // Merchant acceptance markets, not the unrelated list of NRI phone-number countries.
 // NPCI / PIB: March 2026 global acceptance list, plus Cambodia launched June 2026.
 const UPI_COUNTRIES = new Set(['IN', 'AE', 'SG', 'BT', 'NP', 'LK', 'FR', 'MU', 'QA', 'KH']);
+// Acceptance abroad is merchant-specific. Preserve configured methods on upgrade.
+function supportsUpi(branch) {
+  return UPI_COUNTRIES.has(countryCode(branch));
+}
 function defaults(branch) {
-  return ['Cash', 'Card', ...(UPI_COUNTRIES.has(countryCode(branch)) ? ['Upi'] : [])];
+  return ['Cash', 'Card', ...(countryCode(branch) === 'IN' ? ['Upi'] : [])];
 }
 function canonical(value) {
   const key = String(value || '')
@@ -40,7 +44,7 @@ function enabled(rows, branch, custom = false) {
     !rows.some((r) => canonical(r.payment_field || r.payment_value) === 'Cash')
   )
     methods.add('Cash');
-  return [...methods].filter((method) => method !== 'Upi' || defaults(branch).includes('Upi'));
+  return [...methods].filter((method) => method !== 'Upi' || supportsUpi(branch));
 }
 async function read(db, branch, custom = false) {
   const rows = await db
@@ -70,4 +74,4 @@ async function seed(collection, branch) {
     );
   }
 }
-module.exports = { defaults, canonical, enabled, read, seed };
+module.exports = { defaults, supportsUpi, canonical, enabled, read, seed };

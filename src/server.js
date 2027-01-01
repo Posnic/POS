@@ -99,6 +99,26 @@ function admitHandset(slots, ask, onBroken) {
   }
 }
 
+// This runs before Express. Only an explicit approval can pass a configured
+// retirement gate. A held or retired till has already answered with 423.
+function allowDuringRetirement(gate, req, res) {
+  if (gate == null) return true;
+  try {
+    const decision = gate.admit(req, res);
+    if (decision === true) return true;
+  } catch {
+    // The gate could not decide. Never let the request reach billing.
+  }
+  if (!res.writableEnded && !res.destroyed) {
+    if (res.headersSent) res.destroy();
+    else {
+      res.writeHead(503, { 'Cache-Control': 'no-store' });
+      res.end();
+    }
+  }
+  return false;
+}
+
 module.exports = async function startServer(options = {}) {
   const reportProgress = typeof options.onProgress === 'function'
     ? options.onProgress
@@ -336,6 +356,7 @@ module.exports = async function startServer(options = {}) {
     
     // Add mongoClient to app.locals for session filter utility
     app.locals.mongoClient = mongoClient;
+    app.locals.maintenanceAccess = options.maintenanceAccess;
     console.log("✅ MongoDB Client added to app.locals for session management");
 
     reportProgress({ stage: 'database-health', text: 'Checking database health...', details: 'Validating indexes and settings', progress: 84 });
@@ -355,6 +376,9 @@ module.exports = async function startServer(options = {}) {
     // Keep installed extensions under user data so replacing the app preserves
     // their packages and offline rollback pointers.
     process.env.POSNIC_EXTENSIONS_ROOT ||= path.join(electronApp.getPath('userData'), 'extensions');
+    process.env.POSNIC_DESKTOP_VERSION = electronApp.getVersion();
+    // Profile-local cloud credentials stay in the host, never in renderer data.
+    process.env.POSNIC_EXTENSION_CLOUD_CONFIG = path.join(electronApp.getPath('userData'), 'posnic-cloud.json');
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged
       ? path.join(process.resourcesPath, 'extension-signing-key.pub')
       : path.join(__dirname, 'extension-signing-key.pub');
@@ -369,16 +393,20 @@ module.exports = async function startServer(options = {}) {
     }
 
     // Start Express server
-    const PORT = process.env.PORT || 5555;
-    const server = app.listen(PORT);
-    const serverReady = new Promise((resolve, reject) => {
-      server.once('listening', resolve);
-      server.once('error', reject);
-    });
+    let PORT = process.env.PORT || 5555;
+    const server = require('http').createServer(app);
+    const terminalAccess = require(path.join(apiPath, 'src/utils/lan-terminal'));
     // Track mobile device requests via http.Server event interception
+    server.retirementGate = options.retirementGate;
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
       if (event === 'request' && req && res) {
+        if (!allowDuringRetirement(server.retirementGate, req, res)) return true;
+        if (!terminalAccess.approved() && !terminalAccess.allowPlain(req.socket)) {
+          res.writeHead(403, { 'Cache-Control': 'no-store' });
+          res.end();
+          return true;
+        }
         const requestStartedAt = Date.now();
         const responseChunks = [];
         let capturedResponseBytes = 0;
@@ -549,7 +577,19 @@ module.exports = async function startServer(options = {}) {
     global.mongooseConnection = mongoose.connection;
 
     // Do not redirect the Electron window until Express accepts requests.
-    await serverReady;
+    PORT = await require('./listen-local-api').listenLocalApi(server, {
+      port: PORT,
+      userDataPath: electronApp.getPath('userData'),
+    });
+    let terminalListener;
+    server.startTerminalListener = () => {
+      if (terminalListener) return;
+      try {
+        terminalListener = terminalAccess.start(mongoose.connection.db, server);
+        terminalListener?.once('close', () => { terminalListener = undefined; });
+      } catch { console.warn('The encrypted terminal listener could not start.'); }
+    };
+    server.startTerminalListener();
     if (process.env.POSNIC_BUSINESS_LOCAL_REPORTING === '1') {
       try {
         const stopNotifications = require(path.join(apiPath, 'src/services/business-notification-worker')).startNotifications({

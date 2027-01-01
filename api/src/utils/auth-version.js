@@ -5,7 +5,10 @@
 // second as a reset. Password timestamps alone cannot do that.
 const version = (value) => Number(value && value.authVersion) || 0;
 const current = (user, credential) => version(user) === version(credential);
-function stampSession(req, user) {
-  if (req && req.session) req.session.authVersion = version(user);
+function stampSession(req, user, registration) {
+  if (!req?.session) return;
+  req.session.authVersion = version(user);
+  if (registration !== undefined) req.session.webPosRegistration = registration;
+  else delete req.session.webPosRegistration;
 }
 module.exports = { version, current, stampSession };

@@ -183,6 +183,25 @@ PosnicPro.receiptDesignLabel = function (value, translate) {
     case "Width (% of printable area)": return translate('lang_rd_width_of_printable_area_', 'Width (% of printable area)');
     case "Your layout": return translate('lang_rd_your_layout', 'Your layout');
     case "printable width": return translate('lang_rd_printable_width', 'printable width');
+    case "My receipt quotes": return translate('lang_rd_my_receipt_quotes', 'My receipt quotes');
+    case "Add one quote per row. Line breaks stay inside that quote.": return translate('lang_rd_add_one_quote_per_row_line_breaks_stay_inside_th', 'Add one quote per row. Line breaks stay inside that quote.');
+    case "Close quote manager": return translate('lang_rd_close_quote_manager', 'Close quote manager');
+    case "+ Add quote": return translate('lang_rd_add_quote', '+ Add quote');
+    case "Apply quotes": return translate('lang_rd_apply_quotes', 'Apply quotes');
+    case "Apply updates your draft. Save designs to store changes for this branch.": return translate('lang_rd_apply_updates_your_draft_save_designs_to_store_c', 'Apply updates your draft. Save designs to store changes for this branch.');
+    case "Enter your quote": return translate('lang_rd_enter_your_quote', 'Enter your quote');
+    case "Remove": return translate('lang_rd_remove', 'Remove');
+    case "Use a specific number": return translate('lang_rd_use_a_specific_number', 'Use a specific number');
+    case "Quote / Kural number": return translate('lang_rd_quote_kural_number', 'Quote / Kural number');
+    case "Use this quote on every new bill until you change it.": return translate('lang_rd_use_this_quote_on_every_new_bill_until_you_chang', 'Use this quote on every new bill until you change it.');
+    case "Manage my quotes": return translate('lang_rd_manage_my_quotes', 'Manage my quotes');
+    case "One numbered entry per quote. Saved with this branch’s receipt settings.": return translate('lang_rd_one_numbered_entry_per_quote_saved_with_this_bra', 'One numbered entry per quote. Saved with this branch’s receipt settings.');
+    case "Saved with each new sale. Reprints keep the same quote. Random may repeat a quote. Bill-number order can skip numbers and runs separately on offline tills. Remove your greeting text block if you want only a quote.": return translate('lang_rd_saved_with_each_new_sale_reprints_keep_the_same_', 'Saved with each new sale. Reprints keep the same quote. Random may repeat a quote. Bill-number order can skip numbers and runs separately on offline tills. Remove your greeting text block if you want only a quote.');
+    case "Quote {number}": return translate('lang_rd_quote_number', 'Quote {number}');
+    case "Move quote {number} up": return translate('lang_rd_move_quote_number_up', 'Move quote {number} up');
+    case "Move quote {number} down": return translate('lang_rd_move_quote_number_down', 'Move quote {number} down');
+    case "Enter a quote in each row, or remove empty rows. Each quote can have up to 600 characters.": return translate('lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e', 'Enter a quote in each row, or remove empty rows. Each quote can have up to 600 characters.');
+    case "{count} / 200 quotes": return translate('lang_rd_count_200_quotes', '{count} / 200 quotes');
     default: return value;
     }
 };

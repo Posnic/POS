@@ -8,7 +8,7 @@ function setup(role, enabled) {
     const dom = new JSDOM('<div id="sales_doc"></div><div class="removeText"></div>', {runScripts:'outside-only'});
     const w = dom.window, $ = w.$ = w.jQuery = require('jquery')(w);
     const calls = [];
-    w.PosnicPro = {i18n:{t:(_k,v)=>v},local:{get:k=>k==='usertype'?role:k==='allow_sale_hard_delete'?enabled:''},
+    w.PosnicPro = { authority: require('./helpers/ui-authority'),i18n:{t:(_k,v)=>v},local:{get:k=>k==='usertype'?role:k==='allow_sale_hard_delete'?enabled:''},
         restaurantSaleDetails:{render:()=>''},sales:{buildSaleSheet:()=>''},
         alert:()=>{},deleteTableRowData:(id,type)=>calls.push({id,type}),deleteConfirmation:false};
     for (const method of ['renderSaleDoc','showDelete']) {

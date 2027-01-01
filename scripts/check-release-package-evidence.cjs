@@ -34,10 +34,17 @@ function validateEvidence(reports, assets, version, commit) {
     }
   }
 }
+function readRelease(gh,tag) {
+  // The REST lookup by tag only returns published releases. The CLI also
+  // resolves drafts for an authenticated release operator.
+  const release=JSON.parse(gh(['release','view',tag,'--repo','Posnic/POS','--json','tagName,assets']));
+  assert.equal(release.tagName,tag,'Unexpected release tag');
+  return release;
+}
 function main() {
   const tag=process.argv[2];assert.match(tag||'',/^v\d+\.\d+\.\d+$/);
   const gh=args=>execFileSync('gh',args,{encoding:'utf8',windowsHide:true});
-  const release=JSON.parse(gh(['api',`repos/Posnic/POS/releases/tags/${tag}`]));
+  const release=readRelease(gh,tag);
   const commit=JSON.parse(gh(['api',`repos/Posnic/POS/commits/${tag}`])).sha;
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'posnic-release-evidence-'));
   try {
@@ -57,4 +64,4 @@ function main() {
   } finally {fs.rmSync(root,{recursive:true,force:true});}
 }
 if(require.main===module)main();
-module.exports={validateEvidence,platforms};
+module.exports={validateEvidence,platforms,readRelease};

@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 const dashboardController = require('./dashboard.controller');
 const sessionFilterUtil = require('../utils/session-filter.util');
@@ -34,7 +35,7 @@ function requireReorderAccess(req, preferences) {
 
 function isOwner(req) {
   return [req.user?.role, req.user?.usertype].some((role) =>
-    ['owner', 'admin', 'super_admin'].includes(String(role || '').toLowerCase())
+    accountAuthority.moduleAdminType(String(role || '').toLowerCase())
   );
 }
 

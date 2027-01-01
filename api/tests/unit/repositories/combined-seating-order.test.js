@@ -670,3 +670,80 @@ test('a refused guest count can be corrected with the same request key without d
   expect(replay.status).toBe(true);
   expect(await db.collection('sales').countDocuments()).toBe(1);
 });
+test('two captains can submit simultaneous orders at different empty tables', async () => {
+  await seating.cancel(db, { branchId: branch, license }, claim.id, actor);
+  const orders = await Promise.all(
+    tables.map((table, index) =>
+      submit(
+        {
+          seating_request_id: undefined,
+          kiosk_table_no: 'T' + (index + 1),
+          kiosk_table_id: String(table),
+          person_count: 2,
+          idempotencyKey: 'captain-distinct-' + index,
+        },
+        index ? String(new ObjectId()) : actor,
+        true,
+        true
+      )
+    )
+  );
+  expect(orders.map((order) => order.status || order.message)).toEqual([true, true]);
+  expect(new Set(orders.map((order) => order.data.sale_id)).size).toBe(2);
+  const saved = await db.collection('sales').find({}).sort({ table_number: 1 }).toArray();
+  expect(saved.map((sale) => sale.table_number)).toEqual(['T1', 'T2']);
+  expect(saved.map((sale) => sale.table_id)).toEqual(tables.map(String));
+});
+
+test('new staff order refuses ten guests before writing and retries once on a suitable table', async () => {
+  const small = new ObjectId();
+  const large = new ObjectId();
+  await db.collection('tableorder').insertMany(
+    [
+      [small, 'T5', 5],
+      [large, 'T10', 10],
+    ].map(([_id, tableorder_value, capacity]) => ({
+      _id,
+      tableorder_value,
+      branch_id: branch,
+      license,
+      capacity,
+      max_capacity: capacity,
+    }))
+  );
+  const send = (tableId, table, key, app = 'desktop-kot-v2') =>
+    submit(
+      {
+        client: { app },
+        seating_request_id: undefined,
+        person_count: 10,
+        kiosk_table_id: String(tableId),
+        kiosk_table_no: table,
+        idempotencyKey: key,
+        sale_method: 'Table-Order',
+        dine_type: 'Dine-in',
+      },
+      actor,
+      true,
+      true
+    );
+  const insert = jest.spyOn(repo, 'insertSaleWithFreshNumber');
+  const other = await send(small, 'T5', 'capacity-legacy-001', 'other');
+  expect(other.status).toBe(false);
+  expect(other.data).toBeNull();
+  const refused = await send(small, 'T5', 'capacity-small-001');
+  expect(refused.status).toBe(false);
+  expect(refused.message).toContain('enough seats');
+  expect(insert).not.toHaveBeenCalled();
+  expect(await db.collection('sales').countDocuments({})).toBe(0);
+  expect(refused.data).toMatchObject({ state: 'table_capacity_exceeded', capacity: 5 });
+  const accepted = await send(large, 'T10', 'capacity-large-001');
+  if (!accepted.status) throw new Error(accepted.message);
+  const replay = await send(large, 'T10', 'capacity-large-001');
+  expect(replay.data.sale_id).toBe(accepted.data.sale_id);
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(await db.collection('sales').countDocuments({})).toBe(1);
+  const order = await db.collection('sales').findOne({});
+  expect(order.table_number).toBe('T10');
+  expect(Number(order.person_count)).toBe(10);
+});

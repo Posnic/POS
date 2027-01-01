@@ -770,6 +770,7 @@
     async function send() {
         const d = state.draft;
         if (!d?.items.length) return;
+        const firstSubmission = !d.intent;
         if (!d.intent) {
             if (d.saleId) {
                 const sale = await api('get', 'sales/' + d.saleId);
@@ -824,10 +825,18 @@
                 error.message === `Table ${d.table} already has an open order. Add to it, or settle it first.` ||
                 new RegExp('^Table ' + String(d.table).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' already has [0-9]+ open orders, which is the most this shop allows\\.$').test(error.message)
             );
-            if (occupiedTable) {
+            // A later attempt cannot rule out a lost response to an earlier send.
+            // Only a fresh, explicitly refused create can release its key here.
+            const limit = error.details?.capacity;
+            const tooMany = firstSubmission && !d.saleId && d.intent.url === 'sales/qrOrder' &&
+                error.details?.state === 'table_capacity_exceeded' &&
+                Number.isSafeInteger(limit) && limit > 0 && Number(d.intent.body.person_count) > limit;
+            if (tooMany || (occupiedTable && error.details?.state !== 'table_capacity_exceeded')) {
                 delete d.intent;
                 d.key = id();
-                d.tableConflict = error.message;
+                d.tableConflict = tooMany
+                    ? seatLimit(limit)
+                    : error.message;
                 persist();
                 render();
                 notify(error.message);
@@ -896,12 +905,23 @@ case "{0}: {1}% of food after discounts, before tax.": return P.i18n.t("lang_roo
 case "Included on the final bill.": return P.i18n.t("lang_room_charge_final", "Included on the final bill.");
 case "Enable staff room orders in Settings \u2192 Restaurant \u2192 Hotels and other venues.": return P.i18n.t("lang_room_orders_enable_help", "Enable staff room orders in Settings → Restaurant → Hotels and other venues.");
 default: return text; } };
+    function roomVenuePicker(venues) {
+        const displayName = v => esc(v.name && v.name.toLowerCase() === v.code.toLowerCase() ? v.name.toUpperCase() : v.name);
+        if (venues.length === 1) return `<p class="kv2-room-venue" translate="no">${displayName(venues[0])}</p><input type="hidden" name="venue" value="${esc(venues[0].code)}">`;
+        if (venues.length > 4) return `<label>${esc(roomText('Venue'))}<select name="venue">${venues.map(v => `<option value="${esc(v.code)}">${displayName(v)}</option>`).join('')}</select></label>`;
+        return `<fieldset class="kv2-venues"><legend>${esc(roomText('Venue'))}</legend>
+            <div>${venues.map((v, index) => `<label>
+                <input type="radio" name="venue" value="${esc(v.code)}" ${index === 0 ? 'checked' : ''}>
+                ${icon('room')}<strong translate="no">${displayName(v)}</strong>
+            </label>`).join('')}</div></fieldset>`;
+    }
+
     async function newRoomOrder() {
         if (resolveDraftBeforeSwitch(() => newRoomOrder())) return;
         const floor = await api('get', 'captain/v1/tables', { branchId: branch() });
         const venues = floor.roomVenues || [];
         if (!venues.length) throw new Error(roomText('Enable staff room orders in Settings → Restaurant → Hotels and other venues.'));
-        const modal = dialog(roomText('Room order'), `${venues.length === 1 ? `<p class="kv2-room-venue" translate="no">${esc(venues[0].name)}</p><input type="hidden" name="venue" value="${esc(venues[0].code)}">` : `<label>${esc(roomText('Venue'))}<select name="venue">${venues.map(v => `<option value="${esc(v.code)}">${esc(v.name)}</option>`).join('')}</select></label>`}<label>${esc(roomText("Room number"))}<input name="unit" maxlength="40" required autocomplete="off"></label><p data-room-rate></p><label data-room-agreement><input name="acceptCharge" type="checkbox"> ${esc(roomText("Guest agreed to this additional charge"))}</label><div class="kv2-guest-section"><div class="kv2-choices kv2-guest-grid">${[1,2,3,4,5,6,8,10].map(n => `<button type="button" data-guests="${n}" aria-pressed="false">${icon("guests")}<strong>${n}</strong></button>`).join("")}</div><label>${esc(P.i18n.t("lang_guests_optional", "Guests (optional)"))}<input name="guests" inputmode="numeric" type="number" min="0" max="1000" step="1" value=""></label></div>`, async form => {
+        const modal = dialog(roomText('Room order'), `${roomVenuePicker(venues)}<label>${esc(roomText("Room number"))}<input name="unit" maxlength="40" required autocomplete="off"></label><p data-room-rate></p><label data-room-agreement><input name="acceptCharge" type="checkbox"> ${esc(roomText("Guest agreed to this additional charge"))}</label><div class="kv2-guest-section"><div class="kv2-choices kv2-guest-grid">${[1,2,3,4,5,6,8,10].map(n => `<button type="button" data-guests="${n}" aria-pressed="false">${icon("guests")}<strong>${n}</strong></button>`).join("")}</div><label>${esc(P.i18n.t("lang_guests_optional", "Guests (optional)"))}<input name="guests" inputmode="numeric" type="number" min="0" max="1000" step="1" value=""></label></div>`, async form => {
             const venue = venues.find(v => v.code === form.get('venue'));
             const unit = String(form.get('unit') || '').trim();
             if (!venue || !unit) throw new Error(roomText('Choose a venue and enter the room number.'));
@@ -911,14 +931,21 @@ default: return text; } };
                 venue: venue.code, unit, roomChargeAccepted: form.get('acceptCharge') === 'on', roomCharge: venue.room_charge });
         }, P.i18n.t('lang_next', 'Next'));
         const showRate = () => {
-            const v = venues.find(v => v.code === modal.querySelector('[name=venue]').value);
+            const code = modal.querySelector('form').elements.namedItem('venue').value;
+            const v = venues.find(v => v.code === code);
             const rule = v?.room_charge;
             modal.querySelector('[data-room-rate]').textContent = rule?.enabled && rule.percent > 0
                 ? (roomText('{0}: {1}% of food after discounts, before tax.').replace('{0}', rule.name).replace('{1}', rule.percent) + (rule.taxed ? ' + ' + P.i18n.t('lang_tax', 'Tax:') + ' ' + (rule.tax_rate ?? '') + '%' : '')) : '';
             modal.querySelector('[data-room-agreement]').hidden = !(rule?.enabled && rule.percent > 0);
             modal.querySelector('[name=acceptCharge]').checked = !!(rule?.enabled && rule.percent > 0);
         };
-        modal.querySelector('[name=venue]').onchange = () => { showRate(); modal.querySelector('[name=unit]').focus(); }; showRate();
+        modal.classList.add('kv2-room-dialog');
+        modal.addEventListener('change', e => {
+            if (e.target.name !== 'venue') return;
+            showRate();
+            if (e.target.tagName === 'SELECT') modal.querySelector('[name=unit]').focus();
+        });
+        showRate();
         modal.addEventListener('click', e => {
             const b = e.target.closest('[data-guests]');
             if (!b) return;
@@ -927,6 +954,12 @@ default: return text; } };
         });
         modal.querySelector('[name=guests]').addEventListener('input', e => modal.querySelectorAll('[data-guests]').forEach(v => { const on = e.target.value !== '' && Number(v.dataset.guests) === Number(e.target.value); v.classList.toggle('primary', on); v.setAttribute('aria-pressed', String(on)); }));
         modal.querySelector('[name=unit]').focus();
+    }
+    function seatLimit(count) {
+        let number = String(count);
+        try { number = count.toLocaleString(document.documentElement.lang || undefined); }
+        catch { /* Keep the count visible with a nonstandard language tag. */ }
+        return P.i18n.t('lang_table_max_capacity', 'Maximum seats') + ' · ' + number;
     }
     async function newOrder(takeaway = false, tableId = '', movingDraft = null) {
         if (movingDraft && (state.draft !== movingDraft || movingDraft.intent || movingDraft.saleId)) return;
@@ -941,7 +974,7 @@ default: return text; } };
         const free = state.floor.filter((t) => t.status === 'available');
         const modal = dialog(
             takeaway ? PosnicPro.i18n.t('lang_new_takeaway', 'New takeaway') : PosnicPro.i18n.t('lang_start_a_table_order', 'Start a table order'),
-            `<div class="kv2-seating-layout">${takeaway ? '' : `<div class="kv2-table-section"><h4>${icon('table')} <lang class="lang_choose_a_table">Choose a table</lang></h4><div class="kv2-choices kv2-seat-grid">${[...state.floor].sort((a, b) => Number(b.status === 'available') - Number(a.status === 'available')).map((t) => `<label class="kv2-seat ${t.status !== 'available' ? 'occupied' : ''}"><input type="radio" name="table" value="${esc(t.id)}" ${tableId === t.id && t.status === 'available' ? 'checked' : ''} ${t.status !== 'available' ? 'disabled' : ''}>${icon('table')}<strong>${esc(t.tableorder_value)}</strong><small>${esc(t.status)}</small></label>`).join('')}</div><label>Other table number<input name="custom" maxlength="30" placeholder="For example, Garden 2" data-t-placeholder="lang_for_example_garden_2"></label></div>`}<div class="kv2-guest-section"><h4>${icon('guests')} <lang class="lang_kot_workspace_covers">Number of guests</lang></h4>${takeaway ? '' : `<div class="kv2-choices kv2-guest-grid">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<button type="button" data-guests="${n}" aria-pressed="false">${icon('guests')}<strong>${n}</strong></button>`).join('')}</div>`}<label>${guestsRequired ? PosnicPro.i18n.t('lang_kot_workspace_covers', 'Number of guests') : PosnicPro.i18n.t('lang_guests_optional', 'Guests (optional)')}<input name="guests" inputmode="numeric" type="number" value="" min="${guestsRequired ? 1 : 0}" max="1000" ${guestsRequired ? 'required' : ''}></label></div></div>`,
+            `<div class="kv2-seating-layout">${takeaway ? '' : `<div class="kv2-table-section"><h4>${icon('table')} <lang class="lang_choose_a_table">Choose a table</lang></h4><div class="kv2-choices kv2-seat-grid">${[...state.floor].sort((a, b) => Number(b.status === 'available') - Number(a.status === 'available')).map((t) => `<label class="kv2-seat ${t.status !== 'available' ? 'occupied' : ''}"><input type="radio" name="table" value="${esc(t.id)}" ${tableId === t.id && t.status === 'available' ? 'checked' : ''} ${t.status !== 'available' ? 'disabled' : ''}>${icon('table')}<strong>${esc(t.tableorder_value)}</strong><small>${esc(t.status)}${t.max_capacity > 0 ? ' · ' + esc(seatLimit(t.max_capacity)) : ''}</small></label>`).join('')}</div><label>Other table number<input name="custom" maxlength="30" placeholder="For example, Garden 2" data-t-placeholder="lang_for_example_garden_2"></label></div>`}<div class="kv2-guest-section"><h4>${icon('guests')} <lang class="lang_kot_workspace_covers">Number of guests</lang></h4>${takeaway ? '' : `<div class="kv2-choices kv2-guest-grid">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<button type="button" data-guests="${n}" aria-pressed="false">${icon('guests')}<strong>${n}</strong></button>`).join('')}</div>`}<label>${guestsRequired ? PosnicPro.i18n.t('lang_kot_workspace_covers', 'Number of guests') : PosnicPro.i18n.t('lang_guests_optional', 'Guests (optional)')}<input name="guests" inputmode="numeric" type="number" value="" min="${guestsRequired ? 1 : 0}" max="1000" ${guestsRequired ? 'required' : ''}></label></div></div>`,
 
             async (form) => {
                 let t = free.find((t) => t.id === form.get('table'));
@@ -959,6 +992,18 @@ default: return text; } };
                         : String(row.id) === String(t?.id));
                     if ((current && current.status !== 'available') || (!custom && !current))
                         throw new Error(`Table ${name} is no longer available. Choose another table.`);
+                    // Resolve typed names and selected IDs against the same fresh floor
+                    // before assigning a new table or replacing the draft key.
+                    if (current?.max_capacity > 0 && Number(form.get('guests')) > current.max_capacity) {
+                        const field = [...modal.querySelectorAll('[name=table]')].find(v => v.value === String(current.id));
+                        if (field) {
+                            capacities.set(field.value, current.max_capacity);
+                            field.closest('label').querySelector('small').textContent =
+                                current.status + ' · ' + seatLimit(current.max_capacity);
+                        }
+                        showParty();
+                        throw new Error(seatLimit(current.max_capacity));
+                    }
                     if (custom && !current) {
                         const orders = await api('get', 'sales', { page: 1, limit: 1, filters: JSON.stringify({
                             table_number: custom, sale_process: 'KOT',
@@ -996,28 +1041,64 @@ default: return text; } };
             modal.querySelector('h3').textContent = 'Change table';
             modal.querySelector('[name=guests]').value = movingDraft.guests || 0;
         }
-        modal.addEventListener('click', (e) => {
-            const b = e.target.closest('[data-guests]');
-            if (b) {
-                modal.querySelector('[name=guests]').value = b.dataset.guests;
-                modal
-                    .querySelectorAll('[data-guests]')
-                    .forEach((v) => { v.classList.toggle('primary', v === b); v.setAttribute('aria-pressed', String(v === b)); });
+        const guests = modal.querySelector('[name=guests]');
+        const capacityAlert = modal.querySelector('[role=alert]');
+        capacityAlert.id = 'kv2-seat-limit';
+        guests.setAttribute('aria-describedby', capacityAlert.id);
+        const capacities = new Map(free.filter(table => table.max_capacity).map(table => [String(table.id),table.max_capacity]));
+        const seats = [...modal.querySelectorAll('[name=table]')];
+        function showParty() {
+            const count = guests.valueAsNumber;
+            modal.querySelectorAll('[data-guests]').forEach(button => {
+                const pressed = Number(button.dataset.guests) === count;
+                button.classList.toggle('primary', pressed);
+                button.setAttribute('aria-pressed', String(pressed));
+            });
+            let warning = '';
+            for (const field of seats) {
+                const over = !field.disabled && count > capacities.get(field.value);
+                field.closest('label').classList.toggle('kv2-over-capacity', over);
+                if (over && field.checked)
+                    warning = seatLimit(capacities.get(field.value));
             }
+            const typed = modal.querySelector('[name=custom]')?.value.trim().toLowerCase();
+            const named = typed && state.floor.find(table =>
+                String(table.tableorder_value).trim().toLowerCase() === typed);
+            if (named?.max_capacity > 0 && count > named.max_capacity)
+                warning = seatLimit(named.max_capacity);
+            // Native validation alone only becomes visible when Next is pressed.
+            capacityAlert.textContent = warning;
+            guests.setCustomValidity(warning);
+            if (warning) guests.setAttribute('aria-invalid','true');
+            else guests.removeAttribute('aria-invalid');
+        }
+        modal.addEventListener('click', event => {
+            const button = event.target.closest('[data-guests]');
+            if (!button) return;
+            guests.value = button.dataset.guests;
+            showParty();
         });
-        modal.querySelector('[name=guests]').addEventListener('input', (e) => {
-            modal.querySelectorAll('[data-guests]').forEach((v) => { const on = Number(v.dataset.guests) === Number(e.target.value); v.classList.toggle('primary', on); v.setAttribute('aria-pressed', String(on)); });
-        });
+        guests.addEventListener('input', showParty);
+        showParty();
         modal
             .querySelector('[name=custom]')
-            ?.addEventListener('input', () =>
-                modal.querySelectorAll('[name=table]').forEach((v) => (v.checked = false)),
-            );
+            ?.addEventListener('input', () => {
+                modal.querySelectorAll('[name=table]').forEach((v) => (v.checked = false));
+                showParty();
+            });
         modal
             .querySelectorAll('[name=table]')
             .forEach((v) =>
-                v.addEventListener('change', () => (modal.querySelector('[name=custom]').value = '')),
+                v.addEventListener('change', () => {
+                    modal.querySelector('[name=custom]').value = '';
+                    showParty();
+                }),
             );
+        if (movingDraft) {
+            const next = [...modal.querySelectorAll('[name=table]')].find(field =>
+                !field.disabled && !(guests.valueAsNumber > capacities.get(field.value)));
+            next?.focus();
+        }
         return modal;
     }
     function editLine(lineId, cancelling = false) {
@@ -1457,11 +1538,14 @@ default: return text; } };
         }
     });
     window.addEventListener('hashchange', () => {
-        state.generation++;
+        // The router can start this page's first refresh before the native
+        // hashchange is delivered. A subsequent refresh has its own generation.
+        if (!/^#\/kot(?:_v2)?(?:\/|$)/.test(location.hash)) state.generation++;
     });
     document.addEventListener('keydown', (e) => {
-        if (!root()?.offsetParent || document.querySelector('dialog[open]')) return;
-        if (e.key === 'F2') {
+        if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.metaKey || e.shiftKey ||
+            !root()?.offsetParent || document.querySelector('dialog[open],.modal.show,.sidebarview,.sidebarshow,.swal2-show,#posnic-lock.is-open,.select2-container--open')) return;
+        if (!e.ctrlKey && e.key === 'F2') {
             e.preventDefault();
             if (!state.draft) startDraft();
             $('#kv2-search').trigger('focus');

@@ -23,6 +23,12 @@
             try {
                 var info = JSON.parse(x.responseText || '{}');
                 if (!info.demo) { return; }
+                // The development sandbox omits the public banner. The runtime
+                // flag is authoritative for preview visibility on both sites.
+                if (!document.getElementById('login_form')) {
+                    document.documentElement.dataset.receiptDemo = 'true';
+                    document.querySelectorAll('.sale-done-send').forEach(function (group) { group.hidden = false; });
+                }
 
                 /*
                  * Where a signup from here came from.

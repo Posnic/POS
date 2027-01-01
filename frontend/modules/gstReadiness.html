@@ -18,6 +18,17 @@
             <div class="col-md-12 col-lg-12 col-xl-12 m-t-10">
                 <div class="card m-b-30">
                     <div class="card-body">
+                        <details id="offline-invoice" class="mb-3">
+                            <summary class="py-2"><lang class="lang_gst_offline_b2b">Offline B2B e-invoice</lang> · <lang class="lang_review_title">Review</lang></summary>
+                            <p><lang class="lang_customer_details">Customer details</lang> · <lang class="lang_tax_invoice">TAX INVOICE</lang></p>
+                            <label for="offline-invoice-no"><lang class="lang_invoice_2">Invoice #</lang></label>
+                            <input id="offline-invoice-no" maxlength="16" class="form-control mb-2">
+                            <label><input id="offline-invoice-window" type="checkbox" checked> <lang class="lang_30_days">30 days</lang> <lang class="lang_gst_reporting_threshold">(AATO ≥ ₹10,00,00,000)</lang></label>
+                            <button type="button" id="offline-invoice-check" class="btn btn-outline-primary"><lang class="lang_check">Check</lang></button>
+                            <div id="offline-invoice-result" role="status" class="my-2"></div>
+                            <div id="offline-invoice-fields" class="row"></div>
+                            <button type="button" hidden id="offline-invoice-save" class="btn btn-primary"><lang class="lang_confirm_changes">Confirm changes</lang> · <lang class="lang_download">Download</lang> <lang class="lang_gst_json">JSON</lang></button>
+                        </details>
                         <div class="d-flex align-items-center flex-wrap mb-3" style="gap:10px;">
                             <button type="button" class="btn btn-primary-rgba" onclick="PosnicPro.gstreadiness.run();">
                                 <i class="feather icon-refresh-cw mr-1"></i><lang class="lang_scan_items">Scan items</lang>

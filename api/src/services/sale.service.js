@@ -1,3 +1,4 @@
+const { saleFinancialStages, lineFinancialExpressions } = require('../helpers/report-profit');
 const pricingAuthority = require('./pricing-authority');
 const mongoose = require('mongoose');
 const { ObjectId } = require('mongodb');
@@ -145,6 +146,7 @@ const getBranchById = async (id) => {
 const enrichSaleContext = async (context = {}) => {
   const updated = { ...context };
   const rawBranchId = updated.branchId;
+  if (updated.counterCheckout) updated.outletUnavailable = true;
 
   if (!rawBranchId) {
     return updated;
@@ -160,6 +162,7 @@ const enrichSaleContext = async (context = {}) => {
 
     updated.roundOff = branchDoc.roundOff === true;
     updated.branchSettings = branchDoc;
+    if (updated.counterCheckout) updated.outletUnavailable = false;
     console.log(branchDoc.stock_management);
     // Use database stock_management setting
     updated.stockManagement = branchDoc.stock_management !== false;
@@ -212,6 +215,7 @@ const processSale = async (
   const decisionContext = context;
   let finishCaptainEdit;
   let finishCapacityEdit;
+  let committedRegisterNumber;
   try {
     let extensionStock = null;
     let extensionSubmission = null;
@@ -256,7 +260,8 @@ const processSale = async (
     )
       return { status: false, message: 'Unsupported decision preview' };
     // Name-only checkout keeps a bill snapshot without inventing a customer account.
-    if (!data.customer_id && [true, 'true'].includes(data.partial_check))
+    // Quick Sale checks the whole manual tender after the original request lookup.
+    if (!data.quick_sale && !data.customer_id && [true, 'true'].includes(data.partial_check))
       return { status: false, message: 'Choose a saved customer for customer credit.' };
     // 1. Basic Validation
     if ((parseFloat(data.sales_total) || 0) < 0) {
@@ -321,6 +326,56 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    const missingItemOutcome =
+      !preview && id === '' && typeof data.idempotencyKey === 'string' && data.idempotencyKey.trim()
+        ? { submission_outcome: 'not_saved', request_id: data.idempotencyKey }
+        : null;
+    let quickDocument;
+    if (data.quick_sale) {
+      const counterBranch = context.branchSettings;
+      const refuse = (message) => ({ status: false, data: missingItemOutcome, message });
+      if (
+        !context.counterCheckout ||
+        id !== '' ||
+        process !== 'Add' ||
+        extensionStock ||
+        context.outletUnavailable ||
+        !context.quickSaleAllowed ||
+        !counterBranch?._id ||
+        String(counterBranch._id) !== String(branchId) ||
+        String(counterBranch.license) !== String(licenseId)
+      )
+        return refuse('Quick sale is not permitted.');
+      const quick = require('./quick-sale');
+      const db = await BaseModel.getDb();
+      const config = await quick.configuration(db, counterBranch);
+      const error = quick.validate(config, data);
+      if (error) return refuse(error);
+      if (
+        counterBranch.cash_register_enable !== false &&
+        counterBranch.register?.length &&
+        !data.register_id
+      )
+        return refuse('Open or resume a register at this outlet before taking payment.');
+      // Ignore an old till selection only for a newly submitted Quick Sale at a disabled outlet.
+      if (counterBranch.cash_register_enable === false && data.register_id)
+        data = { ...data, register_id: '' };
+      if (data.register_id) {
+        const session =
+          typeof data.register_id === 'string' &&
+          ObjectId.isValid(data.register_id) &&
+          (await db
+            .collection('cashregister')
+            .findOne(
+              { _id: new ObjectId(data.register_id), branch_id: branchId, license: licenseId },
+              { projection: { _id: 1 } }
+            ));
+        if (!session)
+          return refuse('Open or resume a register at this outlet before taking payment.');
+      }
+      quickDocument = quick.documentFor(counterBranch, data.items[0], config.tax);
+    }
+
     // 2. Check Plan / Max Sales (Skipped for now, assuming valid plan)
     // In strict PHP parity, we would check collection count.
 
@@ -329,17 +384,36 @@ const processSale = async (
     const customerRepository = new CustomerRepository();
     const registerRepository = new RegisterRepository();
 
+    // The browser can retain a session from before the outlet disabled tills.
+    // Resolve the order before locking that session. Paid edits keep their original checks.
+    const existingSale = id !== '' ? await salesRepository.getById(id) : null;
+    const paymentBranch = existingSale
+      ? await getBranchById(existingSale.branch_id || context.branchId)
+      : null;
+    const pendingCounterOrder =
+      context.counterCheckout &&
+      existingSale?.payment_status === 'Unpaid' &&
+      ['Hold', 'KOT', 'Add', 'Edit'].includes(existingSale.sale_process);
+    if (
+      (pendingCounterOrder && paymentBranch?.cash_register_enable === false) ||
+      (context.counterCheckout &&
+        id === '' &&
+        ['Add', 'Hold'].includes(process) &&
+        context.branchSettings?.cash_register_enable === false)
+    ) {
+      data = { ...data, register_id: '' };
+    }
     if (data.register_id) {
       const registerSession = await registerRepository.validateSessionOwner(
         data.register_id,
         context.userId,
         context.deviceId,
-        ...(preview || preparePaidEdit ? [{ acquire: false }] : [])
+        { acquire: !(preview || preparePaidEdit), branchId, licenseId }
       );
       if (!registerSession.status) {
         return {
           status: false,
-          data: null,
+          data: quickDocument ? missingItemOutcome : null,
           message:
             registerSession.message ||
             'This cash register session is locked by another user or device.',
@@ -385,10 +459,56 @@ const processSale = async (
     const oldItemsData = {};
 
     // Fetch Existing Sale if Edit
-    let existingSale = null;
     if (id !== '') {
-      existingSale = await salesRepository.getById(id);
       if (existingSale) {
+        if (pendingCounterOrder) {
+          const message = await registerRepository.checkParkedAttempt({
+            saleId: id,
+            registerId: existingSale.get?.('parked_checkout_locks')?.length
+              ? null
+              : data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            readOnly: preview || preparePaidEdit,
+          });
+          if (message) return { status: false, message };
+        }
+        if (
+          existingSale.parked_checkout_attempt &&
+          existingSale.payment_status !== 'Unpaid' &&
+          !preparePaidEdit
+        ) {
+          if (
+            !preview &&
+            ['Paid', 'Partialy Paid'].includes(existingSale.payment_status) &&
+            String(existingSale.cashregister_id || '') === String(data.register_id || '')
+          ) {
+            try {
+              await registerRepository.reconcileParkedPayment({
+                saleId: id,
+                attempt: existingSale.parked_checkout_attempt,
+                registerId: data.register_id,
+                branchId,
+                licenseId,
+                userId,
+                deviceId: context.deviceId,
+              });
+            } catch {
+              return {
+                status: false,
+                message:
+                  'Payment was saved. Do not collect again. Check the register and stock before closing.',
+              };
+            }
+          }
+          return {
+            status: false,
+            message:
+              'Payment was saved. Review the receipt and use payment correction for changes.',
+          };
+        }
         if (existingSale.payment_correction_pending)
           return { status: false, message: 'Finish the pending payment correction first.' };
         if (existingSale.extension_stock_operation)
@@ -397,7 +517,6 @@ const processSale = async (
           return { status: false, message: 'Review the paid bill correction before saving.' };
         if (existingSale.captain_payment_plan && !preparePaidEdit)
           await require('./captain-payment-guard').mutable(await BaseModel.getDb(), existingSale);
-        const paymentBranch = await getBranchById(existingSale.branch_id || context.branchId);
         if (
           !preparePaidEdit &&
           (require('../utils/captain-payment-enabled')(paymentBranch) ||
@@ -447,6 +566,22 @@ const processSale = async (
             data
           )
         : null;
+    if (customerPlan?.pending && Array.isArray(context.branchSettings?.sales_customer_fields)) {
+      for (const field of context.branchSettings.sales_customer_fields) {
+        if (!field.endsWith(':required')) continue;
+        const name = field.split(':')[0];
+        // Birth dates and city belong to the customer record only.
+        if (
+          ['date_of_birth', 'city'].includes(name) ||
+          !String(data['customer_' + name] || '').trim()
+        )
+          return {
+            status: false,
+            data: null,
+            message: 'Complete Add customer before taking payment.',
+          };
+      }
+    }
     if (customerPlan) data.customer_id = String(customerPlan.id);
     const pricingBranch = context.branchSettings || {};
     const pricingCustomer = data.customer_id
@@ -475,6 +610,7 @@ const processSale = async (
       });
     }
     const itemsale = [];
+    const discountLines = [];
     const total_available_qty_map = {}; // To track simulated deductions within this batch
 
     // Iterate Items (Validation + Calc)
@@ -483,7 +619,23 @@ const processSale = async (
       const itemId = item.item_id;
 
       // Fetch Item from DB via repository
-      const document = await itemRepository.findItemById(itemId);
+      // The saved receipt (never a submitted status flag) authorizes edits
+      // to a non-catalogue amount. Keep its original label, tax and price.
+      const savedQuick = existingSale?.items?.find(
+        (line) =>
+          String(line.item_id) === itemId &&
+          line.item_status === 'instant' &&
+          itemId === require('./quick-sale').identity(licenseId)
+      );
+      const document =
+        quickDocument ||
+        (savedQuick
+          ? require('./quick-sale').documentFor(pricingBranch, savedQuick, {
+              name: savedQuick.tax_name,
+              value: savedQuick.tax,
+              fields: savedQuick.tax_fields,
+            })
+          : await itemRepository.findItemById(itemId));
 
       if (!document) {
         return {
@@ -611,11 +763,23 @@ const processSale = async (
       const sellingPrice = pricing.selling_price;
       const itemAmount = sellingPrice * itemQuantity;
 
-      // Prefer payload-provided company_price_total when available, otherwise
-      // fall back to legacy item company_price * quantity.
-      const companyPrice =
-        (unitConversion.factor === 1 ? parseLegacyNumber(item.company_price_total) : null) ??
-        stockQuantity * (parseLegacyNumber(document.company_price) ?? 0);
+      // New Sale sends the unit cost in a field named company_price_total.
+      // Snapshot the cost of the stock actually sold. On edits, retain the saved cost basis.
+      const savedLineCost = parseLegacyNumber(previousLine?.company_price_total);
+      const savedQuantity = parseLegacyNumber(
+        previousLine?.item_quantity ?? previousLine?.quantity
+      );
+      let companyPrice;
+      if (savedLineCost !== null && savedQuantity > 0) {
+        companyPrice = savedLineCost * (itemQuantity / savedQuantity);
+      } else {
+        const unitCost = parseLegacyNumber(document.company_price);
+        companyPrice =
+          unitCost !== null
+            ? stockQuantity * unitCost
+            : ((unitConversion.factor === 1 ? parseLegacyNumber(item.company_price_total) : null) ??
+              0);
+      }
 
       total_company_data.push({ company_amount: companyPrice });
 
@@ -641,7 +805,7 @@ const processSale = async (
        * item's declared tax rate and type.
        */
       const gstAmountForFallback = 0;
-      const engineLine = computeLineTax({
+      const taxInputs = {
         itemAmount,
         sellingPrice,
         itemQuantity,
@@ -652,7 +816,8 @@ const processSale = async (
         discountAmount,
         discountPercentage,
         gstAmount: gstAmountForFallback,
-      });
+      };
+      const engineLine = computeLineTax(taxInputs);
       if (
         discountAmount < 0 ||
         discountPercentage < 0 ||
@@ -661,6 +826,46 @@ const processSale = async (
         engineLine.total < 0
       )
         throw new BadRequestError('Item discount must not exceed the item amount or 100%.');
+      if (context.reviewDiscounts) {
+        const access = document.branch_access;
+        const local =
+          Array.isArray(access) && access.length
+            ? access.some((entry) => String(entry.branch_id) === String(branchId))
+            : String(document.branch_id) === String(branchId);
+        const catalogueAmount = local
+          ? Number(document.discount_amount || 0) * unitConversion.factor
+          : 0;
+        const cataloguePercentage = local ? Number(document.discount_percentage || 0) : 0;
+        const expected = item.expected_catalogue_discount;
+        if (
+          expected &&
+          local &&
+          unitConversion.factor === 1 &&
+          !existingSale &&
+          (Number(expected.amount) !== catalogueAmount ||
+            (!catalogueAmount && Number(expected.percentage) !== cataloguePercentage))
+        ) {
+          return {
+            status: false,
+            message: 'The catalogue discount changed. Refresh the item before saving.',
+            data: { state: 'catalogue_discount_changed' },
+          };
+        }
+        const baseline = computeLineTax({
+          ...taxInputs,
+          discountAmount: catalogueAmount,
+          discountPercentage: cataloguePercentage,
+        });
+        discountLines.push({
+          item,
+          discountAmount,
+          discountPercentage,
+          catalogueAmount,
+          cataloguePercentage,
+          baseline: baseline.total,
+          total: engineLine.total,
+        });
+      }
       itemDiscountAmountTotalCalculation = engineLine.total;
       itemSubTaxTotalCalculation = engineLine.tax;
       itemTaxAmountForItem = engineLine.taxForItem;
@@ -827,6 +1032,9 @@ const processSale = async (
         // Mongoose Schema Required Fields (Node-native)
         item: new ObjectId(itemId),
         name: document.name,
+        parcel_charge: previousLine
+          ? Number(previousLine.parcel_charge) || 0
+          : Number(document.parcel_charge) || 0,
         quantity: itemQuantity,
         ...require('../utils/kitchen-amount').forSaleItem(document, item, sellingPrice),
         unit_price:
@@ -840,6 +1048,12 @@ const processSale = async (
         total: itemDiscountAmountTotalCalculation,
 
         // Legacy Fields (strict PHP parity with $itemsale structure)
+        // Snapshot the catalogue value in the sold unit. Never accept receipt MRP from checkout.
+        ...(previousLine
+          ? previousLine.receipt_mrp > 0 && { receipt_mrp: previousLine.receipt_mrp }
+          : Number(document.mrp_price) > 0 && {
+              receipt_mrp: Number(document.mrp_price) * unitConversion.factor,
+            }),
         sale_inline_item_price: sellingPrice,
         sale_inline_discount_value: discountAmount,
         sale_inline_discount_pervalue: discountPercentage,
@@ -886,6 +1100,13 @@ const processSale = async (
           typeof document.negative_stock === 'boolean' ? document.negative_stock : false,
       });
     } // End Item Loop
+
+    // Only the trusted checkout context can provide this callback. Run before
+    // committing inventory, payments or the receipt, including resumed carts.
+    if (context.reviewDiscounts) {
+      const rejection = context.reviewDiscounts(discountLines);
+      if (rejection) return rejection;
+    }
 
     // Summing Totals (base on PHP-style item calculations)
     let sale_tot_amount = total_data.reduce((acc, i) => acc + i.totalsales_Amount, 0);
@@ -962,13 +1183,20 @@ const processSale = async (
     // Stop before numbering, stock, payment or sale writes. This internal
     // preview uses the exact checkout tax and header calculations above/below.
     const manualCharges = await normalizeSaleCharges(
-      Array.isArray(data.charges) && outlet
-        ? data.charges.filter((c) => c?.source !== 'outlet')
+      Array.isArray(data.charges)
+        ? data.charges.filter((c) => c?.source !== 'parcel' && (!outlet || c?.source !== 'outlet'))
         : data.charges,
       (existingSale?.charges || []).filter((c) => c.source !== 'outlet'),
       context
     );
-    data = { ...data, charges: manualCharges };
+    data = {
+      ...data,
+      charges: require('./parcel-charge').withParcelCharge(
+        manualCharges,
+        data.dine_type ?? existingSale?.dine_type,
+        itemsale
+      ),
+    };
     if (outlet) {
       const base = calculateSaleHeader(data, sale_tot_amount, {
         ...context,
@@ -1029,6 +1257,15 @@ const processSale = async (
         : null;
     if (preview) return { status: true, data: decisionPricing };
 
+    // Reject a changed payable before allocating a receipt number or checking cash change.
+    const quickHeader = quickDocument ? calculateSaleHeader(data, sale_tot_amount, context) : null;
+    if (quickHeader && quickHeader.salesTotalForDoc !== submittedPayload.sales_total)
+      return {
+        status: false,
+        data: missingItemOutcome,
+        message: 'Review the rounded bill total in checkout.',
+      };
+
     // Generate Sales ID if New.
     //
     // Allocated from the atomic per-branch counter rather than by reading the
@@ -1066,7 +1303,36 @@ const processSale = async (
       salesTotalForDoc,
       roundOffForDoc,
       itemsTotalForDoc,
-    } = calculateSaleHeader(data, sale_tot_amount, context);
+    } = quickHeader ?? calculateSaleHeader(data, sale_tot_amount, context);
+
+    const currencyPolicy = require('../utils/currency').policy(context.branchSettings || {});
+    const cashTender = {};
+    let receivedMinor;
+    if (
+      context.counterCheckout &&
+      process === 'Add' &&
+      id === '' &&
+      data.cash_received != null &&
+      String(data.payment_mode).toLowerCase() === 'cash' &&
+      Object.keys(data.multi_payment || {}).every((mode) => mode.toLowerCase() === 'cash') &&
+      String(data.wallet_check) !== 'true' &&
+      String(data.partial_check) !== 'true' &&
+      String(data.unpaid) !== 'true' &&
+      data.sale_method !== 'Table-Order'
+    ) {
+      try {
+        receivedMinor = require('../utils/currency').toMinor(data.cash_received, currencyPolicy);
+      } catch {
+        return { status: false, message: 'Check the cash received amount.' };
+      }
+    }
+    if (receivedMinor !== undefined) {
+      const change = receivedMinor - Math.round(salesTotalForDoc * currencyPolicy.factor);
+      if (change < 0)
+        return { status: false, message: 'Cash received is below the current sale total.' };
+      cashTender.cash_received = receivedMinor / currencyPolicy.factor;
+      cashTender.change_due = change / currencyPolicy.factor;
+    }
 
     // PHP-like helper functions for exact logic parity
     const isset = (value) => value !== undefined && value !== null;
@@ -1190,6 +1456,34 @@ const processSale = async (
      */
     const settlingTheBill =
       Boolean(existingSale) && (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid');
+    if (settlingTheBill && pendingCounterOrder) {
+      if (!paymentBranch || context.outletUnavailable) {
+        return {
+          status: false,
+          billRejected: true,
+          message: 'Could not verify outlet settings. Check the connection and retry.',
+        };
+      }
+      if (
+        require('node:process').env.POSNIC_MANAGED_PROFILE &&
+        (!data.register_id || paymentBranch.cash_register_enable === false)
+      ) {
+        return {
+          status: false,
+          message: 'Select an assigned register for this computer before checkout.',
+        };
+      }
+      if (
+        !data.register_id &&
+        paymentBranch.cash_register_enable !== false &&
+        (existingSale.cashregister_id || paymentBranch.register?.length)
+      ) {
+        return {
+          status: false,
+          message: 'Open or resume a register at this outlet before taking payment.',
+        };
+      }
+    }
     if (saleMethod === 'Table-Order') {
       saleProcess = 'KOT';
       wasKotProceeded = true;
@@ -1204,6 +1498,30 @@ const processSale = async (
     } else if (existingSale && existingSale.sale_process === 'KOT' && !data.sale_process) {
       // Preserve existing KOT status if not explicitly changed
       saleProcess = 'KOT';
+    }
+
+    // A stale chooser or a removed register assignment must not turn an
+    // enabled outlet into a register-free checkout. Quotes and unpaid orders
+    // do not post a tender.
+    const counter = context.counterCheckout && id === '' && process === 'Add';
+    const counterBranch = context.branchSettings;
+    if (
+      counter &&
+      !preview &&
+      (paymentStatus === 'Paid' || paymentStatus === 'Partialy Paid') &&
+      (context.outletUnavailable ||
+        (counterBranch?.cash_register_enable !== false &&
+          counterBranch?.register?.length &&
+          !data.register_id))
+    ) {
+      return {
+        status: false,
+        accessRejected: true,
+        data: { code: 'register_unavailable' },
+        message: context.outletUnavailable
+          ? 'Could not verify outlet settings. Check the connection and retry.'
+          : 'Open or resume a register at this outlet before taking payment.',
+      };
     }
 
     // A full payment must cover the server-calculated bill, including tax;
@@ -1248,6 +1566,9 @@ const processSale = async (
       }
     }
 
+    if (quickDocument && (paymentStatus !== 'Paid' || paidAmount !== submittedPayload.sales_total))
+      return { status: false, data: missingItemOutcome, message: 'Review payment in checkout.' };
+
     // Customer
     // In Node we don't fetch and store full customer object redundantly usually, but PHP does.
     // We will stick to schema which has separate fields for customer_*
@@ -1268,6 +1589,18 @@ const processSale = async (
       branch_name: context.branchName || '',
       printing_address: context.printingAddress || '',
       sales_id: prefixId,
+      ...require('./tax-reporting/snapshot').scopeSnapshot(context.branchSettings),
+      ...(quickDocument && {
+        currencyCode: data.quick_sale.currency,
+        currencyDigits: data.quick_sale.digits,
+        ...(data.payment_mode === 'Cash' && { cash_received: data.cash_received, change_due: 0 }),
+      }),
+      ...(pricingBranch.indian_gst === 'gst_on' && data.customer_gst_number
+        ? {
+            einvoice_seller: require('./einvoice/offline').sellerAtIssue(pricingBranch),
+            einvoice_currency: pricingBranch.currency_value?.[0]?.currency_text,
+          }
+        : {}),
       billing_transaction_id: data.billing_transaction_id || undefined,
       wallet_amount: 0.0,
       created_date: mongo_date,
@@ -1350,6 +1683,13 @@ const processSale = async (
         (existingSale?.customer_creation_pending === true &&
           String(existingSale.customer_id) === String(data.customer_id)),
       customer_address: (data.customer_address || '').trim(),
+      ...(pricingBranch.indian_gst === 'gst_on' && data.customer_gst_number && !id
+        ? {
+            customer_legal_name: String(pricingCustomer?.legal_name || '').trim(),
+            customer_pincode: String(pricingCustomer?.pincode || '').trim(),
+            customer_city: String(pricingCustomer?.city || '').trim(),
+          }
+        : {}),
       customer_phone: (data.customer_phone || '').trim(),
       ...(outlet
         ? {
@@ -1383,6 +1723,13 @@ const processSale = async (
       payment_description: (data.payment_description || '').trim(),
       discount_description: (data.discount_description || '').trim(),
       // Use full precision values to mirror PHP's stored doubles
+      ...(id === '' && context.counterCheckout
+        ? {
+            currencyDigits: currencyPolicy.currencyDigits,
+            currencyCode: currencyPolicy.currencyCode,
+          }
+        : {}),
+      ...cashTender,
       total: salesTotalForDoc,
       sales_total: salesTotalForDoc,
       sales_round_off: roundOffForDoc,
@@ -1413,7 +1760,7 @@ const processSale = async (
       license: licenseId,
       sale_extra_discount: round2(salesExtraDiscount, 2),
       extra_discount_type: data.extra_discount_type,
-      extra_discount: round2(extraDiscount, 2),
+      extra_discount: extraDiscount,
       loyalty_redeem_points: loyaltyRedeemPoints,
       loyalty_redeem_value: loyaltyRedeemValue,
       coupon_code: couponCode,
@@ -1511,6 +1858,31 @@ const processSale = async (
     );
 
     if (preparePaidEdit) return { status: true, data: updateData };
+    // Only the authenticated retail counter owns this attribution. Keep retries,
+    // ordinary bill edits and restaurant orders independent of today's roster.
+    if (
+      context.salesTeamCounter &&
+      saleProcess !== 'KOT' &&
+      (!existingSale || existingSale.sale_process === 'Hold')
+    ) {
+      if (context.branchSettings?.sales_team_enable === true) {
+        try {
+          updateData.salesperson_credit = await require('./sales-team').credit(
+            await BaseModel.getDb(),
+            context,
+            data.salesperson_code,
+            existingSale,
+            saleProcess === 'Hold'
+          );
+        } catch (error) {
+          return {
+            status: false,
+            message: error.status ? error.message : 'Could not verify the salesperson.',
+            data: { submission_outcome: 'not_saved', request_id: data.idempotencyKey },
+          };
+        }
+      } else if (existingSale?.salesperson_credit) updateData.salesperson_credit = null;
+    }
     let finalSaleData = id === '' ? { ...insertData, ...updateData } : updateData;
     if (extensionStock) {
       if (paymentStatus !== 'Paid')
@@ -1542,6 +1914,24 @@ const processSale = async (
       if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
     }
 
+    // Another process may have reserved the last units for this same request
+    // after prepare() but before its receipt became visible. Recheck the full
+    // scoped payload only on a definite shortage, after releasing our reservations.
+    const concurrentReceipt = async () => {
+      if (!submissionDb) return null;
+      for (const delay of [0, 40, 120, 240]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        const existing = await require('./desktop-submission').lookup(
+          submissionDb,
+          { branchId, license: licenseId },
+          String(userId || ''),
+          extensionSubmission || submittedPayload
+        );
+        if (existing) return savedAnswer(existing._id, existing.sales_id, true);
+      }
+      return null;
+    };
+
     let seatingAttempt = null;
     let seatingDb = null;
     const useSeating =
@@ -1561,7 +1951,7 @@ const processSale = async (
     }
 
     // Inventory Verification BEFORE Insert (PHP lines 653-690)
-    if (id === '' && !extensionStock) {
+    if (id === '' && !extensionStock && !quickDocument) {
       const insufficientItems = [];
       for (const item of items) {
         const doc = await itemRepository.findItemById(item.item_id);
@@ -1579,8 +1969,11 @@ const processSale = async (
         }
       }
       if (insufficientItems.length > 0) {
+        const receipt = await concurrentReceipt();
+        if (receipt) return receipt;
         return {
           status: false,
+          stockRejected: true,
           data: insufficientItems,
           message: 'Your sales item quantity is mismatched.',
         };
@@ -1590,9 +1983,32 @@ const processSale = async (
     // Reserve tracked stock atomically before creating the sale. A normal
     // read-then-update allows two counters to sell the same final quantity.
     const stockReservations = new Map();
+    const releaseStock = async () => {
+      let complete = true;
+      for (const { itemId, quantity } of stockReservations.values()) {
+        // An unconfirmed write may already have committed. Continue with the
+        // other products without retrying this increment or reusing the map.
+        try {
+          const result = await itemRepository.updateStock(itemId, quantity);
+          if (result?.matchedCount !== 1) complete = false;
+        } catch {
+          complete = false;
+        }
+      }
+      stockReservations.clear();
+      return complete;
+    };
+    const uncertainRelease = () => ({
+      status: false,
+      stockUncertain: true,
+      data: null,
+      message:
+        'Stock release could not be verified. Check inventory and Sales History before retrying.',
+    });
     if (id === '' && !extensionStock) {
       const stockRequests = new Map();
       for (const item of items) {
+        if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         const qty = require('../helpers/selling-units').stockQuantity(
           itemsale.find((line) => orderLine.key(line) === orderLine.key(item)),
@@ -1602,23 +2018,32 @@ const processSale = async (
         if (!isTracked || doc.negative_stock === true) continue;
         const key = String(doc._id);
         const request = stockRequests.get(key) || { doc, quantity: 0, itemName: '' };
-        request.quantity += qty;
+        request.quantity =
+          context.counterCheckout && saleProcess === 'Hold' && !extensionStock
+            ? require('../helpers/selling-units').stockBalance(request.quantity, qty)
+            : request.quantity + qty;
         request.itemName = request.itemName || item.item_name || doc.name || '';
         stockRequests.set(key, request);
       }
 
       for (const request of stockRequests.values()) {
-        const reserved = await itemRepository.deductStockIfAvailable(
-          request.doc._id,
-          request.quantity
-        );
+        let reserved;
+        try {
+          reserved = await itemRepository.deductStockIfAvailable(request.doc._id, request.quantity);
+        } catch {
+          // The failed call may have debited the latest product. Only the
+          // earlier deductions are confirmed and eligible for compensation.
+          await releaseStock();
+          return uncertainRelease();
+        }
         if (!reserved) {
-          for (const reservation of stockReservations.values()) {
-            await itemRepository.updateStock(reservation.itemId, reservation.quantity);
-          }
+          if (!(await releaseStock())) return uncertainRelease();
           const latest = await itemRepository.findItemById(request.doc._id);
+          const receipt = await concurrentReceipt();
+          if (receipt) return receipt;
           return {
             status: false,
+            stockRejected: true,
             data: [
               {
                 item_id: String(request.doc._id),
@@ -1645,6 +2070,21 @@ const processSale = async (
     // have been validated. Return the exact core document before any sale write.
     // The payment coordinator persists it before asking a terminal to charge.
     if (prepareAllocated) return { status: true, data: decisionPricing, document: finalSaleData };
+    let checkout;
+    let settlement;
+    const registerEntry = data.register_id
+      ? {
+          date: mongo_date,
+          register_amount: paymentStatus === 'Partialy Paid' ? paidAmount : salesTotalForDoc,
+          register_discount: parseFloat(sale_discount_amount),
+          register_tax: parseFloat(sale_tax_amount),
+          registerItems_return_total: 0,
+          register_paymentmode:
+            paymentStatus === 'Unpaid' || process === 'Hold' ? 'Pending' : data.payment_mode,
+          multi_payment:
+            paymentStatus === 'Unpaid' || process === 'Hold' ? [] : data.multi_payment || [],
+        }
+      : null;
     let result;
     if (id === '') {
       // ADD: create a new Sale document so that the pre-save hook can
@@ -1675,8 +2115,7 @@ const processSale = async (
             finalSaleData
           );
           if (seatingAttempt?.existing) {
-            for (const reservation of stockReservations.values())
-              await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+            if (!(await releaseStock())) return uncertainRelease();
             return await savedAnswer(
               seatingAttempt.existing._id,
               seatingAttempt.existing.sales_id,
@@ -1686,14 +2125,83 @@ const processSale = async (
         }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
-        result = await salesRepository.createSaleUnique(finalSaleData, async () => {
-          const pv = context.salesPrefix || 'INV';
-          return salesRepository.generateSalesIdForBranch(branchId, { fallbackPrefix: pv });
-        });
-      } catch (error) {
-        for (const reservation of stockReservations.values()) {
-          await itemRepository.updateStock(reservation.itemId, reservation.quantity);
+        if (registerEntry) {
+          // Only a new, ordinary cash bill can be released without a separate coordinator.
+          const recoverable =
+            !finalSaleData._id &&
+            !beforeStockCommit &&
+            !beforeCommit &&
+            !extensionStock &&
+            !useSeating &&
+            paymentStatus === 'Paid' &&
+            registerEntry.register_paymentmode === 'Cash' &&
+            Object.keys(registerEntry.multi_payment).every((key) => key === 'Cash') &&
+            [...stockReservations.values()].every(({ quantity }) => {
+              const n = quantity * 1000;
+              return (
+                Number.isSafeInteger(Math.round(n)) &&
+                Math.round(n) > 0 &&
+                Math.abs(n - Math.round(n)) <= 1e-6
+              );
+            });
+          finalSaleData._id = finalSaleData._id || new ObjectId();
+          checkout = await registerRepository.reserveCheckout({
+            registerId: data.register_id,
+            branchId,
+            licenseId,
+            userId,
+            deviceId: context.deviceId,
+            sale: finalSaleData._id,
+            entry: registerEntry,
+            reservedStock: recoverable ? Array.from(stockReservations.values()) : undefined,
+          });
+          if (!checkout)
+            throw new Error('Register changed before payment. Refresh the register and try again.');
         }
+        if (
+          context.counterCheckout &&
+          saleProcess === 'Hold' &&
+          stockReservations.size &&
+          !extensionStock
+        ) {
+          finalSaleData._id = finalSaleData._id || new ObjectId();
+          await require('./parked-stock').record(
+            await BaseModel.getDb(),
+            finalSaleData._id,
+            finalSaleData,
+            stockReservations
+          );
+          finalSaleData.parked_stock_local = true;
+        }
+        result = await salesRepository.createSaleUnique(
+          finalSaleData,
+          async () => {
+            return salesRepository.generateSalesIdForBranch(branchId, {
+              fallbackPrefix: context.salesPrefix ?? 'S',
+              reseed: true,
+            });
+          },
+          { beforeInsert: checkout?.beginInsert }
+        );
+      } catch (error) {
+        // A failed reply may follow a durable reservation. Recovery owns these debits.
+        if (error.checkoutUncertain || (checkout?.beginInsert && error.reservationInterrupted))
+          return uncertainRelease();
+        if (checkout) {
+          if (error.code === 11000 || error.code === 121 || error.name === 'ValidationError') {
+            await checkout.cancel();
+          } else {
+            // The database may have saved the bill before the reply was lost.
+            // Keep the stock and drawer reservation together until reconciliation.
+            return {
+              status: false,
+              stockUncertain: true,
+              data: null,
+              message: 'Check Sales History and the register before retrying this payment.',
+            };
+          }
+        }
+        if (!(await releaseStock())) return uncertainRelease();
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(
             submissionDb,
@@ -1740,7 +2248,7 @@ const processSale = async (
       // in between. Mongoose applies these conditions at the actual save too.
       // A hydration default was not stored on a legacy document: compare
       // absence rather than requiring that synthesized default in MongoDB.
-      doc.$where = { ...(doc.$where || {}) };
+      doc.$where = { ...(doc.$where || {}), parked_release_pending: { $exists: false } };
       for (const field of [
         'payment_correction_pending',
         'payment_corrections',
@@ -1790,13 +2298,66 @@ const processSale = async (
         }
       }
       doc.set(updateData);
+      if (settlingTheBill && pendingCounterOrder && data.register_id) {
+        settlement = await registerRepository.beginParkedCheckout({
+          registerId: data.register_id,
+          branchId,
+          licenseId,
+          userId,
+          deviceId: context.deviceId,
+          saleId: id,
+          previous: existingSale.parked_checkout_attempt,
+          sourceProcess: existingSale.sale_process,
+          sourceRegisterId: existingSale.cashregister_id,
+          partial: paymentStatus === 'Partialy Paid',
+          editToken: finishCaptainEdit?.token,
+          stock: await require('./parked-sale-stock').plan(
+            await BaseModel.getDb(),
+            { branch_id: branchId, license: licenseId },
+            changes_items,
+            {
+              enabled: Boolean(context.stockManagement),
+              reference: existingSale.sales_id,
+              userId,
+              userName,
+            }
+          ),
+          entry: {
+            sales_id: new ObjectId(id),
+            sale_no: existingSale.sales_id,
+            date: mongo_date,
+            register_amount: registerEntry.register_amount,
+            register_discount: sale_discount_amount,
+            register_tax: sale_tax_amount,
+            registerItems_return_total: 0,
+            register_paymentmode: updateData.payment_mode,
+            multi_payment: data.multi_payment || [],
+          },
+        });
+        doc.$where.parked_checkout_attempt = existingSale.parked_checkout_attempt || null;
+        doc.set('parked_checkout_attempt', settlement.attempt);
+      }
       result = await salesRepository.save(doc);
     }
 
     const saleId = id === '' ? result._id : new ObjectId(id);
     // For new sales use generated prefixId; for edits, keep the existing sales_id if available
     const salePrefixedId =
-      id === '' ? prefixId : existingSale && existingSale.sales_id ? existingSale.sales_id : '';
+      id === ''
+        ? result.sales_id || finalSaleData.sales_id || prefixId
+        : existingSale && existingSale.sales_id
+          ? existingSale.sales_id
+          : '';
+    if (checkout) {
+      committedRegisterNumber = salePrefixedId;
+      try {
+        await checkout.finish(salePrefixedId);
+      } catch {
+        // The persisted reservation is recoverable from the invoice on close.
+        // Continue publishing stock and other saved-sale effects.
+        console.warn('Register publication pending reconciliation.');
+      }
+    }
 
     // The till saves through this service; handset orders notify from the
     // repository. Wake the same kitchen queue as soon as this write commits,
@@ -1829,6 +2390,7 @@ const processSale = async (
       // ADD
 
       for (const item of items) {
+        if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         if (!doc) continue;
 
@@ -1883,7 +2445,7 @@ const processSale = async (
           }
         }
       }
-    } else {
+    } else if (!settlement) {
       // EDIT
       // PHP Logic: loop through new items, calculate diff against old items carried in logic?
       // Actually PHP loop says `foreach (($data['items']) as $items_update)`
@@ -1951,37 +2513,25 @@ const processSale = async (
         }
       }
     }
-    // Update Register (PHP lines 713 (Add), 781 (Edit))
-    if (data.register_id) {
-      const registerData = {
-        // Internal Mongo ObjectId reference for cleanup / linkage
-        sales_id: saleId,
-        // Human-readable sale number for UI (e.g. SDS000123)
-        sale_no: salePrefixedId,
-        date: mongo_date,
-        register_amount: parseFloat(finalSaleTotAmount),
-        register_discount: parseFloat(sale_discount_amount),
-        register_tax: parseFloat(sale_tax_amount),
-        registerItems_return_total: 0.0,
-        register_paymentmode: data.payment_mode,
-        multi_payment: data.multi_payment || [],
-      };
-
-      if (id === '') {
-        // ADD: push new register_sales entry
-        await registerRepository.addSaleRegisterEntry({
-          registerId: data.register_id,
-          licenseId,
-          registerData,
-        });
-      } else {
-        // EDIT: update existing register_sales entry for this sale
-        await registerRepository.updateSaleRegisterEntry({
-          saleId: id,
-          licenseId,
-          registerData,
-        });
+    if (settlement) {
+      try {
+        await settlement.finish();
+      } catch {
+        return {
+          status: false,
+          stockUncertain: true,
+          savedNumber: salePrefixedId,
+          message:
+            'Payment saved. Do not collect again. Refresh the register and verify the receipt before closing.',
+        };
       }
+    }
+    if (registerEntry && !settlement && id !== '') {
+      await registerRepository.updateSaleRegisterEntry({
+        saleId: id,
+        licenseId,
+        registerData: { ...registerEntry, sales_id: saleId, sale_no: salePrefixedId },
+      });
     }
 
     // Handle Partial Payment Transaction (PHP lines 822-876, 877-934)
@@ -2160,9 +2710,28 @@ const processSale = async (
         console.warn('[takeaway] Completion reconciliation pending:', error.message);
       }
     }
-    return await savedAnswer(saleId, salePrefixedId);
+    const answer = await savedAnswer(saleId, salePrefixedId);
+    if (id === '' && pricingBranch.whatsapp_auto_receipt === true) {
+      const receipts = require('./automatic-receipt');
+      const phone = receipts.recipient(pricingBranch, finalSaleData, customer);
+      // The sale is committed. Transport errors must never cause a till retry.
+      if (phone) {
+        receipts.deliver(branchId, saleId, salePrefixedId, phone).catch(() => {
+          console.warn('[sales] Could not prepare or send automatic WhatsApp receipt');
+        });
+      }
+    }
+    return answer;
   } catch (error) {
     console.error('processSale Error:', error);
+    if (committedRegisterNumber)
+      return {
+        status: false,
+        stockUncertain: true,
+        savedNumber: committedRegisterNumber,
+        data: null,
+        message: 'Bill saved. Do not collect again. Check Sales History, stock and the register.',
+      };
     if (error.name === 'DocumentNotFoundError') {
       return {
         status: false,
@@ -2745,6 +3314,11 @@ const getLatestSales = async ({ branchId, licenseId, holdOnly }, { SaleModel } =
 const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { SaleModel } = {}) => {
   const Model = getModel(SaleModel);
 
+  // Older imports stored a unit cost. Checkout stores the extended line cost.
+  const legacyLineCost = {
+    $multiply: [toNumberExpression('$items.quantity'), toNumberExpression('$items.company_price')],
+  };
+
   const productPipeline = [
     { $match: match },
     { $unwind: '$items' },
@@ -2790,10 +3364,12 @@ const getDailySalesReportAggregates = async ({ match, cancellationMatch }, { Sal
         },
         totalCompanyPrice: {
           $sum: {
-            $multiply: [
-              { $toDouble: { $ifNull: ['$items.quantity', 0] } },
-              { $toDouble: { $ifNull: ['$items.company_price', 0] } },
-            ],
+            $convert: {
+              input: '$items.company_price_total',
+              to: 'double',
+              onNull: legacyLineCost,
+              onError: legacyLineCost,
+            },
           },
         },
         totalTax: {
@@ -3525,14 +4101,8 @@ module.exports = {
   ) => {
     const Model = getModel(SaleModel);
 
-    const normalizedItemTotalExpr = toNumberExpression({
-      $ifNull: [
-        '$items.total',
-        {
-          $ifNull: ['$items.total_amount', { $ifNull: ['$items.items_total', 0] }],
-        },
-      ],
-    });
+    const financial = lineFinancialExpressions();
+    const normalizedItemTotalExpr = financial.gross;
 
     const normalizedQuantityExpr = toNumberExpression({
       $ifNull: [
@@ -3548,46 +4118,7 @@ module.exports = {
       ],
     });
 
-    const normalizedUnitCompanyPriceExpr = toNumberExpression({
-      $ifNull: [
-        // For Node-style sales, the frontend sends per-unit company price in
-        // `company_price_total`. Treat it as a unit cost and multiply by
-        // quantity. When that is missing, fall back to line/company master
-        // fields.
-        '$items.company_price_total',
-        {
-          $ifNull: ['$items.company_price', { $ifNull: ['$item_info.company_price', 0] }],
-        },
-      ],
-    });
-
-    // Company cost needs to support both legacy PHP sales documents and
-    // new Node-based sales:
-    //
-    // - Legacy PHP sales typically stored `items.company_price_total` as an
-    //   already-total cost and did not use the Mongoose `quantity` field.
-    // - New Node sales use the Mongoose `quantity` field and receive
-    //   per-unit company price from the frontend (or fall back to the item
-    //   master company_price).
-    //
-    // We treat rows without `items.quantity` as legacy PHP and trust the
-    // stored total. For all other rows we compute
-    //   total_company_price = quantity * unit_company_price.
-    const normalizedCompanyPriceExpr = {
-      $cond: [
-        {
-          $and: [
-            { $ne: ['$items.company_price_total', null] },
-            { $ne: ['$items.company_price_total', ''] },
-            { $eq: ['$items.quantity', null] },
-          ],
-        },
-        toNumberExpression('$items.company_price_total'),
-        {
-          $multiply: [normalizedQuantityExpr, normalizedUnitCompanyPriceExpr],
-        },
-      ],
-    };
+    const normalizedCompanyPriceExpr = financial.cost;
 
     const normalizedNameExpr = {
       $ifNull: [
@@ -3618,12 +4149,11 @@ module.exports = {
     // This works for both inclusive and exclusive tax types because the
     // underlying sale calculation always stores `total_amount` including
     // tax and `tax_amount` as the corresponding tax component.
-    const normalizedTaxAmountExpr = toNumberExpression({
-      $ifNull: ['$items.tax_amount', 0],
-    });
+    const normalizedTaxAmountExpr = financial.tax;
 
     const pipeline = [
       { $match: match },
+      ...saleFinancialStages(),
       { $unwind: '$items' },
       ...(itemId
         ? [
@@ -4446,11 +4976,8 @@ module.exports = {
   },
   // Thin wrappers around additional legacy static helpers used by
   // the controller outside of the main reporting endpoints.
-  returnSalesOrder: async (data, { SaleModel, deviceId } = {}) =>
-    salesRepository.returnSalesOrder(data, {
-      SaleModel: getModel(SaleModel),
-      deviceId,
-    }),
+  returnSalesOrder: async (data, { SaleModel, ...options } = {}) =>
+    salesRepository.returnSalesOrder(data, { ...options, SaleModel: getModel(SaleModel) }),
   exportSalesOrder: async (ids, { SaleModel } = {}) =>
     salesRepository.exportSalesOrder(ids, {
       SaleModel: getModel(SaleModel),
@@ -4690,9 +5217,10 @@ module.exports = {
     salesRepository.paginate(filter, options, { SaleModel: getModel(SaleModel) }),
   getLegacySaleDetails: async (id, { SaleModel } = {}) =>
     salesRepository.getLegacyDetails(id, { SaleModel: getModel(SaleModel) }),
-  deleteSales: async (ids, { SaleModel, requireRecycleBackup } = {}) =>
+  deleteSales: async (ids, { SaleModel, requireRecycleBackup, expectedHold } = {}) =>
     salesRepository.deleteSales(ids, {
       SaleModel: getModel(SaleModel),
       ...(requireRecycleBackup ? { requireRecycleBackup: true } : {}),
+      ...(expectedHold ? { expectedHold: true } : {}),
     }),
 };

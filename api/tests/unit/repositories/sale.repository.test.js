@@ -632,6 +632,11 @@ describe('SalesRepository', () => {
   });
 
   describe('one counter per branch, whichever door the order came through', () => {
+    // The indexed series lookup streams rows. The legacy branch lookup uses toArray.
+    const cursor = (rows) => ({
+      [Symbol.iterator]: () => rows.values(),
+      toArray: async () => rows,
+    });
     /*
      * The bug the owner photographed: "E11000 duplicate key error ...
      * unique_sales_id_per_license dup key: { ..., sales_id: 'S-G0YI-000027' }"
@@ -659,11 +664,9 @@ describe('SalesRepository', () => {
       collections.branches.findOne.mockResolvedValue({ license: FAKE_LICENSE });
       /* The counter says 5; the branch has actually issued up to 27. */
       collections.counters.findOne.mockResolvedValue({ seq: 5 });
-      collections.sales.find.mockReturnValue({
-        toArray: jest
-          .fn()
-          .mockResolvedValue([{ sales_id: 'S-G0YI-000027' }, { sales_id: 'S-G0YI-000009' }]),
-      });
+      collections.sales.find.mockReturnValue(
+        cursor([{ sales_id: 'S-G0YI-000027' }, { sales_id: 'S-G0YI-000009' }])
+      );
       collections.counters.findOneAndUpdate.mockResolvedValue({ seq: 28 });
 
       const id = await salesRepository.generateSalesIdForBranch(FAKE_BRANCH, { reseed: true });
@@ -685,9 +688,7 @@ describe('SalesRepository', () => {
       if (!collections.counters) collections.counters = mkCol();
       collections.branches.findOne.mockResolvedValue({ license: FAKE_LICENSE });
       collections.counters.findOne.mockResolvedValue({ seq: 27 });
-      collections.sales.find.mockReturnValue({
-        toArray: jest.fn().mockResolvedValue([{ sales_id: 'S-G0YI-000027' }]),
-      });
+      collections.sales.find.mockReturnValue(cursor([{ sales_id: 'S-G0YI-000027' }]));
       collections.counters.findOneAndUpdate.mockResolvedValue({ seq: 28 });
 
       const taken = Object.assign(new Error('E11000 duplicate key error'), {
@@ -728,7 +729,7 @@ describe('SalesRepository', () => {
       if (!collections.counters) collections.counters = mkCol();
       collections.branches.findOne.mockResolvedValue({ license: FAKE_LICENSE });
       collections.counters.findOne.mockResolvedValue({ seq: 1 });
-      collections.sales.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) });
+      collections.sales.find.mockReturnValue(cursor([]));
       collections.counters.findOneAndUpdate.mockResolvedValue({ seq: 2 });
       const taken = Object.assign(new Error('E11000 duplicate key error sales_id'), {
         code: 11000,
@@ -796,6 +797,13 @@ describe('SalesRepository', () => {
       ).toBe(false);
       expect(salesRepository.isDuplicateSalesIdError({ code: 121 })).toBe(false);
       expect(salesRepository.isDuplicateSalesIdError(null)).toBe(false);
+      expect(
+        salesRepository.isDuplicateSalesIdError({
+          code: 11000,
+          keyPattern: { license: 1, billing_transaction_id: 1 },
+          message: 'duplicate billing_transaction_id: sales_id-34',
+        })
+      ).toBe(false);
     });
 
     test('createSaleUnique retries with the next number on a clash, then succeeds', async () => {
@@ -1162,6 +1170,25 @@ describe('SalesRepository', () => {
   });
 
   describe('deleteSales', () => {
+    test('a conflicting snapshot blocks the whole batch before any new tombstone or stock change', async () => {
+      const docs = [{ _id: FAKE_ID }, { _id: FAKE_ITEM }];
+      collections.sales = mkCol();
+      collections.sales.find.mockReturnValue({ toArray: jest.fn().mockResolvedValue(docs) });
+      collections.recycle_bin = mkCol();
+      collections.recycle_bin.findOne.mockResolvedValueOnce({ _id: FAKE_ITEM });
+      const result = await salesRepository.deleteSales([FAKE_ID, FAKE_ITEM], {
+        requireRecycleBackup: true,
+      });
+      expect(result).toMatchObject({
+        status: false,
+        statusCode: 409,
+        message: expect.stringMatching(/already.*Recycle Bin/i),
+      });
+      expect(BaseModel.deletedDocumentBackup).not.toHaveBeenCalled();
+      expect(BaseModel.prototype.changeLog).not.toHaveBeenCalled();
+      expect(collections.sales.deleteMany).not.toHaveBeenCalled();
+      expect(collections.cashregister.updateMany).not.toHaveBeenCalled();
+    });
     test('does not delete or adjust records when the required backup fails', async () => {
       const saleDoc = { _id: FAKE_ID, items: [], partial_check: false };
       if (!collections.sales) collections.sales = mkCol();
@@ -1325,6 +1352,41 @@ describe('SalesRepository', () => {
           discount_description: '',
         });
         expect(result.data.payment_status).toBe('Unpaid');
+      }
+    );
+
+    test.each([-1, 101, 'bad', Infinity, true])(
+      'rejects invalid manual discounts (%s) before saving',
+      async (amount) => {
+        collections.branches = mkCol();
+        collections.branches.findOne.mockResolvedValue({
+          _id: FAKE_BRANCH,
+          name: 'Main',
+          online_ordering: { store_id: 'SHOP1', mode: 'order' },
+        });
+        collections.sales = mkCol();
+        collections.sales.insertOne.mockResolvedValue({ insertedId: FAKE_ID });
+        collections.items = mkCol();
+        collections.items.findOne.mockResolvedValue({
+          _id: FAKE_ITEM,
+          branch_id: FAKE_BRANCH,
+          name: 'Test',
+          selling_price: 100,
+          tax: 0,
+          tax_type: 'exclusive',
+        });
+        const result = await salesRepository.createOnlineOrder(
+          {
+            branch: FAKE_BRANCH,
+            items: [{ item_id: FAKE_ITEM, item_quantity: 1 }],
+            payment_status: 'paid',
+            kiosk_discount_amount: amount,
+            kiosk_discount_description: 'Manager discount',
+          },
+          { trustedCheckout: true }
+        );
+        expect(result).toMatchObject({ status: false, data: { state: 'invalid_discount' } });
+        expect(collections.sales.insertOne).not.toHaveBeenCalled();
       }
     );
 

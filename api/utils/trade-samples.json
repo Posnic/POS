@@ -1,0 +1,186 @@
+{
+  "auto_parts": {
+    "label": "Auto parts",
+    "icon": "🔧",
+    "groups": {
+      "Filters": ["Oil filter", "Air filter", "Fuel filter"],
+      "Accessories": ["Wiper blade", "Spark plug", "Car mat"]
+    }
+  },
+  "bar_pub": {
+    "label": "Bar & pub",
+    "icon": "🍹",
+    "groups": {
+      "Drinks": ["Ginger ale", "Lime soda", "Apple spritz"],
+      "Snacks": ["Fries", "Nachos", "Roasted peanuts"]
+    }
+  },
+  "clinic_medical": {
+    "label": "Clinic",
+    "icon": "🩺",
+    "groups": {
+      "Services": ["Consultation", "Follow-up visit", "Health screening"],
+      "Supplies": ["Bandages", "Face masks", "First aid kit"]
+    }
+  },
+  "construction_materials": {
+    "label": "Building supplies",
+    "icon": "🧱",
+    "groups": {
+      "Building materials": ["Cement bag", "Clay brick", "Paving stone"],
+      "Finishing": ["Wall paint", "Tile adhesive", "Grout"]
+    }
+  },
+  "cosmetics_store": {
+    "label": "Cosmetics",
+    "icon": "💄",
+    "groups": {
+      "Skin care": ["Cleanser", "Moisturiser", "Sunscreen"],
+      "Makeup": ["Lipstick", "Eyeliner", "Blush"]
+    }
+  },
+  "florist": {
+    "label": "Florist",
+    "icon": "🌷",
+    "groups": {
+      "Flowers": ["Rose bouquet", "Lily bouquet", "Tulips"],
+      "Gifts": ["Glass vase", "Greeting card", "Gift wrap"]
+    }
+  },
+  "food_truck": {
+    "label": "Food truck",
+    "icon": "🌮",
+    "groups": {
+      "Street food": ["Veg wrap", "Chicken taco", "Cheese burger"],
+      "Sides": ["Fries", "Corn cup", "Onion rings"]
+    }
+  },
+  "footwear_store": {
+    "label": "Footwear",
+    "icon": "👟",
+    "groups": {
+      "Shoes": ["Trainers", "Loafers", "Sandals"],
+      "Accessories": ["Socks", "Shoelaces", "Insoles"]
+    }
+  },
+  "furniture_store": {
+    "label": "Furniture",
+    "icon": "🪑",
+    "groups": {
+      "Seating": ["Dining chair", "Office chair", "Stool"],
+      "Tables": ["Coffee table", "Side table", "Desk"]
+    }
+  },
+  "gift_shop": {
+    "label": "Gift shop",
+    "icon": "🎁",
+    "groups": {
+      "Gifts": ["Photo frame", "Gift mug", "Candle"],
+      "Wrapping": ["Gift bag", "Ribbon", "Gift box"]
+    }
+  },
+  "home_goods_store": {
+    "label": "Home goods",
+    "icon": "🏠",
+    "groups": {
+      "Kitchen": ["Serving tray", "Glass set", "Tea towel"],
+      "Home": ["Cushion", "Lamp", "Storage basket"]
+    }
+  },
+  "jewelry_store": {
+    "label": "Jewellery",
+    "icon": "💍",
+    "groups": {
+      "Jewellery": ["Silver ring", "Gold chain", "Pearl earrings"],
+      "Accessories": ["Ring box", "Polishing cloth", "Jewellery pouch"]
+    }
+  },
+  "mobile_phone_shop": {
+    "label": "Mobile phones",
+    "icon": "📱",
+    "groups": {
+      "Phones": ["Basic phone", "Smartphone", "Dual SIM phone"],
+      "Accessories": ["Screen protector", "Phone case", "USB charger"]
+    }
+  },
+  "optical_store": {
+    "label": "Optical shop",
+    "icon": "👓",
+    "groups": {
+      "Eyewear": ["Reading glasses", "Sunglasses", "Metal frame"],
+      "Accessories": ["Lens cleaner", "Glasses case", "Lens cloth"]
+    }
+  },
+  "pet_store": {
+    "label": "Pet supplies",
+    "icon": "🐾",
+    "groups": {
+      "Food": ["Dog food", "Cat food", "Fish flakes"],
+      "Accessories": ["Collar", "Leash", "Water bowl"]
+    }
+  },
+  "pharmacy": {
+    "label": "Pharmacy",
+    "icon": "💊",
+    "groups": {
+      "First aid": ["Plasters", "Gauze roll", "Antiseptic wipes"],
+      "Health": ["Thermometer", "Hand sanitiser", "Face masks"]
+    }
+  },
+  "salon_spa": {
+    "label": "Salon & spa",
+    "icon": "✂️",
+    "groups": {
+      "Services": ["Haircut", "Blow dry", "Manicure"],
+      "Hair care": ["Shampoo", "Conditioner", "Hair serum"]
+    }
+  },
+  "service_repair": {
+    "label": "Service & repair",
+    "icon": "🛠️",
+    "groups": {
+      "Services": ["Inspection", "Repair labour", "Installation"],
+      "Parts": ["Power cable", "Replacement switch", "Fuse"]
+    }
+  },
+  "sports_store": {
+    "label": "Sports",
+    "icon": "⚽",
+    "groups": {
+      "Equipment": ["Football", "Tennis racket", "Yoga mat"],
+      "Accessories": ["Wrist band", "Water bottle", "Gym bag"]
+    }
+  },
+  "stationery_bookshop": {
+    "label": "Stationery & books",
+    "icon": "📚",
+    "groups": {
+      "Stationery": ["Pen", "Pencil", "Notebook"],
+      "Books": ["Dictionary", "Story book", "Atlas"]
+    }
+  },
+  "toy_store": {
+    "label": "Toys",
+    "icon": "🧸",
+    "groups": {
+      "Toys": ["Teddy bear", "Toy car", "Building blocks"],
+      "Games": ["Jigsaw puzzle", "Board game", "Playing cards"]
+    }
+  },
+  "steel_manufacturing": {
+    "label": "Steel",
+    "icon": "🏭",
+    "groups": {
+      "Steel": ["Steel rod", "Steel sheet", "Steel pipe"],
+      "Supplies": ["Welding wire", "Cutting disc", "Work gloves"]
+    }
+  },
+  "agriculture_store": {
+    "label": "Agriculture",
+    "icon": "🌱",
+    "groups": {
+      "Seeds": ["Tomato seeds", "Bean seeds", "Carrot seeds"],
+      "Supplies": ["Compost", "Garden fork", "Watering can"]
+    }
+  }
+}

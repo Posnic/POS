@@ -720,6 +720,9 @@
             color: #888;
             margin-top: 5px;
         }
+        #stepCloud:has(#interruptedSetup:not([hidden])) :is(#pairDetails, #customServerDetails),
+        #stepCloud #interruptedSetup:not([hidden]) ~ * { display: none !important; }
+        #stepCloud #resumeShopList { margin-top: 16px; }
     </style>
     <link rel="stylesheet" href="window-theme.css">
     <link rel="stylesheet" href="desktop-design.css">
@@ -842,6 +845,11 @@
 <h2>Your shop. Connected.</h2>
 <p class="note">Connect this till to your shop and keep selling online or offline.</p>
 </div><div class="account-panel">
+<div id="interruptedSetup" hidden>
+<button class="primary cursor-interaction" id="resumeSetupBtn" type="button">Resume branch setup</button>
+<p class="account-help">Posnic will check this till’s approval before resuming the download.</p>
+<button type="button" class="btn secondary" id="resumeShopList">Shops on this computer</button>
+</div>
 <p class="account-label">Already have a Posnic account?</p>
 <button class="primary cursor-interaction" id="browserSignInBtn" type="button">Sign in with browser <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="arrow-up-right" aria-hidden="true" class="lucide lucide-arrow-up-right"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></button>
 <p class="account-help">Sign in securely, then approve this computer.</p>
@@ -900,15 +908,45 @@
                             <option value="textile">🧵 Textile / Garment Shop</option>
                             <option value="electrical">💡 Electrical Shop</option>
                             <option value="hardware">🔧 Hardware Shop</option>
-                            <option value="cafe">☕ Cafe / Restaurant</option>
+                            <option value="cafe">☕ Café / Coffee shop</option>
                             <option value="bakery">🥐 Bakery</option>
                             <option value="icecream">🍦 Ice Cream Parlour</option>
+                            <option value="agriculture_store">Agriculture</option>
+                            <option value="auto_parts">Auto parts</option>
+                            <option value="bar_pub">Bar &amp; pub</option>
+                            <option value="construction_materials">Building supplies</option>
+                            <option value="clinic_medical">Clinic</option>
+                            <option value="convenience_store">Convenience store</option>
+                            <option value="cosmetics_store">Cosmetics</option>
+                            <option value="electronics">Electronics</option>
+                            <option value="fashion_boutique">Fashion boutique</option>
+                            <option value="florist">Florist</option>
+                            <option value="food_truck">Food truck</option>
+                            <option value="footwear_store">Footwear</option>
+                            <option value="furniture_store">Furniture</option>
+                            <option value="retail">General retail</option>
+                            <option value="gift_shop">Gift shop</option>
+                            <option value="home_goods_store">Home goods</option>
+                            <option value="jewelry_store">Jewellery</option>
+                            <option value="mobile_phone_shop">Mobile phones</option>
+                            <option value="optical_store">Optical shop</option>
+                            <option value="other">Other</option>
+                            <option value="pet_store">Pet supplies</option>
+                            <option value="pharmacy">Pharmacy</option>
+                            <option value="restaurant">Restaurant</option>
+                            <option value="salon_spa">Salon &amp; spa</option>
+                            <option value="service_repair">Service &amp; repair</option>
+                            <option value="sports_store">Sports</option>
+                            <option value="stationery_bookshop">Stationery &amp; books</option>
+                            <option value="steel_manufacturing">Steel</option>
+                            <option value="toy_store">Toys</option>
                         </select>
+                        <small>Business type sets your sample catalogue and English labels. Edit labels later in Settings → Language &amp; labels.</small>
                     </div>
                     <div class="form-group">
                         <label style="display:flex;align-items:center;cursor:pointer;margin:0 0 10px 0;">
                             <input type="checkbox" id="qDemoData" style="width:18px;height:18px;margin-right:8px;cursor:pointer;">
-                            Load demo products for this business type
+                            Include sample products, customers and transactions
                         </label>
                     </div>
                 </div>
@@ -1013,6 +1051,10 @@
                         </div>
                     </div>
 
+                    <div class="form-group">
+                        <label for="ownerPasswordConfirm">Confirm password <span class="required">*</span></label>
+                        <input type="password" id="ownerPasswordConfirm" autocomplete="new-password" required>
+                    </div>
                     <div class="btn-container">
                         <button type="button" class="btn btn-primary" id="nextBtn">
                             Next: Store Details →
@@ -1299,7 +1341,7 @@ const form = document.getElementById('installForm');
         // Password validation
         function validatePassword(password) {
             const requirements = {
-                length: password.length >= 8,
+                length: Array.from(password).length >= 8,
                 uppercase: /[A-Z]/.test(password),
                 lowercase: /[a-z]/.test(password),
                 number: /[0-9]/.test(password),
@@ -1547,8 +1589,8 @@ const form = document.getElementById('installForm');
                 qError.style.display = 'block';
                 return;
             }
-            if (password.length < 8) {
-                qError.textContent = 'Password must be at least 8 characters.';
+            if (Array.from(password).length < 8 || new TextEncoder().encode(password).length > 72) {
+                qError.textContent = 'Use at least 8 characters and no more than 72 UTF-8 bytes. Accented characters and symbols may use more than one byte.';
                 qError.style.display = 'block';
                 return;
             }
@@ -1579,6 +1621,7 @@ const form = document.getElementById('installForm');
                 register_username: email,
                 register_useremail: email,
                 register_userpassword: password,
+                register_password_confirm: document.getElementById('qConfirmPassword').value,
                 register_companyname: businessName,
                 register_address: address,
                 register_fullnumber: '',
@@ -1725,7 +1768,17 @@ const form = document.getElementById('installForm');
         });
 
         let resumeCloudDownload = false;
+        window.electronAPI?.cloud?.status?.(true).then(state => {
+            if (state?.interrupted) {
+                document.getElementById('interruptedSetup').hidden = false;
+                document.querySelector('#stepCloud h2').textContent = 'Finish setting up this till';
+                document.querySelector('#stepCloud .note').textContent = 'Resume the download for the branches approved for this till.';
+            }
+        }).catch(() => {});
+        document.getElementById('resumeShopList').addEventListener('click', () => window.electronAPI.cloud.manageShops());
+        document.getElementById('resumeSetupBtn').addEventListener('click', () => runCloudSetup(() => window.electronAPI.cloud.resume()));
         async function runCloudSetup(connect, browser = false) {
+            const resumeSetupBtn = document.getElementById('resumeSetupBtn');
             const btn = document.getElementById('cloudConnectBtn');
             const backBtn = document.getElementById('cloudBackBtn');
             const pairBtn = document.getElementById('pairBtn');
@@ -1735,6 +1788,8 @@ const form = document.getElementById('installForm');
             if (btn.disabled) return;
             window.showCloudConflict(null);
             btn.disabled = backBtn.disabled = pairBtn.disabled = true;
+            resumeSetupBtn.disabled = true;
+            document.getElementById('resumeShopList').disabled = true;
             document.getElementById('browserSignInBtn').disabled = true;
             document.getElementById('cloudSignupLink').disabled = true;
             document.getElementById('customServerBtn').disabled = true;
@@ -1742,10 +1797,14 @@ const form = document.getElementById('installForm');
             errorBox.style.display = 'none';
             progress.style.display = 'block';
             progressText.textContent = browser && !resumeCloudDownload ? 'Waiting for browser approval…' : 'Connecting and preparing cloud sync…';
+            document.getElementById('cloudProgressSub').textContent = '';
+            document.getElementById('cloudProgBar').style.width = '2%';
             let poll;
             function failed(message) {
                 clearTimeout(poll);
                 btn.disabled = backBtn.disabled = pairBtn.disabled = false;
+                resumeSetupBtn.disabled = false;
+                document.getElementById('resumeShopList').disabled = false;
                 document.getElementById('browserSignInBtn').disabled = false;
                 document.getElementById('cloudSignupLink').disabled = false;
                 document.getElementById('customServerBtn').disabled = false;
@@ -1756,9 +1815,10 @@ const form = document.getElementById('installForm');
             }
             try {
                 const result = await (resumeCloudDownload ? window.electronAPI.cloud.resume() : connect());
-                window.showCloudConflict(result);
+                if (document.getElementById('interruptedSetup').hidden) window.showCloudConflict(result);
                 document.getElementById('browserWait').style.display = 'none';
                 resumeCloudDownload = !!(result && (result.ok || result.canResume));
+                if (result?.canResume) document.getElementById('interruptedSetup').hidden = false;
                 if (!result || !result.ok) {
                     failed((result && result.error) || 'Cloud setup failed. Please retry.');
                     return;
@@ -1774,6 +1834,12 @@ const form = document.getElementById('installForm');
               try {
                 const status = await window.electronAPI.cloud.status();
                 const sync = status && status.sync;
+                if (sync && !sync.cloudPaused && (sync.registerConflict || sync.failureKind === 'register_conflict')) {
+                    failed(sync.registerConflict?.incompatible
+                        ? 'Register sync is paused. Ask the owner to update the sync service, then retry.'
+                        : 'Register conflict. Review the shift before resuming.');
+                    return;
+                }
                 if (sync && sync.initialSyncComplete) {
                     clearTimeout(poll);
                     // Guard: an empty cloud account (no store yet) must not
@@ -1804,15 +1870,23 @@ const form = document.getElementById('installForm');
                         'Resolve the conflict and retry. Reference: ' + (conflict.documentId || 'unknown'));
                     return;
                 }
+                document.getElementById('cloudProgressSub').textContent = '';
+                document.getElementById('cloudProgBar').style.width = '2%';
                 if (sync && sync.lastError) {
                     progressText.textContent = 'Waiting for connection… (' + sync.lastError + ')';
                 } else if (sync && sync.initialProgress) {
                     const p = sync.initialProgress;
-                    document.getElementById('cloudProgBar').style.width = Math.max(2, p.percent) + '%';
-                    progressText.textContent = 'Downloading your data… ' + p.percent + '%';
-                    const mb = p.cloudBytes ? ' (~' + (p.cloudBytes / 1048576).toFixed(1) + ' MB total)' : '';
-                    document.getElementById('cloudProgressSub').textContent =
-                        p.localDocs.toLocaleString() + ' of ' + p.cloudDocs.toLocaleString() + ' records' + mb;
+                    if (Number.isSafeInteger(p.localDocs) && p.localDocs >= 0 &&
+                        Number.isSafeInteger(p.cloudDocs) && p.localDocs < p.cloudDocs &&
+                        Number.isFinite(p.percent) && p.percent >= 0 && p.percent < 100) {
+                        document.getElementById('cloudProgBar').style.width = Math.max(2, p.percent) + '%';
+                        progressText.textContent = 'Downloading your data… ' + p.percent + '%';
+                        const mb = p.cloudBytes ? ' (~' + (p.cloudBytes / 1048576).toFixed(1) + ' MB total)' : '';
+                        document.getElementById('cloudProgressSub').textContent =
+                            p.localDocs.toLocaleString() + ' of ' + p.cloudDocs.toLocaleString() + ' records' + mb;
+                    } else {
+                        progressText.textContent = 'Connected. Downloading your data from the cloud…';
+                    }
                 } else if (sync && sync.last_batch) {
                     progressText.textContent = 'Downloading your data… (' + ((sync.last_batch.pulled || 0) + (sync.last_realtime?.pulled || 0)) + ' records so far)';
                 }
@@ -2029,6 +2103,12 @@ const form = document.getElementById('installForm');
 
             if (!validatePassword(password)) {
                 errorMessage.textContent = 'Password must meet all requirements';
+                errorMessage.style.display = 'block';
+                return;
+            }
+
+            if (password !== document.getElementById('ownerPasswordConfirm').value || new TextEncoder().encode(password).length > 72) {
+                errorMessage.textContent = 'Confirm the same password. Password must not exceed 72 UTF-8 bytes.';
                 errorMessage.style.display = 'block';
                 return;
             }
@@ -2308,6 +2388,7 @@ const form = document.getElementById('installForm');
                 register_username: email, // Use email as username
                 register_useremail: email,
                 register_userpassword: document.getElementById('password').value,
+                register_password_confirm: document.getElementById('ownerPasswordConfirm').value,
                 register_companyname: document.getElementById('branchName').value.trim(),
                 register_address: document.getElementById('address').value.trim(),
                 register_fullnumber: '',
@@ -2330,14 +2411,19 @@ const form = document.getElementById('installForm');
             };
 
             // Validate all required fields
+            if (formData.register_userpassword !== formData.register_password_confirm) {
+                errorMessage.textContent = 'Passwords do not match.';
+                errorMessage.style.display = 'block';
+                return;
+            }
             if (!formData.register_useremail || !formData.register_userpassword) {
                 errorMessage.textContent = 'Please fill in all required fields';
                 errorMessage.style.display = 'block';
                 return;
             }
 
-            if (formData.register_userpassword.length < 6) {
-                errorMessage.textContent = 'Password must be at least 6 characters';
+            if (Array.from(formData.register_userpassword).length < 8 || new TextEncoder().encode(formData.register_userpassword).length > 72) {
+                errorMessage.textContent = 'Use at least 8 characters and no more than 72 UTF-8 bytes. Accented characters and symbols may use more than one byte.';
                 errorMessage.style.display = 'block';
                 return;
             }

@@ -8,7 +8,7 @@ const { verifyArchive, verifyPackagedRuntime } = require('../scripts/verify-pack
 const pkg = require('../package.json');
 
 test('shared modules are not excluded from ASAR by extraResources', () => {
-  for (const name of ['asset-updater.js', 'handset-slots.js']) {
+  for (const name of ['asset-updater.js', 'handset-slots.js', 'extension-file.js', 'extension-update-feed.js', 'extension-update-channel.json']) {
     assert.ok(pkg.build.files.includes('src/' + name));
     assert.ok(!pkg.build.extraResources.some(f => f.from === 'src/' + name));
   }
@@ -35,6 +35,7 @@ test('post-pack preserves archive modules and copies standalone server dependenc
   try {
     const source=path.join(root,'source'); fs.mkdirSync(path.join(source,'src'),{recursive:true});
     const files=pkg.build.files.filter(p=>typeof p==='string'&&p.startsWith('src/')&&p.endsWith('.js'));
+    files.push('src/extension-update-channel.json');
     for(const file of files) { const out=path.join(source,file);fs.mkdirSync(path.dirname(out),{recursive:true});fs.copyFileSync(path.join(__dirname,'..',file),out); }
     for (const platform of ['linux','win32','darwin']) {
       const out=path.join(root,platform);
@@ -42,7 +43,7 @@ test('post-pack preserves archive modules and copies standalone server dependenc
       fs.mkdirSync(resources,{recursive:true});
       await asar.createPackage(source,path.join(resources,'app.asar'));
       await verifyPackagedRuntime({appOutDir:out,electronPlatformName:platform,packager:{appInfo:{productFilename:'Posnic'}}});
-      for(const [src,dest] of [['src/asset-updater.js','src/asset-updater.js'],['src/handset-slots.js','handset-slots.js']])
+      for(const [src,dest] of [['src/asset-updater.js','src/asset-updater.js'],['src/handset-slots.js','handset-slots.js'],['src/extension-file.js','src/extension-file.js'],['src/extension-update-feed.js','src/extension-update-feed.js'],['src/extension-update-channel.json','src/extension-update-channel.json']])
         assert.deepEqual(fs.readFileSync(path.join(resources,dest)),fs.readFileSync(path.join(source,src)));
     }
   } finally { fs.rmSync(root,{recursive:true,force:true}); }

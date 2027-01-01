@@ -177,6 +177,22 @@ jobs:
 
       - name: Install and restart
         run: |
+          # Chrome for Testing is downloaded by Puppeteer. Minimal Ubuntu images
+          # also need the distro runtime libraries. Never run project code as root.
+          ssh -i ~/.ssh/develop.pem "${{ secrets.DEVELOP_USER }}@${{ secrets.DEVELOP_HOST }}" 'bash -se' <<'BROWSER'
+          libraries=$(ldconfig -p)
+          for lib in libatk-1.0 libatk-bridge-2.0 libcups libgbm libnss3 libXcomposite libXdamage libXfixes libxkbcommon libXrandr libasound libpango-1.0 libcairo; do
+            if grep -Fq "$lib.so." <<< "$libraries"; then continue; fi
+            sudo -n apt-get update -qq
+            audio=libasound2
+            if apt-cache show libasound2t64 2>/dev/null | grep -q "^Package:"; then audio=libasound2t64; fi
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-remove \
+              libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgbm1 libnss3 libnspr4 \
+              libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 "$audio" \
+              libpango-1.0-0 libcairo2 libx11-xcb1 libxshmfence1 fonts-liberation
+            break
+          done
+          BROWSER
           ssh -i ~/.ssh/develop.pem \
             "${{ secrets.DEVELOP_USER }}@${{ secrets.DEVELOP_HOST }}" \
             'bash -lc "cd ~/posnic-develop/api && npm install --omit=dev --no-audit --no-fund && pm2 reload posnic-develop --update-env || pm2 start server.js --name posnic-develop"'

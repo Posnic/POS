@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance access</title></head>
+<body><main><h1>Maintenance access</h1>
+<section><h2>Technician tools</h2>
+<label>Maintenance credential <input id="credential" type="password" autocomplete="off"></label>
+<button data-action="diagnostics">Check system status</button>
+<button data-action="check-update">Check for updates</button>
+<label>Automatic update checks <select id="update-frequency"><option>daily</option><option>weekly</option></select></label>
+<button data-action="update-schedule">Save update schedule</button>
+<button data-action="download-update">Download update</button>
+<button data-action="install-update">Install with owner approval</button>
+<button data-action="backup">Run backup</button>
+<label>Backup frequency <select id="frequency"><option>daily</option><option>weekly</option><option>hourly</option></select></label>
+<label>Backup time <input id="time" type="time" value="02:00"></label>
+<button data-action="backup-schedule">Save backup schedule</button></section>
+<pre id="result" aria-live="polite"></pre></main><script src="./panel.js"></script></body></html>

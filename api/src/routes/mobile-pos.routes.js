@@ -16,6 +16,9 @@ const wrap = (fn) => async (req, res) => {
     if (!e.status) console.error('Mobile POS:', e);
     res.status(e.status || 500).json({
       error: {
+        ...(e.status === 409 && e.closedCashReview && e.closedCashReview === req.body?.review
+          ? { code: 'cash_review_closed', review: e.closedCashReview }
+          : {}),
         message: e.status ? e.message : 'The server could not complete this action. Please retry.',
       },
     });
@@ -125,7 +128,80 @@ router.post(
     return { token: signLegacyToken(user, req, code.branchId, handsetLifetimeSeconds()) };
   })
 );
+// A random handle refers to an installation-local record, never a login code.
+// A saved IP is only a hint. Prove possession before the phone reuses a token.
+router.get(
+  '/till-proof',
+  rateLimit({ windowMs: 60000, limit: 180, standardHeaders: true, legacyHeaders: false }),
+  wrap(async (req) => {
+    const { handle, nonce } = req.query;
+    if (
+      typeof handle !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(handle) ||
+      typeof nonce !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(nonce)
+    )
+      mobile.fail('Invalid request.', 400);
+    const row = await req.db.collection('mobile_pair_codes').findOne({
+      _id: 'travel:' + handle,
+      expires: { $gt: new Date() },
+    });
+    if (!row) mobile.fail('Unknown till.', 404);
+    const phone = await req.db.collection('handsets').findOne({
+      device_id: row.deviceId,
+      app: 'mobile-pos',
+      user_id: row.staffId,
+      branch_id: row.branchId,
+      revoked: { $ne: true },
+    });
+    const status = phone ? 'active' : 'denied';
+    return {
+      status,
+      proof: crypto
+        .createHmac('sha256', Buffer.from(row.secret, 'hex'))
+        .update(
+          ['posnic-till-v1', handle, nonce, row.shopId, row.branchId, row.staffId, status].join(':')
+        )
+        .digest('hex'),
+    };
+  })
+);
 router.use(protect);
+router.post(
+  '/till-trust',
+  limiter,
+  wrap(async (req) => {
+    const c = await mobile.context(req);
+    if (!req.handsetDevice || !mobile.canConnect(req.user, c.branch))
+      mobile.fail('This account cannot connect.', 403);
+    const deviceId = req.handsetDevice;
+    const branchId = String(c.branchId);
+    const staffId = String(c.userId);
+    const phone = await req.db.collection('handsets').findOne({
+      device_id: deviceId,
+      app: 'mobile-pos',
+      user_id: staffId,
+      branch_id: branchId,
+      revoked: { $ne: true },
+    });
+    if (!phone) mobile.fail('This account cannot connect.', 403);
+    const handle = crypto.randomBytes(16).toString('hex');
+    const secret = crypto.randomBytes(32).toString('hex');
+    const expires = new Date(Date.now() + 30 * 86400000);
+    const codes = req.db.collection('mobile_pair_codes');
+    await codes.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+    await codes.insertOne({
+      _id: 'travel:' + handle,
+      deviceId,
+      shopId: c.shopId,
+      branchId,
+      staffId,
+      secret,
+      expires,
+    });
+    return { handle, secret, expires, branchId, staffId, shopId: c.shopId };
+  })
+);
 router.get(
   '/wording',
   wrap(async (req) => {
@@ -153,6 +229,9 @@ router.get(
   })
 );
 const inventory = require('../services/mobile-inventory');
+const quickStock = require('../services/quick-stock');
+router.get('/inventory/quick-stock', wrap(quickStock.lookup));
+router.post('/inventory/quick-stock', wrap(quickStock.save));
 router.get('/products/options', wrap(require('../services/mobile-products').options));
 router.get('/products/lookup', wrap(require('../services/mobile-products').lookup));
 router.post('/products', wrap(require('../services/mobile-products').create));
@@ -161,6 +240,7 @@ router.get('/inventory/policy', wrap(inventory.policy));
 router.post('/inventory/policy', wrap(inventory.policy));
 router.get('/inventory/catalogue', wrap(inventory.catalogue));
 router.post('/inventory/availability', wrap(require('../services/item-availability').change));
+router.post('/inventory/items/:id/details', wrap(inventory.editDetails));
 router.get('/inventory/items/:id/history', wrap(inventory.history));
 router.get('/inventory/requests/:id', wrap(inventory.requestStatus));
 router.post('/inventory/requests/:id/cancel', wrap(inventory.abandonRequest));
@@ -178,7 +258,10 @@ router.post(
 router.get('/bootstrap', wrap(mobile.bootstrap));
 router.get('/catalogue/:version/:page', wrap(mobile.cataloguePage));
 router.post('/sales', wrap(mobile.ingest));
+router.post('/customers/search', wrap(mobile.searchCustomers));
 router.get('/receipts', wrap(mobile.receipts));
+router.post('/returns/status', wrap(require('../services/mobile-cash-recovery').status));
+router.post('/returns/confirm', wrap(require('../services/mobile-cash-recovery').confirm));
 router.post('/delivery-status', wrap(mobile.deliveryStatus));
 router.get(
   '/settings',
@@ -186,6 +269,72 @@ router.get(
     if (!mobile.allowed(req.user, 'settings') && !mobile.allowed(req.user, 'plan', 'read'))
       mobile.fail('Settings access is required.', 403);
     const c = await mobile.context(req, false);
+    const after = req.query.attentionAfter;
+    const validId = /^[A-Za-z0-9_-]{1,128}$/;
+    if (after !== undefined && (typeof after !== 'string' || !validId.test(after)))
+      mobile.fail('Invalid receipt page.', 400);
+    const attention = await req.db
+      .collection('mobile_sales')
+      .find(
+        {
+          license: c.license,
+          branchId: c.branchId,
+          ...(after ? { _id: { $gt: after } } : {}),
+          $or: [
+            { state: 'pending' },
+            { policyReview: { $exists: true } },
+            { 'issues.0': { $exists: true } },
+          ],
+        },
+        {
+          projection: {
+            _id: 1,
+            state: 1,
+            issues: 1,
+            policyReview: 1,
+            'sale.receipt': 1,
+            bound: {
+              $or: [
+                { $ne: [{ $type: '$drawer' }, 'missing'] },
+                { $ne: [{ $type: '$cashDecision' }, 'missing'] },
+              ],
+            },
+          },
+        }
+      )
+      .sort({ _id: 1 })
+      .limit(101)
+      .toArray();
+    const more = attention.length > 100;
+    if (more) attention.pop();
+    const canRecover = c.config.enabled && mobile.allowed(req.user, 'settings');
+    const summary = {
+      attentionScope: mobile.hash([c.license, c.branchId, c.userId].join(':')),
+      attentionAfter: more ? attention[attention.length - 1]._id : null,
+      attention: attention.map(({ bound, ...row }) => {
+        if (Object.hasOwn(row, 'policyReview'))
+          return {
+            ...row,
+            policyReview: true,
+            state: 'pending',
+            issues: [
+              'Check this payment at the original till before retrying.',
+              ...(row.issues || []),
+            ],
+          };
+        return {
+          ...row,
+          canResume: Boolean(
+            canRecover &&
+            row.state === 'pending' &&
+            !bound &&
+            typeof row._id === 'string' &&
+            validId.test(row._id)
+          ),
+        };
+      }),
+    };
+    if (after || req.query.attentionOnly === '1') return summary;
     const { localAddresses, pairingTargets } = require('../utils/pairing');
     const addresses = await Promise.all(
       pairingTargets(
@@ -196,18 +345,7 @@ router.get(
         qr: await require('qrcode').toDataURL(a.url, { width: 180, margin: 1 }),
       }))
     );
-    const attention = await req.db
-      .collection('mobile_sales')
-      .find(
-        {
-          license: c.license,
-          branchId: c.branchId,
-          $or: [{ state: 'pending' }, { 'issues.0': { $exists: true } }],
-        },
-        { projection: { _id: 1, state: 1, issues: 1, 'sale.receipt': 1 } }
-      )
-      .limit(100)
-      .toArray();
+
     return {
       branch: c.branch.branch_name,
       pairingStaff: canProvisionOtherStaff(req.user)
@@ -236,7 +374,7 @@ router.get(
       currentStaffId: String(c.userId),
       ...c.config,
       addresses,
-      attention,
+      ...summary,
       devices: (await handsets.list(req.db)).filter(
         (d) => !d.branch_id || String(d.branch_id) === String(c.branchId)
       ),
@@ -248,10 +386,30 @@ router.post(
   wrap(async (req) => {
     if (!mobile.allowed(req.user, 'settings'))
       mobile.fail('Settings write permission is required.', 403);
-    const c = await mobile.context(req, false);
+    const c = await mobile.context(req);
+    const selected = req.body?.journals;
+    if (
+      selected !== undefined &&
+      (!Array.isArray(selected) ||
+        !selected.length ||
+        selected.length > 50 ||
+        selected.some(
+          (value) => typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)
+        ) ||
+        new Set(selected).size !== selected.length)
+    )
+      mobile.fail('Choose up to 50 interrupted sales.', 400);
     const pending = await req.db
       .collection('mobile_sales')
-      .find({ license: c.license, branchId: c.branchId, state: 'pending' })
+      .find({
+        license: c.license,
+        branchId: c.branchId,
+        state: 'pending',
+        policyReview: { $exists: false },
+        cashDecision: { $exists: false },
+        drawer: { $exists: false },
+        ...(selected ? { _id: { $in: selected } } : {}),
+      })
       .limit(50)
       .toArray();
     for (const intent of pending)
@@ -402,9 +560,14 @@ router.post(
       const key = mobile.hash(
         [String(c.license), String(c.branchId), req.handsetDevice, saleId].join(':')
       );
-      const intent = await req.db
-        .collection('mobile_sales')
-        .findOne({ _id: key, state: 'complete', userId: c.userId });
+      const intent = await req.db.collection('mobile_sales').findOne({
+        _id: key,
+        state: 'complete',
+        userId: c.userId,
+        license: c.license,
+        branchId: c.branchId,
+        policyReview: { $exists: false },
+      });
       if (!intent) mobile.fail('Sync this sale before sending its receipt to the till.', 409);
       const sale = await req.db
         .collection('sales')

@@ -67,3 +67,64 @@ test("two running shops cannot select the same occupied sync status port", async
     await new Promise(resolve => listener.close(resolve));
   }
 });
+
+ test('occupied saved ports are reassigned without connecting to the other listener', async () => {
+  const fs=require('fs'),os=require('os'),path=require('path');
+  const {resolveLocalPorts}=require('../src/local-ports');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'posnic-port-test-'));
+  const servers=[net.createServer(),net.createServer()];
+  try {
+    for(const server of servers) await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const saved={mongoPort:servers[0].address().port,apiPort:servers[1].address().port};
+    fs.writeFileSync(path.join(root,'.ports.json'),JSON.stringify(saved));
+    const resolved=await resolveLocalPorts({appName:'isolated port test',userDataPath:root,ownsMongo:async()=>false});
+    assert.notEqual(resolved.mongoPort,saved.mongoPort);assert.notEqual(resolved.apiPort,saved.apiPort);
+    assert.equal(await portIsFree(resolved.mongoPort),true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root,'.ports.json'))).mongoPort,resolved.mongoPort);
+    fs.writeFileSync(path.join(root,'.ports.json'),JSON.stringify(saved));
+    const owned=await resolveLocalPorts({appName:'isolated port test',userDataPath:root,ownsMongo:async p=>p===saved.mongoPort});
+    assert.equal(owned.mongoPort,saved.mongoPort);
+  } finally {for(const server of servers)await new Promise(resolve=>server.close(resolve));fs.rmSync(root,{recursive:true,force:true});}
+ });
+ test('default-profile launches also refuse another shops database',async()=>{
+  const Manager=require('../src/mongodb-manager');const manager=new Manager();
+  manager.checkBundledMongoExists=()=>true;manager.isPortOpen=async()=>true;manager._ownsRunningMongo=async()=>false;
+  await assert.rejects(manager.start(),{code:'MONGODB_PROFILE_MISMATCH'});
+  assert.equal(manager.usingExternal,false);
+ });
+
+test("explicit profiles choose separate startup ranges and leave primary discovery alone", async t => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { resolveLocalPorts, DISCOVERY_PORT, derive, MONGO_BASE, API_BASE } = require("../src/local-ports");
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "till-ports-"));
+  const options = name => ({ appName: "Test", userDataPath: path.join(root, name), isolated: true });
+  const first = options("north");
+  // Select two distinct ranges so the fixture is stable under random temp roots.
+  const start = (profile, base) => derive(JSON.stringify([profile.appName, profile.userDataPath]), base);
+  let second;
+  for (let i = 0; i < 50; i++) {
+    const other = options("south" + i);
+    if ([MONGO_BASE, API_BASE].every(base => Math.abs(start(first, base) - start(other, base)) > 40)) {
+      second = other;
+      break;
+    }
+  }
+  assert.ok(second);
+  t.after(() => {
+    for (const profile of [first, second]) {
+      fs.rmSync(path.join(profile.userDataPath, ".ports.json"), { force: true });
+      if (fs.existsSync(profile.userDataPath)) fs.rmdirSync(profile.userDataPath);
+    }
+    fs.rmdirSync(root);
+  });
+  const [a, b] = await Promise.all([resolveLocalPorts(first), resolveLocalPorts(second)]);
+  assert.notEqual(a.apiPort, DISCOVERY_PORT);
+  assert.notEqual(b.apiPort, DISCOVERY_PORT);
+  assert.notEqual(a.apiPort, b.apiPort);
+  assert.notEqual(a.mongoPort, b.mongoPort);
+  fs.writeFileSync(path.join(first.userDataPath, ".ports.json"), JSON.stringify({ ...a, apiPort: DISCOVERY_PORT }));
+  const restart = await resolveLocalPorts(first);
+  assert.equal(restart.mongoPort, a.mongoPort);
+  assert.equal(restart.apiPort, a.apiPort);
+});

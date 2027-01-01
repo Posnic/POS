@@ -1,3 +1,5 @@
+const { validCustomerTaxNumber } = require('../constants/customers.constants');
+const { validateBirthDate } = require('../helpers/customer-birth-date');
 const { body, query, param } = require('express-validator');
 const { FIELD_LIMITS, VALIDATION_PATTERNS } = require('../constants/customers.constants');
 
@@ -5,6 +7,7 @@ const { FIELD_LIMITS, VALIDATION_PATTERNS } = require('../constants/customers.co
  * Validation middleware for creating a customer
  */
 const validateCreateCustomer = [
+  body('date_of_birth').custom(validateBirthDate),
   body('name')
     .trim()
     .notEmpty()
@@ -64,7 +67,7 @@ const validateCreateCustomer = [
     .trim()
     .custom((value) => {
       if (value && value.length > 0) {
-        if (!VALIDATION_PATTERNS.GST_NUMBER.test(value)) {
+        if (!validCustomerTaxNumber(value)) {
           throw new Error('Invalid GST number format');
         }
       }
@@ -76,7 +79,7 @@ const validateCreateCustomer = [
     .trim()
     .custom((value) => {
       if (value && value.length > 0) {
-        if (!VALIDATION_PATTERNS.GST_NUMBER.test(value)) {
+        if (!validCustomerTaxNumber(value)) {
           throw new Error('Invalid GSTIN number format');
         }
       }
@@ -122,6 +125,7 @@ const validateCreateCustomer = [
  * Validation middleware for updating a customer
  */
 const validateUpdateCustomer = [
+  body('date_of_birth').custom(validateBirthDate),
   param('id')
     .notEmpty()
     .withMessage('Customer ID is required')
@@ -157,7 +161,7 @@ const validateUpdateCustomer = [
     .trim()
     .custom((value) => {
       if (value && value.length > 0) {
-        if (!VALIDATION_PATTERNS.GST_NUMBER.test(value)) {
+        if (!validCustomerTaxNumber(value)) {
           throw new Error('Invalid GST number format');
         }
       }

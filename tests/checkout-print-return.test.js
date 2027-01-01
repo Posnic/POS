@@ -24,6 +24,17 @@ function fixture(saved) {
   w.$('.sale-done-primary').on('click', () => { clicked++; w.$('#newsalespage').hide(); });
   return { dom, w, timers, clicks: () => clicked, fire: () => { const entries = [...timers.values()]; timers.clear(); entries.forEach(x => x.fn()); } };
 }
+test('receipt focuses New sale when the amount input sits outside the methods panel', () => {
+  const f = fixture({});
+  const $ = f.w.$;
+  $('#newsalespage').wrap('<div id="infobar-settings-sidebar-tender-details" class="sidebarview"></div>');
+  $('#newsalespage').before('<input id="tendered_amount"><div id="tenderpage"></div>');
+  $('#tendered_amount').trigger('focus');
+  f.w.PosnicPro.sales.saleDoneTimer.start();
+  assert.equal(f.w.document.activeElement, $('.sale-done-primary')[0]);
+  assert.equal(f.clicks(), 0);
+  f.dom.window.close();
+});
 for (const [saved, delay] of [[{ sale_redirect_seconds: 0 }, 0], [{}, 6000], [{ sale_redirect_seconds: 12 }, 12000], [{ sale_redirect_seconds: '0' }, 0]]) {
   test('completion uses configured delay: ' + JSON.stringify(saved), () => {
     const f = fixture(saved);

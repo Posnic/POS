@@ -6,6 +6,18 @@ const sale = {
   customer_state: 'Tamil Nadu',
   items: [{ item_quantity: 1, item_base_price: 200, item_tax: 10 }],
 };
+test('a single rounded breakdown matches the bill without rewriting inconsistent history', () => {
+  const amounts = [0.15, 0.29, 0.44, 0.58, 0.73, 0.87, 1.02, 1.16, 1.31, 1.45];
+  const items = amounts.map((amount) => ({
+    item_quantity: 1,
+    tax_components: [{ name: 'Sales Tax', amount }],
+  }));
+  const rows = (tax) => taxRows({ tax, items }, { country: 'US', currencyCode: 'USD' });
+  expect(rows(7.993589743589744)).toEqual([{ label: 'Sales Tax', amount: 7.99 }]);
+  expect(rows(8.01)[0].amount).toBe(8.01);
+  expect(rows(9)[0].amount).toBe(8);
+  expect(rows(undefined)[0].amount).toBe(8);
+});
 test('same-state GST splits and interstate supply uses IGST', () => {
   expect(taxRows(sale, branch)).toEqual([
     { label: 'CGST 2.5%', amount: 5 },

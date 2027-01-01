@@ -30,8 +30,33 @@ function Read-PowerSetting($subgroup, $setting) {
         return @{ ac = [Convert]::ToInt64($values[-2].Value.Substring(2), 16); dc = [Convert]::ToInt64($values[-1].Value.Substring(2), 16) }
     } catch { return @{ ac = $null; dc = $null } }
 }
+# Read the current queue by its literal CIM key. Some shared printers use a
+# different DeviceID, so retain the original exact-name lookup as a fallback.
+function Read-PrinterQueue([string]$name) {
+    try {
+        $key = New-Object Microsoft.Management.Infrastructure.CimInstance 'Win32_Printer','root/cimv2'
+        $key.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create(
+            'DeviceID', $name, [Microsoft.Management.Infrastructure.CimType]::String,
+            [Microsoft.Management.Infrastructure.CimFlags]::Key))
+        $queue = Get-CimInstance -InputObject $key -ErrorAction Stop
+        if ($queue -and $queue.Name -eq $name) { return $queue }
+    } catch { }
+    Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $name } | Select-Object -First 1
+}
+function Read-PresentUsbIds {
+    try {
+        # The same PnP provider as Get-PnpDevice, filtered before materializing
+        # devices. Never cache presence across jobs or treat an empty query as proof.
+        $ids = @(Get-CimInstance Win32_PnPEntity -Property DeviceID,Present -Filter "Present = TRUE AND DeviceID LIKE 'USB%'" -ErrorAction Stop |
+            Where-Object { $_.Present -eq $true -and $_.DeviceID -match '^USB(PRINT)?\\' } |
+            ForEach-Object { [string]$_.DeviceID })
+        if ($ids.Count) { return $ids }
+    } catch { }
+    Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -match '^USB(PRINT)?\\' } | ForEach-Object { [string]$_.InstanceId }
+}
+function Invoke-QueueInspection([string]$probeLine) {
 try {
-    $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    $request = $probeLine | ConvertFrom-Json
     if ($request.action -eq 'power') {
         $external = $null
         try {
@@ -48,7 +73,7 @@ try {
         exit 0
     }
     # Compare literal names, never interpolate a queue name into a WQL query.
-    $printer = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $request.printer } | Select-Object -First 1
+    $printer = Read-PrinterQueue $request.printer
     if (-not $printer) { throw 'Configured printer queue not found' }
     $port = [string]$printer.PortName
     $usb = $port -match '^USB\d+$'
@@ -57,7 +82,7 @@ try {
         try {
             # Query present devices once. Historical registry records alone do
             # not prove presence, and a PrintQueue/SWD entry is not USB hardware.
-            $presentIds = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -match '^USB(PRINT)?\\' } | ForEach-Object { [string]$_.InstanceId })
+            $presentIds = @(Read-PresentUsbIds)
             $records = @()
             $root = 'HKLM:\SYSTEM\CurrentControlSet\Enum\USBPRINT'
             if (Test-Path -LiteralPath $root) {
@@ -86,12 +111,25 @@ try {
         # Uses current user's permissions; no elevation, service restart or
         # driver/port changes. Access denied is returned to the application.
         $printer | Set-CimInstance -Property @{ WorkOffline = $false } | Out-Null
-        $printer = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $request.printer } | Select-Object -First 1
+        $printer = Read-PrinterQueue $request.printer
     }
-    $jobs = @(Get-PrintJob -PrinterName $printer.Name | ForEach-Object {
-        @{ id = [int]$_.ID; document = [string]$_.DocumentName; status = [string]$_.JobStatus;
-           error = ([string]$_.JobStatus -match 'Error|Offline|PaperOut|Blocked|UserIntervention|Deleting|Deleted|Paused') }
-    })
+    try {
+        $jobs = @(Get-PrintJob -PrinterName $printer.Name -ErrorAction Stop | ForEach-Object {
+            @{ id = [int]$_.ID; document = [string]$_.DocumentName; status = [string]$_.JobStatus;
+               error = ([string]$_.JobStatus -match 'Error|Offline|PaperOut|Blocked|UserIntervention|Deleting|Deleted|Paused') }
+        })
+    } catch {
+        # Some tills cannot use PrintManagement. Query the same queue through
+        # CIM; never treat a failed query as an empty queue or resubmit a job.
+        $jobs = @(Get-CimInstance Win32_PrintJob -ErrorAction Stop | Where-Object {
+            $separator = $_.Name.LastIndexOf(',')
+            $separator -ge 0 -and $_.Name.Substring(0, $separator) -ceq $printer.Name
+        } | ForEach-Object {
+            $status = [string]$_.JobStatus + ' ' + [string]$_.Status
+            @{ id = [int]$_.JobId; document = [string]$_.Document; status = $status;
+               error = ($status -match 'Error|Offline|PaperOut|Blocked|UserIntervention|Deleting|Deleted|Paused') }
+        })
+    }
     @{ printer = [string]$printer.Name; port = $port; usb = $usb; pnpId = $deviceId; present = $present;
        workOffline = [bool]$printer.WorkOffline; printerStatus = [int]$printer.PrinterStatus;
        extendedStatus = [int]$printer.ExtendedPrinterStatus; detectedError = [int]$printer.DetectedErrorState;
@@ -100,4 +138,12 @@ try {
 } catch {
     @{ error = $_.Exception.Message } | ConvertTo-Json -Compress
     exit 1
+}
+}
+if ($persistentProbe) {
+    while ($null -ne ($line = [Console]::In.ReadLine())) {
+        Invoke-QueueInspection $line
+    }
+} else {
+    Invoke-QueueInspection ([Console]::In.ReadToEnd())
 }

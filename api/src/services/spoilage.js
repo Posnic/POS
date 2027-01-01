@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const ExcelJS = require('exceljs');
@@ -13,7 +14,7 @@ const reasons = [
   'Other',
 ];
 const admin = (user) =>
-  ['owner', 'admin', 'super_admin'].includes(String(user.usertype || user.role).toLowerCase());
+  accountAuthority.moduleAdminType(String(user.usertype || user.role).toLowerCase());
 const fail = (message, status = 400) => {
   const e = new Error(message);
   e.status = status;
@@ -80,10 +81,26 @@ async function owned(req, write = false) {
   return { c, doc };
 }
 function view(doc, req, c, local) {
+  let correctionMessage = '';
+  try {
+    require('../utils/correction-window').assertAllowed({
+      branch: c.branch,
+      key: 'spoilage_edit_days',
+      record: doc,
+    });
+  } catch (error) {
+    correctionMessage = error.message;
+  }
   return {
+    correctionMessage,
+    canCorrect: local && !correctionMessage,
     ...doc,
     id: String(doc._id),
-    canEdit: local && doc.state === 'draft' && String(doc.createdBy) === String(c.userId),
+    canEdit:
+      local &&
+      !correctionMessage &&
+      doc.state === 'draft' &&
+      String(doc.createdBy) === String(c.userId),
     canApprove: local && canApprove(req, c),
     canWrite: local && mobile.allowed(req.user, 'item', 'write'),
     local,
@@ -207,6 +224,12 @@ async function save(req) {
   }
   if (old && (old.state !== 'draft' || old.revision !== b.revision))
     fail('This entry changed or was submitted. Refresh before editing.', 409);
+  if (old)
+    require('../utils/correction-window').assertAllowed({
+      branch: c.branch,
+      key: 'spoilage_edit_days',
+      record: old,
+    });
   const items = await lines(req, c, b.lines),
     now = new Date();
   let doc;
@@ -410,6 +433,11 @@ async function reverse(req, immediate = false) {
     coll = req.db.collection('spoilage_commands');
   const existing = await coll.findOne({ _id: id, ...wall(c) });
   if (existing && existing.state !== 'rejected') return get({ ...req, params: { id: String(id) } });
+  require('../utils/correction-window').assertAllowed({
+    branch: c.branch,
+    key: 'spoilage_edit_days',
+    record: doc,
+  });
   const priorState =
     doc.state === 'reversal_pending' ? doc.reversalPriorState || 'accepted' : doc.state;
   const locked = await coll.updateOne(

@@ -101,7 +101,7 @@
                     initScannerDetection();
                     return true;
                 }else{
-                    if(options.onError) options.onError.call(self,stringWriting);
+                    if(options.onError) options.onError.call(self,stringWriting,callIsScanner);
                     $self.trigger('scannerDetectionError',{string:stringWriting});
                     initScannerDetection();
                     return false;

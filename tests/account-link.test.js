@@ -48,7 +48,7 @@ test('the menu respects cloud and desktop branding even when runtime-info offers
       vm.runInNewContext(source, {
         document: { getElementById: () => item },
         API_URL: base,
-        PosnicPro: { local: { get: () => scenario.role || 'super_admin' } },
+        PosnicPro: { authority: require('./helpers/ui-authority'), local: { get: () => scenario.role || 'super_admin' } },
         fetch: async (url) => {
           calls.push(url);
           if (scenario.error) throw new Error('Brand unavailable');
@@ -155,7 +155,7 @@ test('only a super_admin is shown it, and only when the server agrees', () => {
   const fn = /\(function showAccountLink\(\)[\s\S]*?\}\(\)\);/.exec(dash);
   assert.ok(fn, 'showAccountLink is missing');
 
-  assert.match(fn[0], /usertype'\) !== 'super_admin'/,
+  assert.match(fn[0], /!PosnicPro\.authority\.installationOwner\(PosnicPro\.local\.get\('usertype'\)\)/,
     'a cashier would be shown the subscription and the bill');
   assert.match(fn[0], /info\.features && info\.features\.account/,
     'the browser decides on its own instead of asking the server');

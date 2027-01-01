@@ -71,6 +71,24 @@ describeDb('sales shelves page families in the database', () => {
     const result = await repo.getOnlineItemsAjaxList({ query: 'BC100', type: 'barcode' }, context);
     assert.equal(result.status, true); assert.ok(result.data.some(i => i.name === 'Item 100' || i.item_name === 'Item 100'));
   });
+  test('oversized pages stay bounded and only a matching category can set the shelf order', async () => {
+    const branch = new ObjectId(), valid = new ObjectId(), foreign = new ObjectId();
+    await db.collection('categories').insertMany([
+      { _id: valid, license: licenseId, branch_id: branch, sort_order: 1 },
+      { _id: foreign, license: new ObjectId(), branch_id: branch, sort_order: 0 },
+    ]);
+    await db.collection('items').insertMany(Array.from({ length: 51 }, (_, i) => ({
+      name: String(50-i), itemid: String(50-i), category_id: i === 50 ? foreign : valid,
+      license: licenseId, branch_id: branch, branch_access: [{branch_id:branch}], selling_price:1,
+    })));
+    const page = offset => repo.getOnlineSalesItems({tilePage:true, limit:500, offset}, {branchId:branch, licenseId});
+    const first = await page(0);
+    assert.equal(first.next_offset,48);
+    assert.deepEqual(first.data.map(i=>i.name), Array.from({length:48},(_,i)=>String(i+1)));
+    const last = await page(first.next_offset);
+    assert.deepEqual(last.data.map(i=>i.name), ['49','50','0']);
+    assert.equal(last.next_offset,null);
+  });
   test('categories containing only sold-out products remain visible and deleted products do not count', async () => {
     const otherBranch = new ObjectId(), stockedCategory = new ObjectId(), deletedCategory = new ObjectId();
     await db.collection('categories').insertMany([

@@ -69,6 +69,9 @@ function sanitizePosInput(input) {
   const src = input && typeof input === 'object' ? input : {};
   const out = {};
   Object.values(POS_PERMISSIONS).forEach((k) => {
+    // Older forms omit purchasing stages and retain their receiving module permissions.
+    if ((k === 'purchase_order_write' || k === 'purchase_receive') && !Object.hasOwn(src, k))
+      return;
     out[k] = src[k] === true || src[k] === 'true';
   });
   const cap = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
@@ -77,4 +80,27 @@ function sanitizePosInput(input) {
   return out;
 }
 
-module.exports = { resolveAccess, mergeAccess, sanitizePosInput };
+function effectiveType(user) {
+  // Mongoose supplies a synthetic 'staff' default when a legacy account has
+  // no usertype. Treat that like the raw Mongo document used by the scheduler.
+  const type =
+    typeof user?.$isDefault === 'function' && user.$isDefault('usertype')
+      ? undefined
+      : user?.usertype;
+  return String(type || user?.role || '').toLowerCase();
+}
+
+function isShopAdmin(user) {
+  return ['admin', 'owner', 'super_admin'].includes(effectiveType(user));
+}
+
+function moduleAccessAllowed(user, module, verb) {
+  if (!user) return false;
+  const acl = resolveAccess(user);
+  const values = module === 'sales' ? [acl.sales?.[verb], acl.sale?.[verb]] : [acl[module]?.[verb]];
+  if (values.includes(false)) return false;
+  if (module === 'pos' && acl.pos_manager_approval?.includes(verb)) return false;
+  return isShopAdmin(user) || values.includes(true);
+}
+
+module.exports = { moduleAccessAllowed, resolveAccess, mergeAccess, sanitizePosInput };

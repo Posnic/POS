@@ -25,7 +25,7 @@ function fixture() {
     return this;
   };
   const calls = [];
-  w.PosnicPro = { validateEmail,
+  w.PosnicPro = { authority: require('./helpers/ui-authority'), validateEmail,
     i18n: { t: (key, text) => text }, local: { get: () => 'session-branch' },
     settings: { _refLoaded: {}, _refPending: {}, store_telephone: {
       setNumber: value => $('#store_telephone').val(value),
@@ -52,13 +52,17 @@ function fixture() {
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 test('branch Save accepts plus-address email, sends the target and phone, and restores tabs', async () => {
   const { dom, $, calls } = fixture();
+  $('#number_format').val('international');
+  assert.equal($('#number_format').closest('.record-form-panel').attr('id'), 'setting_add-section-1');
   $('#setting_add button[type=submit]')[0].click();
   await tick();
   assert.equal(calls.length, 1);
   const payload = JSON.parse(calls[0].data);
   assert.equal(payload.store_email, 'shop+123@example.technology');
   assert.equal(payload.store_telephone, '+919008427482');
+  assert.equal(payload.number_format, 'international');
   assert.equal(payload.target_branch_id, 'edited-branch');
+  assert.equal(Object.hasOwn(payload, 'register'), false, 'unloaded registers must be omitted');
   assert.equal(payload.setting_state, 'Tamil Nadu');
   assert.equal($('.record-form-panel').filter((i, node) => !node.hidden).length, 1);
   dom.window.close();
@@ -129,4 +133,91 @@ test('state option refresh preserves the saved phone with the real phone widget'
   assert.equal($('#setting_state').val(), 'Tamil Nadu');
   assert.equal(phone.isValidNumber(), true);
   phone.destroy(); dom.window.close();
+});
+
+test('a late active-till response cannot replace another branch identity in the open editor', () => {
+  const {dom,w,$}=fixture();
+  try {
+    const app=w.PosnicPro;
+    let receive;
+    app.get=(_,done)=>{receive=done;};
+    app.local.set=()=>{};
+    app.settings.applyCountryFields=()=>{};
+    app.settings.loadSelectSettingState=()=>assert.fail('must not reset editor state');
+    method(w,settings,'viewSettings','resetEditButton')('session-branch');
+    Object.defineProperty($('#branchedit_new')[0],'offsetWidth',{value:800});
+    const initial=$('#setting_add').serialize();
+    // Stop at the first unrelated mail setting after the identity fields.
+    const boundary=new Error('mail settings');
+    const data={register:[],branch_name:'Active shop',store_email:'active@example.invalid',
+      store_telephone:'1111111111',store_address:'Active street',get smtp_username(){throw boundary;}};
+    assert.throws(()=>receive({type:'success',data}),err=>err===boundary);
+    assert.equal($('#setting_add').serialize(),initial);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('renaming, removing and adding drawers sends stable IDs and the original list', async () => {
+  const { dom, w, $, calls } = fixture();
+  const add = method(w, branches, 'beAddRegisterRow', 'showDelete');
+  const before = [['first', 'East'], ['second', 'West']];
+  $('#be_register_rows').empty().data('before', before);
+  add('East', 'first');
+  add('West', 'second');
+  $('.be-register').first().val('Front');
+  $('.be-register-row button').last().trigger('click');
+  add('New');
+  $('#setting_add button[type=submit]')[0].click();
+  await tick();
+  assert.equal(calls.length, 1);
+  const payload = JSON.parse(calls[0].data);
+  assert.deepEqual(payload.register, ['Front', 'New']);
+  assert.deepEqual(payload.register_ids, ['first', null]);
+  assert.deepEqual(payload.register_before, before);
+  dom.window.close();
+});
+
+test('large reference lists refresh once per picker and never simulate user changes', () => {
+  const { dom, w, $ } = fixture();
+  const model = w.PosnicPro.settings;
+  const country = 'São Tomé & Príncipe';
+  const currency = 'Currency <test>';
+  w.PosnicPro.local.get = key => key === 'country_setting' ? country : currency;
+  const places = Array.from({ length: 250 }, (_, id) => ({ id, value: 'Territory ' + id }));
+  const zones = Array.from({ length: 450 }, (_, id) => ({ value: 'Area ' + id, text: 'Area/' + id }));
+  const data = {
+    'setting/getJSONCountry': { countries: [...places, { id: 301, value: country }] },
+    'setting/getJSONCurrency': { currency: [{ value: currency, text: 'XYZ', symbol: '¤', id: 302 }] },
+    'setting/getJSONTimeZone': [...zones, { value: 'Kolkata', text: 'Asia/Calcutta' }]
+  };
+  w.PosnicPro.get = (params, done) => done({ data: data[params.url] });
+  const extra = $('<select class="setCountry"></select>').appendTo(w.document.body);
+  let initialized = 0, changed = 0, refreshed = 0;
+  $.fn.select2 = function() {
+    initialized += this.length;
+    return this.addClass('select2-hidden-accessible');
+  };
+  $('.setCountry, #currency_setting, #time_zone')
+    .on('change.business', () => changed++)
+    .on('change.select2', () => refreshed++);
+  const controls = $('.setCountry, #currency_setting, #time_zone').length;
+  for (const [name, next] of [['loadSelectSettingCountry', 'loadSelectSettingState'],
+    ['loadSelectSettingCurrency', 'timeZone'], ['timeZone', 'paymentKey']]) {
+    model[name] = method(w, settings, name, next);
+    model[name]();
+    model[name]();
+    model[name](true);
+  }
+  assert.equal(initialized, $('.setCountry').length);
+  assert.equal(changed, 0);
+  assert.equal(refreshed, 2 * controls);
+  assert.equal(extra.val(), country);
+  assert.equal(extra.find('option').length, 251);
+  assert.equal($('#setting_country option:selected').attr('data-setting-id'), '301');
+  assert.equal($('#currency_setting option:selected').text(), currency);
+  assert.equal($('#currency_setting option:selected').attr('data-currency-symbol'), '¤');
+  assert.equal($('#time_zone option').length, 451);
+  assert.equal($('#time_zone option:selected').attr('data-timezone-name'), 'Asia/Calcutta');
+  dom.window.close();
 });

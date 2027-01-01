@@ -35,6 +35,10 @@ PosnicPro.roles = {
     "cash_in_out",
     "cash_drop",
     "quick_sale",
+    "supplier_bill_record",
+    "supplier_bill_pay",
+    "purchase_order_write",
+    "purchase_receive",
   ],
   POS_LABELS: {
     discount_apply: "Apply discount",
@@ -49,6 +53,10 @@ PosnicPro.roles = {
     register_open: "Open register",
     register_close: "Close register",
     quick_sale: "Quick sale / instant items",
+    supplier_bill_record: "Record supplier invoices against deliveries",
+    supplier_bill_pay: "Record supplier payments",
+    purchase_order_write: "Place and edit purchase orders",
+    purchase_receive: "Receive ordered stock",
     cash_in_out: "Cash in / out",
     cash_drop: "Cash drop",
   },
@@ -94,9 +102,7 @@ PosnicPro.roles = {
     var esc = PosnicPro.roles._esc;
     var canWrite =
       PosnicPro.checkAccess("user", "write") ||
-      ["super_admin", "admin", "manager"].indexOf(
-        PosnicPro.local.get("usertype"),
-      ) !== -1;
+      PosnicPro.authority.manager(PosnicPro.local.get("usertype"));
     var html = "";
     (PosnicPro.roles.listCache || []).forEach(function (r) {
       var id = r._id && r._id.$oid ? r._id.$oid : r._id;
@@ -214,9 +220,7 @@ PosnicPro.roles = {
     );
     var canWrite =
       PosnicPro.checkAccess("user", "write") ||
-      ["super_admin", "admin", "manager"].indexOf(
-        PosnicPro.local.get("usertype"),
-      ) !== -1;
+      PosnicPro.authority.manager(PosnicPro.local.get("usertype"));
     var actions = canWrite
       ? '<button type="button" class="btn btn-sm btn-light" data-toggle="tooltip" title="Clone as custom role" data-t-title="lang_clone_as_custom_role" aria-label="Clone" data-t-aria-label="lang_clone"' +
         " onclick=\"PosnicPro.roles.openEditor('" +
@@ -340,7 +344,8 @@ PosnicPro.roles = {
     var pos = (role && role.pos) || {};
     var mgr = (role && role.requires_manager_approval) || [];
     PosnicPro.roles.POS_KEYS.forEach(function (k) {
-      $("#role_pos_" + k).prop("checked", pos[k] === true);
+      var legacyStage = (k === "purchase_receive" || k === "purchase_order_write") && !(k in pos);
+      $("#role_pos_" + k).prop("checked", legacyStage ? !!access.receiving?.write : pos[k] === true);
       $("#role_mgr_" + k).prop("checked", mgr.indexOf(k) !== -1);
     });
     $("#role_editor_discount_cap").val(

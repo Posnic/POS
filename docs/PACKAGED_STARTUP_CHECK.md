@@ -1,5 +1,7 @@
 # Native package verification
 
+Continue with [desktop release acceptance](DESKTOP_RELEASE_QA.md) after startup passes.
+
 Every normal release contains nine packages: Windows x64 installer and portable EXE, macOS x64 and arm64 DMG and ZIP, Linux x64 AppImage, DEB and Snap.
 
 Source checks alone do not prove packaging. Keep all three layers:

@@ -5,6 +5,7 @@ const aliases = {
   uk: 'GB',
   gbr: 'GB',
   ind: 'IN',
+  ken: 'KE',
   usa: 'US',
   aus: 'AU',
   zaf: 'ZA',

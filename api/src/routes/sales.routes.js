@@ -240,6 +240,12 @@ router.post(
   '/qrOrder',
   optionalProtect,
   protectOrKioskKey,
+  // The previous guard authenticates equipment. Staff also need permission to sell.
+  (req, res, next) => {
+    if (!req.user || require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'write'))
+      return next();
+    return res.status(403).json({ type: 'error', message: 'Sales permission is required.' });
+  },
   bindController(salesController.qrOrder)
 );
 router.post(
@@ -613,7 +619,11 @@ router.get(
   preparePaginatedDateRangeQuery,
   bindController(salesController.itemSalesReportTable)
 );
+router.post('/offlineInvoice', bindController(salesController.offlineInvoice));
 // T3: the generic tax filing report - totals per rate class over a period.
+router.post('/gstPreparation', bindController(salesController.gstPreparation));
+router.get('/taxCompliance', bindController(salesController.taxCompliance));
+router.post('/taxCompliance', bindController(salesController.taxCompliance));
 router.get('/taxSummaryReportTable', bindController(salesController.taxSummaryReportTable));
 router.get(
   '/categorySalesReportTable',

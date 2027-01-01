@@ -1,9 +1,23 @@
 const { defaults, enabled, seed, read } = require('../../../src/services/payment-methods');
 const { ObjectId } = require('mongodb');
-test.each(['India', 'IN', 'United Arab Emirates', 'Singapore', 'Cambodia'])(
-  'UPI is seeded for %s',
-  (country) => {
-    expect(defaults({ country })).toEqual(['Cash', 'Card', 'Upi']);
+test.each(['India', 'IN'])('UPI is seeded for %s', (country) => {
+  expect(defaults({ country })).toEqual(['Cash', 'Card', 'Upi']);
+});
+test.each(['AE', 'United Arab Emirates', 'SG', 'BT', 'NP', 'LK', 'FR', 'MU', 'QA', 'KH'])(
+  '%s requires opt-in for UPI and retains existing choices',
+  async (country) => {
+    const branch = { country };
+    const collection = { updateOne: jest.fn() };
+    await seed(collection, branch);
+    expect(collection.updateOne.mock.calls.map(([filter]) => filter.payment_field)).toEqual([
+      'Cash',
+      'Card',
+    ]);
+    expect(enabled([], branch)).toEqual(['Cash', 'Card']);
+    const rows = [{ payment_field: 'UPI', enabled: true }];
+    expect(enabled(rows, branch)).toContain('Upi');
+    rows[0].enabled = false;
+    expect(enabled(rows, branch)).not.toContain('Upi');
   }
 );
 test.each(['Hong Kong', 'HK', 'United Kingdom', 'GB', 'United States', '', 'unknown'])(

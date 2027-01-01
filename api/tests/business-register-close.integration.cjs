@@ -228,3 +228,115 @@ test('desktop preparation observes grace, includes older-invoice refunds and rej
     else process.env.POSNIC_DESKTOP = priorDesktop;
   }
 });
+
+for (const action of ['note', 'save', 'delete']) {
+  test('a late ' + action + ' cannot change a closed register', async () => {
+    const { repository, sessionId } = await fixture();
+    const rows = db.collection('cashregister');
+    const key = { _id: new ObjectId(sessionId) };
+    const data = { id: sessionId, register_id: sessionId, lock_device_id: 'till-a' };
+    const save = (amount) =>
+      repository.registerDenomsubmitModel({ ...data, denomination_values: [amount] });
+    assert.equal((await save(100)).status, true);
+    assert.equal(
+      (await repository.registerPaymentNoteModel({ ...data, note: 'verified' })).status,
+      true
+    );
+    const closed = await repository.registercloseUpdate({
+      cash_register_id: sessionId,
+      lock_device_id: 'till-a',
+    });
+    assert.equal(closed.status, true);
+    const snapshot = await rows.findOne(key);
+    const updates = {
+      note: () => repository.registerPaymentNoteModel({ ...data, note: 'late' }),
+      save: () => save(0),
+      delete: () => repository.deleteCashDenominationModel(data),
+    };
+    const result = await updates[action]();
+    assert.equal(result.status, false);
+    assert.equal(result.statusCode, 409);
+    assert.deepEqual(await rows.findOne(key), snapshot);
+  });
+}
+
+test('concurrent worksheet saves replace one sheet and preserve unrelated legacy entries', async () => {
+  const { repository, sessionId } = await fixture();
+  const rows = db.collection('cashregister');
+  const key = { _id: new ObjectId(sessionId) };
+  const legacy = { remove_id: new ObjectId(), 0: [7] };
+  await rows.updateOne(key, {
+    $set: { cashDenomDetail: [legacy, { remove_id: String(sessionId), 0: [9] }] },
+  });
+  const data = { register_id: sessionId, lock_device_id: 'till-a' };
+  const saves = await Promise.all(
+    [0, 20, 40, 60].map((amount) =>
+      repository.registerDenomsubmitModel({ ...data, denomination_values: [amount] })
+    )
+  );
+  assert.ok(saves.every((result) => result.status));
+  const saved = await rows.findOne(key);
+  assert.equal(saved.cashDenomDetail.length, 2);
+  assert.deepEqual(saved.cashDenomDetail[1], legacy);
+  assert.ok([0, 20, 40, 60].includes(saved.cashDenomDetail[0][0][0]));
+  assert.equal((await repository.deleteCashDenominationModel(data)).status, true);
+  assert.deepEqual((await rows.findOne(key)).cashDenomDetail, [legacy]);
+});
+
+test('only the current device can change the shift note and worksheet after handoff', async () => {
+  const { repository, sessionId } = await fixture();
+  const rows = db.collection('cashregister');
+  const key = { _id: new ObjectId(sessionId) };
+  const original = await rows.findOne(key);
+  const resumed = await repository.registeraddInsert({
+    register_Id: String(original.register_id),
+    register_name: 'Main till',
+    opening_float: 900,
+    resume_session_id: sessionId,
+    lock_device_id: 'till-b',
+  });
+  assert.equal(String(resumed.data), String(sessionId));
+  const data = { id: sessionId, register_id: sessionId, lock_device_id: 'till-b' };
+  const stale = { ...data, lock_device_id: 'till-a' };
+  const sheet = (d) => repository.registerDenomsubmitModel({ ...d, denomination_values: [50] });
+  const note = (d) => repository.registerPaymentNoteModel({ ...d, note: 'count verified' });
+  assert.equal((await sheet(data)).status, true);
+  const before = await rows.findOne(key);
+  assert.equal(before.opening_float, original.opening_float);
+  assert.equal((await note(stale)).statusCode, 409);
+  assert.equal((await sheet(stale)).statusCode, 409);
+  assert.equal((await repository.deleteCashDenominationModel(stale)).statusCode, 409);
+  assert.deepEqual(await rows.findOne(key), before);
+  assert.equal((await note(data)).status, true);
+  assert.equal((await repository.deleteCashDenominationModel(data)).status, true);
+});
+
+test('active register and reprint share the outlet calendar, including nested sale times', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const key = { _id: new ObjectId(f.sessionId) };
+  const opened = new Date('2026-12-26T03:20:00.298Z');
+  const sold = new Date('2026-12-26T03:22:02.340Z');
+  const closed = new Date('2026-12-26T03:23:15.282Z');
+  const sale = { date: sold, register_paymentmode: 'Cash', register_amount: 42 };
+  await rows.updateOne(key, { $set: { register_opendate: opened, register_sales: [sale] } });
+  const shift = await rows.findOne(key);
+  const RegisterModel = require('../src/models/register.model');
+  const model = new RegisterModel();
+  f.repository.model.fields = model.fields;
+  f.repository.model.getSelectFields = model.getSelectFields.bind(model);
+  f.repository.model.timeZone = 'America/New_York';
+  const active = await f.repository.cashRegisterOpenManualModel(String(shift.register_id));
+  assert.equal(active.data.register_opendate, '12/25/2026 10:20 pm');
+  assert.equal(active.data.register_sales[0].date, '12/25/2026 10:22 pm');
+  await rows.updateOne(key, { $set: { register_closedate: closed, register_status: 'Closed' } });
+  const before = await rows.findOne(key);
+  const reprint = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.equal(reprint.data.register_opendate, active.data.register_opendate);
+  assert.equal(reprint.data.register_closedate, '12/25/2026 10:23 pm');
+  assert.equal(reprint.data.register_sales[0].date, active.data.register_sales[0].date);
+  f.repository.model.timeZone = 'Asia/Kolkata';
+  const india = await f.repository.getCashRegisterModel(f.sessionId);
+  assert.equal(india.data.register_closedate, '12/26/2026 08:53 am');
+  assert.deepEqual(await rows.findOne(key), before);
+});

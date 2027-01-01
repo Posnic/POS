@@ -100,15 +100,139 @@ const TRACKED_FIELDS = [
   { field: 'selling_price', label: 'Selling price', type: 'money' },
 ];
 
+const { saveAdjustmentJournal } = require('./stock-adjustment-journal');
+
+// Keep the reviewed transfer primitive separate from the existing stock adjustment UI.
+async function applyQuantityAdjustment(
+  collection,
+  filter,
+  mode,
+  qty,
+  context,
+  options,
+  journalFields
+) {
+  for (;;) {
+    const item = await collection.findOne(filter, {
+      ...options,
+      projection: {
+        available_quantity: 1,
+        name: 1,
+        barcode_id: 1,
+        track_inventory: 1,
+        branch_id: 1,
+      },
+    });
+    if (!item) return null;
+    const oldV = Number(item.available_quantity) || 0;
+    const newV = mode === 'set' ? qty : mode === 'add' ? oldV + qty : Math.max(0, oldV - qty);
+    if (newV === oldV) return null;
+    const changedAt = new Date();
+    const journal =
+      item.track_inventory === true
+        ? {
+            ...journalFields,
+            operationId: new ObjectId(),
+            view_item_id: item._id,
+            item_barcode_id: item.barcode_id,
+            item_name: item.name,
+            reference: item.barcode_id,
+            item_quantity: String(newV),
+            date: changedAt,
+            opening_balance: String(oldV),
+            closing_balance: String(newV),
+            count: String(newV - oldV),
+          }
+        : null;
+    const update = {
+      $set: {
+        available_quantity: newV,
+        updated_date: changedAt,
+        updated_by: context.userName || '',
+        updated_by_id: context.userId || null,
+      },
+    };
+    if (journal && !options.session) update.$push = { pending_stock_journals: journal };
+    const write = await collection.updateOne(
+      { ...filter, available_quantity: item.available_quantity ?? null },
+      update,
+      options
+    );
+    if (write.matchedCount) return { item, journal };
+  }
+}
+
 /**
  * Item Repository
  * Handles all database operations for items
  * Separates data access logic from business logic
  */
-
 class ItemRepository extends BaseModel {
   constructor() {
     super('items');
+  }
+
+  async postTransferLeg(db, leg, outgoing, quantity, id, context, options) {
+    if (!options.session?.inTransaction()) throw new Error('Transaction required');
+    const items = db.collection('items');
+    {
+      const filter = {
+        _id: new ObjectId(leg.item),
+        license: context.license,
+        available_quantity: leg.before,
+      };
+      const direction = outgoing ? 'subtract' : 'add';
+      const movement = await applyQuantityAdjustment(
+        items,
+        filter,
+        direction,
+        quantity,
+        context,
+        options,
+        {
+          stocklog: true,
+          branch_id: new ObjectId(leg.branch),
+          process: outgoing ? 'Transfer Out' : 'Transfer In',
+          note: 'Transfer ' + id,
+          action: direction,
+          adjustment_mode: direction,
+          changed_by_userid: context.userId,
+          changed_by: context.userName,
+        }
+      );
+      if (!movement?.journal || Number(movement.journal.closing_balance) !== leg.after)
+        throw Object.assign(new Error('Stock changed. Review the transfer again.'), {
+          statusCode: 409,
+        });
+      movement.journal.reference = String(id);
+      await saveAdjustmentJournal(db, items, filter, movement.journal, {
+        ...options,
+        journalLicense: context.license,
+      });
+      const updated = await items.findOne({ ...filter, available_quantity: leg.after }, options);
+      // Verify the actual entry in the transaction against the approved leg.
+      // Closing stock alone cannot prove the signed movement or its attribution.
+      const entry = await db.collection('stocklogs').findOne(
+        {
+          _id: movement.journal.operationId,
+          license: context.license,
+          branch_id: new ObjectId(leg.branch),
+          view_item_id: filter._id,
+          reference: String(id),
+          changed_by_userid: context.userId,
+          stocklog: true,
+          process: outgoing ? 'Transfer Out' : 'Transfer In',
+          action: direction,
+          adjustment_mode: direction,
+          count: String(leg.after - leg.before),
+          opening_balance: String(leg.before),
+          closing_balance: String(leg.after),
+        },
+        options
+      );
+      if (!updated || !entry)
+        throw Object.assign(new Error('Transfer verification failed.'), { statusCode: 409 });
+    }
   }
 
   /*
@@ -129,6 +253,32 @@ class ItemRepository extends BaseModel {
     const target = collectionName || this.collectionName;
     if (target !== this.collectionName) return coll;
     return ItemRepository.withoutTombstones(coll);
+  }
+
+  // CSV imports also need retired parent identities. Read them in the same
+  // branch-scoped snapshot as live rows. No unfiltered collection escapes.
+  async readLinkedCatalogue(licenseId, branchId, projection) {
+    if (!licenseId || !branchId) throw new Error('Select an active branch.');
+    const items = await super.getCollection(this.collectionName);
+    return items
+      .find(
+        {
+          license: licenseId,
+          $and: [
+            itemBarcodes.branchScope(branchId),
+            {
+              $or: [
+                { ...NOT_DELETED, is_deleted: { $ne: true } },
+                { variant_group_id: { $ne: null } },
+                { 'variant_catalog_parent.sku': { $exists: true } },
+              ],
+            },
+          ],
+        },
+        { projection: { ...projection, del_status: 1, is_deleted: 1 } }
+      )
+      .sort({ _id: 1 })
+      .toArray();
   }
 
   static withoutTombstones(coll) {
@@ -429,7 +579,8 @@ class ItemRepository extends BaseModel {
    * view reads.
    */
   async logItemChanges(itemRef, oldDoc = {}, newDoc = {}, context = {}, process = 'Edit') {
-    await require('../services/catalogue-sharing').automatic([itemRef._id]);
+    if (!context.linkedHistory)
+      await require('../services/catalogue-sharing').automatic([itemRef._id]);
     const textVal = (v) => (v === undefined || v === null ? '' : String(v).trim());
     const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -449,7 +600,7 @@ class ItemRepository extends BaseModel {
     if (!changes.length) return 0;
 
     const db = await BaseModel.getDb();
-    const now = new Date();
+    const now = context.linkedHistory?.date || new Date();
     const rows = changes.map((c) => ({
       item_id: itemRef._id,
       item_name: itemRef.name || oldDoc.name || newDoc.name || '',
@@ -467,6 +618,50 @@ class ItemRepository extends BaseModel {
       updated_date: now,
       license: BaseModel.license || null,
     }));
+    if (context.linkedHistory) {
+      for (const row of rows) {
+        const id = context.linkedHistory.ids[row.field];
+        if (!id) throw new Error('Missing price history reference');
+        await db
+          .collection('price_history')
+          .updateOne(
+            { _id: id },
+            { $setOnInsert: { ...row, license: context.licenseId, updated_date: new Date() } },
+            { upsert: true }
+          );
+      }
+      return rows.length;
+    }
+    const intent = context.locationImport;
+    if (intent && process === 'Import') {
+      // Stable per-field ids allow a retry after any prefix was recorded.
+      // Keep the original event date, but make late repairs visible to sync.
+      let inserted = 0;
+      for (const row of rows) {
+        const key = require('node:crypto')
+          .createHash('sha256')
+          .update(String(intent.stamp) + ':' + row.field)
+          .digest('hex')
+          .slice(0, 24);
+        const entry = {
+          ...row,
+          _id: new ObjectId(key),
+          license: intent.license,
+          date: intent.at,
+          created_date: intent.at,
+        };
+        delete entry.updated_date;
+        const write = await db
+          .collection('price_history')
+          .updateOne(
+            entry,
+            { $setOnInsert: { ...entry, updated_date: new Date() } },
+            { upsert: true }
+          );
+        inserted += write.upsertedCount;
+      }
+      return inserted;
+    }
     await db.collection('price_history').insertMany(rows);
     return rows.length;
   }
@@ -1419,7 +1614,16 @@ class ItemRepository extends BaseModel {
     return { counts, total };
   }
 
-  async purgeDemoData({ branchId, licenseId, user, replacing = false } = {}) {
+  async purgeDemoData({
+    branchId,
+    licenseId,
+    user,
+    replacing = false,
+    clearRelatedSales = false,
+  } = {}) {
+    if (clearRelatedSales) {
+      return require('../services/demo-clean-start').clear(this, { branchId, licenseId, user });
+    }
     const items = await this.getCollection(this.collectionName);
     const branch = this.toObjectId(branchId);
     const license = this.toObjectId(licenseId);
@@ -1746,6 +1950,7 @@ class ItemRepository extends BaseModel {
           variant_value: 1,
           variant_axis: 1,
           variant_parent_name: 1,
+          parcel_charge: 1,
           selling_price: 1,
           available_quantity: 1,
           track_inventory: 1,
@@ -1762,6 +1967,7 @@ class ItemRepository extends BaseModel {
         variant_value: r.variant_value || '',
         variant_axis: r.variant_axis || '',
         variant_parent_name: r.variant_parent_name || '',
+        parcel_charge: Number(r.parcel_charge) || 0,
         selling_price: r.selling_price || 0,
         available_quantity: r.available_quantity || 0,
         track_inventory: r.track_inventory === true,
@@ -1900,6 +2106,14 @@ class ItemRepository extends BaseModel {
         id
       );
 
+      if (
+        data.parcel_charge !== undefined &&
+        (!Number.isFinite(Number(data.parcel_charge)) || Number(data.parcel_charge) < 0)
+      )
+        return { status: false, message: 'Enter a valid non-negative parcel charge.' };
+      if (context.linkedImport && resolvedItemId !== data.sku_id) {
+        return { status: false, message: 'SKU already in use. Preview again.' };
+      }
       const updateData = {
         branch_id: branchObjectId,
         branch_name: branchName,
@@ -1941,6 +2155,7 @@ class ItemRepository extends BaseModel {
         tax_fields: taxFields,
         mrp_price: parseFloat(data.mrp_price) || 0,
         company_price: parseFloat(data.company_price) || 0,
+        ...(data.parcel_charge !== undefined ? { parcel_charge: Number(data.parcel_charge) } : {}),
         selling_price: parseFloat(data.selling_price) || 0,
         available_quantity: parseFloat(data.available_quantity) || 0,
         image: (data.cover_image || '').trim(),
@@ -1948,7 +2163,9 @@ class ItemRepository extends BaseModel {
         sort_order: parseInt(data.position, 10) || 0,
         description: (data.description || '').trim(),
         track_inventory:
-          !id && ['always_available', 'track_quantities'].includes(branch.item_stock_default)
+          !id &&
+          !context.linkedImport &&
+          ['always_available', 'track_quantities'].includes(branch.item_stock_default)
             ? branch.item_stock_default === 'track_quantities'
             : Boolean(data.inventory),
         ecommerce: Boolean(data.ecommerce),
@@ -2152,6 +2369,12 @@ class ItemRepository extends BaseModel {
        */
       if (data.variant_group_id && ObjectId.isValid(String(data.variant_group_id))) {
         updateData.variant_group_id = new ObjectId(String(data.variant_group_id));
+        if (context.linkedImport) {
+          updateData.variant_attributes = data.variant_attributes;
+          if (data.variant_catalog_parent)
+            updateData.variant_catalog_parent = data.variant_catalog_parent;
+          if (data.variant_generated_sku) updateData.variant_generated_sku = true;
+        }
         updateData.variant_axis = String(data.variant_axis || '').trim();
         updateData.variant_value = String(data.variant_value || '').trim();
         updateData.variant_parent_name = String(data.variant_parent_name || '').trim();
@@ -2209,6 +2432,7 @@ class ItemRepository extends BaseModel {
         // Insert new item
         const insertData = {
           ...updateData,
+          ...(context.pendingHistory ? { linked_pending_history: context.pendingHistory } : {}),
           created_date: now,
           created_by: loggedUserName || 'System',
           created_by_id: loggedUserId || null,
@@ -2236,7 +2460,7 @@ class ItemRepository extends BaseModel {
         // log when track_inventory is true; stock_management_log only controls
         // whether opening/closing balances are numeric vs 'N/A'. Do not gate
         // on branch stock_management here.
-        if (insertData.track_inventory === true) {
+        if (insertData.track_inventory === true && !context.pendingHistory) {
           const stockLogsRepository = new StockLogsRepository();
           const count = 0;
 
@@ -2601,7 +2825,7 @@ class ItemRepository extends BaseModel {
         filter.$or = [{ 'branch_access.branch_id': branchObjectId }, { branch_id: branchObjectId }];
       }
 
-      const item = await collection.findOne(filter);
+      const item = await collection.findOne(filter, { projection: { last_import_write: 0 } });
       if (!item) {
         return {
           status: false,
@@ -3075,6 +3299,7 @@ class ItemRepository extends BaseModel {
               name: 1,
               default_language: 1,
               translations: 1,
+              parcel_charge: 1,
               selling_price: 1,
               open_price: 1,
               mrp_price: 1,
@@ -3115,6 +3340,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString?.() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         open_price: item.open_price === true,
         mrp_price: item.mrp_price || 0,
@@ -3252,7 +3478,7 @@ class ItemRepository extends BaseModel {
         const groups = await collection
           .aggregate([
             { $match: match },
-            ...require('../utils/catalogue-order').stages(),
+            ...require('../utils/catalogue-order').shelfStages(),
             {
               $group: {
                 _id: {
@@ -3268,7 +3494,7 @@ class ItemRepository extends BaseModel {
                 _skuText: { $first: '$_skuText' },
                 name: { $first: '$name' },
                 first_id: { $first: '$_id' },
-                items: { $push: '$$ROOT' },
+                ids: { $push: '$_id' },
               },
             },
             {
@@ -3286,7 +3512,13 @@ class ItemRepository extends BaseModel {
           ])
           .toArray();
         nextOffset = groups.length > size ? offset + size : null;
-        items = groups.slice(0, size).flatMap((group) => group.items);
+        const ids = groups.slice(0, size).flatMap((group) => group.ids);
+        // Recheck visibility on the second read. $in does not preserve family/SKU order.
+        const docs = ids.length
+          ? await collection.find({ ...match, _id: { $in: ids } }).toArray()
+          : [];
+        const byId = new Map(docs.map((doc) => [String(doc._id), doc]));
+        items = ids.map((id) => byId.get(String(id))).filter(Boolean);
       } else {
         let cursor = collection.aggregate([
           { $match: match },
@@ -3314,6 +3546,7 @@ class ItemRepository extends BaseModel {
         selling_units: item.selling_units || [],
         stock_locations: require('../helpers/stock-locations').read(item),
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         itemid: item.itemid || '',
         available_quantity: String(item.available_quantity || 0),
@@ -3616,6 +3849,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         item_code: item.itemid || '',
         item_unit: item.unit || 'qty',
@@ -3704,6 +3938,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         item_code: item.itemid || '',
         item_unit: item.unit || 'qty',
@@ -3947,7 +4182,11 @@ class ItemRepository extends BaseModel {
         { item_status: { $ne: ITEM_STATUS.INSTANT } },
         { available_for_sale: { $ne: false } },
         {
-          $or: [{ available_quantity: { $gt: 0 } }, { negative_stock: true }],
+          $or: [
+            { track_inventory: { $in: [false, 'false'] } },
+            { available_quantity: { $gt: 0 } },
+            { negative_stock: true },
+          ],
         },
         { category_id: categoryObjectId },
       ];
@@ -3967,6 +4206,7 @@ class ItemRepository extends BaseModel {
         .filter(
           (item) =>
             item.track_inventory === false ||
+            item.track_inventory === 'false' ||
             item.negative_stock === true ||
             item.available_quantity > 0
         )
@@ -3974,6 +4214,7 @@ class ItemRepository extends BaseModel {
           item_id: item._id?.toString() || '',
           item_name: item.name || '',
           ...itemText.snapshot(item),
+          parcel_charge: Number(item.parcel_charge) || 0,
           selling_price: item.selling_price || 0,
           itemid: item.itemid || '',
           available_quantity: String(item.available_quantity || 0),
@@ -3985,6 +4226,7 @@ class ItemRepository extends BaseModel {
           category_name: item.category_name || '',
           image: item.image || DEFAULTS.IMAGE,
           supplier: item.supplier_name || '',
+          track_inventory: item.track_inventory !== false && item.track_inventory !== 'false',
           negative_stock: item.negative_stock || false,
         }));
 
@@ -4052,6 +4294,7 @@ class ItemRepository extends BaseModel {
         ...itemText.snapshot(item),
         discount_amount: item.discount_amount || 0,
         discount_percentage: item.discount_percentage || 0,
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         category_name: item.category_name || '',
         image: item.image || DEFAULTS.IMAGE,
@@ -4248,6 +4491,7 @@ class ItemRepository extends BaseModel {
             default_language: 1,
             translations: 1,
             category_name: 1,
+            parcel_charge: 1,
             selling_price: 1,
             channel_off: 1,
             channel_hours: 1,
@@ -4605,6 +4849,7 @@ class ItemRepository extends BaseModel {
             translations: 1,
             description: 1,
             image: 1,
+            parcel_charge: 1,
             selling_price: 1,
             discount_amount: 1,
             discount_percentage: 1,
@@ -5210,6 +5455,7 @@ class ItemRepository extends BaseModel {
                 img: '$image',
                 icon: '$icon',
                 available_quantity: '$available_quantity',
+                ...(staffChannel ? { track_inventory: '$track_inventory' } : {}),
                 negative_stock: '$negative_stock',
                 description: '$description',
                 /* The veg mark, and what the kitchen needs. The ordering page
@@ -5217,6 +5463,7 @@ class ItemRepository extends BaseModel {
                    neither ever reached it - the menu had them and the page
                    people actually order from did not. */
                 diet: '$diet',
+                parcel_charge: '$parcel_charge',
                 prep_minutes: '$prep_minutes',
                 /* What is on the plate and what is in it. Folded into
                    facts and CLAIMS below and do not travel raw. */
@@ -5419,6 +5666,16 @@ class ItemRepository extends BaseModel {
       for (const group of results) {
         for (const item of group.items || []) {
           if (tradingDay.isToday(item.sold_out_on, branchDoc)) item.sold_out_today = true;
+          // Captain clients use negative_stock as their quantity bypass. An
+          // untracked dish has no stock limit, but a kitchen hold still wins.
+          if (staffChannel) {
+            if (item.sold_out_today) {
+              item.available_quantity = 0;
+              item.negative_stock = false;
+            } else if (item.track_inventory === false || item.track_inventory === 'false') {
+              item.negative_stock = true;
+            }
+          }
           delete item.sold_out_on;
         }
       }
@@ -5877,6 +6134,7 @@ class ItemRepository extends BaseModel {
         id: item._id?.toString() || '',
         name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         category_id: item.category_id?.toString() || '',
         category_name: item.category_name || '',
@@ -6506,6 +6764,7 @@ class ItemRepository extends BaseModel {
         item_id: item._id?.toString() || '',
         item_name: item.name || '',
         ...itemText.snapshot(item),
+        parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         itemid: item.itemid || '',
         available_quantity: String(item.available_quantity || 0),
@@ -6982,6 +7241,7 @@ class ItemRepository extends BaseModel {
 
       // Step 2: Validate CSV data (mirror PHP rules)
       const validationErrors = [];
+      let invalidLocation = false;
       const requiredFields = [
         'name',
         'category_name',
@@ -7011,6 +7271,19 @@ class ItemRepository extends BaseModel {
 
       for (const item of uniqueCSVRecords.values()) {
         const errorFields = [];
+        if (Object.hasOwn(item, 'stock_locations')) {
+          const raw = item.stock_locations;
+          const labels =
+            typeof raw === 'string' ? raw.split(/\r\n?|\n/).filter((s) => s.trim()) : raw;
+          try {
+            const locations = require('../helpers/stock-locations').normalize(labels ?? []);
+            if (locations.length) item.stock_locations = locations;
+            else delete item.stock_locations;
+          } catch (error) {
+            invalidLocation = true;
+            errorFields.push('stock_locations: ' + error.message);
+          }
+        }
         item.tax_type = String(item.tax_type ?? '')
           .trim()
           .toLowerCase();
@@ -7050,10 +7323,15 @@ class ItemRepository extends BaseModel {
       }
 
       if (validationErrors.length > 0) {
+        const failure = { status: false, type: 'error', data: validationErrors };
+        if (invalidLocation) {
+          return {
+            ...failure,
+            message: 'CSV validation failed. Correct the listed fields. Nothing was imported.',
+          };
+        }
         return {
-          status: false,
-          type: 'error',
-          data: validationErrors,
+          ...failure,
           message:
             'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.',
         };
@@ -7073,7 +7351,7 @@ class ItemRepository extends BaseModel {
         const name = item.name || '';
         const itemId = item.itemid || '';
 
-        const existing = await collection.findOne({
+        const match = {
           $and: [
             { name },
             { itemid: itemId },
@@ -7082,7 +7360,27 @@ class ItemRepository extends BaseModel {
             },
             { license: licenseObjectId },
           ],
-        });
+        };
+        let existing;
+        if (item.stock_locations) {
+          const matches = await collection.find(match).limit(2).toArray();
+          existing = matches[0];
+          if (
+            matches.length > 1 ||
+            (existing &&
+              (String(existing.branch_id) !== String(branchObjectId) ||
+                existing.branch_access?.some(
+                  (b) => String(b.branch_id) !== String(branchObjectId)
+                )))
+          ) {
+            const status = 'Resolve duplicate or shared items before importing stock locations.';
+            return {
+              status: false,
+              data: [{ row: rowNumbers.get(item), name, status }],
+              message: 'CSV row ' + rowNumbers.get(item) + ': ' + status + ' Nothing was imported.',
+            };
+          }
+        } else existing = await collection.findOne(match);
 
         if (existing) {
           alreadyData.push({ name, itemid: itemId });
@@ -7103,6 +7401,31 @@ class ItemRepository extends BaseModel {
 
       // Validate the entire accepted file before writing items or creating any
       // supplier/category/tax/unit records. Re-imports may keep their own code.
+      // Parent identifiers survive deletion of the first member. Check once per
+      // file, including tombstones, before creating any dependent records.
+      const parentKey = (value) =>
+        String(value ?? '')
+          .trim()
+          .normalize('NFC')
+          .toLowerCase();
+      const reserved = new Set();
+      const parentCollection = await super.getCollection(this.collectionName);
+      const parents = await parentCollection
+        .find(
+          {
+            license: licenseObjectId,
+            ...itemBarcodes.branchScope(branchObjectId),
+            variant_catalog_parent: { $ne: null },
+          },
+          { projection: { 'variant_catalog_parent.sku': 1, 'variant_catalog_parent.barcode': 1 } }
+        )
+        .toArray();
+      for (const { variant_catalog_parent: parent } of parents) {
+        for (const value of [parent?.sku, parent?.barcode]) {
+          const key = parentKey(value);
+          if (key) reserved.add(key);
+        }
+      }
       const barcodeErrors = [];
       const seenCodes = new Map();
       for (const item of documentsToInsert) {
@@ -7120,6 +7443,9 @@ class ItemRepository extends BaseModel {
             barcode_id: item.barcode_id,
             status: message,
           });
+        if ([item.itemid, ...candidateCodes].some((value) => reserved.has(parentKey(value)))) {
+          addError(`CSV row ${row}: SKU or barcode is reserved for a variant parent.`);
+        }
         for (const code of candidateCodes) {
           const other = seenCodes.get(code);
           if (other) {
@@ -7140,7 +7466,7 @@ class ItemRepository extends BaseModel {
         return {
           status: false,
           data: barcodeErrors,
-          message: `${barcodeErrors[0].status} Nothing was imported. Correct the listed barcodes and try again.`,
+          message: `${barcodeErrors[0].status} Nothing was imported. Correct the listed SKUs or barcodes and try again.`,
         };
       }
 
@@ -7148,6 +7474,17 @@ class ItemRepository extends BaseModel {
       const branchName = context.branchName || '';
       const userName = context.userName || 'System';
       const userId = context.userId || null;
+
+      const recovery = await require('./location-import-history')(
+        this,
+        documentsToInsert,
+        existingByRow,
+        licenseObjectId,
+        branchObjectId,
+        { userName, userId },
+        TRACKED_FIELDS
+      );
+      if (recovery.result) return recovery.result;
 
       const supplierCollection = await this.getCollection('suppliers');
       const categoryCollection = await this.getCollection('categories');
@@ -7164,6 +7501,11 @@ class ItemRepository extends BaseModel {
       const pairingRequests = [];
 
       for (const items of documentsToInsert) {
+        const saved = recovery.skipped.get(items);
+        if (saved) {
+          writtenByName.set(items.name.toLowerCase(), String(saved._id));
+          continue;
+        }
         const availableQuantity = items.available_quantity ? Number(items.available_quantity) : 0;
         const barcodeId = (items.barcode_id || '').trim();
         const taxValue = items.tax ? Number(items.tax) : 0;
@@ -7632,6 +7974,7 @@ class ItemRepository extends BaseModel {
         const matched = existingByRow.get(items);
 
         Object.assign(updateData, dish.fields);
+        if (items.stock_locations) updateData.stock_locations = items.stock_locations;
         /* Per nutrient, not per dish: a file with only a calories column
            leaves the protein figure alone. */
         const carriedNutrition = dishColumns.mergeNutrition(
@@ -7680,31 +8023,67 @@ class ItemRepository extends BaseModel {
             unit_id: updateData.unit_id,
             unit: updateData.unit,
             ...dish.fields,
+            ...(items.stock_locations ? { stock_locations: items.stock_locations } : {}),
             ...(carriedNutrition ? { nutrition: carriedNutrition } : {}),
             updated_date: now,
             updated_by: userName,
             updated_by_id: userId,
           };
+          const intent = await recovery.prepare?.(items, matched, setFields);
+          const expected = intent
+            ? {
+                license: licenseObjectId,
+                branch_id: matched.branch_id,
+                updated_date: matched.updated_date ?? null,
+                available_quantity: matched.available_quantity ?? null,
+                selling_price: matched.selling_price ?? null,
+                last_import_write: matched.last_import_write ?? null,
+              }
+            : {};
+          if (intent) setFields.last_import_write = intent.stamp;
           const itemWrite = await collection.updateOne(
-            { _id: matched._id, ...sellingPriceHold.writable(setFields.selling_price) },
+            {
+              _id: matched._id,
+              ...expected,
+              ...sellingPriceHold.writable(setFields.selling_price),
+            },
             { $set: setFields }
           );
           if (!itemWrite.matchedCount) {
+            if (intent) {
+              const current = await collection.findOne({
+                _id: matched._id,
+                license: licenseObjectId,
+              });
+              if (current && !intent.stamp.equals(current.last_import_write)) {
+                const ledger = await this.getCollection('csv_import_history');
+                await ledger.deleteOne({
+                  _id: matched._id,
+                  stamp: intent.stamp,
+                  done: { $ne: true },
+                });
+              }
+              throw new Error('The item changed or is on price hold. Review the location import.');
+            }
             importNotes.push(`${updateData.name}: ${sellingPriceHold.message}`);
             continue;
           }
           updatedIds.push(matched._id);
           writtenId = matched._id;
-          // A re-import that changed any tracked field is history like any other.
-          await this.logItemChanges(
-            { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
-            matched,
-            setFields,
-            { userName, userId },
-            'Import'
-          ).catch(() => {});
+          if (intent) {
+            await recovery.record(intent);
+            await recovery.acknowledge(intent);
+          } else
+            await this.logItemChanges(
+              { _id: matched._id, name: setFields.name, branch_id: branchObjectId },
+              matched,
+              setFields,
+              { userName, userId },
+              'Import'
+            ).catch(() => {});
         } else {
           const itemDocument = { ...insertData, ...updateData };
+          await recovery.prepareInsert?.(items, itemDocument);
           const insertOneResult = await collection.insertOne(itemDocument);
           insertedIds.push(insertOneResult.insertedId);
           writtenId = insertOneResult.insertedId;
@@ -7723,17 +8102,23 @@ class ItemRepository extends BaseModel {
         licenseObjectId,
       });
 
-      if (insertedIds.length > 0 || updatedIds.length > 0) {
-        await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
+      if (insertedIds.length || updatedIds.length || recovery.skipped.size) {
+        if (insertedIds.length || updatedIds.length)
+          await require('../services/catalogue-sharing').automatic([...insertedIds, ...updatedIds]);
         const touched = await collection
           .find({ _id: { $in: [...insertedIds, ...updatedIds] }, license: licenseObjectId })
           .toArray();
         const parts = [];
         if (insertedIds.length) parts.push(`${insertedIds.length} added`);
         if (updatedIds.length) parts.push(`${updatedIds.length} updated`);
+        await recovery.finish?.(touched, parts);
         return {
           status: true,
-          data: touched.map((i) => BaseModel.simplifyFields(i)),
+          data: touched.map((record) => {
+            const item = { ...record };
+            delete item.last_import_write;
+            return BaseModel.simplifyFields(item);
+          }),
           message: `Import complete: ${parts.join(', ')}${this._importNotesSuffix(importNotes)}`,
         };
       }

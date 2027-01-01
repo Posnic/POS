@@ -12,12 +12,56 @@
                     <h4 class="page-title break_title"><span id="sales-text-change"><lang class="lang_addvariant_title">New</lang></span>
                         <lang class="lang_printsale">&nbsp;Sale</lang>
                     </h4>
-                    <div id="sale-header-actions" class="sale-header-actions"><button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
+                    <div id="sale-header-actions" class="sale-header-actions">
+                        <button type="button" class="btn btn-sm pos-compact-action" id="sale_keys_open" aria-haspopup="dialog" aria-keyshortcuts="Alt+/"><lang class="lang_shortcut_title">Shortcut Keys</lang> <kbd><lang class="lang_alt">Alt /</lang></kbd></button>
+                        <button type="button" id="sale_new_customer" hidden class="btn btn-sm pos-compact-action" aria-haspopup="dialog"><i class="feather icon-user-plus mr-1" aria-hidden="true"></i><lang class="lang_new_customer">New customer</lang></button>
+                        <div class="sales-search-toolbar mobile-hide">
+                            <div class="sales-customer-entry">
+                              <input type="text" id="sales_new_customer_name" aria-label="Customer name" data-t-aria-label="lang_customer_name" placeholder="Customer name / phone" data-t-placeholder="lang_customer_name_phone" class="form-control osk-trigger clear-sale-text" maxlength="200" autocomplete="off">
+                              <button type="button" id="sales_customer_btn" class="btn btn-outline-primary toggle-user-input sales-customer-btn" aria-expanded="false" aria-controls="sales_customer_popup" aria-label="Customer details" data-t-aria-label="lang_customer_details"><i class="feather icon-sliders"></i></button>
+                              <div id="sales_customer_search" class="sales-customer-search-pop" hidden>
+                                <div id="sales_customer_results"></div>
+                                <div id="sales_recent_customers"></div>
+                                <button type="button" id="sales_customer_add_new" class="sales-customer-pop-action"><i class="feather icon-user-plus mr-2"></i><lang class="lang_add_new_customer_details">Add new customer details</lang></button>
+                              </div>
+                            </div>
+
+                            <div id="classic-salesperson" hidden></div>
+                            <!-- Camera scan (Loyverse study L3): shown only where the
+                                 browser has BarcodeDetector - sales.js gates it. -->
+                            <a href="javascript:void(0)" id="camera_scan_btn"
+                                style="height:38px;border: transparent;border-radius: 0px;display:none;"
+                                class="btn btn-primary-rgba"
+                                onclick="PosnicPro.sales.cameraScan.open();"
+                                data-toggle="tooltip" title="Scan with the camera" data-t-title="lang_scan_with_the_camera">
+                                <i class="feather icon-camera"></i>
+                            </a>
+                            <!-- Quick Sale (Square study Q1): amount in, payment
+                                 recorded - the busy-counter mode. -->
+                            <a hidden class="qs-entry btn btn-light" data-module="item" data-access="write" href="#" id="qs-sale" data-search-aliases="receive stock|scan barcode|stock adjustment"><i class="feather icon-package mr-2"></i><lang class="lang_quick_stock">Quick Stock</lang></a>
+                            <a href="javascript:void(0)" id="quick_sale_btn"
+                                style="height:38px;border: transparent;border-radius: 0px;"
+                                class="btn btn-warning-rgba"
+                                onclick="PosnicPro.sales.quickSale.open();"
+                                data-toggle="tooltip" title="Quick sale - just an amount" data-t-title="lang_quick_sale_just_an_amount">
+                                <i class="feather icon-zap"></i>
+                            </a>
+                        </div>
+                        <button type="button" id="billing_outlets_open" style="display:none" class="btn btn-outline-secondary btn-sm" onclick="PosnicPro.billingoutlets.show()"><lang class="lang_billing_outlets">Billing outlets</lang></button></div>
                 </div>
                 <div class="sale-header-time">
+                    <button type="button" id="sale_open_drawer" hidden
+                        class="btn btn-sm sale-drawer-icon" title="Open cash drawer" data-t-title="lang_open_cash_drawer"
+                        aria-label="Open cash drawer" data-t-aria-label="lang_open_cash_drawer"
+                        data-search-aliases="open cash drawer|till drawer">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                            <path d="M4 13V8h16v5M8 8V4h8v4M2 14h20v6H2zM10 17h4M8 11h.1M12 11h.1M16 11h.1"/>
+                        </svg>
+                    </button>
                     <input type="text" id="time-format" name="date"
                         class="form-control-plaintext commonDate text-right text-muted" readonly
-                        style="padding:0; border:0; background:transparent; white-space:nowrap; font-size:13px; display:inline-block; width:165px; max-width:100%;" aria-label="Time format" data-t-aria-label="lang_time_format"/>
+                        style="padding:0; border:0; background:transparent; white-space:nowrap; font-size:13px; display:inline-block; width:139px; max-width:100%;" aria-label="Time format" data-t-aria-label="lang_time_format"/>
                 </div>
             </div>
         </div>
@@ -32,7 +76,7 @@
                 <!-- Start Touch Sale Form -->
                 <form class="touchsales_page" id="touchsales_page">
                     <!-- start -->
-                    <div class="row" style="margin-top: -10px;">
+                    <div class="row" style="margin-top: 6px;">
                         <div class="col-xs-2 col-md-8 col-lg-8 col-xl-8">
                         </div>
                         <div class="col-xs-5 col-md-3 col-lg-3 col-xl-3 pull-right" style="padding-right: 5px; display: none;" id="weight_machine_container">
@@ -131,40 +175,10 @@
 
                         <div class="col-xs-12 col-md-6 col-lg-6 col-xl-6 mobile-hide" id="items_view_hide">
                             <div class="row">
-                                <div class="col-12 input-group bootstrap-touchspin sales-search-toolbar" style="padding-right: 18px;">
+                                <div class="col-12 input-group bootstrap-touchspin sale-item-search" style="padding-right: 18px;">
                                     <input type="text" placeholder="Find item name, sku or barcode" data-t-placeholder="lang_find_item_name_sku_or_barcode_2"
                                         name="sales_new_item_name" id="sales_new_item_name"
                                         class="form-control border-control osk-trigger">
-
-                                    <div class="sales-customer-entry">
-                                      <input type="text" id="sales_new_customer_name" aria-label="Customer name" data-t-aria-label="lang_customer_name" placeholder="Customer name / phone" data-t-placeholder="lang_customer_name_phone" class="form-control osk-trigger clear-sale-text" maxlength="200" autocomplete="off">
-                                      <button type="button" id="sales_customer_btn" class="btn btn-outline-primary toggle-user-input sales-customer-btn" aria-expanded="false" aria-controls="sales_customer_popup" aria-label="Customer details" data-t-aria-label="lang_customer_details"><i class="feather icon-sliders"></i></button>
-                                      <div id="sales_customer_search" class="sales-customer-search-pop" hidden>
-                                        <div id="sales_customer_results"></div>
-                                        <div id="sales_recent_customers"></div>
-                                        <button type="button" id="sales_customer_add_new" class="sales-customer-pop-action"><i class="feather icon-user-plus mr-2"></i><lang class="lang_add_new_customer_details">Add new customer details</lang></button>
-                                      </div>
-                                    </div>
-
-                                    <!-- Camera scan (Loyverse study L3): shown only where the
-                                         browser has BarcodeDetector - sales.js gates it. -->
-                                    <a href="javascript:void(0)" id="camera_scan_btn"
-                                        style="height:38px;border: transparent;border-radius: 0px;display:none;"
-                                        class="btn btn-primary-rgba"
-                                        onclick="PosnicPro.sales.cameraScan.open();"
-                                        data-toggle="tooltip" title="Scan with the camera" data-t-title="lang_scan_with_the_camera">
-                                        <i class="feather icon-camera"></i>
-                                    </a>
-                                    <!-- Quick Sale (Square study Q1): amount in, payment
-                                         recorded - the busy-counter mode. -->
-                                    <a href="javascript:void(0)" id="quick_sale_btn"
-                                        style="height:38px;border: transparent;border-radius: 0px;"
-                                        class="btn btn-warning-rgba"
-                                        onclick="PosnicPro.sales.quickSale.open();"
-                                        data-toggle="tooltip" title="Quick sale - just an amount" data-t-title="lang_quick_sale_just_an_amount">
-                                        <i class="feather icon-zap"></i>
-                                    </a>
-
                                 </div>
                             </div>
 
@@ -190,6 +204,7 @@
                                   <div class="sales-customer-gst" hidden><label for="sales_place_of_supply_select"><lang class="lang_place_of_supply_if_different">Place of supply (if different)</lang></label><input type="hidden" id="sales_place_of_supply"><select id="sales_place_of_supply_select" class="form-control"><option value=""><lang class="lang_same_as_customer_branch">Same as customer / branch</lang></option></select></div>
                                   <textarea name="sales_new_customer_address" id="sales_new_customer_address" aria-label="Customer address" data-t-aria-label="lang_rd_customer_address" class="form-control mt-2" maxlength="500" rows="2"></textarea>
                                 </details>
+                                <button type="button" id="sale_full_customer" hidden class="btn btn-link"><lang class="lang_add_customer_with_more_details">Add customer with more details</lang></button>
                                 <button type="button" id="sales_customer_done" class="btn btn-primary"><lang class="lang_done">Done</lang></button>
                                 <a href="javascript:void(0)" class="sales-customer-pop-action sales-customer-walkin"
                                     id="sales_customer_walkin">
@@ -414,6 +429,7 @@
                                                     <a href="#" id="discount_description"
                                                         class="discount_description customer-display-hide"
                                                         style="display:none;"></a>
+                                                    <div id="sale_parcel_charge" class="sale-charge-row" style="display:none"><span><lang class="lang_parcel_charge">Parcel Charge</lang></span><b></b></div>
                                                     <div id="sale_charges_list" class="customer-display-hide"></div>
                                                 </td>
                                                 <td class="payable-total pay_amount_total" id="sub_hide">
@@ -485,35 +501,33 @@
                                             <tr class="add-disc-row addDisc-hide-show">
                                                 <!-- LEFT: Discount Note -->
 
-                                                <!-- MIDDLE: Additional Discount label -->
-                                                <td class="discount-label text-center">
-                                                    <span class="label-text"><lang class="lang_additional_discount">Additional Discount</lang></span>
-                                                </td>
-
-                                                <!-- RIGHT: Additional Discount input -->
-                                                <td class="discount-input">
-                                                    <div class="inline-container pull-right">
-                                                        <!-- Neutral, not red. These switch the discount between percent and
-                                                             rupees - a MODE, not a destructive act - and red is reserved
-                                                             for destructive on this screen (owner: "you can pick standard
-                                                             stuff"). The affordance is the bordered box and its hover,
-                                                             not the tint. -->
-                                                        <span id="percentIcon"
+                                                <!-- MIDDLE: Bill Discount label -->
+                                                <td colspan="2" class="discount-input">
+                                                  <div class="bill-discount-line">
+                                                  <div class="discount-label">
+                                                    <span class="label-text"><lang class="lang_bill_discount">Bill Discount</lang></span>
+                                                    <button type="button" id="bill_discount_adjust" hidden aria-haspopup="dialog"
+                                                        class="btn btn-sm bill-increase" title="Extra discount" data-t-title="lang_extra_discount">
+                                                        <lang class="lang_increase">Increase</lang>
+                                                    </button>
+                                                  </div>
+                                                    <div class="inline-container bill-value">
+                                                        <button type="button" id="percentIcon"
                                                             class="icon text-muted toggle-icon d-none"
-                                                            title="Change to percentage discount" data-t-title="lang_change_to_percentage_discount"
-                                                            style="cursor: pointer;" aria-hidden="true">
+                                                            title="Fixed Amount" data-t-title="lang_fixed_amount"
+                                                            style="cursor: pointer;">
                                                             %
-                                                        </span>
-                                                        <span id="rupeeIcon" class="icon text-muted toggle-icon"
-                                                            title="Change to rupee discount" data-t-title="lang_change_to_rupee_discount" style="cursor: pointer;"
-                                                            aria-hidden="true">
+                                                        </button>
+                                                        <button type="button" id="rupeeIcon" class="icon text-muted toggle-icon"
+                                                            title="Change to percentage discount" data-t-title="lang_change_to_percentage_discount" style="cursor: pointer;">
                                                             <span class="display-currency">₹</span>
-                                                        </span>
+                                                        </button>
                                                         <a href="#" id="extraDisc" name="extraDiscVal"
-                                                            title="Edit Discount" data-t-title="lang_edit_discount" class="text-danger">
+                                                            title="Edit Discount" data-t-title="lang_edit_discount">
                                                             0.00
                                                         </a>
                                                     </div>
+                                                  </div>
                                                 </td>
                                             </tr>
 
@@ -610,7 +624,13 @@
                                                     <span class="pull-right"><span
                                                             class="sign display-currency"></span>&nbsp;<span
                                                             class="sales_price_fields"
-                                                            id='sales_new_grand_total'>0.00</span></span>
+                                                            id='sales_new_grand_total' tabindex="0" role="button"
+                                                            title="Edit Discount" data-t-title="lang_edit_discount">0.00</span>
+                                                        <input hidden id="sale_pay_target" inputmode="decimal" autocomplete="off"
+                                                            aria-label="Pay Total" data-t-aria-label="lang_paytotal_title"
+                                                            aria-describedby="sale_pay_error" class="form-control form-control-sm">
+                                                    </span>
+                                                    <small hidden id="sale_pay_error" role="alert" class="text-danger"></small>
                                                 </td>
 
                                                 <td class="payable-total customer-display-hide pay_amount_total"
@@ -925,6 +945,7 @@
                                                 </div>
                                             </div>
 
+                                            <small class="d-block text-muted mb-2"><lang class="lang_alt_1_9_to_focus_a_payment_method_space_to">Alt + 1-9 to focus a payment method · Space to select · Enter in the amount field to confirm</lang></small>
                                             <div class="row btn-group-toggle" data-toggle="buttons" id="payment_id">
                                                 <!--  payment methods fields -->
                                             </div>
@@ -986,17 +1007,20 @@
                                                             <a href="javascript:void(0)" class="btn btn-outline-primary sale-done-paper" id="print_receipt_a4"
                                                                title="Print a full A4 invoice" data-t-title="lang_print_a_full_a4_invoice">A4</a>
                                                         </div>
+                                                        <div class="sale-done-send" role="group" aria-label="Share" data-t-aria-label="lang_share">
+                                                            <button type="button" class="btn btn-outline-primary" data-receipt-channel="whatsapp">
+                                                                <i class="feather icon-message-circle mr-1"></i><lang class="lang_whatsapp">WhatsApp</lang>
+                                                            </button>
+                                                            <button type="button" class="btn btn-outline-primary" data-receipt-channel="sms">
+                                                                <i class="feather icon-message-square mr-1"></i><lang class="lang_sms">SMS</lang>
+                                                            </button>
+                                                            <button type="button" class="btn btn-outline-primary" data-receipt-channel="email">
+                                                                <i class="feather icon-mail mr-1"></i><lang class="lang_email_title">Email</lang>
+                                                            </button>
+                                                        </div>
                                                         <button type="button" class="btn btn-outline-secondary btn-block infobar-tender-close sale-done-close">
                                                             <lang class="lang_close_title">Close</lang>
                                                         </button>
-                                                        <div class="sale-done-send">
-                                                            <a href="javascript:void(0)" class="smsSalesReceipt btn btn-light">
-                                                                <i class="feather icon-message-square mr-2"></i><span><lang class="lang_sms">SMS</lang></span>
-                                                            </a>
-                                                            <a href="javascript:void(0)" class="printSalesWhatsAppReceipt btn btn-light">
-                                                                <i class="feather icon-message-circle mr-2"></i><span><lang class="lang_whatsapp">WhatsApp</lang></span>
-                                                            </a>
-                                                        </div>
                                                     </div>
                                                     <p class="sale-done-hint"><lang class="lang_staying_open_close_it_when_you_are_ready">Staying open. Close it when you are ready.</lang></p>
                                                 </div>
@@ -1134,7 +1158,7 @@
                                 <label class="form-control-placeholder" for="customer_sms_phone"><lang class="lang_customer_phone_2">Customer phone</lang> <span
                                         class="text-danger">*</span></label>
                                 <input type="tel" id="customer_sms_phone" name="customer_sms_phone"
-                                    class="form-control border-control def-txt-input" minlength="3" maxlength="20"
+                                    class="form-control border-control" minlength="3" maxlength="20"
                                     placeholder="Enter a Customer Phone" data-t-placeholder="lang_enter_a_customer_phone" autocomplete="off" required="">
                                 <input type="hidden" id="customer_sms_fullphone" name="customer_sms_fullphone">
                             </div>
@@ -1196,3 +1220,30 @@
         </div>
     </div>
 </div>
+
+<dialog id="bill_discount_dialog" aria-labelledby="bill_discount_title" class="border-0 rounded shadow p-4" style="width: 370px; max-width: 94vw">
+    <h5 id="bill_discount_title"><lang class="lang_bill_discount">Bill Discount</lang></h5>
+    <div class="d-flex justify-content-between mb-3">
+        <span><lang class="lang_paytotal_title">Pay Total</lang> (<lang class="lang_current">Current</lang>)</span><strong id="bill_current"></strong>
+    </div>
+    <label for="bill_extra">+ <lang class="lang_extra_discount">Extra discount</lang></label>
+    <input id="bill_extra" class="form-control mb-3" inputmode="decimal" autocomplete="off" autofocus>
+    <label for="bill_target"><lang class="lang_paytotal_title">Pay Total</lang></label>
+    <input id="bill_target" class="form-control mb-3" inputmode="decimal" autocomplete="off">
+    <div aria-live="polite" class="border-top pt-3 mb-3">
+        <div class="d-flex justify-content-between">
+            <lang class="lang_bill_discount">Bill Discount</lang>
+            <strong id="bill_combined"></strong>
+        </div>
+        <div class="d-flex justify-content-between gap-2 flex-wrap small text-muted">
+            <lang class="lang_fixed_amount">Fixed Amount</lang>
+            <bdi id="bill_equation" dir="ltr"></bdi>
+        </div>
+        <div class="text-danger" id="bill_invalid" hidden><lang class="lang_enter_a_valid_amount">Enter a valid amount.</lang></div>
+        <div class="text-danger" id="bill_changed" hidden><lang class="lang_bill_discount_changed">The bill changed. Close and try again.</lang></div>
+    </div>
+    <div class="d-flex justify-content-end">
+        <button type="button" id="bill_cancel" class="btn btn-outline-secondary mr-2"><lang class="lang_cancel">Cancel</lang></button>
+        <button type="button" id="bill_apply" class="btn btn-primary" disabled><lang class="lang_apply_discount">Apply discount</lang></button>
+    </div>
+</dialog>

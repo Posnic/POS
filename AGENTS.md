@@ -2,6 +2,10 @@
 
 ## Release completeness is mandatory
 
+For every release, use [Desktop release acceptance](docs/DESKTOP_RELEASE_QA.md)
+and keep a completed record with the private release evidence. Report any
+untested steps before recommending publication.
+
 Before any build or publication, read `.github/workflows/release.yml`, the
 APT/Snap/site publication workflows, `package.json` build targets, and the
 signing, handoff and release verification scripts. Follow the existing release

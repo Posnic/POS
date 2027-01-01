@@ -55,6 +55,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.findOne = jest.fn(async function (query) {
     const collection = await this.getCollection(this.collectionName);
@@ -118,6 +119,7 @@ describe('ItemRepository', () => {
       aggregate: jest.fn().mockReturnValue(mkAgg([])),
     };
     repo = new ItemRepository();
+    BaseModel.prototype.getCollection.mockResolvedValue(col);
     repo.getCollection = jest.fn().mockResolvedValue(col);
   });
 
@@ -858,6 +860,27 @@ describe('ItemRepository', () => {
       col.find.mockReturnValue(mkChain([{ name: 'A' }]));
       const r = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
       expect(r.status).toBe(true);
+    });
+    test('category includes untracked dishes at zero but keeps tracked stock limits', async () => {
+      const rows = [false, 'false', true, undefined].map((track_inventory, i) => ({
+        name: 'Dish ' + i,
+        track_inventory,
+        available_quantity: 0,
+        negative_stock: false,
+      }));
+      col.find.mockReturnValue(mkChain(rows));
+      const result = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
+      expect(col.find.mock.calls[0][0].$and).toContainEqual({
+        $or: [
+          { track_inventory: { $in: [false, 'false'] } },
+          { available_quantity: { $gt: 0 } },
+          { negative_stock: true },
+        ],
+      });
+      expect(result.data.map((row) => [row.item_name, row.track_inventory])).toEqual([
+        ['Dish 0', false],
+        ['Dish 1', false],
+      ]);
     });
     test('returns error when missing categoryId', async () => {
       const r = await repo.getItemsByCategoryId('');
@@ -1885,6 +1908,32 @@ describe('ItemRepository', () => {
       expect(match).toContain('"kiosk"');
       expect(match).not.toContain('"online"');
       expect(match).not.toContain('ecommerce');
+    });
+
+    test('Captain distinguishes untracked dishes, counted stock and a kitchen hold', async () => {
+      const branch = { _id: FAKE_ID, license: FAKE_ID, online_ordering: {} };
+      jest.spyOn(repo, '_storefrontBranch').mockResolvedValue(branch);
+      const rows = [false, 'false', true, undefined, false].map((track_inventory, i) => ({
+        id: String(i),
+        name: 'Dish ' + i,
+        track_inventory,
+        negative_stock: false,
+        available_quantity: 0,
+      }));
+      Object.assign(rows[4], {
+        sold_out_on: new Date(),
+        available_quantity: 3,
+        negative_stock: true,
+      });
+      col.aggregate.mockReturnValue(mkAgg([{ category_name: 'Food', items: rows }]));
+      const result = await repo.storefront({ channel: salesChannels.CHANNEL.TABLESIDE });
+      expect(result.status).toBe(true);
+      expect(col.aggregate.mock.calls[0][0][1].$group.items.$push.track_inventory).toBe(
+        '$track_inventory'
+      );
+      const items = result.data.products.flatMap((group) => group.items);
+      expect(items.map((item) => item.negative_stock)).toEqual([true, true, false, false, false]);
+      expect(items[4]).toMatchObject({ sold_out_today: true, available_quantity: 0 });
     });
 
     test('a WAITER sees the shop catalogue, not the online subset', async () => {

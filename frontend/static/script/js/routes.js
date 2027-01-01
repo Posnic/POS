@@ -24,7 +24,21 @@ function withModule(module, run) {
 $(document).ready(function () {
     var DEFAULT_HASH = 'dashboard';
     var RECORD_ID = 1;
+    var previousHash;
     crossroads.addRoute('{module}/new', function (module) {
+        // The customer dialog sits over a live cart. Keep the router in sync
+        // without starting a second sale on Close, Save or browser Back.
+        if (module === 'sales' && previousHash === 'sales/customers/new') {
+            $('#infobar-settings-sidebar-customer').removeClass('sidebarshow');
+            $('.infobar-settings-sidebar-overlay').css({ background: 'transparent', position: 'initial' });
+            $('.error_customer').hide();
+            PosnicPro.customers.saleFields(false);
+            if ($('#sales_new').is(':visible')) {
+                const search = $('#sales_new_item_name:visible')[0] || $('#sale_new_customer:visible')[0];
+                search?.focus({ preventScroll: true });
+                return;
+            }
+        }
         withModule(module, function () { PosnicPro[module].showAdd(); });
     });
     crossroads.addRoute('{module}/{id}/return', function (module, id) {
@@ -125,6 +139,9 @@ $(document).ready(function () {
         if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(target) || !/^[A-Za-z0-9_-]{1,96}$/.test(recordId)) return;
         withModule('extensions', function () { PosnicPro.extensions.showDetails(extensionId, null, {target: target, id: recordId}); });
     });
+    crossroads.addRoute('extensions/installation', function () {
+        withModule('extensions', function () { PosnicPro.extensions.showDataTablePage('installation'); });
+    });
     crossroads.addRoute('{module}/{id}', function (module, id) {
         RECORD_ID = id;
         withModule(module, function () { PosnicPro[module].showDetails(id); });
@@ -170,7 +187,7 @@ $(document).ready(function () {
         });
     });
     crossroads.addRoute('{page}/new/{name}', function (module, name) {
-        withModule(module, function () { PosnicPro[module].triggerAddNew(module); });
+        withModule(module, function () { PosnicPro[module].triggerAddNew(module, name); });
     });
     crossroads.addRoute('{page}/default/{name}', function (module, name) {
         withModule(module, function () { PosnicPro[module].triggerDefault(name); });
@@ -252,6 +269,7 @@ $(document).ready(function () {
     }
 
     function parseHash(newHash, oldHash) {
+        previousHash = oldHash;
         currentHash = newHash;
         crossroads.parse(newHash);
         /*

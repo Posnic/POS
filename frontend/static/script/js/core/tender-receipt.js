@@ -6,11 +6,16 @@
     var resizeObserver;
     var refreshTimer;
     var cartObserver;
+    function tenderOpen() {
+        // A closed sidebar is translated offscreen but still has a layout box.
+        var panel = document.getElementById('infobar-settings-sidebar-tender-details');
+        return !panel || (panel.classList.contains('sidebarview') && $('#tenderpage').is(':visible'));
+    }
     function refreshVisible() {
-        if (!$('#tender_receipt_preview').is(':visible')) return;
+        if (!tenderOpen() || !$('#tender_receipt_preview').is(':visible')) return;
         ++revision; // Invalidate an older response as soon as the cart changes.
         clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(function () { PosnicPro.tenderReceipt.show(); }, 120);
+        refreshTimer = setTimeout(function () { if (tenderOpen()) PosnicPro.tenderReceipt.show(); }, 120);
     }
     function watchCart() {
         $(document).off('.tenderReceiptFresh').on('input.tenderReceiptFresh change.tenderReceiptFresh',
@@ -30,6 +35,16 @@
         return parseFloat(String(value == null ? '' : value).replace(/,/g, '')) || 0;
     }
 
+    function previewTime(sale) {
+        var zone = PosnicPro.timeZone && PosnicPro.timeZone();
+        if (!zone || !moment.tz || !moment.tz.zone(zone)) return moment();
+        var value = sale.checkoutDate && sale.checkoutDate();
+        // The edit picker keeps terminal wall time. New checkouts supply an instant.
+        var stamp = $('#time-format').hasClass('commonEditDate')
+            ? moment(value, ['YYYY/MM/DD hh:mm A', 'YYYY/MM/DD h:mm A'], 'en', true)
+            : moment(value, moment.ISO_8601, true);
+        return (stamp.isValid() ? stamp : moment()).tz(zone);
+    }
     function cartData(branch) {
         var sale = PosnicPro.sales;
         var saved = sale.paymentOnlyMode && sale.EditRecentSaleParams;
@@ -49,6 +64,7 @@
             var tax = read('addSalesGstTax_');
             var cached = (sale.SaleTableLineItems || {})[id] || {};
             items.push({
+                receipt_mrp: cached.receipt_mrp,
                 item_name: name,
                 item_price: $('#addSalesLineItemSellingPrice_' + id).length
                     ? read('addSalesLineItemSellingPrice_') : read('addSalesLineItemPrice_'),
@@ -68,11 +84,12 @@
             });
         });
         var extra = number($('#extraDisc').text());
-        if (!$('#percentIcon').hasClass('d-none')) { extra = number($('#grand_total').val()) * extra / 100; }
+        var rate = !$('#percentIcon').hasClass('d-none') ? extra : 0;
+        if (rate) { extra = Math.round(number($('#grand_total').val()) * rate) / 100; }
         return $.extend({}, branch, {
             items: items, items_return: [], sales_id: '',
             receipt_date_order: PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy' ? 'mdy' : 'dmy',
-            created_date: moment().format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
+            created_date: previewTime(sale).format((PosnicPro.local.get('client_dateformat') === 'mm/dd/yyyy'
                 ? 'MM/DD/YYYY' : 'DD/MM/YYYY') + ' h:mm A'),
             customer_name: $('#sales_new_customer_name').val() || '',
             customer_phone: $('#sales_new_customer_phone').val() || '',
@@ -86,6 +103,8 @@
             discount: number($('#discount_sale_amount').text()),
             tax: number($('#tax').text()),
             sale_extra_discount: extra,
+            extra_discount_type: rate ? 'percent' : 'price',
+            extra_discount: rate || extra,
             round_off: number($('#RoundOff').text()),
             gst: PosnicPro.local.get('gst_action'),
             sales_description: $('#sales_description').val() || '',
@@ -113,7 +132,7 @@
         $('<div id="receipt_wrapper" class="row manage-table">').html(template).appendTo(body);
         var fields = {
             print_store_name: branch.branch_name, print_store_gst: branch.branch_gstin_number,
-            print_store_address: branch.printing_address, print_store_email: branch.store_email,
+            print_store_email: branch.store_email,
             print_store_telephone: branch.store_telephone, print_store_alternativephone: branch.store_alternativephone,
             print_store_city: branch.city, print_store_country: branch.country,
             print_store_state: branch.state, print_store_pincode: branch.pincode
@@ -121,7 +140,8 @@
         Object.keys(fields).forEach(function (key) { root.find('.' + key).text(fields[key] || ''); });
         // Settings stores the editor's text as encoded HTML. Decode it exactly
         // as Settings does, preserving the shop's line breaks.
-        root.find('.header-content').text($('<div>').html(branch.header_print || '').text());
+        var header = $('<div>').html(branch.header_print || '').text();
+        root.find('.header-content').text(window.PosnicReceiptDesign.optionalStoreText(header));
         root.find('.footer-content').text($('<div>').html(branch.footer_print || 'Thank you for shopping...!').text());
         PosnicPro.sales.view.renderSaleDocument(data, 'sale', true, root, layout);
         if (!data.sales_id) { root.find('.print_view_id, .invoice-policy, .barcodeValue').hide(); }
@@ -276,7 +296,7 @@
                 $('#tender_amount_list').show();
             }
             PosnicPro.get({ url: 'branches/getOneStore', data: 'id=' + encodeURIComponent(PosnicPro.local.get('branch_id_set')) }, function (response) {
-                if (current !== revision) { return; }
+                if (current !== revision || !tenderOpen()) { return; }
                 if (!response || response.type !== 'success' || !response.data) { failed(); return; }
                 var branch = response.data;
                 var layout = branch.print_type === 'a4' ? 'a4' : (['58', '80', '112'].indexOf(branch.print_width) !== -1 ? branch.print_width : '80');

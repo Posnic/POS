@@ -99,6 +99,13 @@
         var price = document.createElement('strong'); price.className = 'iv2-result-price'; price.textContent = family ? P.i18n.t('lang_variants_2', 'Variants') : data.open_price ? P.i18n.t('lang_cashier_types_the_price', 'Cashier types the price') : '…';
         var stock = document.createElement('p'); stock.textContent = data.inventory ? P.i18n.t('lang_opening_stock', 'Opening stock') + ': ' + (family ? P.i18n.t('lang_variants_2', 'Variants') : data.available_quantity) : P.i18n.t('lang_iv2_not_tracked', 'Stock not tracked');
         var actions = document.createElement('div'); actions.className = 'iv2-result-actions';
+        var back;
+        if (window.location.hash === '#/items/new/sale') {
+            back = document.createElement('a');
+            back.href = '#/sales/new';
+            back.textContent = P.i18n.t('lang_back_to_sale', 'Back to sale');
+            actions.append(back);
+        }
         var another = button(P.i18n.t('lang_iv2_another', 'Create another'), callbacks.reset); actions.append(another);
         if (id && /^[a-zA-Z0-9_-]+$/.test(String(id))) {
             [['', P.i18n.t('lang_iv2_view', 'View item')]].forEach(function (entry) { var a = document.createElement('a'); a.href = '#/items/' + encodeURIComponent(id) + entry[0]; a.textContent = entry[1]; actions.append(a); });
@@ -106,7 +113,7 @@
         if (id && !family) actions.append(button(P.i18n.t('lang_iv2_add_details', 'Add more details'), callbacks.edit));
         if (id && family) { var manage = document.createElement('a'); manage.href = '#/items/' + encodeURIComponent(id) + '/edit'; manage.textContent = P.i18n.t('lang_manage_variants', 'Manage variants'); actions.append(manage); }
         actions.append(button(P.i18n.t('lang_iv2_duplicate', 'Duplicate this item'), function () { callbacks.duplicate(); }));
-        box.append(state, heading, price, stock, actions); el('layout').hidden = true; box.hidden = false; another.focus(); box.scrollIntoView({ block: 'start' });
+        box.append(state, heading, price, stock, actions); el('layout').hidden = true; box.hidden = false; (back || another).focus(); box.scrollIntoView({ block: 'start' });
         if (!family && !data.open_price) P.post({ url: 'items/pricePreview', data: JSON.stringify({ price: Number(data.selling_price), tax: Number(data.tax) || 0, tax_type: data.tax_type, discount_amount: Number(data.discount_amount) || 0, discount_percentage: Number(data.discount_percentage) || 0 }) }, function (r) {
             price.textContent = r && r.type === 'success' && r.data && Number.isFinite(Number(r.data.total)) ? (P.local.get('currencySign') || '') + Number(r.data.total).toFixed(2) : '—';
         }, function () { price.textContent = '—'; });

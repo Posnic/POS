@@ -22,6 +22,22 @@ const { buildBillPayload } = require('../../src/helpers/bill-payload');
 
 const bill = (branch) => buildBillPayload({ items: [] }, branch);
 
+test('thermal bills keep the percentage separate from the discount amount', () => {
+  const sale = {
+    items: [],
+    extra_discount: 16.6666666667,
+    extra_discount_type: 'percent',
+    sale_extra_discount: 200,
+    discount: 0,
+  };
+  expect(buildBillPayload(sale)).toMatchObject({
+    discount: 200,
+    discountPercent: sale.extra_discount,
+    percentageAmount: 200,
+  });
+  expect(bill({}).discountPercent).toBeNull();
+});
+
 describe('the footer a shop typed', () => {
   test('REACHES THE BILL', () => {
     expect(bill({ footer_print: 'Thanking You / Visit Again' }).footer).toBe(
@@ -160,4 +176,18 @@ describe('and which money the numbers are in', () => {
     expect(bill({ currency: '   Rs.   ' }).currency).toBe('Rs.');
     expect(bill({ currency: 'x'.repeat(50) }).currency).toHaveLength(4);
   });
+});
+
+test('an opt-in bill keeps the original MRP and counts the final discount once', () => {
+  const sale = {
+    sales_total: 1750,
+    items: [{ item_name: 'Notebook', item_quantity: 2, total_amount: 1800, receipt_mrp: 1000 }],
+  };
+  expect(buildBillPayload(sale, {}).savings).toBeUndefined();
+  const bill = buildBillPayload(sale, { print_savings: true });
+  expect(bill.items).toHaveLength(1);
+  expect(bill.items[0]).toMatchObject({ mrp: 1000, sellingPrice: 900, amount: 1800 });
+  expect(bill.savings.rows).toBeUndefined();
+  expect(bill.savings.highlight).toBe('You saved 250.00');
+  expect(bill.receiptDocument.items[0].receipt_mrp).toBe(1000);
 });
