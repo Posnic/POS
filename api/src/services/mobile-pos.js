@@ -997,6 +997,7 @@ async function pendingCashReviews(req, c, page) {
       continue;
     }
     row.cashSelection = claim.payload;
+    if (Object.hasOwn(claim, 'outcome')) row.cashOutcome = claim.outcome;
     result.set(row._id, { review: id(claim._id), amount, cash: amount, digital: 0 });
   }
   return result;
