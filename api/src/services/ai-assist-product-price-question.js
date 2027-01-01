@@ -1,5 +1,14 @@
 'use strict';
 
+// Keep names, counts and dates intact so the caller can distinguish a new
+// quote from a follow-up about the active item or bill.
+function customerPayOrder(text) {
+  return text.replace(
+    /^(?:(?:what|how much) (?:the |a )?customer (?:(?:will|would|should) pay|pays)|(?:the |a )?customer (?:will|would|should) pay how much)(?= |[?!.]|$)/i,
+    'how much will the customer pay'
+  );
+}
+
 // These questions read the current item price. Keep receipt tax, tax
 // collection reports, edits and historical periods with their own tools.
 function productPriceQuestion(input) {
@@ -16,8 +25,8 @@ function productPriceQuestion(input) {
     return 'How much for it including tax';
   // Normalize only the lead-in. Keep the full product, quantity and any
   // qualifiers for the same report exclusions and tax calculation below.
-  text = text.replace(
-    /^(?:(?:what|how much) (?:(?:will|would|does|should) (?:the |a )?customer pay|(?:the |a )?customer (?:(?:will|would|should) pay|pays))|(?:the |a )?customer (?:will|would|should) pay how much) for (?=\S)/i,
+  text = customerPayOrder(text).replace(
+    /^(?:what|how much) (?:will|would|does|should) (?:the |a )?customer pay for (?=\S)/i,
     'how much do i collect for '
   );
   const units =
@@ -146,7 +155,7 @@ function explain(line, format, tax, total) {
 // Resolve short tax questions only when the last answer identifies an item or quote.
 function contextualTax(text) {
   const phrase = text.trim().replace(/\s+/g, ' ');
-  return /^(?:how much (?:tax|gst|vat)(?: (?:am i|are we) charging)?|(?:tax|gst|vat) (?:how much|break ?(?:up|down))|what (?:tax|gst|vat) did you charge)$/i.test(
+  return /^(?:(?:how much (?:is )?|what is )?(?:the )?(?:tax|gst|vat) (?:alone|only)|how much (?:tax|gst|vat)(?: (?:am i|are we) charging)?|(?:tax|gst|vat) (?:how much|break ?(?:up|down))|what (?:tax|gst|vat) did you charge)$/i.test(
     phrase
   );
 }
@@ -166,11 +175,17 @@ function taxFollowUp(text) {
 function payableFollowUp(text) {
   // Only unqualified questions about the displayed amount. Named accounts,
   // payment instructions and historic sales belong to other workflows.
-  return /^(?:(?:and|so) )?(?:how much|what) (?:(?:will|would|does|should) )?(?:the |a )?customer (?:pays?|has to pay|needs to pay)(?: (?:after|including|with) (?:tax|gst|vat))?(?: right now| now| please| pls)?[?.!]*$/i.test(
-    text.trim().replace(/\s+/g, ' ')
+  return /^(?:how much|what) (?:(?:will|would|does|should) )?(?:the |a )?customer (?:pays?|has to pay|needs to pay)(?: (?:after|including|with) (?:tax|gst|vat))?(?: right now| now| please| pls)?[?.!]*$/i.test(
+    customerPayOrder(
+      text
+        .trim()
+        .replace(/\s+/g, ' ')
+        .replace(/^(?:and|so) /i, '')
+    )
   );
 }
 module.exports = {
+  customerPayOrder,
   productPriceQuestion,
   possibleCount,
   explain,

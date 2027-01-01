@@ -6531,6 +6531,37 @@ test('counter creation keeps cost rates separate through selling rate follow-up 
  assert.deepEqual([row?.company_price,row?.selling_price,row?.tax,row?.tax_type],[30,40,18,'exclusive']);
 });
 
+test('Spoken customer totals retain the quoted quantity and tax until a topic change',async()=>{
+ const {items}=await taxCorrectionFixture();
+ const start=await ask('add coke to the items price 40rs plus tax');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ assert.match((await next('we have coke already ?')).answer,/already exists/i);
+ for(const [q,total] of [
+  ['How much will the customer pay?', '47.20'],
+  ['how much customer will pay?', '47.20'],
+  ['how much for two?', '94.40'],
+  ['customer will pay how much?', '94.40'],
+  ['how much will a customer pay for 3?', '141.60'],
+  ['how much is tax alone?', '21.60'],
+  ['how much customer will pay for two?', '94.40'],
+  ['what is the GST alone?', '14.40']
+ ]){
+  const r=await next(q);
+  assert.equal(r.intent,'price_estimate',q+' '+r.answer);
+  assert.ok(r.answer.includes(total),q+' '+r.answer);
+  assert.ok(!r.proposal&&!r.cash_review);
+ }
+ await next('how to find low stock ?');
+ const stale=await next('how much customer will pay?');
+ assert.doesNotMatch(stale.answer,/94\.40|47\.20|coke/i);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ const price=require('../../src/services/ai-assist-product-price-question');
+ for(const q of ['what customer will pay tomorrow','how much customer will pay for invoice 7','customer will pay how much in cash','how much customer will pay and record it'])
+  assert.equal(price.payableFollowUp(q),false,q);
+ for(const q of ['tax alone yesterday','how much is tax alone for milk','how much is tax alone on sales'])
+  assert.equal(price.contextualTax(q),false,q);
+});
 test('Customer payable questions use the named product, tax and quantity after checking a saved item',async()=>{
  const {standard,read,items}=await taxCorrectionFixture();
  const sales=db.collection('sales');

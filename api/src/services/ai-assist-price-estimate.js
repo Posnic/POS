@@ -3059,11 +3059,13 @@ function checkQuoteUnit(items, units) {
 function shortProductRead(text) {
   // Keep existing stock questions on the original basket and clarification path.
   if (remainingStock(text)) return;
-  const phrase = text
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/^(?:and|so) /, '')
-    .replace(/ (?:right now|now|please|pls)$/, '');
+  const phrase = productPrice.customerPayOrder(
+    text
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .replace(/^(?:and|so) /, '')
+      .replace(/ (?:right now|now|please|pls)$/, '')
+  );
   const tender = changeQuestion(phrase);
   if (tender)
     return { query: 'How much for them including tax', whole: true, keepDiscount: true, tender };
