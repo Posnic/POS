@@ -81725,6 +81725,12 @@ test('spoken replenishment limits never turn unclear amounts into uncapped propo
  }
 });
 
+async function preserveDraftScheduleOutlet(t){
+ await preserveCheckoutBranch(t);
+ const features=db.collection('branch_features'),previous=await features.findOne(scope);
+ t.after(()=>previous?features.replaceOne({_id:previous._id},previous):features.deleteOne(scope));
+}
+
 for (const [topic,cases] of [
  ['inventory and purchases',[
   ["Manage my inventory automatically.",'replenishment'],
@@ -81751,7 +81757,8 @@ for (const [topic,cases] of [
   ["Review branch performance every week.",'branch_performance'],
   ["Perform a complete business health check every month.",'business_health'],
  ]]
-])test('Draft schedule questions preserve the original preview across '+topic,async()=>{
+])test('Draft schedule questions preserve the original preview across '+topic,async t=>{
+ await preserveDraftScheduleOutlet(t);
  await db.collection('users').updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
@@ -81785,7 +81792,8 @@ test('Draft schedule questions in Community never imply activation or delivery',
  }
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
-test('Draft schedule questions keep purchase approval, timing and spending changes together',async()=>{
+test('Draft schedule questions keep purchase approval, timing and spending changes together',async t=>{
+ await preserveDraftScheduleOutlet(t);
  await db.collection('users').updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
