@@ -1633,6 +1633,62 @@ function cashCount(input) {
   if (qty && validQuantity(qty)) return { qty, pieces: Boolean(match[2]) };
 }
 
+function relativeCount(input) {
+  const phrase = input
+    .replace(/^(?:and |what about |how much for )/, '')
+    .replace(
+      /^(?:(?:what|how much) )?if (?:i|we|they|he|she|the customer) (?:buys?|takes?|wants?) /,
+      ''
+    )
+    .replace(/ please$/, '');
+  if (/^double (?:that|it|the quantity)$/.test(phrase)) return (qty) => qty * 2;
+  const change = /^(?:another (.+)|(.+) (more|extra|less|fewer))$/.exec(phrase);
+  if (!change) return;
+  const amount = standaloneQuantity(change[1] || change[2]);
+  if (!validQuantity(amount)) return;
+  const delta = /^(?:less|fewer)$/.test(change[3]) ? -amount : amount;
+  return (qty) => (Math.round(qty * 1000) + Math.round(delta * 1000)) / 1000;
+}
+
+async function reviseQuoteCount(req, adjust) {
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (
+    prior?.intent !== 'price_estimate' ||
+    prior.scope?.branch_id !== String(req.tenantContext.branchId) ||
+    prior.checkout_draft_active
+  )
+    return;
+  requireQuoteRead(req);
+  const id = require('./ai-assist-product-context').productForRead(req, prior);
+  const line = prior.basket_context?.[0];
+  if (
+    !/^[a-f0-9]{24}$/i.test(id || '') ||
+    !validQuantity(line?.qty) ||
+    prior.taxReviewId ||
+    prior.priceReviewId ||
+    prior.quote_profit
+  )
+    return { kind: 'price', clarify: 'Which item and total quantity should I price?' };
+  const qty = adjust(line.qty);
+  if (!validQuantity(qty))
+    return {
+      kind: 'price',
+      quoteItem: id,
+      clarify: 'What total quantity should I price? Enter a number above zero and up to 100,000.',
+    };
+  // Carry only explicit quote terms. The pricing path reads the item again.
+  const quote = line.quote;
+  return {
+    kind: 'price',
+    lines: qty + ' x @item:' + id,
+    ...(quote && quote.mode !== 'gross'
+      ? { comparison: { mode: quote.mode, rate: quote.rate } }
+      : {}),
+  };
+}
+
 async function followUp(req, text, subject, local, fragment, conversation) {
   if (req.body.cart_review) return null;
   const input = text
@@ -1705,6 +1761,8 @@ async function followUp(req, text, subject, local, fragment, conversation) {
   if (implicit) sale = [input, implicit.qty + ' of them'];
   const canReply =
     !sale && req.body.conversation_id && !req.body.checkout_draft && !req.body.cart_review;
+  const adjust = canReply && relativeCount(input);
+  if (adjust) return reviseQuoteCount(req, adjust);
   let quantityReply = canReply ? standaloneQuantity(input) : undefined;
   const withUnits = canReply && quoteQuantity(input);
   const quoteCount =

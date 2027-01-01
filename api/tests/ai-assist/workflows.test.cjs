@@ -7018,6 +7018,51 @@ test('catalog prices and quantity quotes use outlet precision and configured tax
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('relative price questions recalculate the current quantity without starting checkout',async()=>{
+  const {read,items}=await taxCorrectionFixture();
+  const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
+  const chat=question=>post('ask',{question,conversation_id});
+  const before=await read();
+  for(const [question,total] of [
+    ['how much for 3 then?','141.60'],
+    ['what if he takes two more?','236.00'],
+    ['one less?','188.80'],
+    ['how much for another 2?','283.20'],
+    ['double that?','566.40'],
+    ['and for two?','94.40']
+  ]){
+    const quote=await chat(question);
+    assert.equal(quote.intent,'price_estimate',question+' '+quote.answer);
+    assert.ok(quote.answer.includes('INR '+total),question+' '+quote.answer);
+    assert.ok(!quote.action&&!quote.proposal&&!quote.cash_review);
+  }
+  assert.deepEqual(await read(),before);
+  await items.updateOne({_id:before._id},{$set:{selling_price:50}});
+  assert.match((await chat('one more?')).answer,/177\.00/);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('relative price questions preserve discounts and avoid guessing across baskets or unrelated turns',async()=>{
+  const {read}=await taxCorrectionFixture();
+  const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
+  const chat=question=>post('ask',{question,conversation_id});
+  const before=await read();
+  await item('PEP',{name:'Pepsi',selling_price:20,tax:0});
+  await chat('how much for two Coke with 10% discount?');
+  assert.match((await chat('one more?')).answer,/127\.44/);
+  await chat('how much for 2 Coke and 1 Pepsi?');
+  const ambiguous=await chat('one more?');
+  assert.match(ambiguous.answer,/which item/i);
+  assert.ok(!ambiguous.action&&!ambiguous.proposal&&!ambiguous.cash_review);
+  await chat('how much for two Coke including tax?');
+  assert.match((await chat('two fewer?')).answer,/what total quantity/i);
+  assert.match((await chat('three')).answer,/141\.60/);
+  await chat('how to find low stock?');
+  assert.notEqual((await chat('double that?')).intent,'price_estimate');
+  assert.deepEqual(await read(),before);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('customer payable keeps natural quantity revisions on the current taxed item without starting a sale',async()=>{
   const {read,items}=await taxCorrectionFixture();
   const {conversation_id}=await ask('add coke to the items price 40rs plus tax');
@@ -9193,6 +9238,10 @@ test('counter browser carries sales into default tax creation, reorder watch and
  }
  await send('add Tonic @40 + tax',/tonic created at INR 40 plus 18% default tax/i);
  await send('add Tonic @40 + tax',/tonic.*already exists/i);
+ await send('How much for three Coke including tax?',/141[.]60/);
+ await send('what if he takes two more?',/236[.]00/);
+ await send('one less?',/188[.]80/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
  const tonic=await items.find({...scope,name:/^tonic$/i}).toArray();
  assert.equal(tonic.length,1);
  assert.deepEqual([tonic[0].selling_price,tonic[0].tax,tonic[0].tax_type],[40,18,'exclusive']);
