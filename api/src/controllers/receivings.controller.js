@@ -1738,8 +1738,8 @@ class ReceivingsController extends BaseController {
         return this.error(res, 'Starting date and ending date are required', 400);
       }
 
-      const fromDate = new Date(startingDate);
-      const toDate = new Date(endingDate);
+      const { gstRange, gstDate } = require('../utils/gst-calendar');
+      const [fromDate, toDate] = gstRange(startingDate, endingDate);
 
       // Main filter for registered suppliers (regular/composite)
       const filters = {
@@ -1796,7 +1796,7 @@ class ReceivingsController extends BaseController {
           supplier_invoice_number: item._id.supplier_invoice_number || '',
           itc_eligible: item._id.itc_eligible !== false,
           item_date: item._id.item_date
-            ? new Date(item._id.item_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.item_date)
             : '',
           item_supplier_state: item._id.item_supplier_state || '',
           supplier_gst_type: item._id.supplier_gst_type || '',
@@ -1867,11 +1867,11 @@ class ReceivingsController extends BaseController {
         return {
           return_receiving_id: item._id.return_receiving_id || '',
           return_date: item._id.return_receiving_date
-            ? new Date(item._id.return_receiving_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.return_receiving_date)
             : '',
           return_id: item._id.return_id || '',
           return_receiving_date: item._id.return_date
-            ? new Date(item._id.return_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.return_date)
             : '',
           return_supplier_state: item._id.return_supplier_state || '',
           return_total: Math.round(item._id.return_total * 100) / 100,

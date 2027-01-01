@@ -6676,8 +6676,8 @@ class SalesRepository {
   async gstOneReportPage(data, { SaleModel } = {}) {
     try {
       // Parse dates
-      const fromDate = new Date(data.starting_date);
-      const toDate = new Date(data.ending_date);
+      const { gstRange, gstDate } = require('../utils/gst-calendar');
+      const [fromDate, toDate] = gstRange(data.starting_date, data.ending_date);
 
       // Get current branch and license from session/context
       // This should be passed from the controller
@@ -6745,7 +6745,7 @@ class SalesRepository {
         return {
           item_sales_id: item._id.item_sales_id || '',
           item_date: item._id.item_date
-            ? new Date(item._id.item_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.item_date)
             : '',
           item_customer_state: item._id.item_customer_state || '',
           item_customer_gst_number: item._id.item_customer_gst_number || '',
@@ -6816,11 +6816,11 @@ class SalesRepository {
         return {
           return_id: item._id.return_id || '',
           return_date: item._id.return_date
-            ? new Date(item._id.return_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.return_date)
             : '',
           return_sales_id: item._id.return_sales_id || '',
           return_sales_date: item._id.return_sales_date
-            ? new Date(item._id.return_sales_date).toLocaleDateString('en-GB')
+            ? gstDate(item._id.return_sales_date)
             : '',
           return_customer_state: item._id.return_customer_state || '',
           return_customer_gst_number: item._id.return_customer_gst_number || '',
@@ -7142,8 +7142,8 @@ class SalesRepository {
   async gstThreeReportPage(data, { SaleModel } = {}) {
     try {
       const { starting_date, ending_date, branch_id, license, branch_state } = data;
-      const FromDate = new Date(starting_date);
-      const ToDate = new Date(ending_date);
+      const { gstRange } = require('../utils/gst-calendar');
+      const [FromDate, ToDate] = gstRange(starting_date, ending_date);
 
       const salesCollection = currentConnection(mongoose.connection).collection('sales');
       const receivingsCollection = currentConnection(mongoose.connection).collection('receivings');
@@ -7480,8 +7480,8 @@ class SalesRepository {
    */
   async gstOneReportPageJson(data, { SaleModel } = {}) {
     try {
-      const fromDate = new Date(data.starting_date);
-      const toDate = new Date(data.ending_date);
+      const { gstRange, gstDate } = require('../utils/gst-calendar');
+      const [fromDate, toDate] = gstRange(data.starting_date, data.ending_date);
 
       const branchId = data.branch_id ? new ObjectId(data.branch_id) : null;
       const license = data.license ? new ObjectId(data.license) : null;
@@ -7544,10 +7544,7 @@ class SalesRepository {
           const d = row.date ? new Date(row.date) : null;
           const idt =
             d && !Number.isNaN(d.getTime())
-              ? `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(
-                  2,
-                  '0'
-                )}-${d.getFullYear()}`
+              ? gstDate(d).replaceAll('/', '-')
               : '';
           const igst = round(Number(row.igst) || 0);
           const cgst = round(Number(row.cgst) || 0);
