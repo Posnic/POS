@@ -75582,7 +75582,7 @@ test('Community contact replies explain the field without saving or repeating pr
  const data={...scope,name:'Rina Joy',phone:'3035550180'};
  await customers.insertOne(data);
  t.after(()=>customers.deleteOne({_id:data._id}));
- for(const [question,field] of [['Rina Joy mobile: 3035550188','Phone'],['Rina Joy email new@example.com','Email']]){
+ for(const [question,field] of [['Rina Joy mobile: 3035550188','Phone'],['Rina Joy email new@example.com','Email'],['current phone: 3035550180, email: new@example.com','Email']]){
    const first=await ask('Update customer contact details.');
    assert.match(first.answer,/Open Customers.*Edit\.\n.*Phone or Email.*Save/);
    const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
@@ -75625,6 +75625,12 @@ test('customer contact setup accepts labeled chat replies and confirms only the 
  assert.equal(next.review_details?.field,'email',next.answer);
  await post('reviews/'+next.proposal+'/cancel');
  assert.deepEqual(await customers.findOne({_id:people[1]._id}),saved);
+ const labeled=await (await start())('current phone: (303) 555-0179, new email: other@example.com');
+ assert.equal(labeled.review_details?.customerId,String(people[1]._id),labeled.answer);
+ assert.equal(labeled.review_details.field,'email');
+ assert.deepEqual(await customers.findOne({_id:people[1]._id}),saved);
+ await post('reviews/'+labeled.proposal+'/cancel');
+ assert.deepEqual(await customers.findOne({_id:people[1]._id}),saved);
  const others=await customers.find({_id:{$in:[people[0]._id,people[2]._id]}}).sort({phone:1}).toArray();
  assert.deepEqual(others,[people[0],people[2]]);
 });
@@ -75636,7 +75642,7 @@ test('contact details do not infer edits from a lookup, interruption, or ambiguo
  t.after(()=>customers.deleteOne({_id:record._id}));
  const text='Rina Joy mobile: 3035550179';
  assert.ok(!(await ask(text)).proposal);
- for(const q of ['Rina Joy 3035550179','Rina Joy phone 3035550179 and email new@example.com','do not change Rina Joy phone 3035550179','Rina Joy phone 3035550179 if approved','Rina Joy current phone 3035550179']){
+ for(const q of ['Rina Joy 3035550179','Rina Joy phone 3035550179 and email new@example.com','do not change Rina Joy phone 3035550179','Rina Joy phone 3035550179 if approved','Rina Joy current phone 3035550179','current phone: 3035550117','current phone: 3035550117, old email: new@example.com','current phone: 3035550117, phone: 3035550150 and email: new@example.com']){
    const first=await ask('Update customer contact details.');
    const reply=await post('ask',{question:q,conversation_id:first.conversation_id});
    assert.ok(!reply.proposal,q);

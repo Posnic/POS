@@ -38,13 +38,24 @@ function parse(text) {
 // phone number can still identify a customer during disambiguation.
 function contactDetails(text) {
   if (text.length > 420) return null;
-  const line = text.trim().replace(/\s+/g, ' ');
+  let line = text.trim().replace(/\s+/g, ' ');
+  // Only a complete current number can identify the customer. The second
+  // label must still name one new field for the normal approval flow.
+  const current = /^current (?:phone|mobile)(?: number)? *: *([+0-9() -]{10,35}), *(.+)$/i.exec(
+    line
+  );
+  const number = current?.[1].replace(/[ ()-]/g, '');
+  if (current) {
+    if (!VALIDATION_PATTERNS.PHONE.test(number)) return null;
+    line = number + ', ' + current[2];
+  }
   const details =
     /^(.{1,100}?)(?:['’]s)?(?:, | )(?:new )?(phone(?: number)?|mobile(?: number)?|new number|e-?mail(?: address)?)(?:[:=] ?| (?:is |to )?)(.+)$/i.exec(
       line
     );
   if (
     !details ||
+    (current && details[1] !== number) ||
     /\b(?:do not|don't|don’t|not|never|cancel|ignore|instead|if|or|and|send|delete|remove|supplier|employee|staff|vendor|current|old)\b/i.test(
       details[1]
     )
