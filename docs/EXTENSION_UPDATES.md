@@ -153,6 +153,18 @@ cross-command retries. Do not introduce a key mid-attempt for an existing
 unkeyed payment. This mechanism applies within a shared payment database
 and does not coordinate disconnected tills with independent databases.
 
+When a completed sale reaches another till, its sale ID blocks a new keyed
+reservation. A sale arriving later can stop a pending confirmation or a new
+terminal request. Keep the journal and reconcile any existing reservation
+before releasing stock. Do not treat a synced sale as proof that a different
+till's local payment was captured.
+
+Payment attempts and terminal journals stay local. If a terminal reply is
+lost, keep that checkout on the originating till. Do not retry on a different
+till, even after reconnecting. A missing sale cannot prove the terminal did
+not collect funds. Check the original till and provider before proceeding.
+A sale arriving after a terminal request has left the till cannot cancel it.
+
 ## When the dashboard cannot load
 
 Choose **Extension recovery** in the slow-start panel or open

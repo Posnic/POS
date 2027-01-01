@@ -1381,6 +1381,83 @@ for (const adjusted of [false, true]) {
   });
 }
 
+for (const timing of ['before preparation', 'after reservation', 'before intent', 'after intent']) {
+  test('another till receives a paid checkout ' + timing + ' without another terminal sale', async () => {
+    const policy = require('../src/sync/collections.json');
+    assert.equal(policy.synced.sales, 'branch');
+    assert.ok(policy.local_only.extension_payments && policy.local_only.dojo_payment_operations);
+    const f = await fixture();
+    const input = { ...f.input, checkoutKey: 'offline-order-attempt-001', method: 'card' };
+    const other = client.db('second_till_' + String(f.context.scope.branchId));
+    for (const [name, _id] of [
+      ['branches', f.context.scope.branchId], ['users', new ObjectId(f.context.actorId)], ['items', f.item._id],
+    ]) await other.collection(name).insertOne(await db.collection(name).findOne({ _id }));
+    const prepared = await preparePayment(f.context, input);
+    const confirmed = { paymentId: prepared.paymentId, terminalConfirmed: true, reference: 'external-0001' };
+    const paid = await confirmExternalCard(f.context, confirmed);
+    assert.equal(paid.status, 'paid');
+    const sale = await db.collection('sales').findOne({ _id: new ObjectId(paid.saleId) });
+    assert.equal(sale.payment_status, 'Paid');
+    assert.equal((await preparePayment(f.context, input)).status, 'paid');
+    const ctx = { ...f.context, db: other, operationId: 'second-till-checkout-001' };
+    const syncSale = () => other.collection('sales').insertOne(sale);
+    const hold = { code: 'extension_payment_sale_unresolved' };
+    let intents = 0, sessions = 0;
+    const options = {
+      configurationId: 'merchant-one', terminalId: 'tm_test',
+      provider: {
+        environment: 'sandbox',
+        async createIntent(quote) {
+          intents++;
+          if (timing === 'after intent') await syncSale();
+          return { id: 'pi_synced', reference: quote.reference, captureMode: 'Auto',
+            amount: { value: quote.valueMinor, currencyCode: quote.currencyCode } };
+        },
+        async createSession() { sessions++; throw Error('unexpected terminal sale'); },
+      },
+    };
+    BaseModel.database = other;
+    try {
+      if (timing === 'before preparation') {
+        await syncSale();
+        await assert.rejects(preparePayment(ctx, input), hold);
+        assert.equal(await other.collection('extension_payments').countDocuments(), 0);
+      } else {
+        const pending = await preparePayment(ctx, input);
+        assert.equal(pending.paymentId, prepared.paymentId);
+        if (timing === 'after reservation') await syncSale();
+        if (timing === 'before intent') {
+          ctx.db = { collection(name, options) {
+            const col = other.collection(name, options);
+            if (name === 'dojo_payment_operations') {
+              const update = col.updateOne.bind(col);
+              col.updateOne = async (filter, change, ...rest) => {
+                const result = await update(filter, change, ...rest);
+                if (change.$set?.status === 'creating-intent' && result.modifiedCount) await syncSale();
+                return result;
+              };
+            }
+            return col;
+          } };
+        }
+        await assert.rejects(processDojoPayment(ctx, pending, options), hold);
+        await assert.rejects(processDojoPayment(ctx, pending, options), hold);
+        await assert.rejects(confirmExternalCard(ctx, confirmed), hold);
+        await assert.rejects(preparePayment(ctx, input), hold);
+        assert.equal((await other.collection('extension_payments').findOne({ _id: pending.paymentId })).status, 'pending');
+      }
+      assert.equal(intents, timing === 'after intent' ? 1 : 0);
+      assert.equal(sessions, 0);
+      assert.equal(await other.collection('sales').countDocuments(), 1);
+      assert.deepEqual(await other.collection('sales').findOne({ _id: sale._id }), sale);
+      const item = await other.collection('items').findOne({ _id: f.item._id });
+      assert.equal(item.available_quantity, timing === 'before preparation' ? 3 : 2);
+    } finally {
+      BaseModel.database = db;
+    }
+  });
+}
+
 test('invalid checkout keys never fall back to independent requests', async () => {
   const f = await fixture();
   for (const checkoutKey of [null, '', ' ', 'a'.repeat(161), 1, ['order-104-payment-001']]) {

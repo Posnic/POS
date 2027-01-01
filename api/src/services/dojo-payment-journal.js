@@ -32,7 +32,7 @@ const publicResult = (row) => ({
 // an immutable core quote and must reserve its payment lane before invoking it.
 // No undocumented provider idempotency guarantee is assumed: an interrupted POST
 // remains locked for reconciliation; retries never create another terminal sale.
-async function startPayment(db, scope, quote, provider) {
+async function startPayment(db, scope, quote, provider, beforeDispatch) {
   const key = identity(scope, quote.paymentId);
   if (
     !Number.isSafeInteger(quote.valueMinor) ||
@@ -74,6 +74,7 @@ async function startPayment(db, scope, quote, provider) {
       { $set: { status: 'creating-intent' } }
     );
     if (claimed.modifiedCount === 1) {
+      if (beforeDispatch) await beforeDispatch();
       const intent = await provider.createIntent(row);
       if (
         !/^pi_[A-Za-z0-9_-]{1,180}$/.test(intent?.id || '') ||
@@ -96,6 +97,7 @@ async function startPayment(db, scope, quote, provider) {
       { $set: { status: 'creating-session' } }
     );
     if (claimed.modifiedCount === 1) {
+      if (beforeDispatch) await beforeDispatch();
       const session = await provider.createSession(row.terminalId, row.paymentIntentId);
       if (
         !/^ts_[A-Za-z0-9_-]{1,180}$/.test(session?.id || '') ||

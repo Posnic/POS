@@ -63,6 +63,18 @@ const publicPayment = (row) => ({
     : {}),
 });
 
+// Only the final sale replicates. Its presence cannot authorize a local
+// attempt or establish which till collected the money. Keep the original
+// submitting/paid path available to finish its own journal.
+async function assertSaleAbsent(db, saleId) {
+  if (await db.collection('sales').findOne({ _id: saleId }, { projection: { _id: 1 } }))
+    fail('extension_payment_sale_unresolved');
+}
+async function checkReplicatedSale(db, row) {
+  if (row.preparationSequence !== undefined && ['preparing', 'pending'].includes(row.status))
+    await assertSaleAbsent(db, row.saleId);
+}
+
 /** Core-owned payment preparation. The quote is persisted before inventory is
  * reserved, and both stock and quantity allocation are replayable. No provider
  * is contacted and no sale is created by preparation.
@@ -128,6 +140,9 @@ async function preparePayment(context, input) {
     })
   );
   const collection = db.collection('extension_payments', { writeConcern: { j: true } });
+  const saleId = new ObjectId(hash(`sale:${id}`).slice(0, 24));
+  if (keyed && !(await collection.findOne({ _id: id }, { projection: { _id: 1 } })))
+    await assertSaleAbsent(db, saleId);
   try {
     await collection.insertOne({
       _id: id,
@@ -135,7 +150,7 @@ async function preparePayment(context, input) {
       digest,
       method: input.method,
       lines,
-      saleId: new ObjectId(hash(`sale:${id}`).slice(0, 24)),
+      saleId,
       status: 'preparing',
       ...(input.stockOperationId ? { stockOperationId: input.stockOperationId } : {}),
       adjusted: Boolean(input.stockOperationId),
@@ -149,6 +164,7 @@ async function preparePayment(context, input) {
   }
   let row = await collection.findOne({ _id: id, ...scope });
   if (!row || row.digest !== digest) fail('extension_payment_conflict');
+  await checkReplicatedSale(db, row);
   if (row.status === 'rejected') return { rejected: true };
   if (row.status !== 'preparing') return publicPayment(row);
   const ctx = await saleContext(
@@ -208,6 +224,7 @@ async function preparePayment(context, input) {
     if (row.status !== 'preparing') return publicPayment(row);
     if (!row.quote) fail('extension_payment_quote_unresolved');
   }
+  await checkReplicatedSale(db, row);
   if (!row.stockOperationId) {
     const movement = await runStockBatch(
       db,
@@ -330,6 +347,7 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   const attemptId = context.operationId;
   let row = await collection.findOne({ _id: input.paymentId, ...scope });
   if (!row || row.method !== method) fail(`extension_${method}_payment_unavailable`);
+  await checkReplicatedSale(db, row);
   if (method === 'split' && input.cashMinor + input.cardMinor !== row.valueMinor)
     fail('extension_split_total_invalid');
   if (row.provider && options.authorization !== dojoAuthorization)
@@ -592,6 +610,7 @@ async function processDojoPayment(context, input, { provider, configurationId, t
     !/^tm_[A-Za-z0-9_-]{1,180}$/.test(terminalId || '')
   )
     fail('extension_dojo_configuration_invalid');
+  await checkReplicatedSale(context.db, row);
   const binding = { name: 'dojo', configurationId, terminalId, environment: provider.environment };
   await collection.updateOne(
     { ...filter, status: 'pending', provider: { $exists: false } },
@@ -663,7 +682,10 @@ async function processDojoPayment(context, input, { provider, configurationId, t
       configurationId,
       terminalId,
     },
-    provider
+    provider,
+    // Even a restored submitting/paid row must never initiate a new
+    // terminal operation if its local provider journal is incomplete.
+    () => assertSaleAbsent(context.db, row.saleId)
   );
   const result = await journal.pollPayment(
     context.db,
