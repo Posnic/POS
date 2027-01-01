@@ -2784,6 +2784,7 @@ class AskPosnicController {
         !req.body.cart_review;
       const basisReply = incomeReply && incomeLanguage.basisReply(question);
       const namedBasis = incomeReply && incomeLanguage.pairedMeasure(question);
+      const earningsSelection = incomeReply && incomeLanguage.earningsSelection(question);
       const groupingReply =
         req.assistAccess.cloud &&
         req.body.conversation_id &&
@@ -2793,7 +2794,7 @@ class AskPosnicController {
         !req.body.cart_review &&
         conversation.groupingReply(question);
       const choiceContext =
-        (selection || basisReply || groupingReply || namedBasis) &&
+        (selection || basisReply || groupingReply || namedBasis || earningsSelection) &&
         (await platform.previousAnswer(req, req.body.conversation_id, {
           requireLastMessage: true,
         }));
@@ -2802,6 +2803,9 @@ class AskPosnicController {
       const selectedReport =
         choiceContext &&
         (conversation.resolveGrouping(groupingReply, choiceContext, choiceBranch) ||
+          (earningsSelection &&
+            choiceContext.intent === 'earnings_choice' &&
+            daily.resolveTotalChoice(earningsSelection, choiceContext, choiceBranch)) ||
           (measureReply
             ? earnings.refineBasis(measureReply, choiceContext, choiceBranch)
             : selection && daily.resolveTotalChoice(selection, choiceContext, choiceBranch)));

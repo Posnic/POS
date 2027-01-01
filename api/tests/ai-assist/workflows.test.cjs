@@ -53279,6 +53279,22 @@ test('earnings clarification keeps the chosen period and distinguishes revenue, 
   const todayProfit=await post('ask',{question:'net profit',conversation_id:today.conversation_id});
   assert.match(todayProfit.answer,/840.00/);
   const question='How much did I earn yesterday?';
+  const measures = [
+    ['after expenses?', 'profit', '50.00'],
+    ['what’s left after expenses?', 'profit', '50.00'],
+    ['net please', 'profit', '50.00'],
+    ['before expenses?', 'gross_profit', '65.00'],
+    ['gross profit please', 'gross_profit', '65.00'],
+    ['just sales please', 'recorded_total', 'INR 125.00'],
+  ];
+  const observed = [];
+  for (const [reply] of measures) {
+    const opening = await ask(question);
+    const result = await post('ask', {question:reply, conversation_id:opening.conversation_id});
+    observed.push([reply, result.intent, result.metrics?.[0]?.value, result.period]);
+  }
+  assert.deepEqual(observed, measures.map(row=>[...row,'yesterday']));
+
   const pick=await ask(question);
   assert.equal(pick.intent,'earnings_choice');
   assert.deepEqual(pick.suggestions,['Show total sales yesterday','Show net profit yesterday']);
@@ -91247,6 +91263,15 @@ test('paired earnings choices distinguish question order from named answers and 
     .findOne({ _id: new ObjectId(first.conversation_id) });
   const previous = history.messages.at(-1).payload;
   assert.equal(resolveTotalChoice(totalChoice('both'), previous, String(otherBranch)), null);
+  const { earningsSelection } = require('../../src/services/ai-assist-income-language');
+  for (const reply of ['after expenses?', 'before expenses?', 'just sales please']) {
+    const measure = earningsSelection(reply);
+    assert.equal(resolveTotalChoice(measure, previous, String(otherBranch)), null);
+    assert.equal(resolveTotalChoice(measure, { ...previous, suggestions: [] }, String(branch)), null);
+  }
+  for (const text of ['after expenses for Jamie', 'net today', 'before expenses by card', 'gross sales', 'sales of Coke']) {
+    assert.equal(earningsSelection(text), null);
+  }
   const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
   await chat('show low stock');
   assert.ok(!(await chat('both')).paired_sales);
@@ -91292,6 +91317,8 @@ test('earnings basis replies keep the prior full day and reload costs and outlet
       total_companyprice: 40,
       tax: 10,
     });
+  const pending = await ask('How much did I earn yesterday?');
+  assert.equal(pending.suggestions.length, 2);
   const first = await ask('sales yesterday');
   const chat = (question) => post('ask', { question, conversation_id: first.conversation_id });
   await db.collection('expenses').insertOne({ ...scope, date, amount: 15 });
@@ -91308,6 +91335,13 @@ test('earnings basis replies keep the prior full day and reload costs and outlet
   await db
     .collection('users')
     .updateOne({ _id: owner }, { $set: { 'access.expense.read': false } });
+  const restricted = await post('ask', {
+    question: 'net please',
+    conversation_id: pending.conversation_id,
+  });
+  assert.match(restricted.answer, /permission/);
+  assert.deepEqual(restricted.metrics, []);
+  assert.ok(!restricted.earnings_export && !restricted.presentation);
   const denied = await chat('after expenses?');
   assert.match(denied.answer, /permission/);
   assert.deepEqual(denied.metrics, []);

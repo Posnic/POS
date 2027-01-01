@@ -344,7 +344,24 @@ function periodComparison(question, previous) {
   };
 }
 
+// These shorthand replies only select a measure from a pending earnings question.
+function earningsSelection(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '')
+    .replace(/,? (?:please|pls)$/, '')
+    .replace(/^(?:i (?:mean|meant)|please) /, '')
+    .replace(/^(?:what(?:'s| is) left|what remains) (?=after |before )/, '');
+  if (/^(?:just |the )?(?:net|profit)$/.test(text)) return 'profit';
+  if (/^(?:just |the )?(?:revenue|turnover)$/.test(text)) return 'recorded_total';
+  return basisReply(text) || pairedMeasure(text);
+}
+
 module.exports = {
+  earningsSelection,
   pairedMeasure,
   periodComparison,
   soldCost,

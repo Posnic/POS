@@ -494,21 +494,27 @@ function resolveTotalChoice(choice, previous, branch) {
     const costs = pair.basis === 'gross' && previous.intent === 'clarification';
     const net = pair.basis === 'net' && previous.intent === 'earnings_choice';
     if (!costs && !net) return null;
+    const gross = net && choice === 'gross_profit';
     const both = choice === 3;
     const profit =
       both ||
+      gross ||
+      (net && choice === 'profit') ||
       (costs && (choice === 2 || choice === 'deduct')) ||
       choice === (costs ? 'first' : 'second');
     const sales =
-      choice === 1 || (costs && choice === 'keep') || choice === (costs ? 'second' : 'first');
+      choice === 1 ||
+      (net && choice === 'recorded_total') ||
+      (costs && choice === 'keep') ||
+      choice === (costs ? 'second' : 'first');
     if (!profit && !sales) return null;
     const period = pair.period;
     const when = ['week', 'month', 'year'].includes(period)
       ? 'this ' + period
       : period.replace('_', ' ');
-    const measure = profit ? (costs ? 'gross profit' : 'net profit') : 'total sales';
+    const measure = profit ? (costs || gross ? 'gross profit' : 'net profit') : 'total sales';
     return {
-      intent: profit ? (costs ? 'gross_profit' : 'profit') : 'recorded_total',
+      intent: profit ? (costs || gross ? 'gross_profit' : 'profit') : 'recorded_total',
       period,
       receiptBranch: branch,
       label: 'Show ' + measure + ' ' + when,
