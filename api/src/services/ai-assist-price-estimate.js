@@ -2825,8 +2825,14 @@ function manualTenderGuide(tender) {
   );
 }
 
-const manualBasketPrice =
-  'In an empty New Sale, enter each quantity and check the total with tax.\nRemove items after checking prices.';
+// Keep both complete replies together for the server translation extractor.
+function manualCatalogGuide(stock) {
+  return {
+    answer: stock
+      ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
+      : 'In an empty New Sale, enter each quantity and check the total with tax.\nRemove items after checking prices.',
+  };
+}
 async function manualPriceFollowUp(req, text, tender, spokenPrice) {
   const adjust =
     !req.body.checkout_draft && !req.body.cart_review && relativeCount(text.toLowerCase());
@@ -2850,7 +2856,7 @@ async function manualPriceFollowUp(req, text, tender, spokenPrice) {
       const qty = spokenPrice.qty ?? prior.manualQuantity;
       return validQuantity(qty)
         ? { manualQuantity: qty, answer: await manualQuantityGuide(qty) }
-        : manualBasketPrice;
+        : manualCatalogGuide(false).answer;
     }
     const qty = validQuantity(prior.manualQuantity) && adjust(prior.manualQuantity);
     if (!validQuantity(qty))
@@ -4409,9 +4415,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     });
     const data = {
       intent: 'help',
-      answer: stock
-        ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
-        : manualBasketPrice,
+      ...manualCatalogGuide(stock),
       conversation_id,
     };
     if (estimate) {
