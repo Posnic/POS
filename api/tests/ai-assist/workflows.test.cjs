@@ -6726,6 +6726,17 @@ test('Community checkout keeps a priced line and quantity on the bill until the 
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+async function sendTillQuestion(page,question){
+  await page.type('#ai-assist-chat form textarea',question);
+  assert.equal(await page.evaluate(()=>document.activeElement.value),question);
+  const request=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+  await page.keyboard.press('Enter');
+  const response=await request;
+  assert.equal(response.status(),200,question);
+  await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+  return (await response.json()).data;
+}
+
 test('priced bill clarification accepts the next quantity and product on the same visible bill only',async()=>{
  const customer=new ObjectId();
  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -6771,16 +6782,7 @@ test('priced bill clarification accepts the next quantity and product on the sam
      const page=await browser.newPage();
      const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:1280,height:850},
        {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
-     const send=async question=>{
-       await page.type('#ai-assist-chat form textarea',question);
-       assert.equal(await page.evaluate(()=>document.activeElement.value),question);
-       const request=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
-       await page.keyboard.press('Enter');
-       const response=await request;
-       assert.equal(response.status(),200,question);
-       await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
-       return (await response.json()).data;
-     };
+     const send=question=>sendTillQuestion(page,question);
      await send('Create a bill for 2 Coke.');
      assert.equal((await send('add Lemonade @40 + tax')).checkout_draft_active,true);
      const bill=await send('2 Lemonade');
@@ -90490,7 +90492,7 @@ test('basket tax answers use the current line basis without applying tax twice',
  assert.equal(await db.collection('assist_cash_reviews').countDocuments(),0);
 });
 
-test('spoken split applies only to the current open checkout and requires confirmation',async()=>{
+async function mixedPriceBasket(){
  await setMode('ask');
  const customer=new ObjectId();
  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -90499,6 +90501,35 @@ test('spoken split applies only to the current open checkout and requires confir
  await item('CHIPS',{name:'Chips',selling_price:21,company_price:10,unit:'packet',tax:5,tax_type:'inclusive'});
  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft','sale_refund']}}},{upsert:true});
 
+}
+
+if(process.env.ASSIST_TAX_BILL)for(const width of [390,1280])
+test('open bill tax in the widget before and after discount at '+width,async t=>{
+ await mixedPriceBasket();
+ const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const page=await browser.newPage();
+ const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width,height:850},
+   {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+ const send=question=>sendTillQuestion(page,question);
+ const panel=await page.$('#ai-assist-chat');
+ await send('Create a bill for 5 Pepsi and 3 packets of chips.');
+ const before=await send('Is tax included in this bill?');
+ assert.match(before.answer,/included.*Chips.*added.*Pepsi.*\nTotal INR 299\.00 including tax 39\.00/);
+ assert.equal(before.checkout_draft_active,true);
+ const review=await send('Apply a 10% discount and complete the sale.');
+ assert.equal(review.receipt_summary?.total,269.1,review.answer);
+ const after=await send('GST included or extra?');
+ assert.match(after.answer,/included.*Chips.*added.*Pepsi.*\nTotal INR 269\.10 including tax 39\.00/);
+ await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('Total INR 269.10 including tax 39.00'));
+ assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ await panel.screenshot({path:path.join(process.env.ASSIST_TAX_BILL,'mixed-'+width+'.png')});
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.deepEqual(errors,[]);
+});
+
+test('spoken split applies only to the current open checkout and requires confirmation',async()=>{
+ await mixedPriceBasket();
  const start=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
  const basket=await post('checkout/preview',{lines_text:start.action.lines_text});
  const checkout_draft={branch_id:String(branch),lines_text:basket.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
