@@ -106,16 +106,27 @@ function matches(question, dated = false) {
   // Only unfiltered supplier deliveries belong here. Customer balances, named
   // suppliers and completed receipts must keep their own scope.
   const text = question
-    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:show|list|display|i need to see)(?: me)?,? (?:uh )?/i, '')
+    .replace(
+      /^(?:(?:can|could|would) you )?(?:please )?(?:show|list|display|i need to see)(?: me)?,? (?:uh )?/i,
+      ''
+    )
     .replace(/^(?:which |what are (?!we ))?(?:(?:all|the|our|my) )*/i, '');
   if (dated && /^(?:what )?(?:purchase|supplier) orders?$/i.test(text)) return true;
-  if (/^(?:(?:outstanding|open|pending|partially received and open) (?:purchase orders?|supplier orders?|pos)|(?:purchase orders?|supplier orders?|pos) (?:are )?(?:still )?(?:outstanding|open|awaiting delivery))$/i.test(text))
+  if (
+    /^(?:(?:outstanding|open|pending|partially received and open) (?:purchase orders?|supplier orders?|pos)|(?:purchase orders?|supplier orders?|pos) (?:are )?(?:still )?(?:outstanding|open|awaiting delivery))$/i.test(
+      text
+    )
+  )
     return true;
   if (!/\b(?:suppliers?|purchase)\b/i.test(text)) return false;
   return (
     /^orders? (?:are )?still due from (?:our )?suppliers?$/i.test(text) ||
-    /^(?:(?:open|outstanding|pending) )?(?:purchase |supplier )?orders? (?:with |have |where )?(?:items|quantities|units|products) (?:are )?still (?:due|to arrive|to come)(?: from (?:our )?suppliers?)?$/i.test(text) ||
-    /^(?:what (?:have (?:we|i) (?:still )?got|is|are we) (?:still )?(?:coming|expecting)|how many (?:items|units) are (?:still )?due) from (?:our )?suppliers?$/i.test(text)
+    /^(?:(?:open|outstanding|pending) )?(?:purchase |supplier )?orders? (?:with |have |where )?(?:items|quantities|units|products) (?:are )?still (?:due|to arrive|to come)(?: from (?:our )?suppliers?)?$/i.test(
+      text
+    ) ||
+    /^(?:what (?:have (?:we|i) (?:still )?got|is|are we) (?:still )?(?:coming|expecting)|how many (?:items|units) are (?:still )?due) from (?:our )?suppliers?$/i.test(
+      text
+    )
   );
 }
 
