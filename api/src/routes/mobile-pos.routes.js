@@ -259,6 +259,7 @@ router.post(
   '/upi',
   wrap((req) => mobile.ingest(req, { collectUpi: true, cancel: req.body?.cancel === true }))
 );
+router.post('/returns/status', wrap(require('../services/mobile-cash-recovery').status));
 router.post('/returns/preview', wrap(require('../services/mobile-returns').preview));
 const managerLimit = rateLimit({
   windowMs: 5 * 60000,
@@ -284,6 +285,72 @@ router.get(
     if (!mobile.allowed(req.user, 'settings') && !mobile.allowed(req.user, 'plan', 'read'))
       mobile.fail('Settings access is required.', 403);
     const c = await mobile.context(req, false);
+    const after = req.query.attentionAfter;
+    const validId = /^[A-Za-z0-9_-]{1,128}$/;
+    if (after !== undefined && (typeof after !== 'string' || !validId.test(after)))
+      mobile.fail('Invalid receipt page.', 400);
+    const attention = await req.db
+      .collection('mobile_sales')
+      .find(
+        {
+          license: c.license,
+          branchId: c.branchId,
+          ...(after ? { _id: { $gt: after } } : {}),
+          $or: [
+            { state: 'pending' },
+            { policyReview: { $exists: true } },
+            { 'issues.0': { $exists: true } },
+          ],
+        },
+        {
+          projection: {
+            _id: 1,
+            state: 1,
+            issues: 1,
+            policyReview: 1,
+            'sale.receipt': 1,
+            bound: {
+              $or: [
+                { $ne: [{ $type: '$drawer' }, 'missing'] },
+                { $ne: [{ $type: '$cashDecision' }, 'missing'] },
+              ],
+            },
+          },
+        }
+      )
+      .sort({ _id: 1 })
+      .limit(101)
+      .toArray();
+    const more = attention.length > 100;
+    if (more) attention.pop();
+    const canRecover = c.config.enabled && mobile.allowed(req.user, 'settings');
+    const summary = {
+      attentionScope: mobile.hash([c.license, c.branchId, c.userId].join(':')),
+      attentionAfter: more ? attention[attention.length - 1]._id : null,
+      attention: attention.map(({ bound, ...row }) => {
+        if (Object.hasOwn(row, 'policyReview'))
+          return {
+            ...row,
+            policyReview: true,
+            state: 'pending',
+            issues: [
+              'Check this payment at the original till before retrying.',
+              ...(row.issues || []),
+            ],
+          };
+        return {
+          ...row,
+          canResume: Boolean(
+            canRecover &&
+            row.state === 'pending' &&
+            !bound &&
+            typeof row._id === 'string' &&
+            validId.test(row._id)
+          ),
+        };
+      }),
+    };
+    if (after || req.query.attentionOnly === '1') return summary;
     const { localAddresses, pairingTargets } = require('../utils/pairing');
     const addresses = await Promise.all(
       pairingTargets(
@@ -294,18 +361,7 @@ router.get(
         qr: await require('qrcode').toDataURL(a.url, { width: 180, margin: 1 }),
       }))
     );
-    const attention = await req.db
-      .collection('mobile_sales')
-      .find(
-        {
-          license: c.license,
-          branchId: c.branchId,
-          $or: [{ state: 'pending' }, { 'issues.0': { $exists: true } }],
-        },
-        { projection: { _id: 1, state: 1, issues: 1, 'sale.receipt': 1 } }
-      )
-      .limit(100)
-      .toArray();
+
     return {
       branch: c.branch.branch_name,
       pairingStaff: canProvisionOtherStaff(req.user)
@@ -334,7 +390,7 @@ router.get(
       currentStaffId: String(c.userId),
       ...c.config,
       addresses,
-      attention,
+      ...summary,
       devices: (await handsets.list(req.db)).filter(
         (d) => !d.branch_id || String(d.branch_id) === String(c.branchId)
       ),
@@ -346,10 +402,30 @@ router.post(
   wrap(async (req) => {
     if (!mobile.allowed(req.user, 'settings'))
       mobile.fail('Settings write permission is required.', 403);
-    const c = await mobile.context(req, false);
+    const c = await mobile.context(req);
+    const selected = req.body?.journals;
+    if (
+      selected !== undefined &&
+      (!Array.isArray(selected) ||
+        !selected.length ||
+        selected.length > 50 ||
+        selected.some(
+          (value) => typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)
+        ) ||
+        new Set(selected).size !== selected.length)
+    )
+      mobile.fail('Choose up to 50 interrupted sales.', 400);
     const pending = await req.db
       .collection('mobile_sales')
-      .find({ license: c.license, branchId: c.branchId, state: 'pending' })
+      .find({
+        license: c.license,
+        branchId: c.branchId,
+        state: 'pending',
+        policyReview: { $exists: false },
+        cashDecision: { $exists: false },
+        drawer: { $exists: false },
+        ...(selected ? { _id: { $in: selected } } : {}),
+      })
       .limit(50)
       .toArray();
     for (const intent of pending)
@@ -539,9 +615,14 @@ const enqueueReceipt = wrap(async (req) => {
     const key = mobile.hash(
       [String(c.license), String(c.branchId), req.handsetDevice, saleId].join(':')
     );
-    const intent = await req.db
-      .collection('mobile_sales')
-      .findOne({ _id: key, state: 'complete', userId: c.userId });
+    const intent = await req.db.collection('mobile_sales').findOne({
+      _id: key,
+      state: 'complete',
+      userId: c.userId,
+      license: c.license,
+      branchId: c.branchId,
+      policyReview: { $exists: false },
+    });
     if (!intent) mobile.fail('Sync this sale before sending its receipt to the till.', 409);
     const sale = await req.db
       .collection('sales')

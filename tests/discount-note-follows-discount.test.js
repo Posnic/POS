@@ -57,6 +57,22 @@ test('removing a discount is followed too, not only adding one', () => {
     'nothing re-syncs the chip when a discount is removed');
 });
 
+test('Add discount is available only while the Bill Discount editor is hidden', () => {
+  assert.equal((html.match(/class="lang_bill_discount">Bill Discount/g) || []).length, 3);
+  const app = { sales: { syncDiscountNoteChip() {} } };
+  let row = false, chip;
+  const $ = selector => ({
+    length: 1, is: () => row, attr() {},
+    toggle(show) { if (selector === '#sale_add_discount') chip = show; }
+  });
+  const source = sales.match(/PosnicPro\.sales\.syncNotesCellSpan = function[\s\S]*?\n\};/)[0];
+  require('node:vm').runInNewContext(source, { PosnicPro: app, $ });
+  for (row of [false, true, false]) {
+    app.sales.syncNotesCellSpan();
+    assert.equal(chip, !row);
+  }
+});
+
 test('visibility is set inline, so the tooltip wrapper follows it', () => {
   /*
    * syncActionTooltips decides whether a tooltip wrapper should hide by

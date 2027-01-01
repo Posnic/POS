@@ -6602,10 +6602,10 @@ $(".infobar-settings-close").on("click", function (e) {
         hasher.changed.active = true;
         hasher.replaceHash('sales/new');
     }
-    var customer = 'sales/customers/new';
-    if (currentHash === customer) {
-        hasher.changed.active = true;
+    if (currentHash === 'sales/customers/new' && $(this).data('id') === 'customer') {
+        e.preventDefault();
         hasher.replaceHash('sales/new');
+        return;
     }
     /* Honoured once, then forgotten. */
     if (PosnicPro.returnTo) {

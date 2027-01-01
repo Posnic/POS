@@ -2064,3 +2064,18 @@ test('Sales History distinguishes a queued receipt from failure without retrying
         assert.equal(completed, 0);
     } finally { dom.window.close(); }
 });
+
+test('designed receipt includes the additional discount rate with the amount', () => {
+    const { dom, engine, sale } = setup();
+    Object.assign(sale, { extra_discount: 16.6666666667, extra_discount_type: 'percent', sale_extra_discount: 200,
+        items_subtotal: 1200, items_total: 1000, tax: 0 });
+    for (const layout of ['58', '80', 'a4']) {
+        const html = engine.render(sale, layout, true);
+        assert.match(html, /16\.67%/);
+        assert.match(html, /200\.00/);
+        const combined = engine.render({ ...sale, receipt_discount: 250 }, layout, true);
+        assert.match(combined, /50\.00/);
+        assert.match(combined, /16\.67%.*200\.00/);
+    }
+    dom.window.close();
+});

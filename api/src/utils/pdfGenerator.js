@@ -514,8 +514,14 @@ function generateInvoicePDF(options) {
   totalRow(wording('lang_bill_print_total_qty', 'Total qty'), String(totalQty));
   if (!afterReturn) totalRow(wording('lang_subtotal', 'Subtotal'), money(subtotal));
   if (showTax) totalRow(wording('lang_module_tax', 'Tax'), money(savedTax));
-  if (saleExtraDiscount > 0 && (!afterReturn || retainedDiscount()))
-    totalRow(wording('lang_extra_discount', 'Extra discount'), `- ${money(saleExtraDiscount)}`);
+  if (saleExtraDiscount > 0 && (!afterReturn || retainedDiscount())) {
+    const rate = data.extra_discount_type === 'percent' ? Number(data.extra_discount) : 0;
+    const suffix = rate > 0 && rate <= 100 ? ' (' + Number(rate.toFixed(2)) + '%)' : '';
+    totalRow(
+      wording('lang_extra_discount', 'Extra discount') + suffix,
+      '- ' + money(saleExtraDiscount)
+    );
+  }
 
   // the heavy rule before TOTAL - the q-grand border
   doc

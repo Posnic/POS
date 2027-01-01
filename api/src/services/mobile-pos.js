@@ -105,7 +105,9 @@ async function context(req, requireEnabled = true) {
   config.countryCode = require('../utils/branch-country')(branch);
   config.canConfigureUpi = config.upiAvailable;
   config.upiAccounts =
-    config.canConfigureUpi && config.paymentMethods.includes('upi')
+    config.canConfigureUpi &&
+    config.paymentMethods.includes('upi') &&
+    Array.isArray(config.upiAccounts)
       ? config.upiAccounts.filter((a) => a?.active === true && a.verification === 'manual')
       : [];
   if (!config.upiAccounts.some((a) => a.id === config.defaultUpiAccountId))
@@ -785,6 +787,7 @@ async function ingest(req, dependencies = {}) {
         fail('Sale identity conflict.', 409);
     }
   }
+  if (intent && Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
   if (intent?.state === 'complete') return intent.ack;
   if (intent?.state === 'cancelled') return { status: 'cancelled' };
   if (!intent) {
@@ -911,8 +914,9 @@ async function ingest(req, dependencies = {}) {
     } catch (e) {
       if (e.code !== 11000) throw e;
       intent = await journal.findOne({ _id: key });
-      if (intent.digest !== digest || id(intent.userId) !== id(c.userId))
+      if (!intent || intent.digest !== digest || id(intent.userId) !== id(c.userId))
         fail('Sale identity conflict.', 409);
+      if (Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
       if (intent.state === 'cancelled') return { status: 'cancelled' };
     }
   }
@@ -926,6 +930,19 @@ async function ingest(req, dependencies = {}) {
 }
 async function finish(db, intent, c, deps = {}) {
   if (intent.state !== 'pending') fail('Payment has not been verified.', 409);
+  const journal = db.collection('mobile_sales');
+  const identity = {
+    _id: intent._id,
+    digest: intent.digest,
+    userId: c.userId,
+    branchId: c.branchId,
+    license: c.license,
+    serverId: intent.serverId,
+    policyReview: { $exists: false },
+  };
+  const current = await journal.findOne(identity, { projection: { state: 1 } });
+  if (current?.state === 'complete') return;
+  if (current?.state !== 'pending') fail('Check this payment at the till.', 409);
   const Sale = deps.Sale || require('../models/sale.model');
   const repository = deps.repository || require('../repositories/sale.repository');
   const sale = intent.sale;
@@ -1218,9 +1235,17 @@ async function finish(db, intent, c, deps = {}) {
   }
   if (deps.afterEffects) await deps.afterEffects();
   await require('./paid-quick-items').afterPayment(db, c, intent.lines, true);
-  await db
-    .collection('mobile_sales')
-    .updateOne({ _id: intent._id }, { $set: { state: 'complete', completed: new Date() } });
+  // Recovery and a second handset request can race. Only acknowledge the
+  // original unheld journal, including when another worker completed it.
+  const result = await journal.updateOne(
+    { ...identity, state: 'pending' },
+    { $set: { state: 'complete', completed: new Date() } }
+  );
+  if (!result.matchedCount) {
+    if (await journal.findOne({ ...identity, state: 'complete' }, { projection: { _id: 1 } }))
+      return;
+    fail('Check this payment at the till.', 409);
+  }
   try {
     require('../sync/outbox').enqueue({
       collection: 'sales',
@@ -1334,27 +1359,65 @@ async function pendingCashReviews(req, c, page) {
         userId: c.userId,
         device: req.handsetDevice,
         journal: { $in: owned.map((row) => row._id) },
-        state: 'processing',
+        state: req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
         transfer: null,
         replacement: null,
       },
-      { projection: { journal: 1, amount: 1, 'payload.sales_id': 1 } }
+      {
+        projection: {
+          journal: 1,
+          amount: 1,
+          state: 1,
+          outcome: 1,
+          'payload.sales_id': 1,
+          ...(req.query.cashRecovery === '1'
+            ? {
+                'payload.items_return.item_id': 1,
+                'payload.items_return.product_id': 1,
+                'payload.items_return.item': 1,
+                'payload.items_return._id': 1,
+                'payload.items_return.item_quantity': 1,
+                'payload.items_return.line_id': 1,
+                'payload.items_return.refund_condition': 1,
+              }
+            : {}),
+          recovery: 1,
+          payloadType: { $type: '$payload' },
+        },
+      }
     )
     .toArray();
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
-    if (matches.length !== 1) continue;
-    const [claim] = matches;
-    const amount = Math.round(claim.amount * 100);
+    const { cashPlanMatches } = require('./mobile-cash-recovery');
+    row.cashHistory = matches.filter(
+      (claim) => claim.state === 'complete' && cashPlanMatches(claim)
+    );
+    const active = matches.filter((claim) => claim.state === 'processing');
+    if (!active.length) continue;
+    const [claim] = active;
+    const amount = Number.isFinite(claim.amount) ? Math.round(claim.amount * 100) : NaN;
     if (
+      active.length !== 1 ||
       claim.payload?.sales_id !== id(row.serverId) ||
       !/^[a-f0-9]{24}$/.test(id(claim._id)) ||
       !Number.isSafeInteger(amount) ||
       amount <= 0 ||
       amount / 100 !== claim.amount ||
-      amount > row.sale.total
-    )
+      amount > row.sale.total ||
+      !cashPlanMatches(claim)
+    ) {
+      // Warn only for a review linked to this sale. Never expose an
+      // unverified amount, claim or retry key.
+      if (
+        req.query.cashRecovery === '1' &&
+        active.some((candidate) => candidate.payload?.sales_id === id(row.serverId))
+      )
+        row.refundReviewRequired = true;
       continue;
+    }
+    row.cashSelection = claim.payload;
+    if (Object.hasOwn(claim, 'outcome')) row.cashOutcome = claim.outcome;
     result.set(row._id, { review: id(claim._id), amount, cash: amount, digital: 0 });
   }
   return result;
@@ -1375,7 +1438,13 @@ async function receipts(req) {
         !Number.isFinite(Date.parse(before.split('|')[0]))))
   )
     fail('Invalid receipt search.', 400);
-  const filter = { license: c.license, branchId: c.branchId, userId: c.userId, state: 'complete' };
+  const filter = {
+    license: c.license,
+    branchId: c.branchId,
+    userId: c.userId,
+    state: 'complete',
+    policyReview: { $exists: false },
+  };
   const unsupported = ['split', 'multiple'].filter((key) => req.query?.[key] !== '1');
   if (unsupported.length) filter['sale.payment.method'] = { $nin: unsupported };
   if (before) {
@@ -1395,11 +1464,16 @@ async function receipts(req) {
     {
       $lookup: {
         from: 'sales',
-        let: { serverId: '$serverId' },
+        let: { serverId: '$serverId', link: { $concat: ['mobile:', '$_id'] } },
         pipeline: [
           {
             $match: {
-              $expr: { $eq: ['$_id', '$$serverId'] },
+              $expr: {
+                $and: [
+                  { $eq: ['$_id', '$$serverId'] },
+                  { $eq: ['$billing_transaction_id', '$$link'] },
+                ],
+              },
               license: c.license,
               branch_id: c.branchId,
               user_id: c.userId,
@@ -1409,6 +1483,11 @@ async function receipts(req) {
             $project: {
               _id: 0,
               sales_id: 1,
+              payment_status: 1,
+              cashregister_id: 1,
+              payment_correction_pending: 1,
+              refund_reconciliation_pending: 1,
+              return_refund_lock: 1,
               mobileReviews: '$return_refund_transactions.mobile_review_id',
               remainingItems: {
                 $map: {
@@ -1439,6 +1518,7 @@ async function receipts(req) {
     },
     {
       $set: {
+        sourceBill: { $arrayElemAt: ['$bill', 0] },
         mobileReviews: { $arrayElemAt: ['$bill.mobileReviews', 0] },
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
         remainingItems: { $arrayElemAt: ['$bill.remainingItems', 0] },
@@ -1468,7 +1548,11 @@ async function receipts(req) {
     $project: {
       sale: 1,
       timeZone: 1,
+      state: 1,
+      policyReview: 1,
+      drawer: 1,
       mobileReviews: 1,
+      sourceBill: 1,
       serverId: 1,
       seller: 1,
       exchangeFor: 1,
@@ -1482,15 +1566,19 @@ async function receipts(req) {
   });
   const rows = await req.db.collection('mobile_sales').aggregate(pipeline).toArray();
   const page = rows.slice(0, 50);
+  const unresolvedCash = new Set();
   const canReturn = (row) =>
-    row.sale.payment.method === 'cash' ||
-    (row.sale.payment.method === 'multiple' &&
-      req.query?.cashRows === '1' &&
-      require('./mobile-digital-refunds').cashOnly(row.sale.payment)) ||
-    (req.query?.digital === '1' &&
-      ['upi', 'split'].includes(row.sale.payment.method) &&
-      require('./mobile-digital-refunds').refundable(row.sale.payment) &&
-      row.sale.payment.gatewayId === c.config.gateway?.id);
+    !unresolvedCash.has(row._id) &&
+    require('./mobile-returns').ownsPayment(req, c, row) &&
+    require('./mobile-returns').billAvailable(row.sourceBill) &&
+    (row.sale.payment.method === 'cash' ||
+      (row.sale.payment.method === 'multiple' &&
+        req.query?.cashRows === '1' &&
+        require('./mobile-digital-refunds').cashOnly(row.sale.payment)) ||
+      (req.query?.digital === '1' &&
+        ['upi', 'split'].includes(row.sale.payment.method) &&
+        require('./mobile-digital-refunds').refundable(row.sale.payment) &&
+        row.sale.payment.gatewayId === c.config.gateway?.id));
   const refunds =
     req.query?.digital === '1'
       ? await req.db
@@ -1515,14 +1603,64 @@ async function receipts(req) {
                 },
               ],
             },
-            { projection: { outcome: 1, journal: 1, recovery: 1 } }
+            { projection: { state: 1, outcome: 1, journal: 1, recovery: 1 } }
           )
           .toArray()
       : [];
-  const pending = new Map(
-    refunds.filter((r) => r.outcome || r.recovery).map((r) => [r.journal, r.outcome || r.recovery])
-  );
-  for (const [journal, value] of await pendingCashReviews(req, c, page)) {
+  // A processing result is not a verified posting. Keep only its retry plan
+  // until the recovery path has checked the receipt and the original review.
+  const pending = new Map();
+  for (const r of refunds) {
+    if (r.state === 'processing' && Object.hasOwn(r, 'outcome')) {
+      unresolvedCash.add(r.journal);
+      continue;
+    }
+    const plan = r.outcome || r.recovery;
+    if (plan) pending.set(r.journal, plan);
+  }
+  const historical = await pendingCashReviews(req, c, page);
+  // Older clients cannot validate a processing result. Leave them read-only.
+  if (req.query?.cashRecovery !== '1') {
+    for (const journal of unresolvedCash) historical.delete(journal);
+  }
+  if (req.query?.cashRecovery === '1') {
+    // The modern recovery plan and the original claim can describe the
+    // same posted refund. A different pending operation must never inherit it.
+    const candidates = page.filter((row) => {
+      if (row.refundReviewRequired) {
+        pending.delete(row._id);
+        unresolvedCash.add(row._id);
+        return false;
+      }
+      const plan = pending.get(row._id);
+      const claim = historical.get(row._id);
+      return (
+        !plan ||
+        (claim &&
+          !plan.replacement &&
+          plan.digital === 0 &&
+          plan.review === claim.review &&
+          plan.amount === claim.amount &&
+          plan.cash === claim.amount)
+      );
+    });
+    await require('./mobile-cash-recovery').offerRecovery(req, c, candidates, historical);
+    for (const row of candidates) {
+      if (!row.refundReviewRequired) continue;
+      pending.delete(row._id);
+      unresolvedCash.add(row._id);
+    }
+    // A receipt join alone cannot prove a prior mobile cash return. Never
+    // restore its action or remaining quantities after a failed review match.
+    for (const row of page) {
+      if (row.sale.payment.method !== 'cash' || !row.mobileReviews?.length) continue;
+      const verified = new Set(row.recordedIds || []);
+      if ((row.returnIds || []).some((ref) => !verified.has(String(ref)))) {
+        unresolvedCash.add(row._id);
+      }
+    }
+  }
+  for (const [journal, value] of historical) {
     if (!pending.has(journal)) pending.set(journal, value);
   }
   return {
@@ -1534,6 +1672,13 @@ async function receipts(req) {
       ...(row.exchangeReturn
         ? { exchangeFor: row.exchangeFor, exchangeReturn: row.exchangeReturn }
         : {}),
+      ...(row.recoveryIds
+        ? { returnJournal: row._id, returnIds: row.recoveryIds, canExchange: false }
+        : {}),
+      ...(row.cashStatus ? { cashStatus: row.cashStatus } : {}),
+      ...(row.refundReviewRequired ? { refundReviewRequired: true } : {}),
+      ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
+      ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(!pending.has(row._id) &&
       canReturn(row) &&
@@ -1578,7 +1723,9 @@ async function receipts(req) {
         : {}),
       lines: receiptLines(
         row,
-        canReturn(row) && require('./mobile-returns').eligible(req.user, c.branch)
+        !pending.has(row._id) &&
+          canReturn(row) &&
+          require('./mobile-returns').eligible(req.user, c.branch)
       ),
     })),
     next:
@@ -1616,6 +1763,7 @@ async function deliveryStatus(req) {
       branchId: c.branchId,
       userId: c.userId,
       state: 'complete',
+      policyReview: { $exists: false },
       _id: {
         $in: ids.map((localId) =>
           hash([id(c.license), id(c.branchId), req.handsetDevice, localId].join(':'))

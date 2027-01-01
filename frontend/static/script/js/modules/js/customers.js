@@ -565,8 +565,6 @@ PosnicPro.customers = {
                     }
                     var hash = window.location.hash.slice(1);
                     if (hash === '/sales/customers/new') {
-                        hasher.changed.active = false; //disable changed signal
-                        hasher.replaceHash('sales/new');
                         $('#sales_new_customer_partial_balance').val(data.partial_balance);
                         $('#customer_current_balance').val('0');
                         $('#sales_new_customer_id').val(data.customer_id);
@@ -575,16 +573,12 @@ PosnicPro.customers = {
                         $('#sales_new_customer_phone').val(data.phone);
                         $('#sales_new_customer_email').val(data.email);
                         PosnicPro.sales?.updateCustomerChip?.();
-                        PosnicPro.customers.saleFields(false);
                         $('#sales_new_customer_state').val(data.state);
                         $('#sales_new_customer_country').val(data.country);
                         $('#sales_new_customer_gst_type').val(data.gst_type);
                         $('#sales_new_customer_gst_number').val(data.gst_number);
-                        $(".infobar-settings-sidebar-overlay").css({"background": "transparent", "position": "initial"});
-                        $("#infobar-settings-sidebar-customer").removeClass("sidebarshow");
-                        hasher.changed.active = true; //enable changed signal
-                    }
-                    if (PosnicPro.action === 'add') {
+                        hasher.replaceHash('sales/new');
+                    } else if (PosnicPro.action === 'add') {
                         PosnicPro.customers.customersTable('customers');
                         $('#show_last_created_customer').show();
                         let customerId = data.customer_id || data._id || data.id;

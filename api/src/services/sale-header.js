@@ -54,18 +54,24 @@ function roundSaleTotal(value, enabled, decimals = 2) {
 function percentageSplit(gross, rate, digits) {
   const factor = 10 ** digits;
   const units = Math.round(gross * factor);
-  const basisPoints = Math.round(rate * 100);
   if (
     !Number.isSafeInteger(units) ||
     units < 0 ||
-    !Number.isSafeInteger(basisPoints) ||
-    basisPoints < 0 ||
-    basisPoints > 10000 ||
-    Math.abs(rate - basisPoints / 100) > Number.EPSILON * Math.max(1, rate) * 4 ||
+    !Number.isFinite(rate) ||
+    rate < 0 ||
+    rate > 100 ||
     Math.abs(gross - units / factor) > Number.EPSILON * Math.max(1, gross) * 4
   )
     return null;
-  const payable = Number((BigInt(units) * BigInt(10000 - basisPoints) + 5000n) / 10000n);
+  // Keep the full decimal rate for repeating discount targets. Round once
+  // and assign the remainder to the discount on both checkout and return.
+  const [decimal, exponent = '0'] = String(rate).split('e');
+  const [whole, fraction = ''] = decimal.split('.');
+  const denominator = 100n * 10n ** BigInt(fraction.length - Number(exponent));
+  const numerator = BigInt(whole + fraction);
+  const payable = Number(
+    (BigInt(units) * (denominator - numerator) + denominator / 2n) / denominator
+  );
   return { payable: payable / factor, discount: (units - payable) / factor };
 }
 
@@ -86,10 +92,11 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     throw new BadRequestError(
       'Additional discount must be between zero and the bill amount (or 100%).'
     );
-  const extraDiscount = round2(
-    extraDiscountRaw,
-    data.extra_discount_type === 'percent' ? 2 : currencyDigits
-  );
+  // Rates can recur (200 off 1200). Round currency, not the rate used to calculate it.
+  const extraDiscount =
+    data.extra_discount_type === 'percent'
+      ? extraDiscountRaw
+      : round2(extraDiscountRaw, currencyDigits);
   let itemsTotAmount = sale_tot_amount - extraDiscount;
   let salesExtraDiscount = extraDiscount;
 

@@ -1,5 +1,5 @@
 'use strict';
-const { calculateSaleHeader } = require('../../../src/services/sale-header');
+const { calculateSaleHeader, percentageSplit } = require('../../../src/services/sale-header');
 
 describe('canonical sale header used by checkout and decision previews', () => {
   test.each([
@@ -121,3 +121,37 @@ test('rounding normalizes currency precision before nearest-unit rounding', () =
   expect(roundSaleTotal(100.5, false)).toEqual({ total: 100.5, roundOff: 0 });
   expect(roundSaleTotal(100.5, undefined)).toEqual({ total: 100.5, roundOff: 0 });
 });
+
+test('percentage target preserves the exact payable amount when the displayed rate repeats', () => {
+  const result = calculateSaleHeader(
+    { extra_discount: 16.6666666667, extra_discount_type: 'percent' },
+    1200,
+    {}
+  );
+  expect(result.salesTotalForDoc).toBe(1000);
+  expect(result.salesExtraDiscount).toBeCloseTo(200, 2);
+  expect(result.extraDiscount).toBe(16.6666666667);
+});
+
+test.each([
+  [0, 1200, 16.6666666667, 1000],
+  [3, 1.2, 16.6666666667, 1],
+  [2, 100, 0.005, 100],
+  [2, 100, 0.005001, 99.99],
+  [2, 100, 1e-7, 100],
+])(
+  'payable with %i digits on %f at %f percent conserves the subtotal',
+  (currencyDigits, subtotal, rate, total) => {
+    const result = calculateSaleHeader(
+      { extra_discount: rate, extra_discount_type: 'percent' },
+      subtotal,
+      { roundOff: false, branchSettings: { currencyDigits } }
+    );
+    expect(result.salesTotalForDoc).toBe(total);
+    expect(result.salesExtraDiscount + result.salesTotalForDoc).toBeCloseTo(subtotal, 8);
+    expect(percentageSplit(subtotal, rate, currencyDigits)).toEqual({
+      payable: result.salesTotalForDoc,
+      discount: result.salesExtraDiscount,
+    });
+  }
+);

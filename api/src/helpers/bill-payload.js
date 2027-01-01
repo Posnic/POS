@@ -798,6 +798,10 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
           amount: num(c.amount),
         })),
     discount: allocation ? num(sale.discount) : receiptDiscount(sale, branch),
+    discountPercent:
+      !allocation && sale.extra_discount_type === 'percent' ? num(sale.extra_discount) : null,
+    percentageAmount:
+      !allocation && sale.extra_discount_type === 'percent' ? num(sale.sale_extra_discount) : null,
     roundOff: num(sale.round_off || sale.sales_round_off),
     total: num(sale.sales_total != null ? sale.sales_total : sale.total),
 
