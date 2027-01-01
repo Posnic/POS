@@ -377,6 +377,8 @@ module.exports = async function startServer(options = {}) {
     // their packages and offline rollback pointers.
     process.env.POSNIC_EXTENSIONS_ROOT ||= path.join(electronApp.getPath('userData'), 'extensions');
     process.env.POSNIC_DESKTOP_VERSION = electronApp.getVersion();
+    require(path.join(apiPath, 'src/services/extension-checkout-host'))
+      .configureDesktop(options.checkoutMachine, options.checkoutProfile);
     // Profile-local cloud credentials stay in the host, never in renderer data.
     process.env.POSNIC_EXTENSION_CLOUD_CONFIG = path.join(electronApp.getPath('userData'), 'posnic-cloud.json');
     process.env.POSNIC_EXTENSIONS_PUBLIC_KEY_FILE ||= electronApp.isPackaged

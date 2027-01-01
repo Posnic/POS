@@ -5741,6 +5741,8 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    checkoutMachine: osMachineId,
+    checkoutProfile: runningProfile,
     beginExtensionStartup: (root) => {
       const reason = extensionStartup.begin(root);
       if (reason) {

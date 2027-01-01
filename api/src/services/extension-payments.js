@@ -69,23 +69,52 @@ const publicPayment = (row) => ({
 function originScope(scope) {
   return { _id: hash(`${scope.license}:${scope.branch_id}:${scope.extensionId}`) };
 }
+function ownsOrigin(row) {
+  if (typeof row?.origin !== 'string' || !/^[a-f0-9-]{36}$/.test(row.origin)) return false;
+  const expected = require('./extension-checkout-host').binding(row.origin);
+  return expected !== null && row.hostBinding === expected;
+}
 async function openCheckout(context) {
   const scope = paymentScope(context);
   const key = originScope(scope);
   const origins = context.db.collection('extension_checkout_origins', { writeConcern: { j: true } });
+  const origin = crypto.randomUUID();
+  const hostBinding = require('./extension-checkout-host').binding(origin);
+  if (hostBinding === null) fail('extension_payment_origin_required');
   try {
-    await origins.updateOne(key, { $setOnInsert: { origin: crypto.randomUUID() } }, { upsert: true });
+    await origins.updateOne(key, {
+      $setOnInsert: { origin, ...(hostBinding && { hostBinding }) },
+    }, { upsert: true });
   } catch (error) {
     if (error.code !== 11000) throw error;
   }
-  const row = await origins.findOne(key);
-  if (typeof row?.origin !== 'string' || !/^[a-f0-9-]{36}$/.test(row.origin))
-    fail('extension_payment_origin_required');
+  let row = await origins.findOne(key);
+  // On upgrade, retain the old UUID so replaying a closed checkout cannot
+  // create a second sale. Never transfer a bound origin or adopt open work.
+  if (hostBinding && row && !Object.hasOwn(row, 'hostBinding') &&
+      typeof row.origin === 'string' && /^[a-f0-9-]{36}$/.test(row.origin)) {
+    const pending = await context.db.collection('extension_payments').findOne({
+      license: scope.license,
+      branch_id: scope.branch_id,
+      extensionId: scope.extensionId,
+      preparationSequence: { $exists: true },
+      status: { $nin: ['paid', 'cancelled', 'rejected'] },
+    }, { projection: { _id: 1 } });
+    if (pending) fail('extension_payment_origin_required');
+    const binding = require('./extension-checkout-host').binding(row.origin);
+    if (!binding) fail('extension_payment_origin_required');
+    await origins.updateOne(
+      { ...key, origin: row.origin, hostBinding: { $exists: false } },
+      { $set: { hostBinding: binding } }
+    );
+    row = await origins.findOne(key);
+  }
+  if (!ownsOrigin(row)) fail('extension_payment_origin_required');
   return { checkoutKey: `${row.origin}:${hash(context.operationId)}` };
 }
 async function localOrigin(db, scope, origin) {
   const row = await db.collection('extension_checkout_origins').findOne(originScope(scope));
-  return row?.origin === origin;
+  return row?.origin === origin && ownsOrigin(row);
 }
 
 // Only the final sale replicates. Its presence cannot authorize a local
@@ -95,9 +124,11 @@ async function assertSaleAbsent(db, saleId) {
   if (await db.collection('sales').findOne({ _id: saleId }, { projection: { _id: 1 } }))
     fail('extension_payment_sale_unresolved');
 }
-async function checkReplicatedSale(db, row) {
-  if (row.preparationSequence === undefined || !['preparing', 'pending'].includes(row.status)) return;
-  await checkDispatch(db, row);
+async function checkReplicatedSale(db, row, resumeOnly = false) {
+  if (row.preparationSequence === undefined) return;
+  if (row.status === 'submitting' && !resumeOnly && !(await localOrigin(db, row, row.checkoutOrigin)))
+    fail('extension_payment_origin_required');
+  if (['preparing', 'pending'].includes(row.status)) await checkDispatch(db, row);
 }
 async function checkDispatch(db, row) {
   if (row.preparationSequence !== undefined &&
@@ -387,7 +418,7 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   if (options.authorization === dojoAuthorization && options.captureMatch) {
     if (row.status === 'pending') await assertSaleAbsent(db, row.saleId);
   } else {
-    await checkReplicatedSale(db, row);
+    await checkReplicatedSale(db, row, options.resumeOnly === true);
   }
   if (method === 'split' && input.cashMinor + input.cardMinor !== row.valueMinor)
     fail('extension_split_total_invalid');
@@ -849,6 +880,8 @@ async function cancelPayment(context, input) {
   if (row.actorId !== requestingActor && !context.permissions?.includes('manage'))
     fail('extension_payment_owner_required');
   if (row.status === 'cancelled') return { cancelled: true };
+  if (row.preparationSequence !== undefined && !(await localOrigin(db, row, row.checkoutOrigin)))
+    fail('extension_payment_origin_required');
   if (row.provider) fail('extension_provider_payment_in_progress');
   if (!['pending', 'cancelling'].includes(row.status)) fail('extension_payment_cannot_cancel');
   await collection.updateOne(

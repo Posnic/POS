@@ -1579,6 +1579,122 @@ test('extension command saves a local checkout before payment and can retry prep
   assert.equal(await db.collection('extension_payments').countDocuments({ license: f.context.scope.license }), 1);
 });
 
+test('desktop upgrade holds an unbound keyed attempt without blocking legacy unkeyed cash', async t => {
+  const settled = await fixture();
+  const oldKey = await checkoutKey(settled.context, 'previously-paid');
+  const previousInput = { ...settled.input, checkoutKey: oldKey };
+  const previousPayment = await preparePayment(settled.context, previousInput);
+  await confirmCash(settled.context, { paymentId: previousPayment.paymentId, tenderMinor: 100 });
+  const f = await fixture();
+  const key = await checkoutKey(f.context, 'before-desktop-binding');
+  const input = { ...f.input, checkoutKey: key };
+  const pending = await preparePayment(f.context, input);
+  assert.equal(pending.status, 'pending');
+  const row = await db.collection('extension_payments').findOne({ _id: pending.paymentId });
+  const hostPath = require.resolve('../src/services/extension-checkout-host');
+  const previous = require.cache[hostPath];
+  delete require.cache[hostPath];
+  t.after(() => { require.cache[hostPath] = previous; });
+  require(hostPath).configureDesktop(() => 'desktop-after-upgrade', 'original');
+  const held = { code: 'extension_payment_origin_required' };
+  await assert.rejects(checkoutKey(f.context, 'after-upgrade'), held);
+  await assert.rejects(confirmCash(f.context, { paymentId: pending.paymentId, tenderMinor: 100 }), held);
+  assert.deepEqual(await db.collection('extension_payments').findOne({ _id: pending.paymentId }), row);
+  assert.equal(await f.stock(), 2);
+  assert.equal(await checkoutKey(settled.context, 'previously-paid'), oldKey);
+  const replay = await preparePayment(settled.context, previousInput);
+  assert.equal(replay.status, 'paid');
+  assert.equal(replay.saleId, previousPayment.saleId);
+  const nextKey = await checkoutKey(settled.context, 'fresh-after-upgrade');
+  assert.notEqual(nextKey, oldKey);
+  assert.equal(await settled.stock(), 2);
+  assert.equal(await db.collection('sales').countDocuments({ license: settled.context.scope.license }), 1);
+  const legacy = await fixture();
+  const payment = await preparePayment(legacy.context, legacy.input);
+  const result = await confirmCash(legacy.context, { paymentId: payment.paymentId, tenderMinor: 100 });
+  assert.equal(result.status, 'paid');
+  assert.equal(await legacy.stock(), 2);
+});
+
+test('desktop database copy cannot take over an outstanding checkout on another machine or profile', async t => {
+  const hostPath = require.resolve('../src/services/extension-checkout-host');
+  const previous = require.cache[hostPath];
+  delete require.cache[hostPath];
+  t.after(() => {
+    delete require.cache[hostPath];
+    if (previous) require.cache[hostPath] = previous;
+  });
+  const host = require(hostPath);
+  const f = await fixture();
+  const { scope } = f.context;
+  const held = { code: 'extension_payment_origin_required' };
+  const open = ctx => checkoutKey(ctx, 'same-desktop-checkout');
+  host.configureDesktop(() => { throw Error('unavailable'); }, 'original');
+  await assert.rejects(open(f.context), held);
+  const origins = 'extension_checkout_origins';
+  let reads = 0;
+  host.configureDesktop(() => { reads++; return 'machine-a'; }, 'original');
+  const key = await open(f.context);
+  const input = { ...f.input, checkoutKey: key, method: 'card' };
+  const payment = await preparePayment(f.context, input);
+  const record = await db.collection(origins).findOne({ origin: key.split(':')[0] });
+  assert.match(record.hostBinding, /^[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(record).includes('machine-a'), false);
+  assert.equal(reads, 1);
+  const copy = client.db('copied_' + scope.branchId);
+  const copied = { ...f.context, db: copy };
+  for (const name of ['branches', 'users', 'items', 'extension_payments', 'extension_stock_commands', origins]) {
+    const documents = await db.collection(name).find(name === origins ? { _id: record._id } :
+      { license: scope.license }).toArray();
+    if (documents.length) await copy.collection(name).insertMany(documents);
+  }
+  const payments = copy.collection('extension_payments');
+  const before = await payments.findOne({ _id: payment.paymentId });
+  assert.equal(before.status, 'pending');
+  const movement = await copy.collection('extension_stock_commands').findOne({ _id: before.stockOperationId });
+  assert.equal(movement.phase, 'committed');
+  let calls = 0;
+  const options = { configurationId: 'merchant-one', terminalId: 'tm_test', provider: {
+    environment: 'sandbox', async createIntent() { calls++; throw Error('unexpected dispatch'); },
+  } };
+  const { runWithTenant, enableMultiTenant, isMultiTenant } = require('../src/db/tenant-context');
+  const old = isMultiTenant();
+  enableMultiTenant(true);
+  try {
+    await runWithTenant({ db: copy, connection: mongoose.connection.useDb(copy.databaseName) }, async () => {
+      for (const [machine, profile] of [['machine-b', 'original'], ['machine-a', 'profile-b'], [null, 'original']]) {
+        host.configureDesktop(() => machine, profile);
+        await assert.rejects(open(copied), held);
+        assert.deepEqual(await preparePayment(copied, input), { rejected: true, failureCode: held.code });
+        await assert.rejects(processDojoPayment(copied, payment, options), held);
+        await assert.rejects(confirmExternalCard(copied, { paymentId: payment.paymentId, terminalConfirmed: true }), held);
+        await assert.rejects(cancelPayment(copied, payment), held);
+      }
+      host.configureDesktop(() => 'machine-b', 'original');
+      await payments.updateOne({ _id: payment.paymentId }, { $set: { status: 'submitting' } });
+      await assert.rejects(processDojoPayment(copied, payment, options), held);
+      await assert.rejects(confirmExternalCard(copied, { paymentId: payment.paymentId, terminalConfirmed: true }), held);
+      await payments.updateOne({ _id: payment.paymentId }, { $set: { status: 'pending' } });
+    });
+  } finally { enableMultiTenant(old); }
+  assert.equal(calls, 0);
+  assert.deepEqual(await payments.findOne({ _id: payment.paymentId }), before);
+  assert.deepEqual(await copy.collection(origins).findOne({ _id: record._id }), record);
+  assert.deepEqual(await copy.collection('extension_stock_commands').findOne({ _id: movement._id }), movement);
+  assert.equal(await copy.collection('sales').countDocuments(), 0);
+  assert.equal(await copy.collection('dojo_payment_operations').countDocuments(), 0);
+  assert.equal((await copy.collection('items').findOne({ _id: f.item._id })).available_quantity, 2);
+  host.configureDesktop(() => 'machine-a', 'original');
+  assert.equal(await open(f.context), key);
+  const retry = await preparePayment(f.context, input);
+  assert.equal(retry.paymentId, payment.paymentId);
+  assert.equal((await confirmExternalCard(f.context, {
+    paymentId: retry.paymentId, terminalConfirmed: true, reference: 'original-till',
+  })).status, 'paid');
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 1);
+  assert.equal(await f.stock(), 2);
+});
+
 test('same branch and same basket opened independently on two tills with a lost terminal reply', async () => {
   const f = await fixture();
   const a = f.context;

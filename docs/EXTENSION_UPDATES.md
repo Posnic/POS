@@ -163,8 +163,23 @@ till's local payment was captured.
 Checkout ownership is local to one database, shop, branch and extension.
 A different installation must reject a copied key with
 `extension_payment_origin_required`. Business backups preserve payment
-evidence but exclude checkout ownership. Never run two raw copies of the
-same database as independent tills. A clone would share its ownership marker.
+evidence but exclude checkout ownership. Desktop hosts additionally bind
+new checkout origins to the operating system machine identity and active
+shop profile. The binding stays local. An unavailable identity, a different
+machine or profile, or an unbound origin with unresolved keyed payments
+holds keyed checkout for that scope. Do not delete the marker, retry with a
+new order or switch to an unkeyed request. Reconcile outstanding attempts on
+the original installation before migration. When all older keyed payments
+are closed, opening a checkout binds the old origin without changing its
+keys, preserving replay of paid orders. Use the supported business
+backup and fresh installation procedure for a replacement till. A verified
+capture may still go through authorized recovery without another dispatch.
+
+This check does not identify two copies with the same operating system
+identity and profile. Never operate raw database or disk clones as separate
+tills. Standalone APIs without a desktop host use database-local ownership
+and cannot adopt a desktop-bound origin. Legacy unkeyed commands keep their
+existing behavior and do not gain cross-installation protection.
 
 Payment attempts and terminal journals stay local. If a terminal reply is
 lost, keep that checkout on the originating till. Do not retry on a different
