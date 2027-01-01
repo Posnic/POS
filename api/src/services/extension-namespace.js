@@ -133,16 +133,13 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     if (!['completed', 'rejected'].includes(previous.status)) fail('extension_recovery_required');
     const active = await namespaces.findOne(
       { ...key, 'pending.operationId': operationId },
-      { projection: { pending: 1, revision: 1 } }
+      { projection: { pending: 1, revision: 1, data: 1 } }
     );
     if (active) {
       const receipt = decisionReceipt(key, active, previous.completedAt);
       if (!receipt || !isDeepStrictEqual(previous, { _id: operationId, ...receipt }))
         fail('extension_recovery_required');
-      await namespaces.updateOne(
-        { ...key, revision: active.revision, pending: { $eq: active.pending } },
-        { $unset: { pending: '' } }
-      );
+      await releaseDecision(namespaces, key, active);
     }
     if (previous.status === 'completed') return previous.result;
     fail(previous.failureCode);
@@ -401,6 +398,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
             'pending.receipt': {
               digest, namespaceId: key._id, status: 'completed', result, completedAt: new Date(),
             },
+            'pending.committedStateDigest': fingerprint({ data: nextState }),
             'pending.phase': 'applied',
           },
         }
@@ -422,12 +420,21 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   const saved = await receipts.updateOne(id, { $setOnInsert: receipt }, { upsert: true });
   if (saved.matchedCount && !isDeepStrictEqual(await receipts.findOne(id), { ...id, ...receipt }))
     fail('extension_recovery_required');
-  await namespaces.updateOne(
-    { ...key, revision: row.revision, pending: { $eq: row.pending } },
-    { $unset: { pending: '' } }
-  );
+  await releaseDecision(namespaces, key, row);
   if (receipt.status === 'rejected') fail(receipt.failureCode);
   return receipt.result;
+}
+
+async function releaseDecision(namespaces, key, row) {
+  const released = await namespaces.updateOne(
+    { ...key, ...stateFilter(row.data), revision: row.revision, pending: { $eq: row.pending } },
+    { $unset: { pending: '' } }
+  );
+  // Another retry may already have completed the same cleanup.
+  if (!released.modifiedCount && await namespaces.findOne(
+    { ...key, 'pending.operationId': row.pending.operationId }, { projection: { _id: 1 } }
+  ))
+    fail('extension_recovery_required');
 }
 
 function completedResult(pending, revision) {
@@ -449,6 +456,10 @@ function decisionReceipt(key, row, completedAt) {
     return;
   if (!(completedAt instanceof Date) || !Number.isFinite(completedAt.getTime())) return;
   if (p.phase === 'applied' && !p.plan?.result) return;
+  // A refusal retains the original input. A completed command may have
+  // finalized a different state from its plan. Older receipts lack these pins.
+  const field = p.phase === 'rejected' ? 'originalStateDigest' : 'committedStateDigest';
+  if (Object.hasOwn(p, field) && p[field] !== fingerprint({ data: row.data })) return;
   if (
     p.phase === 'rejected' &&
     (typeof p.failureCode !== 'string' || !/^extension_[a-z_]{1,100}$/.test(p.failureCode))
@@ -487,15 +498,22 @@ async function terminalCleanup(db, scope, descriptor, row) {
   const receipts = durableCollection(db, 'extension_command_receipts');
   const id = { _id: p.operationId };
   const indexed = await receipts.findOne(id);
-  const receipt = decisionReceipt(key, row, indexed ? indexed.completedAt : p.receipt?.completedAt);
+  // Activation's cross-shop inventory projects only data.version. Read the
+  // complete state of this one approved branch and fence the later cleanup.
+  const namespaces = durableCollection(db, 'extension_namespaces');
+  const match = { ...key, revision: row.revision, pending: { $eq: p } };
+  const current = await namespaces.findOne(match, { projection: { data: 1 } });
+  if (!current) return;
+  const receipt = decisionReceipt(
+    key, { ...row, data: current.data }, indexed ? indexed.completedAt : p.receipt?.completedAt
+  );
   // Older backups have only the index. A missing index requires the exact
   // receipt committed with the state, and conflicting copies always block.
   if (!receipt) return;
   const expected = { ...id, ...receipt };
   if (indexed && !isDeepStrictEqual(indexed, expected)) return;
   return async () => {
-    const namespaces = durableCollection(db, 'extension_namespaces');
-    const unchanged = { ...key, revision: row.revision, pending: { $eq: p } };
+    const unchanged = { ...match, ...stateFilter(current.data) };
     if (!indexed) {
       if (!(await namespaces.findOne(unchanged, { projection: { _id: 1 } })))
         fail('extension_activation_operation_pending');

@@ -424,6 +424,11 @@ test('rejected terminal cleanup requires the original failure and an unchanged j
     ...row, pending: { ...row.pending, failureCode: 'extension_other' },
   }), undefined);
   const finish = await terminalCleanup(db, scope, descriptor, row);
+  await states.updateOne(key, { $set: { 'data.records': [{ id: 'restored' }] } });
+  await assert.rejects(finish(), { code: 'extension_activation_operation_pending' });
+  assert.equal(await terminalCleanup(db, scope, descriptor, row), undefined);
+  assert.deepEqual((await states.findOne(key)).pending, row.pending);
+  await states.replaceOne(key, row);
   await states.updateOne(key, { $set: { 'pending.phase': 'planned' } });
   await assert.rejects(finish(), { code: 'extension_activation_operation_pending' });
   assert.equal((await states.findOne(key)).pending.phase, 'planned');
@@ -692,6 +697,14 @@ test('receipt committed before unlock survives connection loss and retry release
     /before unlock/
   );
   assert.equal((await readNamespace(db, f.scope, f.descriptor, f.actor)).busy, true);
+  const states = db.collection('extension_namespaces');
+  const key = { license: f.scope.license, branch_id: f.scope.branchId, extensionId: f.descriptor.id };
+  const committed = await states.findOne(key);
+  await states.updateOne(key, { $set: { 'data.records': [{ id: 'restored' }] } });
+  await assert.rejects(recoverNamespace(db, f.scope, f.descriptor, f.actor, noEffect),
+    { code: 'extension_recovery_required' });
+  assert.deepEqual((await states.findOne(key)).pending, committed.pending);
+  await states.replaceOne(key, committed);
   const result = await recoverNamespace(db, f.scope, f.descriptor, f.actor, noEffect);
   assert.equal(result.revision, 1);
   assert.equal((await readNamespace(db, f.scope, f.descriptor, f.actor)).busy, false);

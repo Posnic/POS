@@ -228,6 +228,13 @@ test('restored final receipt releases only its own approved package without disp
   const receipts = target.collection('extension_command_receipts');
   const stored = await receipts.findOne({ _id: before.pending.operationId });
   const blocked = { code: 'extension_activation_operation_pending' };
+  // A restored decision and receipt cannot vouch for different business records.
+  await states.updateOne(key, { $set: { 'data.count': 91 } });
+  await assert.rejects(activate(), blocked);
+  assert.equal((await states.findOne(key)).data.count, 91);
+  assert.deepEqual((await states.findOne(key)).pending, before.pending);
+  assert.deepEqual(await receipts.findOne({ _id: before.pending.operationId }), stored);
+  await states.replaceOne(key, before);
   if (interruptedBeforeInsert) {
     assert.equal(stored, null);
     assert.ok(before.pending.receipt, 'terminal decision was not saved alongside the new state');
@@ -266,6 +273,11 @@ test('restored final receipt releases only its own approved package without disp
   assert.equal(await receipts.countDocuments(), interruptedBeforeInsert ? 0 : 1);
   assert.equal(queue.read(root).packageDigest, packageDigest);
   assert.equal((await target.collection('extension_installations').findOne(key)).enabled, false);
+  // Older indexed backups have neither digest. Preserve their original checks.
+  if (!interruptedBeforeInsert)
+    await states.updateOne(key, { $unset: {
+      'pending.originalStateDigest': '', 'pending.committedStateDigest': '',
+    } });
   assert.equal((await activate()).packageDigest, packageDigest);
   assert.equal(queue.read(root), null);
   const expected = { ...before };

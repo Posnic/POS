@@ -314,6 +314,32 @@ write. Recovery preserves namespace data and does not undo sales or payments.
    tills. Keep the source available until reconciliation is independently
    verified.
 
+### When restored records disagree with a pending command
+
+A matching version, revision and package alone cannot establish that a command
+belongs to the restored records. New commands also record a digest of the input
+state. A completed command records the state after finalization, which can differ
+from its proposed changes. A refused command must still match its original input.
+Older backups without these digests rely on their original checks.
+
+If recovery stays pending after the correct approved package has been restored,
+stop retries for that operation. Preserve the source and restored copy separately.
+Keep the restored till disconnected from sync and payment providers. Compare the
+original operation ID, receipts, stock journal and subsequent sales with the
+independent business records. Do not edit the journal, discard later records or
+submit a replacement transaction to clear the warning.
+
+For example, after a lost reply to a one-unit debit from five, reconcile to four
+units and one stock movement. For a courier handover, verify the order revision
+and collection record before recording another action. A handover alone does
+not establish customer delivery.
+
+A fresh approval can release a matching final receipt without repeating its
+effect. It cannot resolve an unfinished plan on a disabled restored installation.
+If evidence disagrees or the outcome remains uncertain, retain both copies for
+operator reconciliation. Resume only after the records and permissions have
+been independently verified.
+
 ## Before upgrading a host with existing extensions
 
 From the candidate checkout, configure the actual extension root, publisher public key and absolute POSNIC_EXTENSION_REVIEWS_FILE for the intended audience. Supply the proposed signed list before upgrading. Run `node api/scripts/extensions.cjs preflight` against a stable read-only inventory. Do not start the updated host until the inventory matches the expected installation and every required version is accounted for. An empty inventory on a machine with extensions means the operator must check the configured root.
