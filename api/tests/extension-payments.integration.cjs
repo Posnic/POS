@@ -1579,6 +1579,146 @@ test('extension command saves a local checkout before payment and can retry prep
   assert.equal(await db.collection('extension_payments').countDocuments({ license: f.context.scope.license }), 1);
 });
 
+test('same branch and same basket opened independently on two tills with a lost terminal reply', async () => {
+  const f = await fixture();
+  const a = f.context;
+  const shop = { license: a.scope.license };
+  const other = client.db('pair_' + String(a.scope.branchId));
+  const b = { ...a, db: other };
+  for (const [name, _id] of [
+    ['branches', a.scope.branchId],
+    ['users', new ObjectId(a.actorId)],
+    ['items', f.item._id],
+  ]) {
+    await other.collection(name).insertOne(await db.collection(name).findOne({ _id }));
+  }
+  const open = (ctx) => checkoutKey(ctx, 'same-local-command-101');
+  const [one, two] = await Promise.all([open(a), open(b)]);
+  assert.notEqual(one, two);
+  const order = (key) => ({ ...f.input, checkoutKey: key, method: 'card' });
+  const [x, y] = await Promise.all([preparePayment(a, order(one)), preparePayment(b, order(two))]);
+  assert.equal(x.valueMinor, 100);
+  assert.equal(y.valueMinor, 100);
+  assert.notEqual(x.saleId, y.saleId);
+  assert.notEqual(x.paymentId, y.paymentId);
+  let calls = 0;
+  const options = {
+    configurationId: 'merchant-one',
+    terminalId: 'tm_test',
+    provider: {
+      environment: 'sandbox',
+      async createIntent() {
+        calls++;
+        throw Error('interrupted reply');
+      },
+    },
+  };
+  await assert.rejects(processDojoPayment(a, x, options), /interrupted reply/);
+  const { runWithTenant, enableMultiTenant, isMultiTenant } = require('../src/db/tenant-context');
+  const before = await other.collection('extension_payments').findOne({ _id: y.paymentId });
+  const confirm = () =>
+    confirmExternalCard(b, { paymentId: y.paymentId, terminalConfirmed: true, reference: 'pair-002' });
+  const mismatch = { code: 'extension_sale_commit_invalid' };
+  await assert.rejects(confirm(), mismatch);
+  await assert.rejects(processDojoPayment(b, y, options), mismatch);
+  assert.equal(calls, 1);
+  assert.equal(await db.collection('sales').countDocuments(shop), 0);
+  assert.equal(await other.collection('sales').countDocuments(shop), 0);
+  assert.deepEqual(await other.collection('extension_payments').findOne({ _id: y.paymentId }), before);
+  const old = isMultiTenant();
+  let paid;
+  enableMultiTenant(true);
+  try {
+    paid = await runWithTenant(
+      { db: other, connection: mongoose.connection.useDb(other.databaseName) },
+      confirm
+    );
+  } finally {
+    enableMultiTenant(old);
+  }
+  assert.equal(await db.collection('sales').countDocuments(shop), 0);
+  assert.equal(paid.status, 'paid');
+  assert.equal(await other.collection('sales').countDocuments(shop), 1);
+  const sale = await other.collection('sales').findOne({});
+  assert.equal(String(sale._id), String(y.saleId));
+  await db.collection('sales').insertOne(sale);
+  const replay = await preparePayment(a, order(await open(a)));
+  assert.equal(replay.paymentId, x.paymentId);
+  await assert.rejects(processDojoPayment(a, replay, options), /reconciliation_required/);
+  assert.equal(calls, 1);
+  for (const [ctx, key] of [
+    [a, two],
+    [b, one],
+  ]) {
+    assert.deepEqual(await preparePayment(ctx, order(key)), {
+      rejected: true,
+      failureCode: 'extension_payment_origin_required',
+    });
+    assert.equal(
+      await ctx.db.collection('extension_checkout_origins').countDocuments({ routeProbe: true }),
+      0
+    );
+    assert.equal(await ctx.db.collection('sales').countDocuments(shop), 1);
+    assert.equal(await ctx.db.collection('extension_payments').countDocuments(shop), 1);
+    assert.equal((await ctx.db.collection('items').findOne({ _id: f.item._id })).available_quantity, 2);
+  }
+});
+
+test('identical copied payment on another server cannot authorize terminal dispatch', async t => {
+  const f = await fixture();
+  const payment = await preparePayment(f.context, { ...f.input, method: 'card' });
+  const other = await MongoMemoryServer.create({
+    binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+    instance: { args: ['--wiredTigerCacheSizeGB', '0.25'] },
+  });
+  let stale;
+  t.after(async () => {
+    await stale?.close();
+    await other.stop();
+  });
+  stale = await mongoose.createConnection(other.getUri(db.databaseName)).asPromise();
+  const filter = { _id: payment.paymentId };
+  const before = await db.collection('extension_payments').findOne(filter);
+  await stale.db.collection('extension_payments').insertOne(before);
+  const { runWithTenant, enableMultiTenant, isMultiTenant } = require('../src/db/tenant-context');
+  const old = isMultiTenant();
+  let calls = 0;
+  const options = {
+    configurationId: 'merchant-one',
+    terminalId: 'tm_test',
+    provider: {
+      environment: 'sandbox',
+      async createIntent() {
+        calls++;
+        throw Error('unexpected dispatch');
+      },
+    },
+  };
+  enableMultiTenant(true);
+  try {
+    await runWithTenant({ db, connection: stale }, async () => {
+      await assert.rejects(processDojoPayment(f.context, payment, options), {
+        code: 'extension_sale_commit_invalid',
+      });
+      await assert.rejects(
+        confirmExternalCard(f.context, { paymentId: payment.paymentId, terminalConfirmed: true }),
+        { code: 'extension_sale_commit_invalid' }
+      );
+    });
+  } finally {
+    enableMultiTenant(old);
+  }
+  assert.equal(calls, 0);
+  for (const store of [db, stale.db]) {
+    assert.equal(
+      await store.collection('extension_checkout_origins').countDocuments({ routeProbe: true }),
+      0
+    );
+    assert.deepEqual(await store.collection('extension_payments').findOne(filter), before);
+    assert.equal(await store.collection('sales').countDocuments({ _id: before.saleId }), 0);
+  }
+});
+
 test('lost terminal reply cannot be retried from another installation without a synced sale', async () => {
   assert.ok(require('../src/sync/collections.json').local_only.extension_checkout_origins);
   const f = await fixture();
@@ -1701,7 +1841,7 @@ for (const adjusted of [false, true]) {
 }
 
 for (const timing of ['before preparation', 'after reservation', 'before intent', 'after intent']) {
-  test('another till receives a paid checkout ' + timing + ' without another terminal sale', async () => {
+  test('another till receives a paid checkout ' + timing + ' without another terminal sale', async t => {
     const policy = require('../src/sync/collections.json');
     assert.equal(policy.synced.sales, 'branch');
     assert.ok(policy.local_only.extension_payments && policy.local_only.dojo_payment_operations);
@@ -1741,8 +1881,12 @@ for (const timing of ['before preparation', 'after reservation', 'before intent'
         async createSession() { sessions++; throw Error('unexpected terminal sale'); },
       },
     };
-    BaseModel.database = other;
-    try {
+    const { runWithTenant, enableMultiTenant, isMultiTenant } = require('../src/db/tenant-context');
+    const previousMode = isMultiTenant();
+    t.after(() => enableMultiTenant(previousMode));
+    enableMultiTenant(true);
+    const connection = mongoose.connection.useDb(other.databaseName);
+    await runWithTenant({ db: other, connection }, async () => {
       if (timing === 'before preparation') {
         await syncSale();
         await assert.rejects(preparePayment(ctx, input), hold);
@@ -1752,7 +1896,7 @@ for (const timing of ['before preparation', 'after reservation', 'before intent'
         assert.equal(pending.paymentId, prepared.paymentId);
         if (timing === 'after reservation') await syncSale();
         if (timing === 'before intent') {
-          ctx.db = { collection(name, options) {
+          ctx.db = { databaseName: other.databaseName, collection(name, options) {
             const col = other.collection(name, options);
             if (name === 'dojo_payment_operations') {
               const update = col.updateOne.bind(col);
@@ -1777,9 +1921,7 @@ for (const timing of ['before preparation', 'after reservation', 'before intent'
       assert.deepEqual(await other.collection('sales').findOne({ _id: sale._id }), sale);
       const item = await other.collection('items').findOne({ _id: f.item._id });
       assert.equal(item.available_quantity, timing === 'before preparation' ? 3 : 2);
-    } finally {
-      BaseModel.database = db;
-    }
+    });
   });
 }
 

@@ -35,6 +35,28 @@ async function assertRecoveryClaim(db, row, field, claimId) {
   ))) fail();
 }
 
+// Compare the actual stores before dispatch or settlement. A copied journal
+// can have identical rows, and separate Mongo clients can share a database.
+// A fresh, installation-local marker distinguishes both cases without
+// changing payment evidence. Each concurrent call owns only its own marker.
+async function assertPaymentDestination(db) {
+  const target = assertSaleDestination(db);
+  const active = require('../db/tenant-context').currentDb(require('../models/base.model').database);
+  if (active?.databaseName !== db.databaseName) fail();
+  const name = 'extension_checkout_origins';
+  const markers = db.collection(name);
+  const marker = { _id: new ObjectId(), routeProbe: true };
+  await markers.insertOne(marker);
+  try {
+    for (const reader of new Set([active, target])) {
+      if (reader === db) continue;
+      if (!(await reader.collection(name).findOne(marker, { projection: { _id: 1 } }))) fail();
+    }
+  } finally {
+    await markers.deleteOne(marker);
+  }
+}
+
 function assertPaymentLedger(row, sale) {
   const ledger = sale?.multi_payment;
   const split = row.method === 'split';
@@ -143,4 +165,4 @@ async function resumeSaleCommit(db, scope, paymentId, stockGrant) {
   require('../sync/nudge').nudgeSyncAgent();
   return sale;
 }
-module.exports = { resumeSaleCommit, assertPaymentLedger, assertSaleDestination, assertRecoveryClaim };
+module.exports = { resumeSaleCommit, assertPaymentLedger, assertSaleDestination, assertRecoveryClaim, assertPaymentDestination };

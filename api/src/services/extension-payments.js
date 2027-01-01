@@ -410,6 +410,7 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
     (row.status !== 'submitting' || !row.attempt?.authorized || !row.commitDocument)
   )
     fail('extension_payment_sale_unresolved');
+  await require('./extension-sale-commit').assertPaymentDestination(db);
   if (!options.resumeOnly)
     await collection.updateOne(
       {
@@ -660,6 +661,7 @@ async function processDojoPayment(context, input, { provider, configurationId, t
   )
     fail('extension_dojo_configuration_invalid');
   await checkReplicatedSale(context.db, row);
+  await require('./extension-sale-commit').assertPaymentDestination(context.db);
   const binding = { name: 'dojo', configurationId, terminalId, environment: provider.environment };
   await collection.updateOne(
     { ...filter, status: 'pending', provider: { $exists: false } },
