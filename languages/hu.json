@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline B2B e-számla",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "A pénznem nincs rögzítve",
   "lang_register_currency_conflict": "Ezekben a műszakokban eltérő vagy hiányzó pénznemek vannak. Tekintse meg külön a műszakokat, vagy válasszon rövidebb időszakot.",
   "lang_assist_return_funds": "A visszáru rögzítése nem indít pénzátutalást. A visszafizetést külön ellenőrizze.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Csoportozás családonként",
   "lang_group_name": "Csoport neve",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Előzetesen felszámított adókedvezmény - vásárlások kamatláb szerint",
   "lang_gst_position": "GSTPozíció ebben az időszakban",
   "lang_gst_position_hint": "Az értékesítés után beszedett adó, levonva a vásárlások után már fizetett előzetesen fizetett adójóváírást. A hitel többlete a kibocsátáshoz képest tovább halad.",

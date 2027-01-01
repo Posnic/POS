@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "अफलाइन B2B ई-बीजक",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "मुद्रा रेकर्ड गरिएको छैन",
   "lang_register_currency_conflict": "यी सिफ्टहरूमा मुद्रा फरक छ वा मुद्राको विवरण छैन। प्रत्येक सिफ्ट छुट्टै हेर्नुहोस् वा छोटो अवधि छान्नुहोस्।",
   "lang_assist_return_funds": "सामान फिर्ता भएको अभिलेख राख्दा रकम पठाइँदैन। रकम फिर्ता भए नभएको छुट्टै जाँच गर्नुहोस्।",
@@ -1345,6 +1348,9 @@
   "lang_group_by_family": "परिवार अनुसार समूह",
   "lang_group_name": "समूहको नाम",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "इनपुट कर क्रेडिट - दर अनुसार खरिद",
   "lang_gst_position": "यस अवधिको GST स्थिति",
   "lang_gst_position_hint": "बिक्रीमा सङ्कलन गरिएको कर, घटाउ खरिदमा पहिले नै तिरिएको इनपुट कर क्रेडिट। आउटपुटभन्दा बढी क्रेडिट अर्को अवधिमा सर्छ।",

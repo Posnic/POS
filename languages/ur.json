@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "آف لائن B2B ای انوائس",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "کرنسی درج نہیں ہے",
   "lang_register_currency_conflict": "ان شفٹوں کی کرنسی مختلف ہے یا اس کی تفصیل موجود نہیں۔ ہر شفٹ الگ دیکھیں یا مختصر مدت منتخب کریں۔",
   "lang_assist_return_funds": "سامان کی واپسی درج کرنے سے رقم منتقل نہیں ہوتی۔ رقم کی واپسی کی الگ سے تصدیق کریں۔",
@@ -1946,6 +1949,9 @@
   "lang_group_by_family": "خاندان کے ذریعہ گروپ",
   "lang_group_name": "گروپ کا نام",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "ان پٹ ٹیکس کریڈٹ - شرح کے ذریعہ خریداری",
   "lang_gst_position": "GSTاس مدت کے لئے پوزیشن",
   "lang_gst_position_hint": "فروخت پر جمع کیا جانے والا ٹیکس، خریداری پر پہلے سے ادا کردہ ان پٹ ٹیکس کریڈٹ کو چھوڑ پیداوار سے زیادہ کریڈٹ آگے بڑھتی ہے۔",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "離線 B2B 電子發票",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "未記錄幣別",
   "lang_register_currency_conflict": "這些班次的幣別不同或缺少幣別資訊。請分別查看各班次或選擇較短的日期範圍。",
   "lang_assist_return_funds": "登記退貨不會轉帳。請另外確認退款情況。",
@@ -1936,6 +1939,9 @@
   "lang_group_by_family": "按家庭分組",
   "lang_group_name": "群組名稱",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "輸入稅抵免-按稅率購買",
   "lang_gst_position": "GST此期間的職位",
   "lang_gst_position_hint": "銷售稅收取，減去已在購買時支付的輸入稅抵免。信貸超過輸出的產量會轉向前。",

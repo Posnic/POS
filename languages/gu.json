@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ઑફલાઇન B2B ઈ-ઇન્વૉઇસ",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "ચલણ નોંધાયેલ નથી",
   "lang_register_currency_conflict": "આ શિફ્ટમાં ચલણ અલગ છે અથવા તેની વિગતો નથી. દરેક શિફ્ટ અલગથી જુઓ અથવા ટૂંકો સમયગાળો પસંદ કરો.",
   "lang_assist_return_funds": "માલ પરત આવ્યાની નોંધ કરવાથી પૈસા મોકલાતા નથી. રકમ પરત આપી છે કે નહીં તે અલગથી તપાસો.",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "કુટુંબ દ્વારા જૂથ",
   "lang_group_name": "જૂથનું નામ",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "ઇનપુટ ટેક્સ ક્રેડિટ - દર દ્વારા ખરીદી",
   "lang_gst_position": "GSTઆ સમયગાળા માટે સ્થિતિ",
   "lang_gst_position_hint": "વેચાણ પર એકત્રિત કર, ખરીદીઓ પર પહેલેથી ચૂકવવામાં આવતી ઇનપુટ ટેક્સ ક્રેડિટ બાદબાકી. આઉટપુટ ઉપર ક્રેડિટ વધારાનું પ્રમાણ આગળ વધે છે.",

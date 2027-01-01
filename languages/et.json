@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Võrguühenduseta B2B e-arve",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuuta on märkimata",
   "lang_register_currency_conflict": "Nende vahetuste valuutad on erinevad või märkimata. Vaadake vahetusi eraldi või valige lühem ajavahemik.",
   "lang_assist_return_funds": "Tagastuse registreerimisel raha üle ei kanta. Kontrollige tagasimakset eraldi.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Rühm perekonna kaupa",
   "lang_group_name": "Grupi nimi",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Sisendmaksukrediit - ostud määra järgi",
   "lang_gst_position": "GSTpositsioon sel perioodil",
   "lang_gst_position_hint": "Müügilt kogutav maks, millest on maha arvatud ostude eest juba makstud sisendmaksukrediit. Krediidi ülejääk toodangu suhtes kandub edasi.",

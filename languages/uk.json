@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Електронний рахунок B2B офлайн",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Валюту не вказано",
   "lang_register_currency_conflict": "У цих змінах указано різні валюти або валюту не вказано. Перегляньте зміни окремо або виберіть коротший період.",
   "lang_assist_return_funds": "Під час реєстрації повернення товару кошти не переказуються. Перевірте повернення коштів окремо.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Група за сім'єю",
   "lang_group_name": "Назва групи",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Кредит на вхідний податок - покупки за ставкою",
   "lang_gst_position": "GSTпосада на цей період",
   "lang_gst_position_hint": "Податок, що стягується з продажів, за вирахуванням вже сплаченого за покупками кредиту вхідного податку. Перевищення кредиту над виробництвом переноситься вперед.",

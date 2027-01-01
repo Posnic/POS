@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline elektronická faktura B2B",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Měna není zaznamenána",
   "lang_register_currency_conflict": "Měny těchto směn se liší nebo chybí. Zobrazte jednotlivé směny nebo vyberte kratší období.",
   "lang_assist_return_funds": "Zaevidování vratky nepřevádí peníze. Vrácení peněz ověřte zvlášť.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Skupina podle rodiny",
   "lang_group_name": "Název skupiny",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Sleva na dani na vstupu - nákupy podle sazby",
   "lang_gst_position": "GSTpozice pro toto období",
   "lang_gst_position_hint": "Daň vybíraná z prodeje po odečtení slevy na dani na vstupu již zaplacené při nákupu. Přebytek úvěru nad produkcí se přenáší do budoucna.",

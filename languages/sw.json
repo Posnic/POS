@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Ankara ya kielektroniki ya B2B nje ya mtandao",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Sarafu haikurekodiwa",
   "lang_register_currency_conflict": "Sarafu za zamu hizi zinatofautiana au hazijarekodiwa. Angalia kila zamu kivyake au chagua kipindi kifupi zaidi.",
   "lang_assist_return_funds": "Kurekodi bidhaa zilizorudishwa hakuhamishi pesa. Thibitisha urejeshaji wa pesa kando.",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "Panga kwa familia",
   "lang_group_name": "Jina la kundi",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Mkopo wa kodi ya ununuzi - manunuzi kwa kiwango",
   "lang_gst_position": "Hali ya GST kwa kipindi hiki",
   "lang_gst_position_hint": "Kodi iliyokusanywa kwenye mauzo, ukiondoa mkopo wa kodi uliolipwa tayari kwenye manunuzi. Ziada ya mkopo huhamishwa mbele.",

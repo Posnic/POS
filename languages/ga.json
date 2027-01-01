@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Ríomhshonrasc B2B as líne",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Níor taifeadadh an t-airgeadra",
   "lang_register_currency_conflict": "Tá airgeadraí éagsúla ag na sealanna seo nó tá sonraí airgeadra ar iarraidh. Féach ar gach seal ar leith nó roghnaigh tréimhse níos giorra.",
   "lang_assist_return_funds": "Ní aistrítear airgead nuair a chláraítear earra a cuireadh ar ais. Seiceáil an aisíocaíocht ar leithligh.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grúpa de réir teaghlaigh",
   "lang_group_name": "Ainm an ghrúpa",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Creidmheas cánach ionchur - ceannacháin de réir ráta",
   "lang_gst_position": "GSTseasamh don tréimhse seo",
   "lang_gst_position_hint": "Cáin a bhailítear ar dhíolacháin, lúide an creidmheas cánach ionchuir a íocadh cheana féin Cuireann an barrachas creidmheasa thar aschur ar aghaidh.",

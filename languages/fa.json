@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "صورتحساب الکترونیکی آفلاین B2B",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "واحد پول ثبت نشده است",
   "lang_register_currency_conflict": "واحد پول این شیفت‌ها متفاوت است یا ثبت نشده است. هر شیفت را جداگانه ببینید یا بازه کوتاه‌تری انتخاب کنید.",
   "lang_assist_return_funds": "ثبت مرجوعی پولی منتقل نمی‌کند. بازپرداخت را جداگانه بررسی کنید.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "گروه بر اساس خانواده",
   "lang_group_name": "نام گروه",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "اعتبار مالیات ورودی - خرید بر اساس نرخ",
   "lang_gst_position": "GSTموقعیت برای این دوره",
   "lang_gst_position_hint": "مالیات جمع آوری شده از فروش، منهای اعتبار مالیات ورودی که قبلاً در خرید پرداخت شده است. مازاد اعتبار نسبت به خروجی به جلو منتقل می شود.",

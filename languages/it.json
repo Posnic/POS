@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Fattura elettronica B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuta non registrata",
   "lang_register_currency_conflict": "Le valute di questi turni sono diverse o non indicate. Visualizza i singoli turni o scegli un periodo più breve.",
   "lang_assist_return_funds": "La registrazione di un reso non trasferisce denaro. Verifica il rimborso separatamente.",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "Raggruppa per famiglia",
   "lang_group_name": "Nome del gruppo",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Credito d'imposta - acquisti per aliquota",
   "lang_gst_position": "Posizione GST per questo periodo",
   "lang_gst_position_hint": "Imposta riscossa sulle vendite, meno il credito d'imposta già pagato sugli acquisti. L'eccedenza di credito viene riportata.",

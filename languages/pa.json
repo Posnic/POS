@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ਆਫ਼ਲਾਈਨ B2B ਈ-ਇਨਵੌਇਸ",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "ਮੁਦਰਾ ਦਰਜ ਨਹੀਂ ਕੀਤੀ ਗਈ",
   "lang_register_currency_conflict": "ਇਨ੍ਹਾਂ ਸ਼ਿਫ਼ਟਾਂ ਦੀ ਮੁਦਰਾ ਵੱਖਰੀ ਹੈ ਜਾਂ ਇਸ ਦਾ ਵੇਰਵਾ ਨਹੀਂ ਹੈ। ਹਰ ਸ਼ਿਫ਼ਟ ਵੱਖਰੇ ਤੌਰ ’ਤੇ ਦੇਖੋ ਜਾਂ ਛੋਟਾ ਸਮਾਂ ਚੁਣੋ।",
   "lang_assist_return_funds": "ਸਾਮਾਨ ਦੀ ਵਾਪਸੀ ਦਰਜ ਕਰਨ ਨਾਲ ਪੈਸੇ ਨਹੀਂ ਭੇਜੇ ਜਾਂਦੇ। ਪੈਸੇ ਵਾਪਸ ਕੀਤੇ ਗਏ ਹਨ ਜਾਂ ਨਹੀਂ, ਵੱਖਰੇ ਤੌਰ ’ਤੇ ਜਾਂਚੋ।",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "ਪਰਿਵਾਰ ਦੁਆਰਾ ਸਮੂਹ",
   "lang_group_name": "ਸਮੂਹ ਦਾ ਨਾਮ",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "ਇਨਪੁਟ ਟੈਕਸ ਕ੍ਰੈਡਿਟ - ਦਰ ਦੁਆਰਾ ਖਰੀਦਦਾਰੀ",
   "lang_gst_position": "GSTਇਸ ਮਿਆਦ ਲਈ ਸਥਿਤੀ",
   "lang_gst_position_hint": "ਵਿਕਰੀ 'ਤੇ ਇਕੱਤਰ ਕੀਤਾ ਟੈਕਸ, ਖਰੀਦਦਾਰੀ 'ਤੇ ਪਹਿਲਾਂ ਹੀ ਅਦਾ ਕੀਤੇ ਗਏ ਇਨਪੁਟ ਟੈਕਸ ਕ੍ਰੈਡਿਟ ਨੂੰ ਘਟਾਓ ਆਉਟਪੁੱਟ ਨਾਲੋਂ ਕ੍ਰੈਡਿਟ ਦੀ ਜ਼ਿਆਦਾ ਮਾਤਰਾ ਅੱਗੇ ਵਧਦੀ ਹੈ.",

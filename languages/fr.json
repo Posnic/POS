@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Facture électronique B2B hors ligne",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Devise non enregistrée",
   "lang_register_currency_conflict": "Les devises de ces services diffèrent ou ne sont pas renseignées. Consultez chaque service séparément ou choisissez une période plus courte.",
   "lang_assist_return_funds": "L’enregistrement d’un retour ne transfère pas d’argent. Vérifiez le remboursement séparément.",
@@ -1334,6 +1337,9 @@
   "lang_group_by_family": "Regrouper par famille",
   "lang_group_name": "Nom du groupe",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Crédit de taxe sur intrants - achats par taux",
   "lang_gst_position": "Situation GST pour cette période",
   "lang_gst_position_hint": "Taxe perçue sur les ventes, moins le crédit de taxe sur intrants déjà payé sur les achats. L'excédent de crédit sur la taxe perçue est reporté.",

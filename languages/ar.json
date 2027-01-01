@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "فاتورة إلكترونية بين الشركات دون اتصال",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "لم تُسجّل العملة",
   "lang_register_currency_conflict": "العملات مختلفة أو غير مسجّلة في هذه الورديات. اعرض كل وردية على حدة أو اختر فترة أقصر.",
   "lang_assist_return_funds": "تسجيل المرتجع لا يحوّل الأموال. تحقّق من ردّ المبلغ بشكل منفصل.",
@@ -1330,6 +1333,9 @@
   "lang_group_by_family": "تجميع حسب العائلة",
   "lang_group_name": "اسم المجموعة",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "خصم ضريبة المدخلات - المشتريات حسب النسبة",
   "lang_gst_position": "موقف GST لهذه الفترة",
   "lang_gst_position_hint": "الضريبة المحصّلة على المبيعات، ناقص ضريبة المدخلات المدفوعة مسبقًا على المشتريات. ويُرحَّل ما زاد من ضريبة المدخلات عن ضريبة المخرجات.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B-e-faktura offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuta har inte registrerats",
   "lang_register_currency_conflict": "Valutorna för dessa pass skiljer sig åt eller saknas. Visa varje pass för sig eller välj en kortare period.",
   "lang_assist_return_funds": "Registrering av en retur överför inga pengar. Kontrollera återbetalningen separat.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Gruppera efter familj",
   "lang_group_name": "Gruppnamn",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Ingående skattekredit - inköp efter skattesats",
   "lang_gst_position": "GSTPosition för denna period",
   "lang_gst_position_hint": "Skatt som tas ut på försäljning, minus den ingående skattekredit som redan betalats på inköp. Överskottet av kredit över produktionen överförs framåt.",

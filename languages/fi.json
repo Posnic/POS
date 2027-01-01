@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B-verkkolasku ilman verkkoyhteyttä",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuuttaa ei kirjattu",
   "lang_register_currency_conflict": "Näiden vuorojen valuutat eroavat toisistaan tai puuttuvat. Tarkastele vuoroja yksitellen tai valitse lyhyempi aikaväli.",
   "lang_assist_return_funds": "Palautuksen kirjaaminen ei siirrä rahaa. Tarkista maksun palautus erikseen.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Ryhmittele perheen mukaan",
   "lang_group_name": "Ryhmän nimi",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Ostoihin sisältyvä verohyvitys - ostot verokannan mukaan",
   "lang_gst_position": "GSTasema tälle ajanjaksolle",
   "lang_gst_position_hint": "Myynnistä peritty vero, josta on vähennetty ostoista jo maksettu ostoihin sisältyvä veron hyvitys. Tuotannon ylittävä luotto siirretään eteenpäin.",

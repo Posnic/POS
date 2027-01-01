@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B-E-Rechnung offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Währung nicht erfasst",
   "lang_register_currency_conflict": "Bei diesen Schichten sind die Währungen unterschiedlich oder fehlen. Sehen Sie sich einzelne Schichten an oder wählen Sie einen kürzeren Zeitraum.",
   "lang_assist_return_funds": "Beim Erfassen einer Retoure wird kein Geld überwiesen. Prüfen Sie die Rückzahlung separat.",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "Nach Familie gruppieren",
   "lang_group_name": "Gruppenname",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Vorsteuerabzug - Einkäufe nach Satz",
   "lang_gst_position": "GST-Stand für diesen Zeitraum",
   "lang_gst_position_hint": "Auf Verkäufe erhobene Steuer abzüglich der bereits auf Einkäufe gezahlten Vorsteuer. Ein Überschuss der Vorsteuer wird vorgetragen.",

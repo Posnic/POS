@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "オフラインの B2B 電子請求書",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "通貨の記録なし",
   "lang_register_currency_conflict": "シフトごとに通貨が異なるか、通貨の記録がありません。シフトを個別に表示するか、期間を短くしてください。",
   "lang_assist_return_funds": "返品を記録しても送金されません。返金は別途確認してください。",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "家族ごとにグループ化",
   "lang_group_name": "グループ名",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "インプット税額控除-レート別の購入",
   "lang_gst_position": "GSTこの期間のポジション",
   "lang_gst_position_hint": "売上に対して徴収された税金から、購入時に既に支払われた仮払税額控除を差し引いた金額アウトプットを上回るクレジットの超過分は繰り越されます。",

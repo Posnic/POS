@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Ηλεκτρονικό τιμολόγιο B2B εκτός σύνδεσης",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Δεν καταγράφηκε νόμισμα",
   "lang_register_currency_conflict": "Τα νομίσματα αυτών των βαρδιών διαφέρουν ή δεν έχουν καταγραφεί. Δείτε κάθε βάρδια χωριστά ή επιλέξτε μικρότερο διάστημα.",
   "lang_assist_return_funds": "Η καταχώριση επιστροφής προϊόντων δεν μεταφέρει χρήματα. Ελέγξτε ξεχωριστά την επιστροφή χρημάτων.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Ομάδα ανά οικογένεια",
   "lang_group_name": "Όνομα ομάδας",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Πίστωση φόρου εισροών - αγορές κατά συντελεστή",
   "lang_gst_position": "GSTθέση για αυτήν την περίοδο",
   "lang_gst_position_hint": "Φόρος που εισπράττεται επί των πωλήσεων, μείον την πίστωση φόρου εισροών που έχει ήδη καταβληθεί για αγορές. Η υπέρβαση της πίστωσης έναντι της παραγωγής μεταφέρεται προς τα εμπρός.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Çevrimdışı B2B e-fatura",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Para birimi kaydedilmedi",
   "lang_register_currency_conflict": "Bu vardiyaların para birimleri farklı veya eksik. Vardiyaları ayrı ayrı görüntüleyin ya da daha kısa bir tarih aralığı seçin.",
   "lang_assist_return_funds": "Ürün iadesini kaydetmek para transferi yapmaz. Para iadesini ayrıca doğrulayın.",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "Aileye göre gruplar",
   "lang_group_name": "Grup adı",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Girdi vergisi kredisi - orana göre alımlar",
   "lang_gst_position": "GSTbu dönem için pozisyon",
   "lang_gst_position_hint": "Satışlardan toplanan vergi, satın alımlarda zaten ödenen girdi vergisi kredisi eksi. Kredinin çıktı üzerindeki fazlalığı ileriye taşınır.",
