@@ -2174,7 +2174,7 @@ function listingSubject(input, question) {
   const match =
     confirmation ||
     /^did (.+?) get (?:added|created|saved|listed)$/i.exec(text) ||
-    /^is (.+?) (?:already )?(?:on (?:our |the |my )?(?:item|product) list|in (?:our|my|this) (?:shop|store))$/i.exec(
+    /^is (.+?) (?:already )?(?:on (?:our |the |my )?(?:item|product) list|(?:there )?in (?:our|my|this) (?:shop|store|outlet))$/i.exec(
       text
     ) ||
     /^is (it|this|that|this item|that item) (?:already )?there now$/i.exec(text) ||
