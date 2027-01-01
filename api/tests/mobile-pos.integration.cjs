@@ -2228,12 +2228,32 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   const read = async () =>
     (await mobile.receipts({ ...actor, query: { q: paid.receipt, digital: '1' } })).receipts[0];
   const receipt = await read();
+  assert.equal(receipt.canMarkDamaged, true);
+  const cashier = {
+    ...actor,
+    user: {
+      ...actor.user,
+      usertype: 'custom',
+      access: {
+        sales: { read: true, write: true },
+        pos: { refund: true },
+        item: { read: true, write: false },
+      },
+    },
+  };
+  const limited = (await mobile.receipts({
+    ...cashier,
+    query: { q: paid.receipt, digital: '1' },
+  })).receipts[0];
+  assert.equal(limited.returnJournal, receipt.returnJournal);
+  assert.equal(limited.canMarkDamaged, false);
   const body = {
     journal: receipt.returnJournal,
     count: 0,
     reason: 'Damaged',
     selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: true }],
   };
+  await assert.rejects(returns.preview({ ...cashier, body }), { status: 403 });
   let quote = await returns.preview({ ...actor, body });
   const callConfirm = (deps) => returns.confirm({ ...actor, body: { review: quote.review } }, deps);
   const reviews = db.collection('mobile_return_reviews'),
@@ -2340,7 +2360,6 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
     assert.ok(before === (await state()));
     await bills.updateOne(id, { $unset: { [field]: 1 } });
   }
-  // Simulate a competing till taking the receipt lock immediately after the claim.
   const proto = Object.getPrototypeOf(reviews);
   const update = proto.updateOne;
   // The journal can change between the quote and the final locked check.
@@ -2360,6 +2379,40 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
       await journals.replaceOne({ _id: source._id }, source);
       await reviews.replaceOne(review, ready);
     }
+  }
+  const users = db.collection('users');
+  const staffKey = { _id: user._id };
+  const originalStaff = await users.findOne(staffKey);
+  const phones = db.collection('handsets');
+  const phoneKey = { device_id: device.device_id };
+  const originalPhone = await phones.findOne(phoneKey);
+  // Authorization can change after preview, including after a successful ready claim.
+  for (const [collection, key, change] of [
+    [users, staffKey, { usertype: 'custom', 'access.item.write': false }],
+    [users, staffKey, { activate: false }],
+    [users, staffKey, { branch_access: [] }],
+    [users, staffKey, { 'access.pos.refund_max_amount': 5 }],
+    [phones, phoneKey, { revoked: true }],
+    [phones, phoneKey, { user_id: 'other' }],
+    [phones, phoneKey, { branch_id: String(new ObjectId()) }],
+    [users, staffKey, { usertype: 'custom', 'access.item.read': false }],
+  ]) {
+    const interrupt = t.mock.method(proto, 'updateOne', async function (query, op, ...rest) {
+      const result = await update.call(this, query, op, ...rest);
+      if (this.collectionName === 'mobile_return_reviews' && op.$set?.state === 'processing')
+        await update.call(collection, key, { $set: change });
+      return result;
+    });
+    try {
+      await assert.rejects(callConfirm(), { status: 409 });
+      assert.equal((await reviews.findOne(review)).state, 'rejected');
+      assert.equal(await state(), unchangedBeforeHold);
+    } finally {
+      interrupt.mock.restore();
+      await users.replaceOne(staffKey, originalStaff);
+      await phones.replaceOne(phoneKey, originalPhone);
+    }
+    await reviews.replaceOne(review, ready);
   }
   // Another pending settlement can appear after the ready check.
   const concurrent = { ...ready, _id: new ObjectId(), state: 'settling' };

@@ -1682,6 +1682,7 @@ async function receipts(req) {
       require('./mobile-returns').eligible(req.user, c.branch)
         ? {
             canExchange: true,
+            canMarkDamaged: require('./mobile-returns').mayMarkDamaged(req.user),
             returnJournal: row._id,
             returnIds: (row.returnIds || []).map(String),
           }
