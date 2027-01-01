@@ -58877,6 +58877,31 @@ test('supplier balances isolate a named supplier through payment review and conf
  await db.collection('receivings').insertMany([doc,{...doc,receiving_id:'RCV-99',receiving_number:'GRN-0099',supplier_id:new ObjectId(),supplier_name:'River Foods'}]);
  const ask=(question,prior)=>post('ask',{question,conversation_id:prior?.conversation_id});
  const all=await ask('Show pending supplier payments');
+ const listed=await ask('Can you show all outstanding balances we owe to vendors?');
+ for(const [question,expected,name] of [
+   ['Lake Foods only','RCV-98','Lake Foods'],
+   ['what about River Foods ?','RCV-99','River Foods'],
+   ['Lake Foods மட்டும்','RCV-98','Lake Foods'],
+   ['River Foods க்கு எவ்வளவு பாக்கி?','RCV-99','River Foods'],
+ ]){
+   const one=await ask(question,listed);
+   assert.equal(one.scope?.supplier,name,question+' '+one.answer);
+   assert.deepEqual(one.presentation.rows.map(row=>row[0]),[expected]);
+   assert.match(one.answer,/INR 8\.00/);
+   if(/\p{Script=Tamil}/u.test(question))assert.match(one.answer,/செலுத்த வேண்டிய தொகை/);
+   assert.ok(!one.action);
+ }
+ const again=await ask('all vendors',listed);
+ assert.equal(again.scope?.supplier,undefined);
+ assert.deepEqual(again.presentation?.rows,listed.presentation.rows,again.answer);
+ const tamilList=await ask('அனைத்து சப்ளையர்கள்',await ask('Lake Foods மட்டும்',again));
+ assert.deepEqual(tamilList.presentation?.rows,listed.presentation.rows,tamilList.answer);
+ assert.match(tamilList.answer,/செலுத்த வேண்டிய தொகை.*INR 16\.00/);
+ const changedTopic=await ask('how to find low stock ?',tamilList);
+ for(const offTopic of [await ask('Lake Foods only',changedTopic),await ask('all vendors'),await ask('Lake Foods மட்டும்')]){
+   assert.notEqual(offTopic.intent,'supplier_balances');
+   assert.ok(!offTopic.action);
+ }
  const before=await ask('Just Lake Foods',all);
  assert.equal(before.answer,'Lake Foods · Due INR 8.00');
  const body={supplier:before.scope.supplier,signature:before.scope.signature,report_branch:String(branch)};
@@ -58907,6 +58932,40 @@ test('supplier balances isolate a named supplier through payment review and conf
  assert.equal(ambiguous.intent,'clarification');
  assert.match(ambiguous.answer,/More than one/);
  assert.ok(!ambiguous.presentation);
+});
+
+if(process.env.ASSIST_SUPPLIER_FOLLOW)for(const width of [320,768,1440])
+test('supplier balance conversation in the widget at '+width,async t=>{
+ const dir=process.env.ASSIST_SUPPLIER_FOLLOW,invoices=db.collection('receivings');
+ await invoices.deleteMany(scope);
+ const row={...scope,currencyCode:'INR',date:new Date(),receiving_status:'Received',payment_status:'pending'};
+ await invoices.insertMany([{...row,supplier_id:new ObjectId(),receiving_id:'R11',supplier_name:'Lake Foods',total_amount:12},
+   {...row,supplier_id:new ObjectId(),receiving_id:'R22',supplier_name:'River Foods',total_amount:25}]);
+ const before=await invoices.find(scope).sort({_id:1}).toArray();
+ const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false);
+ await page.click('#ai-assist-launch');
+ for(const [question,amount,name] of [
+   ['How much do we owe our suppliers?',37],
+   ['Lake Foods only',12,'Lake Foods'],
+   ['River Foods மட்டும்',25,'River Foods'],
+   ['all vendors',37],
+ ]){
+   await page.type('#ai-assist-chat textarea',question);
+   const request=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+   await page.keyboard.press('Enter');
+   const response=await request;
+   assert.equal(response.status(),200);
+   const reply=(await response.json()).data;
+   assert.equal(reply.scope?.supplier,name,reply.answer);
+   assert.ok(reply.answer.includes('INR '+amount+'.00'),reply.answer);
+   await page.waitForFunction(text=>Array.from(document.querySelectorAll('.assist-feed .assist-answer')).at(-1)?.innerText.includes(text)&&
+     !document.querySelector('#ai-assist-chat form[aria-busy=true]'),{},reply.answer.split('\n')[0]);
+   assert.equal(await page.evaluate(()=>document.activeElement.tagName),'TEXTAREA');
+   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   if(name)await panel.screenshot({path:path.join(dir,width+'-'+amount+'.png')});
+ }
+ await audit('supplier-follow');
+ assert.deepEqual(await invoices.find(scope).sort({_id:1}).toArray(),before);
 });
 
 test('supplier payment follow-ups bind the displayed position and require a fresh choice after changes',async()=>{

@@ -75,15 +75,24 @@ function balanceTarget(question) {
   const text = question
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[.!?]+$/, '');
+    .replace(/[.!?]+$/, '')
+    .trimEnd();
   if (matches(text)) return;
+  if (
+    /^(?:all (?:vendors|suppliers)|(?:அனைத்து|எல்லா) (?:சப்ளையர்கள்|வெண்டர்கள்|வழங்குநர்கள்))$/i.test(
+      text
+    )
+  )
+    return { follow: true, all: true };
   const owe = /^(?:please )?(?:how much|what) do (?:i|we) (?:still )?owe (?:to )?(.+)$/i.exec(text);
   const specific =
     /^(?:how much|what) is (?:still )?outstanding (?:with|to) (.+)$/i.exec(text) ||
     /^(?:show (?:me )?)?(?:pending |unpaid |outstanding )?(?:supplier|vendor) (?:balance|dues|payments) for (.+)$/i.exec(
       text
     );
-  const follow = /^(?:just |only |what about |how about )(.+)$/i.exec(text);
+  const follow =
+    /^(?:just |only |what about |how about )(.+)$/i.exec(text) ||
+    /^(.+) (?:only|மட்டும்|க்கு எவ்வளவு பாக்கி)$/i.exec(text);
   const label = (owe || specific || follow)?.[1];
   if (!label) return;
   const name = label
@@ -673,7 +682,7 @@ async function onAccount(req, question, prefs, choice) {
 
 async function fromChat(req, question, prefs, payment, target = payment?.target) {
   if (payment) await authorize(req);
-  const report = await read(req, prefs, false, target);
+  const report = await read(req, prefs, false, target?.all ? undefined : target);
   if (report.unresolved) {
     const answer = report.ambiguous
       ? 'More than one supplier record uses that name. Check the purchase in Purchases.'
@@ -690,29 +699,27 @@ async function fromChat(req, question, prefs, payment, target = payment?.target)
   const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique, supplier } =
     report;
   const totals = stats.map(([label, value]) => label.slice('Due · '.length) + ' ' + value);
-  const summary =
-    !supplier && /\p{Script=Tamil}/u.test(question)
-      ? (totals.length
-          ? 'செலுத்த வேண்டிய தொகை: ' + totals.join(' · ')
-          : 'உறுதிப்படுத்தப்பட்ட பாக்கி எதுவும் இல்லை.') +
-        (unknown.length
-          ? '\nசரிபார்க்க வேண்டிய பில்கள் ' +
-            unknown.length +
-            '. இவை மொத்தத்தில் சேர்க்கப்படவில்லை.'
-          : '')
-      : supplier
-        ? supplier.name +
-          ' · ' +
-          (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
-          (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
-        : (rows.length
-            ? 'Due ' +
-              totals.join(' · ') +
-              '\n' +
-              rows.length +
-              (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
-            : 'No confirmed outstanding supplier balances.') +
-          (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
+  const summary = /\p{Script=Tamil}/u.test(question)
+    ? (supplier ? supplier.name + ' · ' : '') +
+      (totals.length
+        ? 'செலுத்த வேண்டிய தொகை: ' + totals.join(' · ')
+        : 'உறுதிப்படுத்தப்பட்ட பாக்கி எதுவும் இல்லை.') +
+      (unknown.length
+        ? '\nசரிபார்க்க வேண்டிய பில்கள் ' + unknown.length + '. இவை மொத்தத்தில் சேர்க்கப்படவில்லை.'
+        : '')
+    : supplier
+      ? supplier.name +
+        ' · ' +
+        (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
+        (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
+      : (rows.length
+          ? 'Due ' +
+            totals.join(' · ') +
+            '\n' +
+            rows.length +
+            (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
+          : 'No confirmed outstanding supplier balances.') +
+        (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
   const view = {
     version: 1,
     title: supplier ? 'Payments due · ' + supplier.name : 'Supplier payments due',
