@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 
 module.exports=async function missedScan(page,db) {
+    const dismiss='.missed-scans button:not(#stock-scan-offer)';
     const press=key=>page.keyboard.press(key);
     const quick=async()=>{
         await page.keyboard.down('Shift');
@@ -85,7 +86,9 @@ module.exports=async function missedScan(page,db) {
     page.on('request',record);
     for(const code of [badge,badge.toLowerCase()]){
         await scan(code);
-        await page.waitForSelector('.missed-scans button',{visible:true,timeout:5000});
+        await page.waitForSelector(dismiss,{visible:true,timeout:5000});
+        assert.equal(await page.$('#stock-scan-offer:not([hidden])'),null);
+        assert.match(await page.$eval(dismiss,el=>el.innerText),/Esc/);
         await quick();
         assert.equal(sends,0);
         assert.equal(await page.$eval('#cash',el=>el.open),false);
@@ -99,8 +102,8 @@ module.exports=async function missedScan(page,db) {
     page.off('request',record);
     console.log('Disabled seller badges stayed out of catalogue requests in both modes.');
     await scan(missing);
-    await page.waitForSelector('.missed-scans button',{visible:true,timeout:8000});
-    assert.ok(await page.$eval('.missed-scans button',el=>el.offsetHeight>=44));
+    await page.waitForSelector(dismiss,{visible:true,timeout:8000});
+    assert.ok(await page.$eval(dismiss,el=>el.offsetHeight>=44));
     await shot('missed');
     const blocked=async()=>{
         assert.equal(await page.$eval('#cash',el=>el.open),false);
@@ -112,8 +115,46 @@ module.exports=async function missedScan(page,db) {
         await action();
         await blocked();
     }
-    await scan(valid);
+    // A busy till can pause long enough to start searching a numeric prefix.
+    // Hold the real reply until the full scan has already added the product.
+    await page.evaluate(prefix=>{
+        const get=window.PosnicPro.get;
+        window.PosnicPro.get=function(params,done,fail){
+            if(params.data?.kind!=='search'||params.data.query!==prefix)
+                return get.call(this,params,done,fail);
+            window.PosnicPro.get=get;
+            return get.call(this,params,result=>{
+                window.releasePrefix=()=>done(result);
+            },fail);
+        };
+    },valid.slice(0,5));
+    await press('F2');
+    await page.keyboard.type(valid.slice(0,5));
+    await page.waitForFunction(()=>typeof window.releasePrefix==='function',{timeout:8000});
+    assert.ok(await page.$('#kb-save:disabled'));
+    await page.keyboard.type(valid.slice(5));
+    await press('Enter');
     await page.waitForFunction(()=>document.querySelectorAll('.lines > div').length===2 && !document.querySelector('#kb-save').disabled);
+    const current=()=>page.evaluate(()=>({
+        lines:document.querySelector('.lines').innerText,
+        query:document.querySelector('#product-query').value,
+        focus:document.activeElement.id,
+        feedback:document.querySelector('#product-feedback').dataset.state,
+        results:document.querySelector('.shelf').childElementCount,
+        missed:document.querySelector('.missed-scans').innerText
+    }));
+    const active=await current();
+    assert.match(active.lines,/Danish Pastry/);
+    assert.equal(active.results,0);
+    assert.equal(active.query,'');
+    assert.equal(active.focus,'product-query');
+    await page.evaluate(async()=>{
+        window.releasePrefix();
+        delete window.releasePrefix;
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    });
+    assert.deepEqual(await current(),active);
+    console.log('PASS delayed numeric prefix kept the complete scan, focus and unresolved warning');
     await quick();
     await blocked();
     await page.select('.layout-choice','grid');
@@ -121,19 +162,34 @@ module.exports=async function missedScan(page,db) {
     await page.click('#open-cart');
     await page.click('#review');
     await blocked();
-    assert.ok(await page.$eval('.missed-scans button',el=>el.offsetHeight>=44));
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await shot('missed-compact');
-    await page.click('.missed-scans button');
+    assert.ok(await page.$eval(dismiss,el=>el.offsetHeight>=44));
+    for(const [width,height] of [[320,568],[390,780]]){
+        await page.setViewport({width,height});
+        await shot('missed-compact-'+width);
+        const state=await page.$eval('.missed-scans',warning=>{
+            const label=warning.querySelector('[role=alert]');
+            const buttons=Array.from(warning.querySelectorAll('button:not([hidden])'));
+            return {fits:document.documentElement.scrollWidth<=innerWidth&&label.scrollHeight<=label.clientHeight,
+                barcode:label.querySelector('bdi').getClientRects().length,
+                actions:buttons.every(button=>{
+                    const r=button.getBoundingClientRect();
+                    return r.top>=label.getBoundingClientRect().bottom&&r.height>=44&&r.width>=44&&
+                        button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                }),cart:document.querySelector('#open-cart').getBoundingClientRect().bottom<=innerHeight};
+        });
+        console.log('STATE compact missed scan',width,JSON.stringify(state));
+        assert.deepEqual(state,{fits:true,barcode:1,actions:true,cart:true});
+    }
+    await page.click(dismiss);
     assert.equal(await page.$eval('.missed-scans',el=>el.hidden),true);
     await page.setViewport({width:1366,height:768});
     await page.select('.layout-choice','modern');
     await scan(missing);
-    await page.waitForSelector('.missed-scans button',{visible:true});
+    await page.waitForSelector(dismiss,{visible:true});
     await press('Escape');
     assert.equal(await page.$eval('.missed-scans',el=>el.hidden),true);
     await scan(missing);
-    await page.waitForSelector('.missed-scans button',{visible:true});
+    await page.waitForSelector(dismiss,{visible:true});
     await items.updateOne({name:'Cinnamon Roll'},{$set:{barcodes:[missing]}});
     await scan(missing);
     await page.waitForFunction(()=>document.querySelector('.missed-scans').hidden && !document.querySelector('#kb-save').disabled);

@@ -664,25 +664,26 @@
 .modern-sale .missed-scans:not([hidden]) {
     grid-column:1 / -1;
     display:flex;
+    flex-wrap:wrap;
     align-items:center;
     gap:8px;
-    margin:4px 0;
+    margin:8px 0 4px;
     padding-inline-start:10px;
     border-inline-start:4px solid var(--theme-danger-color, currentColor);
 }
 .modern-sale .missed-scans #stock-scan-offer[hidden] { display:none; }
-@media (max-width:640px){
-    .modern-sale .missed-scans:not([hidden]) { flex-wrap:wrap; }
-    .modern-sale .missed-scans span { flex-basis:100%; }
-}
 .modern-sale .missed-scans span {
-    flex:1;
+    flex:1 1 18rem;
     min-width:0;
     overflow-wrap:anywhere;
     max-height:4.5em;
     overflow:auto;
 }
 .modern-sale #products .missed-scans button { max-inline-size:45%; min-height:44px; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:640px){
+    .modern-sale .missed-scans span { flex-basis:100%; }
+    .modern-sale #products .missed-scans button { flex:1 1 0; min-inline-size:0; max-inline-size:none; }
+}
 .modern-sale #scan-notice:not(:empty) { padding-block-start: 8px; }
 .modern-sale .measurement-review {
     display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px;

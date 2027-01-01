@@ -11,7 +11,7 @@ module.exports=async function scanDraft(page,db){
     await scan('Cro');
     await wait('#hold-sale:enabled');
     await scan('0000999912345');
-    await wait('.missed-scans button');
+    await wait('.missed-scans button:not(#stock-scan-offer)');
     for(const [layout,width] of [['keyboard',1366],['modern',1024],['grid',720]]){
         await press('F2');
         await wait('#product-query:focus');
@@ -38,12 +38,12 @@ module.exports=async function scanDraft(page,db){
             else await page.click('#'+id);
             assert.equal(await page.$('dialog[open]'),null,layout+' '+id);
             await wait('#product-query:focus');
-            await wait('.missed-scans button');
+            await wait('.missed-scans button:not(#stock-scan-offer)');
             assert.equal(await page.$eval('.lines',el=>el.childElementCount),1);
         }
         if(process.env.BOARD)await page.screenshot({path:process.env.BOARD+'/'+layout+'.png'});
     }
-    await page.click('.missed-scans button');
+    await page.click('.missed-scans button:not(#stock-scan-offer)');
     await page.keyboard.type('00009');
     await page.click('#open-cart');
     await page.click('#hold-sale');

@@ -1264,8 +1264,27 @@ async function run(){
         page.on('request',track);
         // A hidden Electron window may throttle frame-based automation polls.
         // Measure real Enter → enabled Save separately from the driver delay.
-        const readiness=await page.evaluateHandle(()=>{
+        const measureDigits=scannerInterval && process.argv.includes('--sale-timing');
+        const readiness=await page.evaluateHandle(measureDigits=>{
             const samples=[];
+            const query=document.querySelector('#product-query');
+            let digitStart,handlers=0,longest=0,digitCount=0;
+            // Time the existing search handlers, without saving any entered characters.
+            const startDigit=event=>{
+                if(event.target===query)digitStart=performance.now();
+            };
+            const endDigit=event=>{
+                if(event.target!==query || digitStart===undefined)return;
+                const duration=performance.now()-digitStart;
+                handlers+=duration;
+                longest=Math.max(longest,duration);
+                digitCount++;
+                digitStart=undefined;
+            };
+            if(measureDigits){
+                document.addEventListener('input',startDigit,true);
+                document.addEventListener('input',endDigit);
+            }
             const hint=document.querySelector('.kb-line-help');
             let hintWrites=0,rangeWrites=0,idleWrites=0;
             const range=document.querySelector('#pages span');
@@ -1295,8 +1314,8 @@ async function run(){
             if(hint)changes.observe(hint,{attributes:true,attributeFilter:['class']});
             const down=event=>{
                 if(event.key==='Enter'){
-                    samples.push({enter:performance.now(),hintWrites});
-                    hintWrites=0;
+                    samples.push({enter:performance.now(),hintWrites,handlers,longest,digitCount});
+                    handlers=longest=digitCount=hintWrites=0;
                 }
                 if(((event.key==='F9' && event.shiftKey) || event.key==='F10') && samples.length)samples.at(-1).save=performance.now();
             };
@@ -1314,9 +1333,11 @@ async function run(){
                 changes.disconnect();
                 updates.disconnect();
                 locks.disconnect();
+                document.removeEventListener('input',startDigit,true);
+                document.removeEventListener('input',endDigit);
                 return {samples,rangeWrites,idleWrites,redundantLocks};
             };
-        });
+        },measureDigits);
         if(process.argv.includes('--sale-timing'))
             timing=await require('./sale-timing.cjs')(fixture,target===2);
         const start=performance.now();
@@ -1329,13 +1350,22 @@ async function run(){
             if(!continuous && target===60)await new Promise(done=>setTimeout(done,Math.max(0,start+i*1000-performance.now())));
             const begin=performance.now();
             if(!i)await page.focus('#product-query');
+            let pressTime=0,latePress=0,timerOverrun=0,maxDigitGap=0;
             if(scannerInterval){
                 // Include transport time in the gap, with no catch-up burst if a key is delayed.
                 for(const digit of codes[i%2]){
                     const sent=performance.now();
                     await page.keyboard.press(digit);
-                    const remaining=35-(performance.now()-sent);
+                    const press=performance.now()-sent;
+                    const remaining=35-press;
                     if(remaining>0)await new Promise(done=>setTimeout(done,Math.ceil(remaining)));
+                    if(measureDigits){
+                        const gap=performance.now()-sent;
+                        pressTime+=press;
+                        latePress+=Math.max(0,press-35);
+                        timerOverrun+=gap-Math.max(35,press);
+                        maxDigitGap=Math.max(maxDigitGap,gap);
+                    }
                 }
             }else{
                 await page.keyboard.type(codes[i%2],{delay:35});
@@ -1370,6 +1400,7 @@ async function run(){
             if(end-start<60000)completedInMinute++;
             samples.push({sale:i+1,input:typed-begin,pricing:priced-typed,save:received-priced,
                 reset:end-received,finished:end-start});
+            if(measureDigits)Object.assign(samples.at(-1),{pressTime,latePress,timerOverrun,maxDigitGap});
             durations.push(end-begin);
         }
         const elapsed=performance.now()-start;
@@ -1387,6 +1418,11 @@ async function run(){
         assert.equal(redundantLocks,0,'scan must not rewrite unchanged checkout button states');
         for(const [i,{enter,ready,save}] of events.entries()){
             assert.ok(enter<=ready && ready<=save,'Save must be enabled before the cashier confirms');
+            if(measureDigits){
+                const {handlers,longest,digitCount}=events[i];
+                assert.equal(digitCount,codes[i%2].length);
+                Object.assign(samples[i],{handlers,longest,digitCount});
+            }
             samples[i].enterToReady=ready-enter;
             samples[i].readyToSave=save-ready;
         }

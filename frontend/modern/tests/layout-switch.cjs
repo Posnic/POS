@@ -71,7 +71,7 @@ module.exports=async function switchLayout(page,db,name){
     assert.equal(String(sales[0].customer_id),String((await db.collection('customers').findOne({name}))._id));
     assert.equal(await db.collection('stocklogs').countDocuments(),1);
     assert.equal(await page.$eval('.lines',e=>e.childElementCount),0);
-    await wait('.missed-scans button');
+    await wait('.missed-scans button:not(#stock-scan-offer)');
     await press('Escape');
     await wait('.layout-choice:enabled');
     console.log('STATE saved once and interrupted scan discarded');
