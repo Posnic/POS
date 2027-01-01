@@ -1923,7 +1923,7 @@ async function cartPresence(req, question) {
   const summary = (cart || draft) && basketQuestion(question);
   // On an open bill, "add" with a price may describe a line rather than a
   // new product. Keep the basket unless the user explicitly names the catalog.
-  const community = !cart && !draft && req.assistAccess.state === 'community';
+  const community = !cart && !draft && req.assistAccess?.state === 'community';
   const pricedAdd =
     (cart || draft || (community && chat)) &&
     /^(?:(?:please|can you|could you|would you)\s+)*add\s+/i.test(question.trim()) &&
