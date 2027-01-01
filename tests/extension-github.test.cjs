@@ -574,6 +574,8 @@ test('GitHub authorization and release approval are independent and a new digest
     [[], 'unreviewed'],
     [[{ ...entry, status: 'blocked' }], 'blocked'],
     [[{ ...entry, assetId: 42 }], 'blocked'],
+    [[{ ...entry, packageDigest: 'invalid' }], 'blocked'],
+    [[{ ...entry, packageDigest: ['b'.repeat(64)] }], 'blocked'],
     [[{ ...entry, sha256: 'f'.repeat(64) }], 'blocked'],
   ]) {
     entries = records;
@@ -587,10 +589,23 @@ test('GitHub authorization and release approval are independent and a new digest
   entries = [];
   await assert.rejects(stage(), /Approval changed/);
   assert.equal(downloads, 0);
+  entries = [{ ...entry, packageDigest: 'c'.repeat(64) }];
+  await list();
+  entries = [{ ...entry, packageDigest: 'd'.repeat(64) }];
+  await assert.rejects(stage(), { code: 'extension_github_selection_changed' });
+  assert.equal(downloads, 0);
+  await list();
+  await assert.rejects(stage(), /Package identity/);
+  assert.equal(downloads, 1);
+  assert.equal(fs.existsSync(path.join(root, id)), false);
   entries = [entry];
+  await assert.rejects(stage(), /reviewed/);
+  await list();
   changed = true;
   await assert.rejects(stage(), /Release changed/);
   changed = false;
+  await assert.rejects(stage(), /reviewed/);
+  await list();
   const staged = await stage();
   assert.equal(staged.id, id);
   assert.equal(staged.accessReview.permissions[0].id, 'orders.read');

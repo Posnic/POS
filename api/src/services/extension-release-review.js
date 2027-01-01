@@ -279,12 +279,17 @@ function verdict(entries, asset) {
     entry.status !== 'approved' ||
     !asset.sha256 ||
     entry.sha256 !== asset.sha256 ||
+    (entry.packageDigest !== undefined &&
+      (typeof entry.packageDigest !== 'string' || !/^[a-f0-9]{64}$/.test(entry.packageDigest))) ||
     (entry.assetId !== undefined && entry.assetId !== asset.assetId) ||
     !/^[a-z][a-z0-9.-]{2,99}$/.test(entry.id) ||
     !semver.valid(entry.version)
   )
     return { status: 'blocked' };
-  return { status: 'approved', id: entry.id, version: entry.version };
+  return {
+    status: 'approved', id: entry.id, version: entry.version,
+    ...(entry.packageDigest && { packageDigest: entry.packageDigest }),
+  };
 }
 function isPilot(version) {
   return (

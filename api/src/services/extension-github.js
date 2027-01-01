@@ -531,7 +531,7 @@ function createSource({
     }
     s.identity = { repoId: repo.id, installationId };
   }
-  async function publishedFiles(key, s, tag, ids) {
+  async function publishedFiles(key, s, tag, ids, changed = fail) {
     const base = 'https://api.github.com/repos/' + s.repo + '/releases';
     const options = {
       headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + s.token },
@@ -556,7 +556,7 @@ function createSource({
         repo.full_name?.toLowerCase() !== s.repo ||
         new Set(pins.map((dep) => dep.assetId)).size !== ids.size
       )
-        fail('Pilot releases require a private repository and exact locks.');
+        changed('Pilot releases require a private repository and exact locks.');
     }
     const release = await json(base + '/tags/' + encodeURIComponent(tag), options, s);
     check(key, s);
@@ -565,10 +565,10 @@ function createSource({
       release.draft ||
       (pilot ? release.prerelease !== true || release.draft !== false : release.prerelease)
     )
-      fail('The selected GitHub release is no longer available.');
+      changed('The selected GitHub release is no longer available.');
     const assets = release.assets.filter((file) => ids.has(file.id));
     if (assets.length !== ids.size || new Set(assets.map((file) => file.id)).size !== ids.size)
-      fail('The selected GitHub release files changed. Review the release again.');
+      changed('The selected GitHub release files changed. Review the release again.');
     return { tag_name: tag, assets, prerelease: pilot };
   }
   async function listAssets(key, s) {
@@ -810,12 +810,16 @@ function createSource({
       await current(s.update, s.repo);
       const selection = s.selection || [asset];
       const reused = selection.filter((item) => item.installedLock);
-      function selectionChanged() {
+      // A conflict invalidates the entire selection, including any sibling
+      // locks. Keep the read-only connection so the operator can refresh.
+      function selectionChanged(message) {
         s.assets = [];
         s.selection = undefined;
         throw Object.assign(
           new Error(
-            'An installed package or its approval changed. Refresh releases to review the current selection.'
+            message
+              ? message + ' Refresh releases.'
+              : 'An installed package or its approval changed. Refresh releases to review the current selection.'
           ),
           { status: 409, code: 'extension_github_selection_changed' }
         );
@@ -844,12 +848,12 @@ function createSource({
           const packageDigest =
             item.id === asset.id && verifiedDigest
               ? verifiedDigest
-              : item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
+              : item.packageDigest || item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
           if (
             rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest }))
           ) {
             if (item.installedLock) selectionChanged();
-            fail('A selected release was rolled back in this branch. Choose a different release.');
+            selectionChanged('A selected release was rolled back in this branch.');
           }
         }
       }
@@ -862,10 +866,11 @@ function createSource({
           if (
             current.status !== 'approved' ||
             current.id !== item.id ||
-            current.version !== item.version
+            current.version !== item.version ||
+            current.packageDigest !== item.packageDigest
           ) {
             if (item.installedLock) selectionChanged();
-            fail('Approval changed. Refresh releases.');
+            selectionChanged('Approval changed. Installation blocked.');
           }
         }
       }
@@ -874,7 +879,7 @@ function createSource({
       recheck();
       // Never start a pilot download using only the earlier browsing result.
       if (review.isPilot(asset.version)) {
-        await publishedFiles(key, s, asset.tag, new Set([asset.assetId]));
+        await publishedFiles(key, s, asset.tag, new Set([asset.assetId]), selectionChanged);
         recheck();
       }
       await checkInstalledSelection();
@@ -900,7 +905,7 @@ function createSource({
       const bytes = await bounded(response, MAX_ARCHIVE_BYTES, s, now);
       recheck();
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== asset.sha256)
-        fail('Release changed. Installation blocked.');
+        selectionChanged('Release changed. Installation blocked.');
       const verified = await readExtensionArchive(bytes, {
         publicKey: config.publicKey,
         capabilities: require('./extension-runtime').capabilities,
@@ -908,13 +913,14 @@ function createSource({
       if (
         verified.metadata.id !== asset.id ||
         verified.metadata.version !== asset.version ||
+        (asset.packageDigest && asset.packageDigest !== verified.packageDigest) ||
         !verified.metadata.accessPolicy
       )
-        fail('Package identity or access declaration is invalid.');
+        selectionChanged('Package identity or access declaration is invalid.');
       await assertNotQuarantined(verified.packageDigest);
       recheck();
       if (asset.lockedDigest && asset.lockedDigest !== verified.packageDigest)
-        fail('Locked package identity changed.');
+        selectionChanged('Locked package identity changed.');
       // A redirect can outlive a publication. Recheck the whole resolved manifest,
       // grouping files by tag and checking the downloaded ZIP's tag last.
       const groups = new Map();
@@ -926,7 +932,7 @@ function createSource({
       for (const tag of [...tags, asset.tag]) {
         const items = groups.get(tag);
         const ids = new Set(items.map((item) => item.assetId));
-        const release = await publishedFiles(key, s, tag, ids);
+        const release = await publishedFiles(key, s, tag, ids, selectionChanged);
         recheck();
         for (const item of items) {
           const file = release.assets.find((entry) => entry.id === item.assetId);
@@ -939,7 +945,7 @@ function createSource({
             (item.assetId === asset.assetId && file.size !== bytes.length) ||
             file.digest !== 'sha256:' + item.sha256
           )
-            fail('Release changed. Installation blocked.');
+            selectionChanged('Release changed. Installation blocked.');
         }
       }
       await current(s.update, s.repo);

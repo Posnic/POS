@@ -245,15 +245,18 @@ test('private release candidates and pilots need a complete lock and a signed ex
     f.release.prerelease = false;
     await assert.rejects(f.stage(), /no longer available/);
     f.release.prerelease = true;
+    await f.list();
     f.privateRepo = false;
     await assert.rejects(f.stage(), /private repository/);
     assert.equal(f.calls.includes('/assets/12'), false);
     f.privateRepo = true;
+    await f.list();
     f.onDownload = () => { f.privateRepo = false; };
     await assert.rejects(f.stage(), /private repository/);
     f.onDownload = undefined;
     assert.deepEqual(fs.readdirSync(f.root), []);
     f.privateRepo = true;
+    await f.list();
     const staged = await f.stage();
     assert.deepEqual(staged.lockfile, f.manifest);
     assert.equal(fs.existsSync(path.join(f.root, id, 'current')), false);
@@ -307,6 +310,9 @@ test('the final tag lookup blocks a withdrawn or replaced download before stagin
   ]) {
     f.release = release;
     await assert.rejects(f.stage(), /no longer available|changed/);
+    await assert.rejects(f.stage(), /reviewed/);
+    f.release = good;
+    await f.list();
     assert.deepEqual(fs.readdirSync(f.root), []);
   }
   f.release = null;
@@ -322,6 +328,8 @@ test('disconnect or central withdrawal during final verification leaves no files
   f.onLookup = () => { f.reviews = []; };
   await assert.rejects(f.stage(), /Approval changed/);
   f.reviews = [f.approval];
+  f.onLookup = undefined;
+  await f.list();
   f.onLookup = f.disconnect;
   await assert.rejects(f.stage(), { code: 'extension_github_reconnect' });
   assert.deepEqual(fs.readdirSync(f.root), []);
@@ -406,10 +414,13 @@ test('manifest staging rechecks every local dependency before and after download
   f.history = [{ extensionId: stock.id, quarantinedDigests: [digest] }];
   await assert.rejects(f.stage(), /rolled back/);
   f.history = [];
+  f.calls.length = 0;
+  await f.list();
   f.reviews.pop();
   await assert.rejects(f.stage(), /Approval changed/);
   assert.deepEqual(f.calls, ['/tags/v1.0.1']);
   f.reviews.push(stock);
+  await f.list();
   f.onLookup = () => f.reviews.pop();
   await assert.rejects(f.stage(), /Approval changed/);
   assert.equal(fs.existsSync(path.join(f.root, id)), false);
@@ -419,10 +430,13 @@ test('manifest staging rechecks every local dependency before and after download
   const sibling = f.release.assets.pop();
   await assert.rejects(f.stage(), /release files changed/);
   assert.equal(fs.existsSync(path.join(f.root, id)), false);
-  f.release.assets.push({ ...sibling, digest: 'sha256:' + 'd'.repeat(64) });
+  f.release.assets.push(sibling);
+  await f.list();
+  f.release.assets[1] = { ...sibling, digest: 'sha256:' + 'd'.repeat(64) };
   await assert.rejects(f.stage(), /Release changed/);
   assert.equal(fs.existsSync(path.join(f.root, id)), false);
   f.release.assets[1] = sibling;
+  await f.list();
   f.calls.length = 0;
   await f.stage();
   assert.deepEqual(f.calls, ['/assets/12', '/tags/v1.0.1']);
@@ -538,6 +552,8 @@ test('mixed manifests resolve a shared tag once and use recent releases for rang
   await assert.rejects(f.stage(), /no longer available/);
   assert.equal(fs.existsSync(path.join(f.root, id)), false);
   f.extraTag.draft = false;
+  await assert.rejects(f.stage(), /reviewed/);
+  await f.list();
   f.calls.length = 0;
   await f.stage();
   assert.deepEqual(f.calls, ['/assets/12', '/tags/v2.1.0', '/tags/v1.0.1']);

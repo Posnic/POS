@@ -329,6 +329,23 @@ async function runJourney(t, paired = false) {
     await button('Refresh releases').click();
     await button('Verify and review access').waitFor();
     assert.equal(recentLookups, 7);
+    // GitHub access survives withdrawal, but stale approval and actions must not.
+    const verify = button('Verify and review access');
+    const refresh = button('Refresh releases');
+    await page.getByText(/Not reviewed by Posnic/).waitFor({ timeout: 3000 });
+    publish([{ ...releases[0], status: 'blocked' }]);
+    await verify.press('Enter');
+    await page.getByText(/Approval changed/).waitFor({ timeout: 3000 });
+    assert.equal(await page.getByText(/Approved by Posnic ·/).count(), 0);
+    assert.equal(await verify.count(), 0);
+    assert.equal(await refresh.evaluate(el => el === document.activeElement), true);
+    await refresh.press('Enter');
+    await page.getByText(/Blocked · This release was withdrawn/).waitFor({ timeout: 3000 });
+    assert.equal(await verify.count(), 0);
+    assert.equal(await button('Save version lock').count(), 0);
+    publish([releases[0]]);
+    await refresh.click();
+    await verify.waitFor({ timeout: 3000 });
     assert.equal(tokenRequests, 2);
     assert.equal(downloads, 0);
     assert.equal(queue.read(root), null);
@@ -1002,6 +1019,9 @@ async function runJourney(t, paired = false) {
     assert.equal(await verify.count(), 1);
     await verify.click();
     await page.getByText(/Locked package identity changed/).waitFor();
+    assert.equal(await verify.count(), 0);
+    assert.equal(await page.getByText(/Approved by Posnic ·/).count(), 0);
+    assert.equal(await button('Save repository lock').count(), 0);
     assert.equal(queue.read(root), null);
     assert.deepEqual((await namespaces.findOne(key)).data, data);
     // Repeated reviews can reach the local request ceiling. The manager
@@ -2325,9 +2345,26 @@ async function runJourney(t, paired = false) {
   files.set(13, repacked);
   releases[1] = { ...releases[1], sha256 };
   publish(releases);
+  const known = await (await post('github', { action: 'list', ref })).json();
+  assert.equal(known.assets.find((a) => a.assetId === 13).status, 'quarantined');
+  assert.equal((await post('github', { action: 'stage', ref, assetId: 13, sha256 })).status, 409);
+  assert.equal(downloads, 4);
+  // A legacy ZIP-only approval cannot identify the contents until verification.
+  publish(releases.map(row => row.assetId === 13 ? { ...row, packageDigest: undefined } : row));
   const refreshed = await (await post('github', { action: 'list', ref })).json();
   assert.equal(refreshed.assets.find((a) => a.assetId === 13).status, 'approved');
-  const duplicate = await post('github', { action: 'stage', ref, assetId: 13, sha256 });
+  const retryDuplicate = () => post('github', { action: 'stage', ref, assetId: 13, sha256 });
+  let duplicate = await retryDuplicate();
+  if (duplicate.status === 429) {
+    const wait = Number(duplicate.headers.get('retry-after'));
+    assert.ok(Number.isInteger(wait) && wait > 0 && wait <= 60);
+    assert.equal((await duplicate.json()).error.code, 'extension_github_busy');
+    assert.equal(downloads, 4);
+    await new Promise(resolve => setTimeout(resolve, wait * 1000 + 100));
+    // Renew only the short-lived synthetic signature over the same decisions.
+    publish(JSON.parse(records.payload).releases);
+    duplicate = await retryDuplicate();
+  }
   assert.equal(duplicate.status, 409);
   assert.match((await duplicate.json()).error.message, /rolled back/);
   assert.equal(downloads, 5);
@@ -2362,6 +2399,14 @@ async function runJourney(t, paired = false) {
   }
   assert.equal(runtime.get(id).packageDigest, current);
   assert.deepEqual((await states.findOne(key)).data, data);
+  const staleChoice = await post('github', {
+    action: 'stage', ref, assetId: 14, sha256: releases[2].sha256,
+  });
+  assert.equal(staleChoice.status, 409);
+  assert.equal(downloads, 5);
+  publish(releases);
+  const fresh = await (await post('github', { action: 'list', ref })).json();
+  assert.equal(fresh.assets.find(a => a.assetId === 14).status, 'approved');
   const replacement = await post('github', {
     action: 'stage',
     ref,
