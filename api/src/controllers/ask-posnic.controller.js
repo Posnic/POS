@@ -3556,9 +3556,17 @@ class AskPosnicController {
       if (defaultTax) return res.json({ type: 'success', data: defaultTax });
       // Resolve references to displayed receipt rows before interpreting “the second one” as an item.
       const taxReference = /\b(?:tax|gst|vat)\b/i.test(question) && receipts.reference(question);
+      // A complete cap such as “make that up to 200” belongs to the active
+      // purchase plan. It cannot change a sales line or request a sale.
+      const budgetCap =
+        followup.intent === 'purchase_budget' &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        purchasing.capReply(question);
       const receiptTaxRow = taxReference?.field === 'tax' && taxReference.position !== undefined;
       const estimate =
         !receiptTaxRow &&
+        !budgetCap &&
         !datedIncome &&
         !coverProduct &&
         !(
@@ -3740,6 +3748,7 @@ class AskPosnicController {
       if (creditSale) return res.json({ type: 'success', data: creditSale });
       if (
         req.assistAccess.cloud &&
+        !budgetCap &&
         !purchasing.budgetQuestion(question) &&
         !((quantityEdit || budgetRevision) && followup.intent === 'purchase_budget')
       ) {

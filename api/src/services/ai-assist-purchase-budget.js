@@ -51,13 +51,24 @@ function capReply(question) {
   const value = sentence(question).toLowerCase().replace(/\s+/g, ' ');
   // Keep strict limits intact. "Under" excludes the amount, whereas
   // "don't go above" allows spending exactly that much.
-  const body = value
+  // Strip conversational framing only when it leads into a spending limit.
+  // Keep bare quantity edits and minimums out of the replacement budget.
+  const framed = value
+    .replace(/^(?:(?:actually|instead|sorry),?|no,) /, '')
+    .replace(/^(?:please|pls) /, '')
+    .replace(/^(?:can|could|would) (?:we|you|i) /, '')
+    .replace(/^(?:please|pls) /, '')
+    .replace(/ (?:please|pls)$/, '')
+    .replace(/ instead$/, '')
+    .replace(
+      /^(?:keep|make|set|change) (?:it|that|(?:the |my |our )?(?:total|budget)) (?:to )?/,
+      ''
+    );
+  const limit =
+    /^(?:under|below|within|less than|up to|at most|no more than|not more than|max(?:imum)?|around|about|roughly|approximately) /;
+  const body = (limit.test(framed) ? framed : value)
     .replace(/^(?:please |pls )/, '')
     .replace(/ (?:please|pls)$/, '')
-    .replace(
-      /^(?:keep (?:it|the (?:total|budget)) )(?=under |below |within |less than |at most )/,
-      ''
-    )
     .replace(
       /^(?:(?:don['’]?t|do not) (?:go (?:over|above)|exceed|spend more than)|not (?:over|above|more than)) /,
       'no more than '

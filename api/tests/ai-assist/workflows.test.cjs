@@ -71728,6 +71728,40 @@ test('purchase cap correction keeps the supplier after a foreign currency amount
   assert.deepEqual(plan.presentation.rows[0].slice(1,5),[5,4,'40.00','160.00']);
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
+test('spoken budget corrections preserve supplier and distinguish a ceiling from a strict limit',async t=>{
+  const {products}=await budgetFixture(t);
+  const salesBefore=await db.collection('sales').countDocuments(scope);
+  const prompt=await ask('Restock from Tea Supply within a budget');
+  const next=question=>post('ask',{question,conversation_id:prompt.conversation_id});
+  const wrong=await next('under 200USD');
+  assert.equal(wrong.intent,'clarification',wrong.answer);
+  for(const [q,strict] of [
+    ['Actually, can we keep it under two hundred rupees?',true],
+    ['Make that up to 200 instead.',false],
+    ['No, change the budget to below 200 INR',true],
+    ['Could you keep our total at most 200 please?',false],
+    ['under 200 instead',true],
+    ['please set it to no more than 200',false]
+  ]){
+    const r=await next(q);
+    assert.equal(r.intent,'purchase_budget',q+' '+r.answer);
+    assert.equal(r.scope.budget.supplier,'Tea Supply');
+    assert.equal(r.scope.budget.limit,strict?19999:20000,q);
+    assert.deepEqual(r.budget_review.products.map(p=>p.id),[String(products[0])]);
+    assert.deepEqual(r.presentation.rows[0].slice(1,5),[5,strict?4:5,'40.00',strict?'160.00':'200.00']);
+    assert.ok(!r.action&&!r.proposal);
+  }
+  const approx=await next('actually make it about 200');
+  assert.equal(approx.intent,'clarification',approx.answer);
+  assert.ok(!approx.budget_review);
+  const {capReply}=require('../../src/services/ai-assist-purchase-budget');
+  for(const q of ['make it two','keep it not under 200','could we keep it under 200 per item',
+    'change it to under 200 or 300','no more than 200 and place it','can we keep it under 200 for Tea',
+    'make that at least 200','not below 200 instead','actually do not keep it under 200'])
+    assert.equal(capReply(q),undefined,q);
+  assert.equal(await db.collection('sales').countDocuments(scope),salesBefore);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('Shopkeeper budget limits preserve the supplier and distinguish under from up to',async t=>{
   const {products}=await budgetFixture(t);
   const prompt=await ask('Restock from Tea Supply within a budget');
@@ -98177,7 +98211,9 @@ test('Community purchase caps check outlet currency before giving manual arithme
     ['increase it by 50dollars',/budget in INR/],
     ['increase it by 50rupees',/Add the extra amount/],
     ['under 200.001INR',/budget in INR/],
-    ['under 200.01INR',/strictly below/]
+    ['under 200.01INR',/strictly below/],
+    ['Actually, can we keep it under two hundred rupees?',/strictly below/],
+    ['Make that up to 200 instead.',/Low Stock/]
   ]){
     const r=await post('ask',{conversation_id:start.conversation_id,question});
     assert.equal(r.intent,'help',r.answer);
