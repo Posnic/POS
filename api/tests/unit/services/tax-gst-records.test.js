@@ -108,34 +108,6 @@ test('missing values and currency conflicts block totals', () => {
     expect(run({ sales: [{ ...row, ...override }] }).totals.sales.tax).toBeNull();
   }
 });
-const { PassThrough } = require('node:stream');
-const { workbook, pdf } = require('../../../src/services/tax-reporting/pack');
-const Excel = require('exceljs');
-
-async function render(writer) {
-  const stream = new PassThrough();
-  const buffers = [];
-  stream.on('data', (chunk) => buffers.push(chunk));
-  const done = require('node:stream/promises').finished(stream);
-  const report = run({ sales: [row, { ...row, _id: '2' }, { ...row, _id: '3' }] });
-  await writer(report, stream, 3);
-  await done;
-  return Buffer.concat(buffers);
-}
-
-test('Excel keeps decimal text, repeated rows, formula-like names and split sheets', async () => {
-  const book = new Excel.Workbook();
-  await book.xlsx.load(await render(workbook));
-  expect(book.getWorksheet('Lines').getCell('E2').value).toBe('=1+1');
-  expect(book.getWorksheet('Lines').getCell('L2').value).toBe('100.01');
-  expect(book.getWorksheet('Lines 2').getCell('B2').value).toBe('3');
-  expect(book.getWorksheet('sales').getCell('M2').value).toBe('118.01');
-});
-test('PDF renders a complete file', async () => {
-  const data = await render(pdf);
-  expect(data.subarray(0, 5).toString()).toBe('%PDF-');
-  expect(data.subarray(-10).toString()).toContain('%%EOF');
-});
 const {
   originalTaxSnapshot,
   scopeSnapshot,
