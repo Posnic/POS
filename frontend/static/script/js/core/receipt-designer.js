@@ -181,10 +181,11 @@
             '.rd-block-items{break-inside:auto;}.rd-document h1{font-size:1.7em;line-height:1.2;margin:0 0 5px;color:#111;}' +
             '.rd-store-contact{white-space:pre-line;}.rd-document p{margin:2px 0;}.rd-document img{height:auto;max-width:100%;object-fit:contain;}' +
             '.rd-document table{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit;color:inherit;}' +
+            '.rd-document .rd-narrow-columns{table-layout:auto;}.rd-narrow-columns th{overflow-wrap:break-word;}.rd-narrow-columns td.rd-number:not(.rd-amount,.rd-quantity){padding-right:.5em;}' +
             '.rd-document .rd-fit-columns{table-layout:auto;}.rd-fit-columns th,.rd-fit-columns .rd-unit{overflow-wrap:break-word;}.rd-document .rd-fit-columns .rd-unit{text-align:center;padding-left:2px!important;}.rd-fit-columns .rd-number:not(.rd-amount,.rd-quantity,.rd-hsn){padding-right:1em;}' +
             '.rd-document th{font-weight:bold;border-top:1px solid #333;border-bottom:1px solid #333;text-align:left;padding:7px 3px;}' +
             '.rd-document td{padding:6px 3px;vertical-align:top;border-bottom:1px solid #ddd;}.rd-document tr{break-inside:avoid;}.rd-document thead{display:table-header-group;}' +
-            '.rd-row-number{white-space:nowrap;vertical-align:top;text-align:left;}.rd-item-wrap{white-space:normal;overflow-wrap:anywhere;}.rd-item-fixed{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.rd-total-quantity{font-weight:bold;}' +
+            '.rd-row-number{white-space:nowrap;vertical-align:top;text-align:left;}.rd-item-wrap{white-space:normal;overflow-wrap:anywhere;}.rd-item-fixed{white-space:normal;overflow-wrap:anywhere;}.rd-total-quantity{font-weight:bold;}' +
             '.rd-document:not(.rd-sheet) .rd-amount{padding-right:0;}.rd-unit{padding-left:6px!important;}' +
             '.rd-document table.rd-prices{table-layout:auto}.rd-prices .rd-product{width:100%;overflow-wrap:anywhere;white-space:normal}.rd-prices .rd-number{white-space:nowrap;font-variant-numeric:tabular-nums}' +
             '.rd-prices .rd-number{padding-left:.55em!important}.rd-stacked thead,.rd-stacked tbody{display:block}.rd-stacked tr{display:grid;grid-template-columns:var(--price-columns);gap:0 3px;align-items:baseline}.rd-stacked .rd-product{grid-column:1/-1;text-align:left}.rd-stacked .rd-number{font-size:.9em;padding:2px 0!important}.rd-stacked .rd-quantity{text-align:left!important}.rd-stacked .rd-row-number{grid-row:1;grid-column:1}.rd-stacked .rd-row-number+.rd-product{grid-row:1;grid-column:2/-1}.rd-stacked .rd-total-quantity{display:flex;justify-content:space-between}' +
@@ -345,8 +346,12 @@
                 var unitHeading = b.showUnit ? '<th class="rd-unit">' + esc(label('Unit')) + '</th>' : '';
                 // Let wide rolls measure the actual header and body text together.
                 var fitColumns = columns && format === '112';
+                // On narrow paper the optional number and unit can leave only 15% for names.
+                // Let short values give unused space back to the description.
+                var narrowColumns = columns && !savings && b.showRowNumbers && b.showUnit &&
+                    (format === '58' || format === '80') && (b.fontSize || layout.fontSize) < 12;
                 var colgroup = (b.showRowNumbers ? [serialWidth] : []).concat(itemWidth, widths).map(function (width) {
-                    return fitColumns ? '<col>' : '<col style="width:' + width + '%">';
+                    return fitColumns || narrowColumns ? '<col>' : '<col style="width:' + width + '%">';
                 }).join('');
                 if (savings) {
                     var stacked = format === '58' || (format === '80' && (extended || b.showRowNumbers || b.showUnit));
@@ -360,7 +365,7 @@
                         '<th class="rd-number">' + esc(text('lang_price_title', 'Price')) + '</th>' +
                         (extended ? '<th class="rd-number">' + esc(label('Amount')) + '</th>' : '') + '</tr></thead><tbody>';
                 } else {
-                    content = '<table' + (columns ? ' class="rd-fixed-columns' + (fitColumns ? ' rd-fit-columns' : '') + '"' : '') + '><colgroup>' + colgroup + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
+                    content = '<table' + (columns ? ' class="rd-fixed-columns' + (fitColumns ? ' rd-fit-columns' : narrowColumns ? ' rd-narrow-columns' : '') + '"' : '') + '><colgroup>' + colgroup + '</colgroup><thead><tr>' + (b.showRowNumbers ? '<th class="rd-row-number">' + esc(b.rowNumberLabel == null ? label('S.No') : b.rowNumberLabel) + '</th>' : '') + '<th>' + esc((b.heading || (columns ? label('Item name') : label('Item'))) + (compact ? ' × ' + label('Qty') : '')) + '</th>' + (hsnColumn ? '<th class="rd-number">' + esc(text('lang_hsn_2', 'HSN')) + '</th>' : '') + (sheet ? '<th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' + unitHeading + '<th class="rd-number">' + esc(label('Unit price')) + '</th>' : (columns ? '<th class="rd-number">' + esc(label('Rate')) + '</th><th class="rd-number rd-quantity">' + esc(label('Qty')) + '</th>' : '') + unitHeading) + '<th class="rd-number rd-amount">' + esc(label('Amount')) + '</th></tr></thead><tbody>';
                 }
                 receiptItems.forEach(function (item, index) {
                     var qty = Number(item.item_quantity || 0);
