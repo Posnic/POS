@@ -2315,17 +2315,32 @@ async function outletItems(context) {
 }
 
 async function catalogPresence(req, name, prefs, question, counted) {
+  const pronoun = /^(?:it|this|that|this item|that item)$/i.test(name);
   if (!req.assistAccess.cloud) {
     const offer = require('./ai-assist-workflows').cloudPrompt(
       req.assistAccess.state,
       'check the live item catalog'
     );
+    // Reuse only the search term from the immediately preceding manual
+    // creation instructions. Community cannot confirm a live catalog entry.
+    let term = pronoun ? 'the item name or SKU' : '“' + name + '”';
+    if (
+      pronoun &&
+      req.assistAccess.state === 'community' &&
+      req.body.conversation_id &&
+      !req.body.cart_review &&
+      !req.body.checkout_draft
+    ) {
+      const last = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      const draft = last?.intent === 'help' && last.manual_creation;
+      if (draft?.branch === String(req.tenantContext.branchId) && draft.name)
+        term = '“' + draft.name + '”';
+    }
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });
-    const term = /^(?:it|this|that|this item|that item)$/i.test(name)
-      ? 'the item name or SKU'
-      : '“' + name + '”';
     const data = {
       intent: 'help',
       conversation_id,
@@ -2364,7 +2379,7 @@ async function catalogPresence(req, name, prefs, question, counted) {
     conversation_id: req.body.conversation_id,
   });
   let reference;
-  if (/^(?:it|this|that|this item|that item)$/i.test(name)) {
+  if (pronoun) {
     // A pending creation has no saved ID. Once saved, follow the original
     // item through renames without picking up a different item with its old name.
     name = pending?.name || review?.name;

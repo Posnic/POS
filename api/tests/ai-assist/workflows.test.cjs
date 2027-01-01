@@ -6176,6 +6176,22 @@ async function taxCorrectionFixture(){
  const read=()=>items.findOne({...scope,name:/^coke$/i});
  return {standard,reduced,taxes,items,fields,read};
 }
+test('Community uses the last suggested item as a search term without claiming a saved record',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('add Coke to the items price 40rs plus tax');
+ assert.match(start.answer,/Nothing was added/i);
+ const next=question=>post('ask',{conversation_id:start.conversation_id,question});
+ const response=await next('is it there now?');
+ assert.equal(response.intent,'help');
+ assert.match(response.answer,/search for “Coke”/i);
+ assert.doesNotMatch(response.answer,/already exists|was saved|40|18%/);
+ assert.ok(!response.action&&!response.proposal&&!response.manual_creation);
+ await next('how to find low stock?');
+ const stale=await next('is it there now?');
+ assert.doesNotMatch(stale.answer,/Coke/i);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_proposals').countDocuments({}),0);
+});
 test('counter creation keeps a Community cost follow-up on the manual product guide',async()=>{
  cloud=false;subscriptionState='community';
  const start=await ask('add Coke purchase price 25rs');
