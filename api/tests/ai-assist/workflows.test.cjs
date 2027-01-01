@@ -99509,3 +99509,20 @@ test('Pending counter item survives duplicate and final price questions until ex
  for(const question of ['how much should I collect from Arun?','how much did we collect yesterday?','charge the customer','how much should I charge for Tea?','customer pays how much for invoice 7?'])
   assert.equal(payableFollowUp(question),false,question);
 });
+
+test('Community duplicate checks remember only the current outlet manual item search',async()=>{
+ cloud=false;subscriptionState='community';
+ const start=await ask('add coke to the items price 40rs plus tax');
+ const next=question=>post('ask',{conversation_id:start.conversation_id,question});
+ for(const q of ['we have coke already ?','is there a duplicate?','check for duplicates']){
+  const answer=await next(q);
+  assert.equal(answer.intent,'help');
+  assert.match(answer.answer,/search for “coke”.*\n.*Posnic Cloud/i);
+  assert.doesNotMatch(answer.answer,/already exists|was saved|40|18%/);
+  assert.ok(!answer.proposal&&!answer.action&&!answer.manualCatalogSearch);
+ }
+ await next('how to find low stock?');
+ assert.doesNotMatch((await next('is there a duplicate?')).answer,/coke/i);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_proposals').countDocuments(scope),0);
+});

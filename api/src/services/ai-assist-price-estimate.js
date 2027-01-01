@@ -2346,6 +2346,11 @@ async function outletItems(context) {
   };
 }
 
+function manualSearchName(req, last) {
+  const entry = last?.intent === 'help' && (last.manual_creation || last.manualCatalogSearch);
+  if (entry?.branch === String(req.tenantContext.branchId)) return entry.name;
+}
+
 async function catalogPresence(req, name, prefs, question, counted) {
   const pronoun = /^(?:it|this|that|this item|that item)$/i.test(name);
   if (!req.assistAccess.cloud) {
@@ -2355,7 +2360,7 @@ async function catalogPresence(req, name, prefs, question, counted) {
     );
     // Reuse only the search term from the immediately preceding manual
     // creation instructions. Community cannot confirm a live catalog entry.
-    let term = pronoun ? 'the item name or SKU' : '“' + name + '”';
+    let searchName = pronoun ? undefined : name;
     if (
       pronoun &&
       req.assistAccess.state === 'community' &&
@@ -2366,10 +2371,9 @@ async function catalogPresence(req, name, prefs, question, counted) {
       const last = await platform.previousAnswer(req, req.body.conversation_id, {
         requireLastMessage: true,
       });
-      const draft = last?.intent === 'help' && last.manual_creation;
-      if (draft?.branch === String(req.tenantContext.branchId) && draft.name)
-        term = '“' + draft.name + '”';
+      searchName = manualSearchName(req, last);
     }
+    let term = searchName ? '“' + searchName + '”' : 'the item name or SKU';
     const shorter =
       / (?:item|product) (?:available|in stock)[?.!]*$/i.test(question.trim()) &&
       /^(.+) (?:item|product)$/i.exec(name);
@@ -2398,6 +2402,9 @@ async function catalogPresence(req, name, prefs, question, counted) {
     };
     await platform.saveMessage(req, conversation_id, 'assistant', {
       ...data,
+      ...(req.assistAccess.state === 'community' && searchName && !counted
+        ? { manualCatalogSearch: { branch: String(req.tenantContext.branchId), name: searchName } }
+        : {}),
       manualPriceGuide: true,
       manualPriceBranch: String(req.tenantContext.branchId),
     });
@@ -4320,17 +4327,22 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   const subject =
     conversation?.subject || (!selected && !req.body.cart_review && basketSubject(text));
   if (!check && !subject && !selected && !req.body.cart_review) {
-    // A duplicate check without a name applies only to a live item proposal.
+    // A duplicate question can refer to a proposal or the last manual search.
     if (
       readPrice &&
-      req.assistAccess.cloud &&
       req.body.conversation_id &&
       /^(?:is (?:there|it|this|that) a duplicate|(?:any|check for) duplicates?)$/i.test(text)
     ) {
       const last = await platform.previousAnswer(req, req.body.conversation_id, {
         requireLastMessage: true,
       });
-      if (await require('./ai-assist-catalog').pendingCreationName(req, last, prefs))
+      if (req.assistAccess.state === 'community') {
+        if (manualSearchName(req, last))
+          return catalogPresence(req, 'it', prefs, question);
+      } else if (
+        req.assistAccess.cloud &&
+        (await require('./ai-assist-catalog').pendingCreationName(req, last, prefs))
+      )
         return catalogPresence(req, 'it', prefs, question);
     }
     const inquiry = productQuestion(text, question);
