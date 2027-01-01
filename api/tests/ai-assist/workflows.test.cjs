@@ -41176,6 +41176,72 @@ async function competingBasket(){
   return {...base,plum,prompt:'Check availability for 2 Pear Fizz and 5 Plum Fizz and 1 Bread'};
 }
 
+test('combined substitute prices cover both shortages without counting shared stock twice',async()=>{
+ const {prompt,b,c,balances}=await competingBasket();
+ const start=await ask(prompt);
+ const follow=question=>post('ask',{conversation_id:start.conversation_id,question});
+ const compare=()=>follow('Which replacements cost the least?');
+ const first=await compare();
+ assert.match(first.answer,/INR 175\.00.*tax/s);
+ assert.match(first.answer,/2 × Lime Fizz.*5 × Apple Fizz/s);
+ assert.doesNotMatch(first.answer,/Remote|Foreign|Keg/);
+ assert.ok(!first.action&&!first.proposal&&!first.cash_review);
+ const items=db.collection('items');
+ await items.updateOne({_id:b},{$set:{available_quantity:7}});
+ const best=await follow('Which is cheapest?');
+ assert.match(best.answer,/INR 161\.00/);
+ assert.doesNotMatch(best.answer,/Lime Fizz/);
+ await items.updateOne({_id:b},{$set:{available_quantity:6}});
+ const picked=await follow('Use both replacements');
+ assert.deepEqual(picked.presentation.rows,[['Apple Fizz',7,6,'Short by 1'],['Bread',1,10,'Available']]);
+ await items.updateOne({_id:c},{$set:{available_quantity:0}});
+ const shortage=await ask(prompt);
+ const blocked=await post('ask',{conversation_id:shortage.conversation_id,question:'Compare the alternatives'});
+ assert.match(blocked.answer,/not enough|cannot cover/i);
+ assert.doesNotMatch(blocked.answer,/INR/);
+ assert.deepEqual(await balances(),[1,6,0,10]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+if(process.env.ASSIST_COMBINED_TOTAL)for(const width of [390,1280])
+test('combined substitute prices in the widget use fresh tax and consolidate shared quantities at '+width,async t=>{
+ const dir=process.env.ASSIST_COMBINED_TOTAL;
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[],stock_management:true}});
+ const {prompt,b,c,balances}=await competingBasket();
+ const items=db.collection('items');
+ await items.updateOne({_id:b},{$set:{available_quantity:7}});
+ await items.updateOne({_id:c},{$set:{available_quantity:7}});
+ const {page,panel,audit,waitText}=await openReviewWidget(t,width,dir,null,false);
+ await page.click('#ai-assist-launch');
+ const send=q=>sendTillQuestion(page,q);
+ await send(prompt);
+ await items.updateOne({_id:b},{$set:{selling_price:28,tax:18,tax_type:'exclusive'}});
+ const quote=await send('Which replacements cost the least?');
+ assert.match(quote.answer,/INR 210\.00.*tax.*2 × Lime Fizz.*5 × Lime Fizz/s);
+ assert.ok(quote.answer.split('\n').length<=3);
+ await audit('combined');
+ await panel.screenshot({path:path.join(dir,'combo-'+width+'.png')});
+ const check=await send('Use all replacements');
+ assert.deepEqual(check.presentation.rows,[['Lime Fizz',7,7,'Available'],['Bread',1,10,'Available']]);
+ await send('Sell them for cash');
+ await page.waitForSelector('.assist-cash-tender input',{visible:true});
+ await page.type('.assist-cash-tender input','250');
+ await waitText('.assist-cash-tender','28.00');
+ assert.deepEqual(await balances(),[1,7,7,10]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ await (await page.waitForSelector('::-p-text(Confirm cash received)')).click();
+ await page.waitForSelector('.assist-sale-saved',{visible:true});
+ const bills=await db.collection('sales').find(scope).toArray();
+ assert.equal(bills.length,1);
+ assert.equal(bills[0].sales_total,222);
+ assert.equal(bills[0].change_due,28);
+ assert.deepEqual(await balances(),[1,7,0,9]);
+ await audit('receipt');
+ await panel.screenshot({path:path.join(dir,'receipt-'+width+'.png')});
+});
+
 test('Substitute questions use the original quantity and live outlet stock without changing a bill',async()=>{
  await setMode('ask');
  const family={variant_group_id:new ObjectId(),track_inventory:true,selling_price:90};

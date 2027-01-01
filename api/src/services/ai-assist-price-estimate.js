@@ -3405,6 +3405,62 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
   return { ...response, conversation_id };
 }
 
+// Evaluate the displayed variants together. Two requested items can draw on
+// one SKU, so price the combined quantity just as the checkout will.
+function leastCostReplacement(groups, branch) {
+  const money = require('../utils/currency');
+  const selected = [],
+    used = new Map();
+  let best,
+    remaining = 5000;
+  function visit(index) {
+    if (--remaining < 0) return;
+    if (index === groups.length) {
+      const lines = Array.from(used.values(), ({ line, units }) => ({
+        ...line,
+        qty: units / 1000,
+      }));
+      const { header, currency, label } = priceBasket(branch, lines);
+      const minor = money.toMinor(header.salesTotalForDoc, currency);
+      if (!best || minor < best.minor) {
+        const total = [label, money.fromMinor(minor, currency).toFixed(currency.currencyDigits)]
+          .filter(Boolean)
+          .join(' ');
+        best = { minor, total, choices: selected.slice() };
+      }
+      return;
+    }
+    for (const option of groups[index]) {
+      const prior = used.get(option.id);
+      const units = (prior?.units || 0) + Math.round(option.qty * 1000);
+      if (units / 1000 > Math.min(option.stock, 100000)) continue;
+      used.set(option.id, { line: option.line, units });
+      selected.push(option);
+      visit(index + 1);
+      selected.pop();
+      if (prior) used.set(option.id, prior);
+      else used.delete(option.id);
+      if (remaining < 0) return;
+    }
+  }
+  visit(0);
+  // Never describe a partially searched result as cheapest.
+  return remaining < 0 ? { incomplete: true } : best;
+}
+
+async function listedReplacements(model, branch, row) {
+  let original;
+  try {
+    [original] = await drafts.resolveItems(model, row.qty + ' x @item:' + row.id, 'pos', true);
+  } catch (error) {
+    if (error instanceof drafts.CatalogReviewError || error.picker || error.unavailableLine)
+      return [];
+    throw error;
+  }
+  if (!original || String(original.item._id) !== row.id) return [];
+  return stockAlternatives(model, [original], true, outletDay(branch), 0, row.alternatives);
+}
+
 async function compareProductPrices(req, question, prefs, names, alternatives = false) {
   const save = async (data, context = {}) => {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -3446,7 +3502,7 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
       basket =
         prior.intent === 'item_availability'
           ? prior.basket_context
-          : prior.replacement_comparison?.rows;
+          : prior.replacement_comparison?.source || prior.replacement_comparison?.rows;
       if (!basket?.some((row) => row.alternatives?.length)) return null;
     } else if (prior?.basket_context?.length !== 1) ids = comparisonList(req, prior)?.ids;
   }
@@ -3495,31 +3551,52 @@ async function compareProductPrices(req, question, prefs, names, alternatives = 
   if (basket) {
     const groups = basket.filter((row) => row.alternatives?.length);
     const help = (answer) => save({ intent: 'price_estimate_help', answer });
-    if (groups.length !== 1)
-      return help(
-        'Which item needs a replacement? Check its alternatives separately to compare prices.'
+    if (groups.length > 1) {
+      const options = [];
+      for (const row of groups) {
+        const choices = await listedReplacements(model, branch, row);
+        if (!choices.length)
+          return help(
+            'The listed alternatives cannot cover every requested quantity. Check stock again.'
+          );
+        options.push(choices);
+      }
+      const plan = leastCostReplacement(options, branch);
+      if (!plan)
+        return help(
+          'There is not enough shared stock for all replacements. Try smaller quantities.'
+        );
+      if (plan.incomplete)
+        return help(
+          'There are too many combinations to verify the lowest price. Compare fewer items at a time.'
+        );
+      const byOriginal = new Map(plan.choices.map((choice) => [choice.original, choice]));
+      const rows = basket.map(({ id, qty }) => {
+        const choice = byOriginal.get(id);
+        return choice
+          ? { id, qty, recommended: choice.id, alternatives: [choice.id] }
+          : { id, qty };
+      });
+      const display = plan.choices.map((choice) => [choice.from, choice.to]);
+      const answer =
+        'Lowest listed replacement total is ' +
+        plan.total +
+        ' including tax.\n' +
+        plan.choices
+          .map((choice) => choice.from + ' → ' + choice.qty + ' × ' + choice.to)
+          .join(' · ') +
+        '\nSay “use all replacements” to check the basket.';
+      return save(
+        { intent: 'price_estimate', scope: { branch_id: String(branch._id) }, answer },
+        { replacement_comparison: { rows, display, source: basket } }
       );
-    const [row] = groups;
-    const unavailable = () =>
-      help('The listed replacements are no longer available for that quantity. Check stock again.');
-    let original;
-    try {
-      [original] = await drafts.resolveItems(model, row.qty + ' x @item:' + row.id, 'pos', true);
-    } catch (error) {
-      if (error instanceof drafts.CatalogReviewError || error.picker || error.unavailableLine)
-        return unavailable();
-      throw error;
     }
-    if (!original || String(original.item._id) !== row.id) return unavailable();
-    const choices = await stockAlternatives(
-      model,
-      [original],
-      true,
-      outletDay(branch),
-      0,
-      row.alternatives
-    );
-    if (!choices.length) return unavailable();
+    const [row] = groups;
+    const choices = await listedReplacements(model, branch, row);
+    if (!choices.length)
+      return help(
+        'The listed replacements are no longer available for that quantity. Check stock again.'
+      );
     const money = require('../utils/currency');
     const ranked = choices
       .map((choice) => {
@@ -3631,7 +3708,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   const compareAlternatives =
     readPrice &&
     req.body.conversation_id &&
-    /^(?:which (?:one )?is (?:the )?cheapest|which (?:of (?:these|those|the) )?(?:alternatives?|replacements?|substitutes?|options?) (?:is (?:the )?(?:cheapest|cheaper|least expensive)|costs (?:the )?least|costs less)|compare (?:the )?(?:prices (?:of|for) )?(?:these |the )?(?:alternatives|replacements|substitutes))$/i.test(
+    /^(?:which (?:one )?is (?:the )?cheapest|which (?:of (?:these|those|the) )?(?:alternatives?|replacements?|substitutes?|options?) (?:is (?:the )?(?:cheapest|cheaper|least expensive)|costs? (?:the )?least|costs? less)|compare (?:the )?(?:prices (?:of|for) )?(?:these |the )?(?:alternatives|replacements|substitutes))$/i.test(
       text
     );
   const pair =
