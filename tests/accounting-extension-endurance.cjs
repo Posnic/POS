@@ -122,14 +122,56 @@ test('cash checkout and signed accounting under intermittent outages', {
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
   const timings = [[], []];
+  const access = require('../api/src/services/extension-access');
+  const { readNamespace, executeNamespace } = require('../api/src/services/extension-namespace');
+  const branchScope = { license, branchId: branch };
+  const actor = { userId: String(user), permissions: ['read', 'write', 'manage'] };
+  const commands = [], retries = [];
   let state, worker, sent = 0;
   async function command(type, eventId, extra) {
-    const plan = await worker.plan({
-      state, command: { type, company: 'demo-soak', eventId, ...extra },
-    });
-    assert.deepEqual(plan.effects, []);
-    state = await worker.finalize(plan.state, []);
-    return plan.result;
+    if (!commands.length) {
+      await db.collection('extension_installations').insertOne({
+        ...scope, extensionId: id, version, packageDigest: worker.packageDigest, enabled: true,
+      });
+      await access.save(db, branchScope, worker, actor, {
+        packageDigest: worker.packageDigest, expectedRevision: 0,
+        policyDigest: require('../src/extension-access-policy').digest(worker.accessPolicy),
+        permissions: worker.accessPolicy.permissions.map(p => p.id),
+      });
+    }
+    // Use the same persisted command and permissions as the POS host. A retry
+    // after a lost response must return the original receipt without replanning.
+    const guarded = access.guardedExecutor({
+      executeEffect: () => assert.fail('unexpected accounting effect'),
+    }, db, { scope: branchScope, descriptor: worker });
+    const input = {
+      requestKey: crypto.randomUUID(), expectedRevision: commands.length,
+      command: { type, company: 'demo-soak', eventId, ...extra },
+    };
+    const submit = () => executeNamespace(db, branchScope, worker, actor, input, guarded);
+    const started = performance.now();
+    const result = await submit();
+    const committed = performance.now();
+    commands.push(committed - started);
+    const retry = await submit();
+    retries.push(performance.now() - committed);
+    assert.deepEqual(retry, result);
+    const current = await readNamespace(db, branchScope, worker, actor);
+    assert.equal(current.busy, false);
+    assert.equal(current.revision, commands.length);
+    state = current.state;
+    return result;
+  }
+  async function checkCommands() {
+    const receipts = db.collection('extension_command_receipts');
+    assert.equal(await receipts.countDocuments(), commands.length);
+    assert.equal(await receipts.countDocuments({ status: 'completed' }), commands.length);
+    assert.equal(await db.collection('extension_namespaces').countDocuments({ pending: { $exists: true } }), 0);
+    for (const [operation, values] of Object.entries({ command: commands, retry: retries })) {
+      const p95Ms = p95(values), maxMs = Math.max(...values);
+      log({ mode: 'accounting', operation, count: values.length, p95Ms, maxMs });
+      assert.ok(values.length > 0 && maxMs < limits.maxMs && p95Ms < limits.p95Ms);
+    }
   }
   async function checkout(enabled, i, mode) {
     const transaction = 'demo-' + (mode ? mode + '-' : enabled ? 'active-' : 'base-') + i;
@@ -307,6 +349,7 @@ test('cash checkout and signed accounting under intermittent outages', {
         assert.ok(p95Ms <= p95(samples.disabled[operation]) + limits.allowedOverheadMs);
       }
     }
+    await checkCommands();
     log({ comparison: true, complete: true, sent, receipts: state.receipts.length, outbound });
     return;
   }
@@ -363,5 +406,6 @@ test('cash checkout and signed accounting under intermittent outages', {
     if (full) assert.ok(p95(times) < limits.p95Ms, 'checkout p95');
   }
   if (full) assert.ok(p95(timings[1]) <= p95(timings[0]) + limits.allowedOverheadMs, 'checkout overhead');
+  await checkCommands();
   log({ complete: true, full, sent, baseP95: p95(timings[0]), activeP95: p95(timings[1]) });
 });
