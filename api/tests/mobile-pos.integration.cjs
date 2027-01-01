@@ -2170,6 +2170,18 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   const journals = db.collection('mobile_sales');
   const source = await journals.findOne({ _id: body.journal });
   const unchangedBeforeHold = await state();
+  // A previously opened screen must not start another return while a
+  // different review on the same receipt is awaiting reconciliation.
+  for (const phase of ['processing', 'settling', 'exchanging']) {
+    const prior = { ...ready, _id: new ObjectId(), state: phase };
+    await reviews.insertOne(prior);
+    await assert.rejects(callConfirm(), { status: 409 });
+    await assert.rejects(returns.preview({ ...actor, body }), { status: 409 });
+    assert.deepEqual(await reviews.findOne(review), ready);
+    assert.deepEqual(await reviews.findOne({ _id: prior._id }), prior);
+    assert.equal(await state(), unchangedBeforeHold);
+    await reviews.deleteOne({ _id: prior._id });
+  }
   // A ready preview must never replace a prior settlement or payment plan.
   for (const extra of [
     { outcome: { review: quote.review, amount: 1050 } },
@@ -2249,6 +2261,21 @@ test('damaged cash return refuses a changed receipt before claim and recovers an
   // Simulate a competing till taking the receipt lock immediately after the claim.
   const proto = Object.getPrototypeOf(reviews);
   const update = proto.updateOne;
+  // Another pending settlement can appear after the ready check.
+  const concurrent = { ...ready, _id: new ObjectId(), state: 'settling' };
+  const race = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {
+    const result = await update.call(this, query, change, ...rest);
+    if (this.collectionName === 'mobile_return_reviews' && change.$set?.state === 'processing')
+      await reviews.insertOne(concurrent);
+    return result;
+  });
+  await assert.rejects(callConfirm(), { status: 409 });
+  race.mock.restore();
+  assert.equal((await reviews.findOne(review)).state, 'rejected');
+  assert.deepEqual(await reviews.findOne({ _id: concurrent._id }), concurrent);
+  assert.equal(await state(), unchangedBeforeHold);
+  await reviews.deleteOne({ _id: concurrent._id });
+  await reviews.replaceOne(review, ready);
   // A changed plan must neither be posted nor cleared by this writer.
   for (const timing of ['before', 'after']) {
     const stale = t.mock.method(proto, 'updateOne', async function (query, change, ...rest) {

@@ -53,6 +53,17 @@ async function scope(req) {
     fail('Review this return at the till.', 403);
   return { license: c.license, branchId: c.branchId, userId: c.userId };
 }
+async function hasUnresolvedReturn(req, filter, journal, current) {
+  return !!(await req.db.collection('mobile_return_reviews').findOne(
+    {
+      ...filter,
+      journal,
+      state: { $in: ['processing', 'settling', 'exchanging'] },
+      ...(current ? { _id: { $ne: current } } : {}),
+    },
+    { projection: { _id: 1 } }
+  ));
+}
 async function preview(req) {
   const filter = await scope(req);
   const { journal, selection, reason } = req.body || {};
@@ -95,7 +106,8 @@ async function preview(req) {
     payment_status: 'Paid',
     billing_transaction_id: 'mobile:' + journal,
   });
-  if (!billAvailable(sale)) fail('Check the original receipt at the till.', 409);
+  if (!billAvailable(sale) || (await hasUnresolvedReturn(req, filter, journal)))
+    fail('Check the original receipt at the till.', 409);
   if (req.body.count !== (sale.items_return || []).length)
     fail('Refresh the receipt and check previous returns.', 409);
   const quickLine = require('../utils/mobile-quick-line');
@@ -339,6 +351,8 @@ async function confirm(req, deps = {}) {
   // Refuse conflicts before consuming approval or claiming the handset review.
   // The repository still applies its own atomic version and lock checks.
   const checkReceipt = async () => {
+    if (await hasUnresolvedReturn(req, filter, row.journal))
+      fail('Check the original receipt at the till.', 409);
     const bill = await req.db.collection('sales').findOne({
       _id: new ObjectId(row.payload.sales_id),
       license: filter.license,
@@ -404,6 +418,7 @@ async function confirm(req, deps = {}) {
         await scope(req);
         permitted =
           (await sourceAvailable()) &&
+          !(await hasUnresolvedReturn(req, filter, row.journal, row._id)) &&
           row.expires > new Date() &&
           !!(await db.findOne(processing, { projection: { _id: 1 } }));
       } finally {
