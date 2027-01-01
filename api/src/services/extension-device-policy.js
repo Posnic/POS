@@ -201,6 +201,33 @@ async function assertDeviceBranches(db, branches) {
   const code = device ? 'extension_assignment_changed' : 'extension_assignment_setup_pending';
   throw Object.assign(new Error(code), { code, status: 409 });
 }
+function assignmentFailure(code) {
+  throw Object.assign(new Error(code), { code, status: 409 });
+}
+function pairingGuard(source) {
+  const { url, token } = source.authorization;
+  const { publicKey } = source;
+  return () => {
+    let current;
+    try {
+      current = feed.configuration();
+    } catch {
+      assignmentFailure('extension_assignment_offline');
+    }
+    if (!current?.authorization) assignmentFailure('extension_assignment_offline');
+    if (current.authorization.url !== url || current.authorization.token !== token ||
+        current.publicKey !== publicKey) assignmentFailure('extension_assignment_changed');
+  };
+}
+function deviceGuard(device, checkPairing) {
+  return (live) => {
+    if (live?.deviceId !== device?.deviceId || live?.tenantDb !== device?.tenantDb ||
+        live?.revision !== device?.revision || live?.deviceType !== device?.deviceType) {
+      assignmentFailure('extension_assignment_changed');
+    }
+    checkPairing?.();
+  };
+}
 async function reconcile(db, row, source, config) {
   const { extensionId: id, license, branchId, mode, revision, releaseId } = row;
   if (
@@ -214,7 +241,15 @@ async function reconcile(db, row, source, config) {
   const scope = { license: new ObjectId(license), branchId: new ObjectId(branchId) };
   if (!(await db.collection('branches').findOne({ _id: scope.branchId, license: scope.license })))
     throw Error('branch_not_linked');
-  await assertDeviceBranches(db, [branchId]);
+  const device = await assertDeviceBranches(db, [branchId]);
+  const checkDevice = source.checkDevice || deviceGuard(device);
+  checkDevice(device);
+  const checkDelivery = async () => {
+    const live = source.assertKitCurrent
+      ? await source.assertKitCurrent()
+      : await assertDeviceBranches(db, [branchId]);
+    checkDevice(live);
+  };
   const key = access.key(scope, { id });
   const _id = JSON.stringify([license, branchId, id]);
   let previous = await collection(db).findOne({ _id });
@@ -222,7 +257,7 @@ async function reconcile(db, row, source, config) {
   if (row.ownerDeferred && !source.kitExpiresAt) throw Error('invalid_assignment');
   if (!validRevision(row, previous, paired)) return 'conflict';
   const save = async (state, details = {}) => {
-    if (source.assertKitCurrent) await source.assertKitCurrent();
+    await checkDelivery();
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
     if (row.ownerRevision)
       Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
@@ -334,6 +369,7 @@ async function reconcile(db, row, source, config) {
   let descriptor = cachedPackage(config, previous, entry);
   if (!descriptor) {
     let bytes, verified;
+    if (paired) await checkDelivery();
     try {
       bytes =
         source.offlineBytes ||
@@ -357,12 +393,11 @@ async function reconcile(db, row, source, config) {
       return save('unavailable', { version });
     if (installed?.quarantinedDigests?.includes(verified.packageDigest))
       return save('quarantined', { version, packageDigest: verified.packageDigest });
-    await assertDeviceBranches(db, [branchId]);
     // Journal the verified delivery for this branch before committing files.
     // A staging digest is never an installation pin or permission grant.
     if (!source.offlineBytes)
       await save('unavailable', { version, stagingDigest: verified.packageDigest });
-    if (source.assertKitCurrent) await source.assertKitCurrent();
+    await checkDelivery();
     let staged;
     try {
       staged = await installation.stageExtensionArchive(bytes, config);
@@ -381,7 +416,7 @@ async function reconcile(db, row, source, config) {
   }
   const { packageDigest } = descriptor;
   // Recovery may have paused or quarantined this release during the download.
-  await assertDeviceBranches(db, [branchId]);
+  await checkDelivery();
   if (await disabled()) return save('disabled', { version, stagingDigest: packageDigest });
   installed = await db.collection('extension_installations').findOne(key);
   if (installed?.quarantinedDigests?.includes(packageDigest))
@@ -458,8 +493,7 @@ async function reconcile(db, row, source, config) {
     beforeQueue: async (candidate) => {
       if (candidate.packageDigest !== packageDigest) throw Error('assignment_changed');
       const reviewedSource = await queue.checkSource(db, scope, id, packageDigest);
-      await assertDeviceBranches(db, [branchId]);
-      if (source.assertKitCurrent) await source.assertKitCurrent();
+      await checkDelivery();
       require('./extension-release-review').assertApprovedPackage(config.root, candidate);
       return { reviewedSource };
     },
@@ -575,7 +609,8 @@ async function receiveReview(db, source, assignments, envelope) {
     if (prior && (prior.id !== id || prior.version !== version)) throw Error('invalid_assignment');
     inventory.set(releaseId, { id, version });
   }
-  await assertDeviceBranches(db, [...branches]);
+  const live = await assertDeviceBranches(db, [...branches]);
+  source.checkDevice?.(live);
   const pairing = crypto
     .createHash('sha256')
     .update(JSON.stringify([origin, [...licenses].sort()]))
@@ -629,35 +664,19 @@ async function verifyStartup(db, target, grants, mode) {
   if (!grants.length) return;
   const branches = grants.map(({ row }) => row.branch_id);
   const device = await assertDeviceBranches(db, branches);
-  const fail = (code) => {
-    throw Object.assign(new Error(code), { code, status: 409 });
-  };
-  function checkDevice(live) {
-    if (live?.deviceId !== device?.deviceId || live?.tenantDb !== device?.tenantDb ||
-        live?.revision !== device?.revision || live?.deviceType !== device?.deviceType)
-      fail('extension_assignment_changed');
-  }
+  const fail = assignmentFailure;
+  const checkDevice = deviceGuard(device);
   let assignments, source, recheckSource;
   const paired = mode === 'paired';
   if (paired) {
     try {
       source = feed.configuration();
       if (!source.authorization) throw Error('missing_pairing');
-      const { url, token } = source.authorization;
-      const { publicKey } = source;
-      recheckSource = async () => {
-        checkDevice(await assertDeviceBranches(db, branches));
-        let current;
-        try {
-          current = feed.configuration();
-        } catch {
-          fail('extension_assignment_offline');
-        }
-        if (!current.authorization) fail('extension_assignment_offline');
-        if (current.authorization.url !== url || current.authorization.token !== token ||
-            current.publicKey !== publicKey) fail('extension_assignment_changed');
-      };
-      ({ assignments } = await readAssignments(gatewayRequest(source, fetch, 3000), db, source));
+      const checkPairedDevice = deviceGuard(device, pairingGuard(source));
+      recheckSource = async () => checkPairedDevice(await assertDeviceBranches(db, branches));
+      ({ assignments } = await readAssignments(gatewayRequest(source, fetch, 3000), db, {
+        ...source, checkDevice: checkPairedDevice,
+      }));
     } catch {
       fail('extension_assignment_offline');
     }
@@ -738,9 +757,15 @@ async function sync(db, fetcher = fetch, observe, scope) {
     return;
   const source = feed.configuration();
   if (!source.authorization) return;
-  return syncAssignments(db, source, queue.configuration(), fetcher, observe, scope);
+  const paired = { ...source, checkPairing: pairingGuard(source) };
+  return syncAssignments(db, paired, queue.configuration(), fetcher, observe, scope);
 }
 async function syncAssignments(db, source, config, fetcher, observe, scope) {
+  // Keep a response bound to the till that requested it, even when its
+  // replacement is authorized for exactly the same branch.
+  const checkDevice = deviceGuard(await assertDeviceBranches(db, []), source.checkPairing);
+  source.checkPairing?.();
+  source = { ...source, checkDevice };
   const request = gatewayRequest(source, fetcher, 15000);
   const { assignments, blockReceipt } = await readAssignments(request, db, source);
   // Startup requires exactly one policy per branch and extension. Check the
@@ -772,6 +797,8 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
     }
     try {
       const state = await reconcile(db, row, { ...source, fetcher }, config);
+      const connector = await connectorState(db, row, state, observe);
+      checkDevice(await assertDeviceBranches(db, [row.branchId]));
       const report = await request('reports', {
         method: 'POST',
         body: JSON.stringify({
@@ -781,7 +808,7 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
           revision: row.revision,
           ownerRevision: row.ownerRevision,
           state,
-          connector: await connectorState(db, row, state, observe),
+          connector,
           blockReceipt: state === 'unavailable' ? blockReceipt?.(row) : undefined,
         }),
       });

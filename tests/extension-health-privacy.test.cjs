@@ -104,3 +104,44 @@ test('paired reporting excludes private assignment fields and suppresses provide
   assert.equal(warnings.length, 1);
   assert.ok(!JSON.stringify({ warnings, reports, result }).includes(marker));
 });
+
+test('a replacement pairing cannot inherit an inventory response or report its predecessor’s delivery', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const previous = process.env;
+  process.env = { ...previous, POSNIC_EXTENSION_POLICY_SYNC: '1', POSNIC_EXTENSION_CLOUD_CONFIG: 'fixture' };
+  delete process.env.POSNIC_MANAGED_PROFILE;
+  t.after(() => { process.env = previous; });
+  t.mock.method(console, 'warn', () => {});
+  const feed = require('../src/extension-update-feed');
+  const queue = require('../api/src/services/extension-install-queue');
+  let token;
+  t.mock.method(feed, 'configuration', () => ({
+    publicKey: 'fixture', authorization: { url: 'https://example.invalid/v1/extension-releases/catalogue', token },
+  }));
+  t.mock.method(queue, 'configuration', () => ({}));
+  const assignment = { ...scope, extensionId, revision: 5, mode: 'optional' };
+  for (const change of ['inventory', 'report', 'stable']) {
+    token = 'initial';
+    let saved = 0, reports = 0;
+    const db = { collection: name => ({
+      findOne: async () => name === 'branches' ? {} : null,
+      replaceOne: async () => {
+        saved++;
+        if (change === 'report') token = 'replacement';
+        return { upsertedCount: 1 };
+      },
+    }) };
+    const result = await policy.sync(db, async url => {
+      if (url.pathname.endsWith('/assignments')) {
+        if (change === 'inventory') token = 'replacement';
+        return Response.json({ assignments: [assignment] });
+      }
+      reports++;
+      return Response.json({});
+    });
+    assert.equal(saved, change === 'inventory' ? 0 : 1, change);
+    assert.equal(reports, change === 'stable' ? 1 : 0, change);
+    assert.deepEqual(result, { checked: 1, failed: change === 'stable' ? 0 : 1 });
+  }
+});

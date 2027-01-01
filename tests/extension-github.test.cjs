@@ -725,8 +725,41 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
   assert.equal(queue.read(root), null);
   removeOnDownload = false;
-  assignmentDownloads = 0;
   await managed.ready([branchId]);
+  const profile = process.env.POSNIC_MANAGED_PROFILE;
+  const binding = JSON.parse(fs.readFileSync(profile, 'utf8'));
+  const replaceTill = async () => {
+    const deviceId = 'replacement-till';
+    fs.writeFileSync(profile, JSON.stringify({ ...binding, deviceId }));
+    await db.collection('_posnic_sync').updateOne({ _id: '__status' },
+      { $set: { 'replicaReady.deviceId': deviceId } });
+  };
+  for (const phase of ['inventory', 'download', 'failed download']) {
+    let reports = 0;
+    assignmentDownloads = 0;
+    onTransfer = async () => {
+      await replaceTill();
+      if (phase === 'failed download') throw Error('synthetic connection lost');
+    };
+    const result = await policy.syncAssignments(db, source, { root, publicKey }, async url => {
+      if (url.pathname.endsWith('/assignments')) {
+        if (phase === 'inventory') await replaceTill();
+        return Response.json({ assignments: [row] });
+      }
+      reports++;
+      return Response.json({});
+    });
+    assert.deepEqual(result, { checked: 1, failed: 1 }, phase);
+    assert.equal(assignmentDownloads, phase === 'inventory' ? 0 : 1);
+    assert.equal(reports, 0);
+    assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
+    assert.equal(fs.existsSync(path.join(root, id, 'versions', version)), false);
+    assert.equal(queue.read(root), null);
+    fs.writeFileSync(profile, JSON.stringify(binding));
+    await managed.ready([branchId]);
+  }
+  onTransfer = undefined;
+  assignmentDownloads = 0;
   // Simulate the process exiting after the verified directory is committed but
   // before the assignment can become reviewable. Only the catalogue is back.
   const installation = require('../api/src/services/extension-installation');
