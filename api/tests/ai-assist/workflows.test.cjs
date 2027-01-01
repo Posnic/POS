@@ -42517,10 +42517,25 @@ test('named stock limits read the current item without creating an alert or chan
  assert.ok(!guide.presentation&&!guide.schedule_setup);
 });
 
+test('Counter stock shorthand retains a pending item when the outlet has no match',async()=>{
+ const {items}=await taxCorrectionFixture();
+ await setMode('ask');
+ const sales=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
+ await chat('add coke to the items price 40rs plus tax');
+ for(const q of ['Coke iruka?', 'Coke irukka?', 'Coke already iruka?', 'Coke stock iruka?']){
+  const result=await chat(q);
+  assert.equal(result.intent,'item_availability',q);
+  assert.match(result.answer,/no exact match for “coke”/i);
+  assert.match(result.answer,/awaiting approval/i);
+ }
+ assert.equal(await items.countDocuments(scope),0);
+});
+
 test('Counter stock shorthand reads the active outlet and refreshes after a quantity change',async()=>{
  const id=await item('BOT-5',{name:'Coke',unit:'bottle',available_quantity:10});
  await item('OTHER',{name:'Coke',branch_id:otherBranch,unit:'bottle',available_quantity:91});
- for(const q of ['Coke stock','stock Coke','Coke qty plz','Coke stock now','we have Coke now?','Do we still have Coke?','Is Coke available now?', 'Coke irukka?', 'Coke stock evlo?']){
+ for(const q of ['Coke stock','stock Coke','Coke qty plz','Coke stock now','we have Coke now?','Do we still have Coke?','Is Coke available now?', 'Coke irukka?', 'Coke stock iruka?', 'Coke already iruka?', 'Coke stock evlo?']){
    const r=await ask(q);
    assert.equal(r.intent,'item_availability',r.answer);
    assert.match(r.answer,/10 bottles on hand/);

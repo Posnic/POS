@@ -319,7 +319,7 @@ function onHandItem(text) {
     /^(?:is |are )?(.+?) (?:finished|sold out|out of stock)$/i.exec(input) ||
     /^what(?:['’]s| is) left of (.+)$/i.exec(input) ||
     /^([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*) stock$/iu.exec(input) ||
-    /^(.+?) (?:stock (?:right now|now|balance|available|evlo)|qty(?: (?:please|pls|plz))?|availability|irukk?a)$/i.exec(
+    /^(.+?) (?:stock (?:right now|now|balance|available|evlo|irukk?a)|qty(?: (?:please|pls|plz))?|availability|(?:already )?irukk?a)$/i.exec(
       input
     );
   if (
@@ -5289,6 +5289,16 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       throw error;
     const picker = error.picker;
     if (coverage?.unit && picker) return packageHelp(req, question);
+    // A missing stock lookup is still an availability question. Keep the
+    // pending product review so the next reply can continue it.
+    if (
+      !selected &&
+      typeof onHand === 'string' &&
+      / irukk?a$/i.test(text) &&
+      picker &&
+      !picker.choices.length
+    )
+      return catalogPresence(req, onHand, prefs, question);
     if (
       !selected &&
       availability &&
