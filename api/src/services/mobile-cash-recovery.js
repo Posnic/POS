@@ -42,6 +42,22 @@ function handsetOwns(req, c, entry) {
     entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
   );
 }
+// A return posting proves the refund amount, not the original cash tender.
+// Compare the handset's minor units with the two stored bill amounts.
+function cashPaymentMatches(entry, bill) {
+  const { total, payment } = entry.sale;
+  return (
+    Number.isSafeInteger(total) &&
+    total > 0 &&
+    Number.isSafeInteger(payment.received) &&
+    payment.received >= total &&
+    payment.change === payment.received - total &&
+    bill?.paid_amount === total / 100 &&
+    bill.sales_total === total / 100 &&
+    (bill.multi_payment == null ||
+      (Array.isArray(bill.multi_payment) && bill.multi_payment.length === 0))
+  );
+}
 function withinLimit(req, amount) {
   const cap = Number(req.user.access?.pos?.refund_max_amount ?? 0);
   return Number.isFinite(cap) && cap >= 0 && (cap === 0 || amount <= cap);
@@ -141,6 +157,7 @@ async function reconcile(req, c, review, expected) {
   const scope = receiptScope(c, entry);
   // A lost reply must never run the refund again. Only reconcile against the exact posting.
   const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
+  if (!cashPaymentMatches(entry, bill)) blocked();
   const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
@@ -337,6 +354,9 @@ async function offerRecovery(req, c, page, pending) {
           items_return: 1,
           return_refund_transactions: 1,
           billing_transaction_id: 1,
+          paid_amount: 1,
+          sales_total: 1,
+          multi_payment: 1,
         },
       }
     )
@@ -345,14 +365,24 @@ async function offerRecovery(req, c, page, pending) {
   for (const row of candidates) {
     const claim = pending.get(row._id);
     const bill = linked.get('mobile:' + row._id);
+    const posted = new Set(
+      Array.isArray(bill?.return_refund_transactions)
+        ? bill.return_refund_transactions.map((tx) => tx?.mobile_review_id)
+        : []
+    );
+    if (bill && !cashPaymentMatches(row, bill)) {
+      if (
+        (claim && posted.has(claim.review)) ||
+        row.cashHistory?.some((saved) => posted.has(String(saved._id)))
+      ) {
+        row.refundReviewRequired = true;
+        pending.delete(row._id);
+      }
+      continue;
+    }
     if (row.cashHistory?.length) {
       // Completed recoveries are history only. Do not grant a new return action.
       const history = [];
-      const posted = new Set(
-        Array.isArray(bill?.return_refund_transactions)
-          ? bill.return_refund_transactions.map((tx) => tx?.mobile_review_id)
-          : []
-      );
       for (const saved of row.cashHistory) {
         // Only flag reviews independently linked by this receipt's ledger.
         if (!posted.has(String(saved._id))) continue;
@@ -413,4 +443,19 @@ async function offerRecovery(req, c, page, pending) {
     }
   }
 }
-module.exports = { offerRecovery, confirm, status, recordedRefund, cashPlanMatches };
+// Other tender types have their own checks. If either side records a cash
+// sale, both sides must describe the same cash payment.
+function consistentCashSource(entry, bill) {
+  if (!bill || !entry?.sale?.payment) return false;
+  const cash = entry.sale.payment.method === 'cash';
+  if (bill.payment_mode !== 'Cash') return !cash;
+  return cash && cashPaymentMatches(entry, bill);
+}
+module.exports = {
+  offerRecovery,
+  confirm,
+  status,
+  recordedRefund,
+  cashPlanMatches,
+  consistentCashSource,
+};
