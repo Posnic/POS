@@ -2414,6 +2414,12 @@
   "Only super admins can change the sale hard-delete setting": [
     "src/models/setting.model.js"
   ],
+  "Open Inventory → Items and check both selling prices and tax types.\\nCompare the same quantity and unit including tax.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
+  "Open Inventory → Items and check the available quantities for each variant.\\nCompare totals including tax and count shared stock only once.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
   "Open Inventory → Items and search by name or SKU.\\nCheck the quantity for this branch. Untracked items have no stock count.": [
     "src/services/ai-assist-price-estimate.js"
   ],

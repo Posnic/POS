@@ -81007,7 +81007,11 @@ test('spoken replenishment limits survive approval and constrain the saved purch
 test('spoken replenishment limits never turn unclear amounts into uncapped proposals',()=>{
  const setup=require('../../src/services/ask-posnic-schedule.service').setupFromQuestion;
  assert.equal(require('../../src/services/ask-posnic-schedule.service').budgetReply('budget report'),null);
- for(const value of ['up to 500 and fifty','max 500 and a half','up to half a grand','within five or six hundred','up to roughly five hundred','up to five hundred per supplier','no more than a few','up to','up to five hundred plus tax','up to five hundred and 100','up to five hundred or six hundred','up to 100 or five hundred','up to five hundred dollars and twenty rupees']){
+ for(const value of ['with a ceiling of fifty','not above fifty','no higher than fifty','capped at fifty','at most fifty']){
+   assert.equal(setup('Every Monday draft low stock POs '+value)?.proposal_limit,'50',value);
+ }
+ assert.equal(setup('Every Monday draft low stock POs').report,'replenishment');
+ for(const value of ['fifty tops','a ceiling of half a grand','up to 500 and fifty','max 500 and a half','up to half a grand','within five or six hundred','up to roughly five hundred','up to five hundred per supplier','no more than a few','up to','up to five hundred plus tax','up to five hundred and 100','up to five hundred or six hundred','up to 100 or five hundred','up to five hundred dollars and twenty rupees']){
    const result=setup('Every Monday draft low stock POs '+value);
    assert.ok(result?.clarification&&!result.report,value);
  }

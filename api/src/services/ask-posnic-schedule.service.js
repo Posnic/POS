@@ -1094,15 +1094,17 @@ const unsupportedInterval =
 // cannot turn into a monthly schedule with a fresh cap for each review.
 const budgetCurrencies = new Set(Intl.supportedValuesOf('currency'));
 function proposalBudget(question) {
+  const { spokenAmount } = require('./ai-assist-spoken-amount');
   // Consume the complete spoken amount. A word we cannot price must not
   // leave a replenishment schedule without the requested spending limit.
   const text = question
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/\b(?:ceiling of|at most|not above|no higher than|capped at)\s+/gi, 'up to ')
     .replace(
       /\b(budget(?: of)?|limit(?: of)?|cap(?: of)?|max(?:imum)?(?: of)?|no more than|up to|within|under) ([a-z][a-z -]*?)(?= (?:at \d|per review\b)|[?!.]?$)/gi,
       (phrase, marker, words) => {
-        const parsed = require('./ai-assist-spoken-amount').spokenAmount(words);
+        const parsed = spokenAmount(words);
         return parsed ? marker + ' ' + parsed.amount + (parsed.rupees ? ' rupees' : '') : phrase;
       }
     );
@@ -1135,6 +1137,13 @@ function proposalBudget(question) {
     /\b(?:up to|within|no more than|at most|less than|hundred|lakhs?|crores?|paise|or)\b/i.test(
       rest
     )
+  )
+    return null;
+  // Catch number words left behind by an unfamiliar limit expression.
+  // A request without an amount is still valid when no limit was mentioned.
+  if (
+    /\b(?:ceiling|capped|tops|grand|half|quarter)\b/i.test(rest) ||
+    rest.split(/[^a-z]+/i).some((word) => word && spokenAmount(word))
   )
     return null;
   if (!limit) return { clockQuestion };
@@ -1567,7 +1576,10 @@ function budgetReply(question) {
       text
     );
   const short = /^(?:(?:same time but )?cap it at |make (?:it|that) (?:to )?)(.+)$/i.exec(text);
-  const bounded = /^(?:keep (?:it|that) )?(?:up to|within|no more than) (.+)$/i.exec(text);
+  const bounded =
+    /^(?:keep (?:it|that) )?(?:up to|within|no more than|at most|not above|no higher than|capped at) (.+)$/i.exec(
+      text
+    );
   const amount = named?.[1] || short?.[1] || bounded?.[1];
   if (!amount) return null;
   const spoken = !/\d/.test(amount) && require('./ai-assist-spoken-amount').spokenAmount(amount);
