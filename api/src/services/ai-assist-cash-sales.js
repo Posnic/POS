@@ -1874,6 +1874,26 @@ function basketQuestion(question) {
     return 'items';
 }
 
+function billLineReply(question) {
+  if (
+    !startsWithQuantity(question) ||
+    /^an?\s/i.test(question.trim()) ||
+    /[?%@₹$€£\r\n]|\b(?:rs|inr|rupees?|price|cost|tax|gst|sales?|report|stock|inventory|discount|cash|refund|return|today|yesterday|instead|remove|ago|weeks?|months?|years?)\b/i.test(
+      question
+    )
+  )
+    return;
+  const row = require('./ai-assist-order-lines').countedItem(question.trim());
+  if (
+    row &&
+    row.quantity > 0 &&
+    row.quantity <= 100000 &&
+    Number.isFinite(row.quantity) &&
+    /^[\p{L}\p{M}\d][\p{L}\p{M}\d .’'_-]{0,79}$/u.test(row.name)
+  )
+    return row;
+}
+
 function pricedOrderLine(question) {
   const line = question
     .trim()
@@ -1903,20 +1923,35 @@ async function cartPresence(req, question) {
   const summary = (cart || draft) && basketQuestion(question);
   // On an open bill, "add" with a price may describe a line rather than a
   // new product. Keep the basket unless the user explicitly names the catalog.
-  const ambiguousPrice =
-    (cart || draft) &&
+  const community = !cart && !draft && req.assistAccess.state === 'community';
+  const pricedAdd =
+    (cart || draft || (community && chat)) &&
     /^(?:(?:please|can you|could you|would you)\s+)*add\s+/i.test(question.trim()) &&
     !/\b(?:to|into)\s+(?:(?:my|the|our)\s+)?(?:items?|products?|catalog(?:ue)?)\b/i.test(
       question
     ) &&
     (/\s@\s*(?:(?:rs\.?|inr|[₹$€£])\s*)?\d/i.test(question) ||
       (require('./ai-assist-catalog').parse(question)?.kind === 'create' && /\d/.test(question)));
-  const manualLine =
-    !cart && !draft && req.assistAccess.state === 'community' && pricedOrderLine(question);
+  const ambiguousPrice = (cart || draft) && pricedAdd;
+  const counted = community && chat && billLineReply(question);
+  const continuing =
+    community &&
+    chat &&
+    (pricedAdd || counted) &&
+    (await platform.previousAnswer(req, chat, { requireLastMessage: true }))?.manual_bill_line ===
+      String(req.tenantContext.branchId);
+  const manualLine = community && (continuing || pricedOrderLine(question));
   if (!subject && !summary && !ambiguousPrice && !manualLine) return null;
   let context;
   let answer = manualLine
-    ? 'Open New Sale, select the item and enter the quantity.\nCheck the price and tax before payment. No sale was saved.'
+    ? (continuing && counted
+        ? 'In New Sale, select “' +
+          counted.name +
+          '” and set the quantity to ' +
+          counted.quantity +
+          '.'
+        : 'Open New Sale, select the item and enter the quantity.') +
+      '\nCheck the price and tax before payment. No sale was saved.'
     : 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
   if (cart || draft) {
     if (cart && draft) fail('Choose one current bill.', 409);
@@ -2062,6 +2097,7 @@ async function cartPresence(req, question) {
   };
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...response,
+    ...(manualLine ? { manual_bill_line: String(req.tenantContext.branchId) } : {}),
     ...(ambiguousPrice
       ? { awaiting_bill_line: { branch: String(req.tenantContext.branchId), review: cart || null } }
       : {}),
@@ -2710,16 +2746,7 @@ async function reviseFromChat(req, question) {
     correction || customerPrice || plan || discount || itemDeal || change || split || switchMethod;
   // Consume only the immediate reply to a priced-line clarification. The normal
   // checkout path below verifies the displayed lines or cash review revision.
-  if (
-    visible &&
-    req.body.conversation_id &&
-    !edit &&
-    startsWithQuantity(question) &&
-    !/^an?\s/i.test(question.trim()) &&
-    !/[?%@₹$€£\r\n]|\b(?:rs|inr|rupees?|price|cost|tax|gst|sales?|report|stock|inventory|discount|cash|refund|return|today|yesterday|instead|remove)\b/i.test(
-      question
-    )
-  ) {
+  if (visible && req.body.conversation_id && !edit && billLineReply(question)) {
     last = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });

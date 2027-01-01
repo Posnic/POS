@@ -6709,6 +6709,23 @@ test('Community priced order lines give short checkout steps without a catalog w
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Community checkout keeps a priced line and quantity on the bill until the topic changes',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Create a bill for 2 Coke.');
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const price=await chat('add Lemonade @40 + tax');
+ assert.match(price.answer,/^Open New Sale.*quantity.*\n.*price.*tax.*No sale was saved/i);
+ const count=await chat('2 Lemonade');
+ assert.match(count.answer,/New Sale.*Lemonade.*quantity to 2.*\n.*No sale was saved/i);
+ for(const reply of [price,count])assert.ok(!reply.cloud_offer&&!reply.proposal&&!reply.cash_review);
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+first.conversation_id)),/manual_bill_line/);
+ assert.match((await chat('add Lemonade to the items price 40rs plus tax')).answer,/Nothing was added.*Lemonade.*40/i);
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('2 Lemonade')).answer,/quantity to 2/);
+ assert.equal(await db.collection('items').countDocuments(scope),0);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('priced bill clarification accepts the next quantity and product on the same visible bill only',async()=>{
  const customer=new ObjectId();
  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
@@ -6810,6 +6827,7 @@ test('catalog shorthand never creates products from order quantities or active b
  const held=await pending('add Lemonade @40 + tax');
  assert.equal(held.intent,'receipt_help',held.answer);
  assert.match(held.answer,/Nothing was added.*bill/i);
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+first.conversation_id)),/awaiting_bill_line/);
  assert.match((await pending('How many Coke are on this bill?')).answer,/2 × Coke/);
  const explicit=await pending('add Coke to the items price 40rs plus tax');
  assert.equal(explicit.intent,'catalog_existing',explicit.answer);

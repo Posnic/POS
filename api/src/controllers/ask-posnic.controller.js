@@ -4261,6 +4261,8 @@ class AskPosnicController {
           } else if (manual_creation) savedGuide.manual_creation = manual_creation;
         } else if (manualPair) savedGuide.manual_earnings = manualPair;
         else if (manualCash) savedGuide.manual_cash_branch = String(req.tenantContext.branchId);
+        if (state === 'community' && questionIntent === 'sale_checkout_action')
+          savedGuide.manual_bill_line = String(req.tenantContext.branchId);
         await platform.saveMessage(req, conversation_id, 'assistant', savedGuide);
         return res.json({ type: 'success', data });
       }
@@ -8750,6 +8752,8 @@ class AskPosnicController {
           message.payload.directory_query ||
           message.payload.product_field ||
           message.payload.quoted_price ||
+          message.payload.manual_bill_line ||
+          message.payload.awaiting_bill_line ||
           message.payload.manual_cash_branch ||
           message.payload.manual_sales_day ||
           message.payload.basket_context ||
@@ -8771,6 +8775,8 @@ class AskPosnicController {
           }
           delete payload.quote_profit;
           delete payload.assumed_unit_cost;
+          delete payload.manual_bill_line;
+          delete payload.awaiting_bill_line;
           delete payload.manual_cash_branch;
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;
