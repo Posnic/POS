@@ -1267,6 +1267,74 @@ test('cash preparation reserves stock, uses core quote and creates no sale befor
     1
   );
 });
+test('competing adjusted requests settle one reservation and permanently reject the other', async () => {
+  const f = await fixture(true);
+  const input = { ...f.input, lines: [{ ...f.input.lines[0], quantityMilli: 3000 }] };
+  const contexts = [f.context, { ...f.context, operationId: 'fresh-payment-attempt-002', sequence: 3 }];
+  const results = await Promise.all(contexts.map(ctx => preparePayment(ctx, input)));
+  const winner = results.findIndex(result => result.status === 'pending');
+  assert.notEqual(winner, -1);
+  assert.deepEqual(results[1 - winner], { rejected: true });
+  const filter = { license: f.context.scope.license };
+  const payments = db.collection('extension_payments');
+  assert.equal(await payments.countDocuments({ ...filter, status: 'preparing' }), 0);
+  assert.equal(await payments.countDocuments({ ...filter, status: 'pending' }), 1);
+  await cancelPayment({ ...f.context, operationId: 'cancel-competing-attempt', sequence: 4 },
+    { paymentId: results[winner].paymentId });
+  assert.deepEqual(await preparePayment(contexts[1 - winner], input), { rejected: true });
+  const fresh = await preparePayment({ ...f.context, operationId: 'fresh-after-cancellation', sequence: 5 }, input);
+  assert.equal(fresh.status, 'pending');
+  assert.equal(await f.stock(), 0);
+  assert.equal(await db.collection('sales').countDocuments(filter), 0);
+});
+
+for (const clear of [false, true]) {
+  test('interrupted allocation refusal survives database restart, cleared=' + clear, async () => {
+    const f = await fixture(true);
+    const first = await preparePayment(f.context, f.input);
+    const competing = { ...f.context, operationId: 'oversubscribed-payment-002', sequence: 3 };
+    const input = { ...f.input, lines: [{ ...f.input.lines[0], quantityMilli: 3000 }] };
+    const interrupted = {
+      collection(name, options) {
+        const collection = db.collection(name, options);
+        if (name === 'extension_payments') {
+          const replace = collection.replaceOne.bind(collection);
+          collection.replaceOne = (filter, document) => {
+            if (document.status === 'rejected') throw new Error('interrupted before payment refusal');
+            return replace(filter, document);
+          };
+        }
+        return collection;
+      },
+    };
+    await assert.rejects(preparePayment({ ...competing, db: interrupted }, input), /interrupted before payment refusal/);
+    const filter = { license: f.context.scope.license };
+    assert.equal(await db.collection('extension_payments').countDocuments({ ...filter, status: 'preparing' }), 1);
+    await restartTill();
+    f.context.db = competing.db = db;
+    await cancelPayment({ ...f.context, operationId: 'cancel-first-payment-003', sequence: 4 },
+      { paymentId: first.paymentId });
+    if (clear) {
+      const { returnStock, clearStockBasket } = require('../src/services/extension-stock-lifecycle');
+      const scope = { ...f.context.scope, actorId: f.context.actorId };
+      const action = { ...input, extensionId: f.context.extensionId, operationId: 'return-stock-after-cancel' };
+      await returnStock(db, scope, action);
+      await clearStockBasket(db, scope, action);
+    }
+    assert.deepEqual(await preparePayment(competing, input), { rejected: true });
+    assert.deepEqual(await preparePayment(competing, input), { rejected: true });
+    assert.equal(await db.collection('extension_payments').countDocuments({
+      ...filter, status: { $nin: ['rejected', 'cancelled'] },
+    }), 0);
+    assert.equal(await db.collection('sales').countDocuments(filter), 0);
+    assert.equal(await f.stock(), clear ? 3 : 0);
+    if (!clear) {
+      const movement = await db.collection('extension_stock_commands').findOne({ _id: input.stockOperationId });
+      assert.equal(movement.remaining[String(f.item._id)], 3000);
+    }
+  });
+}
+
 test('adjusted quantity sells without another deduction and recovers lost acknowledgement after sale insert', async () => {
   const f = await fixture(true);
   const prepared = await preparePayment(f.context, f.input);

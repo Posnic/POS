@@ -219,7 +219,7 @@ async function preparePayment(context, input) {
     );
     row = await collection.findOne({ _id: id });
   }
-  await allocateForSale(
+  const allocation = await allocateForSale(
     db,
     { license: scope.license, branchId: scope.branch_id, actorId: scope.actorId },
     {
@@ -227,8 +227,18 @@ async function preparePayment(context, input) {
       stockOperationId: row.stockOperationId,
       saleId: row.saleId,
       lines: row.lines,
-    }
+    },
+    { recordShortage: row.adjusted === true }
   );
+  if (allocation === null) {
+    await collection.replaceOne(
+      { _id: id, ...scope, digest, status: 'preparing' },
+      { _id: id, ...scope, digest, status: 'rejected' }
+    );
+    const decision = await collection.findOne({ _id: id, ...scope, digest });
+    if (decision?.status !== 'rejected') fail('extension_payment_conflict');
+    return { rejected: true };
+  }
   await collection.updateOne({ _id: id, status: 'preparing' }, { $set: { status: 'pending' } });
   return publicPayment(await collection.findOne({ _id: id }));
 }

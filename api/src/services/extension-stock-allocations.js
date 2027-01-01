@@ -19,7 +19,7 @@ const grants = new WeakMap();
  * never automatically released on an error: the payment/sale may have committed.
  * The single funding document arbitrates all competing partial sales.
  */
-async function allocateForSale(db, scope, input) {
+async function allocateForSale(db, scope, input, { recordShortage = false } = {}) {
   const license = asId(scope?.license),
     branchId = asId(scope?.branchId),
     actorId = asId(scope?.actorId);
@@ -54,11 +54,21 @@ async function allocateForSale(db, scope, input) {
   const key = String(saleId);
   for (let attempt = 0; attempt < 30; attempt++) {
     const journal = await collection.findOne(filter);
-    if (!journal) fail('stock_allocation_unavailable');
+    if (!journal) {
+      // Clearing replaces a settled basket with an immutable tombstone. A
+      // preparation interrupted after refusal cannot reserve it on replay.
+      if (recordShortage && await collection.findOne(
+        { ...filter, phase: 'cleared' }, { projection: { _id: 1 } }
+      )) return null;
+      fail('stock_allocation_unavailable');
+    }
     const previous = journal.allocations?.[key];
     if (previous) {
       if (previous.digest !== digest) fail('stock_allocation_conflict');
-      if (previous.state === 'released') fail('stock_allocation_released');
+      if (previous.state === 'released') {
+        if (recordShortage && previous.shortage === true) return null;
+        fail('stock_allocation_released');
+      }
       const grant = Object.freeze({});
       grants.set(grant, {
         db,
@@ -77,14 +87,21 @@ async function allocateForSale(db, scope, input) {
       ...(journal.remaining ||
         Object.fromEntries(journal.lines.map((line) => [line.itemId, line.quantityMilli]))),
     };
+    let shortage = false;
     for (const line of lines) {
-      if (
-        !Number.isSafeInteger(remaining[line.itemId]) ||
-        remaining[line.itemId] < line.quantityMilli
-      )
-        fail('stock_allocation_exhausted');
-      remaining[line.itemId] -= line.quantityMilli;
+      const available = remaining[line.itemId];
+      if (!Number.isSafeInteger(available) || available < 0) fail('stock_allocation_exhausted');
+      if (available < line.quantityMilli) shortage = true;
     }
+    if (shortage && !recordShortage) fail('stock_allocation_exhausted');
+    if (!shortage) {
+      for (const line of lines) remaining[line.itemId] -= line.quantityMilli;
+    }
+    // Decide against the same revision as competing allocations and releases.
+    // A delayed writer must never allocate this sale after another sale cancels.
+    const allocation = shortage
+      ? { digest, state: 'released', shortage: true }
+      : { digest, actorId: String(actorId), lines, createdAt: new Date() };
     const revision = journal.allocationRevision || 0;
     const result = await collection.updateOne(
       {
@@ -94,18 +111,14 @@ async function allocateForSale(db, scope, input) {
       },
       {
         $set: {
-          remaining,
+          ...(shortage ? {} : { remaining }),
           allocationRevision: revision + 1,
-          [`allocations.${key}`]: {
-            digest,
-            actorId: String(actorId),
-            lines,
-            createdAt: new Date(),
-          },
+          [`allocations.${key}`]: allocation,
         },
       }
     );
     if (result.modifiedCount !== 1) continue;
+    if (shortage) return null;
     const grant = Object.freeze({});
     grants.set(grant, {
       db,
