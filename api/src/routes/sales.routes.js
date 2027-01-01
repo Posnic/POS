@@ -240,6 +240,12 @@ router.post(
   '/qrOrder',
   optionalProtect,
   protectOrKioskKey,
+  // The previous guard authenticates equipment. Staff also need permission to sell.
+  (req, res, next) => {
+    if (!req.user || require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'write'))
+      return next();
+    return res.status(403).json({ type: 'error', message: 'Sales permission is required.' });
+  },
   bindController(salesController.qrOrder)
 );
 router.post(

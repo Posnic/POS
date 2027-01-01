@@ -1427,6 +1427,41 @@ describe('SalesRepository', () => {
       }
     );
 
+    test.each([-1, 101, 'bad', Infinity, true])(
+      'rejects invalid manual discounts (%s) before saving',
+      async (amount) => {
+        collections.branches = mkCol();
+        collections.branches.findOne.mockResolvedValue({
+          _id: FAKE_BRANCH,
+          name: 'Main',
+          online_ordering: { store_id: 'SHOP1', mode: 'order' },
+        });
+        collections.sales = mkCol();
+        collections.sales.insertOne.mockResolvedValue({ insertedId: FAKE_ID });
+        collections.items = mkCol();
+        collections.items.findOne.mockResolvedValue({
+          _id: FAKE_ITEM,
+          branch_id: FAKE_BRANCH,
+          name: 'Test',
+          selling_price: 100,
+          tax: 0,
+          tax_type: 'exclusive',
+        });
+        const result = await salesRepository.createOnlineOrder(
+          {
+            branch: FAKE_BRANCH,
+            items: [{ item_id: FAKE_ITEM, item_quantity: 1 }],
+            payment_status: 'paid',
+            kiosk_discount_amount: amount,
+            kiosk_discount_description: 'Manager discount',
+          },
+          { trustedCheckout: true }
+        );
+        expect(result).toMatchObject({ status: false, data: { state: 'invalid_discount' } });
+        expect(collections.sales.insertOne).not.toHaveBeenCalled();
+      }
+    );
+
     test('guarded checkout retains payment and manual discount support', async () => {
       collections.branches = mkCol();
       collections.branches.findOne.mockResolvedValue({
