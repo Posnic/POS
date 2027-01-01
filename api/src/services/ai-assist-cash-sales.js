@@ -1404,6 +1404,30 @@ async function prepareReview(
   }
   return result;
 }
+// Decide what to display without reading or saving conversation data.
+function sizeChoices(picker, measuredSale) {
+  const { quantity, query } = picker;
+  const unit = measuredSale?.units?.[0];
+  // Search by product, keeping the requested measure as a filter. Never
+  // turn a loose weight into a count of packaged items.
+  const label = unit ? measuredSale.query.replace(/^\S+\s+(?:of\s+)?/i, '').trim() : query;
+  const choices = unit
+    ? picker.choices.filter((row) => drafts.sellingUnit(row.unit || '')?.[0] === unit)
+    : picker.choices;
+  const sizes = choices.map(({ id, name }) =>
+    unit ? { id, name } : { id, name, size: packSize(name) }
+  );
+  if (
+    unit
+      ? sizes.length
+      : sizes.length > 1 &&
+        sizes.every((row) => row.size) &&
+        new Set(sizes.map((row) => row.size)).size === sizes.length
+  ) {
+    return { quantity, query, unit, label, choices, sizes };
+  }
+  return null;
+}
 async function propose(
   req,
   question,
@@ -1520,63 +1544,44 @@ async function propose(
         await verifyChoices();
         return { ...data, item_picker: error.picker };
       }
-      if (
+      const selection =
         conversationalPicker &&
         !discount &&
         !quoted &&
         !error.picker.requestedUnit &&
         error.picker.lines.length === 1
-      ) {
-        const { quantity, query } = error.picker;
-        const unit = measuredSale?.units?.[0];
-        // Search by product, keeping the requested measure as a filter. Never
-        // turn a loose weight into a count of packaged items.
-        const label = unit ? measuredSale.query.replace(/^\S+\s+(?:of\s+)?/i, '').trim() : query;
-        const choices = unit
-          ? error.picker.choices.filter((row) => drafts.sellingUnit(row.unit || '')?.[0] === unit)
-          : error.picker.choices;
-        const sizes = choices.map(({ id, name }) =>
-          unit ? { id, name } : { id, name, size: packSize(name) }
-        );
-        if (
-          unit
-            ? sizes.length
-            : sizes.length > 1 &&
-              sizes.every((row) => row.size) &&
-              new Set(sizes.map((row) => row.size)).size === sizes.length
-        ) {
-          const conversation_id = await platform.saveMessage(
-            req,
-            req.body.conversation_id,
-            'user',
-            { question }
-          );
-          const data = {
-            intent: 'sale_item_search',
-            conversation_id,
-            answer: unit
-              ? 'Which ' +
-                label +
-                ' for ' +
-                quantity +
-                ' ' +
-                unit +
-                '? Choose an item or type its full name.'
-              : 'Which size of ' + query + '? Choose an item or type its size.',
-          };
-          await platform.saveMessage(req, conversation_id, 'assistant', {
-            ...data,
-            pending_size: {
-              branch: String(req.tenantContext.branchId),
-              quantity,
-              ...(unit ? { unit } : {}),
-              sizes,
-              until: Date.now() + 300000,
-            },
-          });
-          await verifyChoices();
-          return { ...data, item_picker: { ...error.picker, choices } };
-        }
+          ? sizeChoices(error.picker, measuredSale)
+          : null;
+      if (selection) {
+        const { quantity, query, unit, label, choices, sizes } = selection;
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = {
+          intent: 'sale_item_search',
+          conversation_id,
+          answer: unit
+            ? 'Which ' +
+              label +
+              ' for ' +
+              quantity +
+              ' ' +
+              unit +
+              '? Choose an item or type its full name.'
+            : 'Which size of ' + query + '? Choose an item or type its size.',
+        };
+        await platform.saveMessage(req, conversation_id, 'assistant', {
+          ...data,
+          pending_size: {
+            branch: String(req.tenantContext.branchId),
+            quantity,
+            ...(unit ? { unit } : {}),
+            sizes,
+            until: Date.now() + 300000,
+          },
+        });
+        await verifyChoices();
+        return { ...data, item_picker: { ...error.picker, choices } };
       }
       error.picker.discountPercent = discountPercent;
       if (tender) error.picker.tender = tender;

@@ -743,7 +743,8 @@ function parse(question) {
     if (/\b(?:cart|bill|order|sale|invoice|basket|ticket|kot|checkout)\b/i.test(itemText))
       return null;
     const explicitItem =
-      /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product) | (?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?\b/i.test(
+      /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product) /i.test(itemText) ||
+      / (?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?\b/i.test(
         itemText
       );
     sellingUnit = / per (?!piece\b|item\b|unit\b)([a-z]+)[.!]?$/i.exec(itemText)?.[1].toLowerCase();
@@ -2169,7 +2170,14 @@ async function priceInput(req, db, question, op) {
 
 async function pendingPriceReview(req, db, kind) {
   const conversation_id = req.body.conversation_id;
-  if (!conversation_id || req.body.checkout_draft || req.body.cart_review) return;
+  if (
+    !['price', 'cost'].includes(kind) ||
+    typeof conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(conversation_id) ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
   const last = await platform.previousAnswer(req, conversation_id, { requireLastMessage: true });
   if (
     last?.intent !== 'catalog_review' ||
@@ -2181,9 +2189,9 @@ async function pendingPriceReview(req, db, kind) {
     return;
   return db.collection('assist_proposals').findOne({
     ...reviewFilter(req, last.proposal),
-    conversation_id,
+    conversation_id: String(conversation_id),
     state: 'pending',
-    'op.kind': kind,
+    'op.kind': kind === 'price' ? 'price' : 'cost',
   });
 }
 

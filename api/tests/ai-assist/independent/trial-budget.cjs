@@ -26,8 +26,13 @@ function budgetClient(dir, cents, client) {
   const limit = Number(cents) * 10000000;
   const policy = JSON.stringify({ limit, rates });
   const config = path.join(dir, 'budget.json');
-  if (!fs.existsSync(config)) fs.writeFileSync(config, policy, { flag: 'wx' });
-  if (fs.readFileSync(config, 'utf8') !== policy) throw Error('Trial budget changed');
+  try {
+    fs.writeFileSync(config, policy, { flag: 'wx', flush: true });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    if (fs.readFileSync(config, 'utf8') !== policy)
+      throw Error('Trial budget changed', { cause: error });
+  }
 
   // Contiguous, exclusive reservation files prevent simultaneous workers from
   // spending the same balance. Each completion can only reduce its reservation.

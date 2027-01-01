@@ -790,6 +790,25 @@ function invoiceDirections(req, instructions) {
   return 'Invoices is off for this outlet.\n' + next;
 }
 
+async function priorCashierBreakdown(req, preferences) {
+  if (
+    !req.assistAccess?.cloud ||
+    !platform.capabilityAllowed(preferences, 'insights', req.user) ||
+    !employeeDirectory.canCompare(req)
+  ) {
+    throw Object.assign(new Error('Employee and financial report access are required.'), {
+      statusCode: 403,
+    });
+  }
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  return require('../services/ai-assist-daily-measure').cashierBreakdown(
+    prior,
+    req.tenantContext.branchId
+  );
+}
+
 class AskPosnicController {
   async campaignAccess(req, res, preferences) {
     const verify = require('../services/ai-assist-verified-read').begin(req, preferences);
@@ -1175,16 +1194,7 @@ class AskPosnicController {
         preferences.store_conversations &&
         req.body.conversation_id
       ) {
-        // Apply the same current grants as a fresh team-sales report before reading history.
-        if (!canUseInsights || !employeeDirectory.canCompare(req))
-          return res.status(403).json({
-            type: 'error',
-            message: 'Employee and financial report access are required.',
-          });
-        const prior = await platform.previousAnswer(req, req.body.conversation_id, {
-          requireLastMessage: true,
-        });
-        question = daily.cashierBreakdown(prior, req.tenantContext.branchId) || originalQuestion;
+        question = (await priorCashierBreakdown(req, preferences)) || originalQuestion;
       }
       if (req.body.basket_selection !== undefined)
         return await require('../services/ai-assist-price-estimate').selection(
