@@ -477,6 +477,9 @@
   "Check the parked payment and refresh the register totals before closing.": [
     "src/repositories/register.repository.js"
   ],
+  "Check the supplier invoice date.": [
+    "src/models/receiving.model.js"
+  ],
   "Choose a PNG, JPEG or WebP signature under 400 KB.": [
     "src/models/setting.model.js",
     "src/repositories/settings.repository.js"
