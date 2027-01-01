@@ -3,6 +3,8 @@
   "lang_extension_recovery_restart": "إذا تعذر بدء التشغيل، اختر إعادة التشغيل بدون امتدادات.",
   "lang_extension_recovery_busy": "يوجد تثبيت معلّق. أكمل المبيعات المفتوحة قبل تعطيل الامتداد. راجع تثبيت أو تحديث قبل إعادة التشغيل.",
   "lang_extension_recovery_retention": "يمكنك تعطيل الامتداد مع الاحتفاظ ببياناته.",
+  "lang_extension_branch_changed": "تغيّر الفرع. أعد فتح الامتدادات وتحقق من الفرع الحالي قبل المتابعة.",
+  "lang_extension_reopen": "إعادة فتح الامتدادات",
   "lang_extension_views": "طرق عرض الامتدادات",
   "lang_extension_market": "المتجر",
   "lang_extension_owned": "امتداداتك",

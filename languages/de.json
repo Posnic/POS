@@ -3,6 +3,8 @@
   "lang_extension_recovery_restart": "Falls der Start fehlschlägt, wählen Sie Ohne Erweiterungen neu starten.",
   "lang_extension_recovery_busy": "Eine Installation steht aus. Schließen Sie offene Verkäufe ab, bevor Sie eine Erweiterung deaktivieren. Prüfen Sie vor dem Neustart Installieren oder aktualisieren.",
   "lang_extension_recovery_retention": "Sie können eine Erweiterung weiterhin deaktivieren und ihre Daten behalten.",
+  "lang_extension_branch_changed": "Die Filiale hat sich geändert. Öffnen Sie die Erweiterungen erneut und prüfen Sie die aktuelle Filiale, bevor Sie fortfahren.",
+  "lang_extension_reopen": "Erweiterungen erneut öffnen",
   "lang_extension_views": "Erweiterungsansichten",
   "lang_extension_market": "Marktplatz",
   "lang_extension_owned": "Ihre Erweiterungen",

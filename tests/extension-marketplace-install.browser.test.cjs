@@ -130,19 +130,13 @@ test(
     if (process.env.POSNIC_TEST_EXTENSION_ELECTRON)
       assert.equal(await p.evaluate(() => typeof window.electronAPI?.diagnostics?.state), 'function');
     await p.addStyleTag({ path: 'frontend/static/style/css/bootstrap.min.css' });
+    await p.addScriptTag({ path: 'frontend/static/script/js/jquery.min.js' });
     await p.evaluate(() => {
-      window.$ = (selector) => ({
-        hide() {
-          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'none'));
-        },
-        show() {
-          document.querySelectorAll(selector).forEach((n) => (n.style.display = 'block'));
-        },
-      });
+      window.activeBranch = 'demo';
       window.PosnicPro = {
         i18n: { t: (k, s) => s },
         HideSideBarModal() {},
-        local: { get: () => 'demo' },
+        local: { get: () => window.activeBranch },
         request: async (o, yes, no) => {
           const r = await fetch('/api/' + o.url, {
             method: o.method,
@@ -165,6 +159,16 @@ test(
     await p.getByText('Accounting practice', { exact: true }).first().waitFor();
     await details();
     await dialog.getByText('Posnic approval unavailable', { exact: true }).waitFor();
+    await p.evaluate(() => {
+      window.activeBranch = 'another';
+      window.jQuery(document).trigger('posnic:branch-changed');
+      window.activeBranch = 'demo';
+    });
+    assert.equal(await dialog.count(), 0);
+    assert.equal(await p.getByText('Accounting practice', { exact: true }).count(), 0);
+    assert.equal(queue.read(root), null);
+    await button('Reopen Extensions').press('Enter');
+    await details();
     const archive = await readDownload(p, dialog.getByRole('button', { name: 'Download ZIP' }));
     assert.deepEqual(archive, bytes);
     assert.equal(queue.read(root), null);

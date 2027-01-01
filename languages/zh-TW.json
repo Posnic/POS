@@ -3,6 +3,8 @@
   "lang_extension_recovery_restart": "若無法啟動，請選擇「不載入擴充功能並重新啟動」。",
   "lang_extension_recovery_busy": "有一項安裝尚未完成。停用擴充功能前請先完成未結帳的交易。重新啟動前請查看「安裝或更新」。",
   "lang_extension_recovery_retention": "您仍可停用擴充功能並保留資料。",
+  "lang_extension_branch_changed": "分店已變更。請重新開啟擴充功能，確認目前分店後再繼續。",
+  "lang_extension_reopen": "重新開啟擴充功能",
   "lang_extension_views": "擴充功能檢視",
   "lang_extension_market": "市集",
   "lang_extension_owned": "你的擴充功能",

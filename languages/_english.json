@@ -3,6 +3,8 @@
   "lang_extension_recovery_restart": "If startup fails, choose Restart without extensions.",
   "lang_extension_recovery_busy": "An installation is pending. Finish open sales before disabling a tool. Check Install or update before restarting.",
   "lang_extension_recovery_retention": "You can still disable a tool and retain its data.",
+  "lang_extension_branch_changed": "The branch changed. Reopen Extensions to check the current branch before continuing.",
+  "lang_extension_reopen": "Reopen Extensions",
   "lang_extension_views": "Extension views",
   "lang_extension_market": "Marketplace",
   "lang_extension_owned": "Your extensions",

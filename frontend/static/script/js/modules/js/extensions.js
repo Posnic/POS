@@ -41,7 +41,7 @@
   var generation = 0,
     menuGeneration = 0,
     githubExpiry,
-    recoveryEvents,
+    branchEvents,
     mounted = null;
   // Only host sale lines may supply identity and price. Never use extension HTML
   // or the receipt queue for a product ticket.
@@ -132,8 +132,8 @@
   }
   function close() {
     generation++;
-    recoveryEvents?.abort();
-    recoveryEvents = null;
+    branchEvents?.abort();
+    branchEvents = null;
     clearTimeout(githubExpiry);
     if (mounted) mounted.destroy();
     mounted = null;
@@ -190,9 +190,9 @@
   function status(value) {
     document.getElementById("extensions_status").textContent = value;
   }
-  function watchRecoveryBranch(checkBranch) {
-    recoveryEvents ??= new AbortController();
-    const { signal } = recoveryEvents;
+  function watchExtensionBranch(checkBranch) {
+    branchEvents ??= new AbortController();
+    const { signal } = branchEvents;
     for (const event of ["storage", "focus", "pageshow"])
       window.addEventListener(event, checkBranch, { signal });
     // The branch picker changes local storage in this window, which does
@@ -247,7 +247,7 @@
       const version = ++view;
       if (!checkBranch()) return;
       if (version === 1) {
-        watchRecoveryBranch(checkBranch);
+        watchExtensionBranch(checkBranch);
       }
       const heading = el("h5", t("heading", "Stock sync"));
       heading.tabIndex = -1;
@@ -542,7 +542,7 @@
     return action(openLabel, async () => {
       try {
         if (!checkBranch()) return;
-        watchRecoveryBranch(checkBranch);
+        watchExtensionBranch(checkBranch);
         screen(terminal ? t("saving", "Checking the sale…") : t("loading", "Checking cash sales…"));
         const data = await request(endpoint + "?id=" + encodeURIComponent(item.id));
         if (!checkBranch()) return;
@@ -876,8 +876,8 @@
               if (review.next) navigate(label("lang_next_page", "Next page"), review.next, true);
             }
             renderPage(item.paymentReview);
-            if (!recoveryEvents) {
-              watchRecoveryBranch(() => {
+            if (!branchEvents) {
+              watchExtensionBranch(() => {
                 try { current(); } catch { clearReview(); }
               });
             }
@@ -2506,11 +2506,30 @@
       var focusView = document.activeElement?.matches('#extensions_content .nav-tabs button');
       var run = show(extensionText("lang_extensions", "Extensions"));
       var branch = String(PosnicPro.local.get("branch_id_set") || "");
+      // Recovery has its own payment and stock warnings. For other views,
+      // discard the entire review, including open dialogs and staged files.
+      function invalidateBranch() {
+        if (run !== generation) return;
+        close();
+        status(extensionText("lang_extension_branch_changed", "The branch changed. Reopen Extensions to check the current branch before continuing."));
+        const reopen = document.createElement("button");
+        reopen.type = "button";
+        reopen.className = "btn btn-primary";
+        reopen.textContent = extensionText("lang_extension_reopen", "Reopen Extensions");
+        reopen.onclick = () => PosnicPro.extensions.showDataTablePage(selectedTab);
+        document.getElementById("extensions_content").replaceChildren(reopen);
+        reopen.focus();
+      }
+      if (selectedTab !== "recovery") {
+        watchExtensionBranch(() => {
+          if (branch !== String(PosnicPro.local.get("branch_id_set") || "")) invalidateBranch();
+        });
+      }
       try {
         var data = await request("");
         if (run !== generation) return;
         if (branch !== String(PosnicPro.local.get("branch_id_set") || "")) {
-          status("The shop changed. Reopen Extensions to see its installed packages.");
+          invalidateBranch();
           return;
         }
         var content = document.getElementById("extensions_content");
