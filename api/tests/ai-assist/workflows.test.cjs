@@ -41013,6 +41013,75 @@ async function replacementBasket(){
   return {a,b,c,d,balances,prompt:'Check availability for 2 Pear Fizz and 1 Bread'};
 }
 
+test('replacement prices compare the requested count with fresh tax and preserve the remaining basket',async()=>{
+ await setMode('read');
+ const {b,c,prompt,balances}=await replacementBasket();
+ const first=await ask(prompt);
+ const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+ const items=db.collection('items');
+ await items.updateOne({_id:b},{$set:{selling_price:28,tax:18,tax_type:'exclusive'}});
+ await items.updateOne({_id:c},{$set:{selling_price:30,tax:5,tax_type:'inclusive'}});
+ await item('NEW',{name:'New Fizz',variant_parent_name:'Fizz',selling_price:10,available_quantity:6});
+ const price=await follow('Which alternative is cheapest?');
+ assert.match(price.answer,/Lime Fizz.*60.00.*Apple Fizz.*66.08/s);
+ assert.match(price.answer,/2.*tax/i);
+ assert.ok(price.answer.split('\n').length<=3);
+ assert.doesNotMatch(price.answer,/New Fizz|Remote Fizz|Foreign Fizz/);
+ assert.ok(!price.action&&!price.proposal&&!price.cash_review);
+ assert.deepEqual(await balances(),[1,6,4,10]);
+ const picked=await follow('Use the first alternative');
+ assert.deepEqual(picked.presentation.rows,[['Lime Fizz',2,4,'Available'],['Bread',1,10,'Available']]);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+first.conversation_id)),/replacement_comparison|basket_context/);
+});
+
+test('replacement prices recheck ties, quantities, product families and conversation changes',async()=>{
+ const {prompt,b,c}=await replacementBasket();
+ const first=await ask(prompt);
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const items=db.collection('items');
+ await items.updateOne({_id:b},{$set:{selling_price:30}});
+ assert.match((await follow('Which one is cheaper?')).answer,/tied.*60.00.*60.00/s);
+ await items.updateOne({_id:c},{$set:{available_quantity:1}});
+ const only=await follow('Compare the alternatives');
+ assert.match(only.answer,/Only available option.*Apple Fizz/s);
+ assert.doesNotMatch(only.answer,/Lime Fizz/);
+ await items.updateOne({_id:b},{$set:{variant_parent_name:'Other'}});
+ assert.match((await follow('Which replacement costs less?')).answer,/no longer available/);
+ await follow('how to find low stock ?');
+ assert.doesNotMatch((await follow('Which is cheapest?')).answer,/Apple Fizz|Lime Fizz/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('replacement prices recheck sales permission on the next turn',async()=>{
+ const {prompt}=await replacementBasket();
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.item.read':true,'access.sales.read':true}});
+ const first=await post('ask',{question:prompt},{bearer:staffToken});
+ assert.equal(first.replacements.options.length,2);
+ await db.collection('users').updateOne({_id:cashier},{$set:{'access.sales.read':false}});
+ await post('ask',{question:'which alternative is cheapest?',conversation_id:first.conversation_id},{bearer:staffToken,status:403});
+});
+
+if(process.env.ASSIST_VARIANT_TOTAL)for(const width of [390,1280])
+test('replacement prices in the widget keep quantity and basket at '+width,async t=>{
+ const dir=process.env.ASSIST_VARIANT_TOTAL;
+ await setMode('read');
+ const {prompt,b}=await replacementBasket();
+ const {page,panel,audit}=await openReviewWidget(t,width,dir,null,false);
+ await page.click('#ai-assist-launch');
+ const send=q=>sendTillQuestion(page,q);
+ await send(prompt);
+ await db.collection('items').updateOne({_id:b},{$set:{selling_price:28,tax:18,tax_type:'exclusive'}});
+ const price=await send('Which one is cheaper?');
+ assert.match(price.answer,/Lime Fizz.*60.00.*Apple Fizz.*66.08/s);
+ await audit('prices');
+ await panel.screenshot({path:path.join(dir,'prices-'+width+'.png')});
+ const picked=await send('Use Lime Fizz instead');
+ assert.deepEqual(picked.presentation.rows,[['Lime Fizz',2,4,'Available'],['Bread',1,10,'Available']]);
+ await audit('chosen');
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('basket substitution preserves original recommendation order and verifies current status',async()=>{
   await setMode('read');
   const {b,c,balances,prompt}=await replacementBasket();

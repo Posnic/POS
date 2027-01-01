@@ -8788,6 +8788,7 @@ class AskPosnicController {
           message.payload.bill_tax_review ||
           message.payload.manual_cash_branch ||
           message.payload.manual_sales_day ||
+          message.payload.replacement_comparison ||
           message.payload.basket_context ||
           message.payload.scheduleListType ||
           message.payload.comparison_ids ||
@@ -8815,6 +8816,7 @@ class AskPosnicController {
           delete payload.manual_cash_branch;
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;
+          delete payload.replacement_comparison;
           delete payload.basket_context;
           delete payload.scheduleListType;
           delete payload.scheduleListCloud;

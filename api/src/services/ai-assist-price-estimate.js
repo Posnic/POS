@@ -173,7 +173,7 @@ function planReplacements(groups) {
   }
 }
 
-async function stockAlternatives(model, items, explicitlyRequested, today, shortages) {
+async function stockAlternatives(model, items, explicitlyRequested, today, shortages, listed) {
   const { sellableCatalog, catalogMatches } = require('./ask-posnic-catalog');
   const catalog = await model.getCollection('items');
   const groups = [],
@@ -193,7 +193,10 @@ async function stockAlternatives(model, items, explicitlyRequested, today, short
     const match = model.getContextMatch({
       ...sellableCatalog('pos'),
       ...family,
-      _id: { $nin: items.map((row) => row.item._id) },
+      _id: {
+        $nin: items.map((row) => row.item._id),
+        ...(listed && { $in: listed.map((id) => new (require('mongodb').ObjectId)(id)) }),
+      },
       track_inventory: { $in: [true, 'true'] },
     });
     const cursor = catalog.aggregate([
@@ -261,6 +264,7 @@ async function stockAlternatives(model, items, explicitlyRequested, today, short
         to: choice.name,
         stock: choice.stock,
         price: choice.price,
+        ...(listed && { line: drafts.catalogLine(choice, qty, true, true, undefined, today) }),
         qty,
       });
   }
@@ -504,9 +508,10 @@ async function replacement(req, match) {
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  const rows = prior?.basket_context;
+  const ranked = prior?.intent === 'price_estimate' && prior.replacement_comparison;
+  const rows = ranked ? ranked.rows : prior?.basket_context;
   if (
-    prior?.intent !== 'item_availability' ||
+    (!ranked && prior?.intent !== 'item_availability') ||
     prior.scope?.branch_id !== String(req.tenantContext.branchId) ||
     !Array.isArray(rows) ||
     !rows.some((row) => row.alternatives?.length)
@@ -529,7 +534,11 @@ async function replacement(req, match) {
   const options = rows.flatMap((row) => (row.alternatives || []).map((id) => ({ row, id })));
   let chosen;
   if (match.kind) {
-    const candidates = namedChoice(options, prior.presentations?.[1]?.rows, match);
+    const candidates = namedChoice(
+      options,
+      ranked ? ranked.display : prior.presentations?.[1]?.rows,
+      match
+    );
     if (!candidates.length)
       return {
         kind: 'availability',
@@ -3396,7 +3405,7 @@ async function productDetail(req, prefs, question, { field, subject, fields = [f
   return { ...response, conversation_id };
 }
 
-async function compareProductPrices(req, question, prefs, names) {
+async function compareProductPrices(req, question, prefs, names, alternatives = false) {
   const save = async (data, context = {}) => {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -3419,14 +3428,29 @@ async function compareProductPrices(req, question, prefs, names) {
       { manualStockPairBranch: String(req.tenantContext.branchId) }
     );
   }
-  let ids;
+  let ids, basket;
   if (!names) {
     const prior = await platform.previousAnswer(req, req.body.conversation_id, {
       requireLastMessage: true,
     });
-    if (prior?.basket_context?.length !== 1) ids = comparisonList(req, prior)?.ids;
+    const suggested =
+      prior?.intent === 'item_availability' &&
+      prior.basket_context?.some((row) => row.alternatives?.length) &&
+      !comparisonList(req, prior);
+    if (alternatives || suggested || prior?.replacement_comparison) {
+      if (
+        prior?.scope?.branch_id !== String(req.tenantContext.branchId) ||
+        prior.checkout_draft_active
+      )
+        return null;
+      basket =
+        prior.intent === 'item_availability'
+          ? prior.basket_context
+          : prior.replacement_comparison?.rows;
+      if (!basket?.some((row) => row.alternatives?.length)) return null;
+    } else if (prior?.basket_context?.length !== 1) ids = comparisonList(req, prior)?.ids;
   }
-  if (!names && !ids) {
+  if (!names && !ids && !basket) {
     const previous = await platform.adjacentAnswers(req, req.body.conversation_id);
     if (!previous.some((p) => ['item_availability', 'price_estimate'].includes(p?.intent)))
       return null;
@@ -3468,6 +3492,72 @@ async function compareProductPrices(req, question, prefs, names) {
     }
   );
   if (!branch) throw Object.assign(new Error('Choose an available outlet.'), { statusCode: 403 });
+  if (basket) {
+    const groups = basket.filter((row) => row.alternatives?.length);
+    const help = (answer) => save({ intent: 'price_estimate_help', answer });
+    if (groups.length !== 1)
+      return help(
+        'Which item needs a replacement? Check its alternatives separately to compare prices.'
+      );
+    const [row] = groups;
+    const unavailable = () =>
+      help('The listed replacements are no longer available for that quantity. Check stock again.');
+    let original;
+    try {
+      [original] = await drafts.resolveItems(model, row.qty + ' x @item:' + row.id, 'pos', true);
+    } catch (error) {
+      if (error instanceof drafts.CatalogReviewError || error.picker || error.unavailableLine)
+        return unavailable();
+      throw error;
+    }
+    if (!original || String(original.item._id) !== row.id) return unavailable();
+    const choices = await stockAlternatives(
+      model,
+      [original],
+      true,
+      outletDay(branch),
+      0,
+      row.alternatives
+    );
+    if (!choices.length) return unavailable();
+    const money = require('../utils/currency');
+    const ranked = choices
+      .map((choice) => {
+        const { header, currency, label } = priceBasket(branch, [choice.line]);
+        const minor = money.toMinor(header.salesTotalForDoc, currency);
+        return {
+          ...choice,
+          minor,
+          total: [label, money.fromMinor(minor, currency).toFixed(currency.currencyDigits)]
+            .filter(Boolean)
+            .join(' '),
+        };
+      })
+      .sort((a, b) => a.minor - b.minor);
+    const heading =
+      ranked.length === 1
+        ? 'Only available option'
+        : ranked[0].minor === ranked[1].minor
+          ? 'Lowest prices tied'
+          : 'Cheapest first';
+    const answer =
+      heading +
+      ' for ' +
+      row.qty +
+      ' including tax.\n' +
+      ranked.map((choice, i) => i + 1 + '. ' + choice.to + ' ' + choice.total).join(' · ');
+    const rows = basket.map(({ id, qty }) => ({
+      id,
+      qty,
+      ...(id === row.id && { alternatives: ranked.map((choice) => choice.id) }),
+    }));
+    return save(
+      { intent: 'price_estimate', scope: { branch_id: String(branch._id) }, answer },
+      {
+        replacement_comparison: { rows, display: ranked.map((choice) => [choice.from, choice.to]) },
+      }
+    );
+  }
   let lines;
   try {
     ({ lines } = await drafts.prepare(
@@ -3538,6 +3628,12 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     .replace(/[?.!]+$/, '')
     .trim();
   const readPrice = !selected && !req.body.cart_review && !req.body.checkout_draft;
+  const compareAlternatives =
+    readPrice &&
+    req.body.conversation_id &&
+    /^(?:which (?:one )?is (?:the )?cheapest|which (?:of (?:these|those|the) )?(?:alternatives?|replacements?|substitutes?|options?) (?:is (?:the )?(?:cheapest|cheaper|least expensive)|costs (?:the )?least|costs less)|compare (?:the )?(?:prices (?:of|for) )?(?:these |the )?(?:alternatives|replacements|substitutes))$/i.test(
+      text
+    );
   const pair =
     readPrice &&
     (/^(?:please )?compare (?:the )?prices (?:of|for) (.+?) (?:and|vs\.?) (.+)$/i.exec(text) ||
@@ -3555,12 +3651,13 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   if (
     readPrice &&
     (names ||
+      compareAlternatives ||
       (req.body.conversation_id &&
         /^(?:and )?which (?:one )?(?:is |of (?:them|the two) is )?(?:cheaper|less expensive|costs less)$/i.test(
           text
         )))
   ) {
-    const compared = await compareProductPrices(req, question, prefs, names);
+    const compared = await compareProductPrices(req, question, prefs, names, compareAlternatives);
     if (compared) return compared;
   }
   // A counted cash question already contains both the basket and the tender.
