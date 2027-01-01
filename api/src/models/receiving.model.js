@@ -3682,260 +3682,108 @@ Receiving.exportReceivingsOrder = receivingSchema.statics.exportReceivingsOrder;
 Receiving.gstNineReportPage = async function (data) {
   try {
     const { starting_date, ending_date, branch_id, license } = data;
-    const FromDate = new Date(starting_date);
-    const ToDate = new Date(ending_date);
-
-    const salesCollection = currentConnection(mongoose.connection).collection('sales');
-    const receivingsCollection = currentConnection(mongoose.connection).collection('receivings');
-
-    // Unregister sales details (consumer)
-    const filters = {
-      $and: [
-        { branch_id: new ObjectId(branch_id), customer_gst_type: { $in: ['consumer'] } },
-        {
-          date: { $gte: FromDate, $lte: ToDate },
-          gst: 'enable',
-          'items.tax': { $gt: 0 },
-          license: new ObjectId(license),
-        },
-      ],
+    const { gstRange } = require('../utils/gst-calendar');
+    const [from, through] = gstRange(starting_date, ending_date);
+    const connection = currentConnection(mongoose.connection);
+    const scope = {
+      branch_id: new ObjectId(branch_id),
+      license: new ObjectId(license),
+      date: { $gte: from, $lte: through },
+      gst: 'enable',
+      del_status: { $nin: [1, '1', true] },
     };
 
-    const sales_detail = await salesCollection
-      .aggregate([
-        { $unwind: '$items' },
-        { $match: filters },
-        {
-          $group: {
-            _id: {
-              subtotal_amount: '$items_subtotal',
-              customer_gst_type: '$customer_gst_type',
-              igst_tax: '$items.igst_tax',
-              cgst_tax: '$items.cgst_tax',
-              sgst_tax: '$items.sgst_tax',
+    // Aggregate line amounts, never the invoice subtotal repeated by unwind.
+    // Matching before unwind also keeps out unrelated branches and periods.
+    async function totals(collection, filter, itemFilter, category) {
+      const rows = await connection
+        .collection(collection)
+        .aggregate([
+          { $match: { ...scope, ...filter } },
+          { $unwind: '$items' },
+          ...itemFilter,
+          {
+            $group: {
+              _id: category,
+              gross: { $sum: '$items.total_amount' },
+              igst: { $sum: '$items.igst_tax' },
+              cgst: { $sum: '$items.cgst_tax' },
+              sgst: { $sum: '$items.sgst_tax' },
             },
-            tax: { $sum: '$items.tax' },
-            csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
           },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray();
-
-    let sale_subamount = 0;
-    let sale_igst = 0;
-    let sale_cgst = 0;
-    let sale_sgst = 0;
-    for (const c of sales_detail) {
-      const sales_multiple_value = c._id.igst_tax + c.csgst_multiply;
-      sale_subamount += Math.round((c._id.subtotal_amount - sales_multiple_value) * 100) / 100;
-      sale_cgst += c._id.cgst_tax;
-      sale_igst += c._id.igst_tax;
-      sale_sgst += c._id.sgst_tax;
+        ])
+        .toArray();
+      const round = (value) => Math.round(value * 100) / 100;
+      const byType = new Map(
+        rows.map((row) => [
+          row._id,
+          {
+            taxable: round(row.gross - row.igst - row.cgst - row.sgst),
+            igst: round(row.igst),
+            cgst: round(row.cgst),
+            sgst: round(row.sgst),
+          },
+        ])
+      );
+      return (key) => byType.get(key) || { taxable: 0, igst: 0, cgst: 0, sgst: 0 };
     }
 
-    // Register, composite sales
-    const register_filters = {
-      $and: [
+    const sales = await totals(
+      'sales',
+      { payment_status: { $ne: 'Cancelled' } },
+      [
         {
-          branch_id: new ObjectId(branch_id),
-          customer_gst_type: { $in: ['regular', 'composite'] },
-        },
-        {
-          date: { $gte: FromDate, $lte: ToDate },
-          gst: 'enable',
-          'items.tax': { $gt: 0 },
-          license: new ObjectId(license),
+          $match: {
+            $or: [
+              { 'items.tax': { $lte: 0 } },
+              {
+                'items.tax': { $gt: 0 },
+                customer_gst_type: { $in: ['consumer', 'regular', 'composite'] },
+              },
+            ],
+          },
         },
       ],
-    };
+      {
+        $cond: [
+          { $lte: ['$items.tax', 0] },
+          'zero',
+          { $cond: [{ $eq: ['$customer_gst_type', 'consumer'] }, 'consumer', 'registered'] },
+        ],
+      }
+    );
+    const purchases = await totals(
+      'receivings',
+      {
+        receiving_status: 'Received',
+        supplier_gst_type: { $in: ['regular', 'composite'] },
+      },
+      [],
+      '$supplier_gst_type'
+    );
 
-    const sales_regular_detail = await salesCollection
-      .aggregate([
-        { $unwind: '$items' },
-        { $match: register_filters },
-        {
-          $group: {
-            _id: {
-              subtotal_amount: '$items_subtotal',
-              customer_gst_type: '$customer_gst_type',
-              igst_tax: '$items.igst_tax',
-              cgst_tax: '$items.cgst_tax',
-              sgst_tax: '$items.sgst_tax',
-            },
-            tax: { $sum: '$items.tax' },
-            csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray();
-
-    let sale_regular_subamount = 0;
-    let sale_regular_igst = 0;
-    let sale_regular_cgst = 0;
-    let sale_regular_sgst = 0;
-    for (const c of sales_regular_detail) {
-      sale_regular_subamount += Math.round(c._id.subtotal_amount * 100) / 100;
-      sale_regular_cgst += c._id.cgst_tax;
-      sale_regular_igst += c._id.igst_tax;
-      sale_regular_sgst += c._id.sgst_tax;
-    }
-
-    // Tax value zero sales
-    const tax_filter = {
-      $and: [
-        { branch_id: new ObjectId(branch_id) },
-        {
-          date: { $gte: FromDate, $lte: ToDate },
-          gst: 'enable',
-          'items.tax': { $lte: 0 },
-          license: new ObjectId(license),
-        },
-      ],
-    };
-
-    const sales_tax = await salesCollection
-      .aggregate([
-        { $unwind: '$items' },
-        { $match: tax_filter },
-        {
-          $group: {
-            _id: {
-              sales_id: '$sales_id',
-              sub_amount: '$items_subtotal',
-              igst_tax: '$items.igst_tax',
-              cgst_tax: '$items.cgst_tax',
-              sgst_tax: '$items.sgst_tax',
-            },
-            tax: { $sum: '$items.tax' },
-            csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray();
-
-    let zerotax_subamount = 0;
-    let zerotax_igst = 0;
-    let zerotax_cgst = 0;
-    let zerotax_sgst = 0;
-    for (const c of sales_tax) {
-      const sales_multiple_value = c._id.igst_tax + c.csgst_multiply;
-      zerotax_subamount += Math.round((c._id.sub_amount - sales_multiple_value) * 100) / 100;
-      zerotax_cgst += c._id.cgst_tax;
-      zerotax_igst += c._id.igst_tax;
-      zerotax_sgst += c._id.sgst_tax;
-    }
-
-    // Purchase register tax payer details
-    const purchase_filters = {
-      $and: [
-        { branch_id: new ObjectId(branch_id), supplier_gst_type: { $in: ['regular'] } },
-        {
-          date: { $gte: FromDate, $lte: ToDate },
-          receiving_status: 'Received',
-          gst: 'enable',
-          license: new ObjectId(license),
-        },
-      ],
-    };
-
-    const purchase_detail = await receivingsCollection
-      .aggregate([
-        { $unwind: '$items' },
-        { $match: purchase_filters },
-        {
-          $group: {
-            _id: {
-              item_receiving_id: '$receiving_id',
-              subtotal_amount: { $sum: '$items.total_amount' },
-              item_tax: '$items.tax',
-              item_total: '$items.total_amount',
-              igst_tax: '$items.igst_tax',
-              cgst_tax: '$items.cgst_tax',
-              sgst_tax: '$items.sgst_tax',
-              csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
-            },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray();
-
-    let purchase_subtotal = 0;
-    let purchase_igst = 0;
-    let purchase_cgst = 0;
-    let purchase_sgst = 0;
-    for (const c of purchase_detail) {
-      purchase_igst += c._id.igst_tax;
-      purchase_cgst += c._id.cgst_tax;
-      purchase_sgst += c._id.sgst_tax;
-      const purchase_multiple_value = c._id.igst_tax + c._id.csgst_multiply;
-      purchase_subtotal +=
-        Math.round((c._id.subtotal_amount - purchase_multiple_value) * 100) / 100;
-    }
-
-    // Purchase composite tax payer details
-    const composite_filters = {
-      $and: [
-        { branch_id: new ObjectId(branch_id), supplier_gst_type: { $in: ['composite'] } },
-        {
-          date: { $gte: FromDate, $lte: ToDate },
-          receiving_status: 'Received',
-          gst: 'enable',
-          license: new ObjectId(license),
-        },
-      ],
-    };
-
-    const purchase_composite_info = await receivingsCollection
-      .aggregate([
-        { $unwind: '$items' },
-        { $match: composite_filters },
-        {
-          $group: {
-            _id: {
-              item_receiving_id: '$receiving_id',
-              subtotal_amount: { $sum: '$items.total_amount' },
-              item_tax: '$items.tax',
-              item_total: '$items.total_amount',
-              item_igst_tax: '$items.igst_tax',
-              item_cgst_tax: '$items.cgst_tax',
-              item_sgst_tax: '$items.sgst_tax',
-              csgst_multiply: { $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] } },
-            },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .toArray();
-
-    let purchase_com_subtotal = 0;
-    for (const c of purchase_composite_info) {
-      const purchase_multiple_value = c._id.item_igst_tax + c._id.csgst_multiply;
-      purchase_com_subtotal +=
-        Math.round((c._id.subtotal_amount - purchase_multiple_value) * 100) / 100;
-    }
-
+    const consumer = sales('consumer');
+    const registered = sales('registered');
+    const zero = sales('zero');
+    const regular = purchases('regular');
     const arrTableData = {
-      sub_amount: sale_subamount,
-      igst: sale_igst,
-      cgst: sale_cgst,
-      sgst: sale_sgst,
-      sale_sub_amount: sale_regular_subamount,
-      sale_igst: sale_regular_igst,
-      sale_cgst: sale_regular_cgst,
-      sale_sgst: sale_regular_sgst,
-      zero_sub_amount: zerotax_subamount,
-      zero_igst: zerotax_igst,
-      zero_cgst: zerotax_cgst,
-      zero_sgst: zerotax_sgst,
-      purchase_igst: purchase_igst,
-      purchase_cgst: purchase_cgst,
-      purchase_sgst: purchase_sgst,
-      purchase_subamount: purchase_subtotal,
-      composite_subtotal: purchase_com_subtotal,
+      sub_amount: consumer.taxable,
+      igst: consumer.igst,
+      cgst: consumer.cgst,
+      sgst: consumer.sgst,
+      sale_sub_amount: registered.taxable,
+      sale_igst: registered.igst,
+      sale_cgst: registered.cgst,
+      sale_sgst: registered.sgst,
+      zero_sub_amount: zero.taxable,
+      zero_igst: zero.igst,
+      zero_cgst: zero.cgst,
+      zero_sgst: zero.sgst,
+      purchase_igst: regular.igst,
+      purchase_cgst: regular.cgst,
+      purchase_sgst: regular.sgst,
+      purchase_subamount: regular.taxable,
+      composite_subtotal: purchases('composite').taxable,
     };
 
     return {
