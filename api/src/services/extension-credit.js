@@ -81,7 +81,7 @@ function samePaidAmount(actual, expected) {
 function ledgerConflict() {
   throw Object.assign(
     new Error(
-      'The sale ledger needs reconciliation. Check the customer and debit before retrying.'
+      'The sale ledger needs reconciliation. Check the customer, debit and payment receipt before retrying.'
     ),
     { statusCode: 409, code: 'INVOICE_LEDGER_CONFLICT' }
   );
@@ -236,6 +236,10 @@ async function collect(invoice, payment, context, direct) {
   const transactions = db.collection('transaction');
   const saleKey = { sale_id: sale._id, ...scope };
   let entry = sale.invoice_payment_receipts?.find((row) => row.requestId === requestId);
+  if (!direct && invoice.status === 'paid' &&
+      (!entry || entry.balance !== 0 || entry.previous !== context.reviewedBalance ||
+       (sale.invoice_payment_pending && sale.invoice_payment_pending !== requestId)))
+    return { status: false, message: 'This invoice is already paid' };
   if (entry) {
     if (Boolean(entry.directCredit) !== direct || (!direct && String(entry.invoiceId) !== String(invoice._id)))
       return { status: false, message: 'Review the original payment before continuing.' };
@@ -419,6 +423,7 @@ async function collect(invoice, payment, context, direct) {
     }
   }
 
+  if (customerId && !(entry.ledgerId instanceof ObjectId)) ledgerConflict();
   if (entry.register_id) await drawer.publish(db.collection('cashregister'), sale, entry);
   const { amount, balance: pendingAfter, date: now, by: userName } = entry;
   const { method, reference, note } = entry.input;
@@ -479,14 +484,17 @@ async function collect(invoice, payment, context, direct) {
         },
       }
     );
-    if (
-      !applied.matchedCount &&
-      !(await transactions.findOne(
+    if (!applied.matchedCount) {
+      // A prior attempt may have posted the debit before losing its reply.
+      // The request ID alone cannot establish that the balance still agrees.
+      const posted = await transactions.findOne(
         { ...debitKey, invoice_payment_ids: requestId },
-        { projection: { _id: 1 } }
-      ))
-    )
-      ledgerConflict();
+        { projection: { amount: 1, pending: 1, sale_total: 1 } }
+      );
+      if (!posted || posted.pending !== pendingAfter || posted.sale_total !== entry.total ||
+          !samePaidAmount(posted.amount, round2(entry.total - pendingAfter)))
+        ledgerConflict();
+    }
     const description =
       (direct
         ? 'Order ' + (sale.external_sale.sourceOrder?.reference || sale.sales_id)
@@ -494,31 +502,44 @@ async function collect(invoice, payment, context, direct) {
       (pendingAfter > 0 ? ' part payment' : ' paid') +
       (method ? ' - ' + method : '') +
       (reference ? ' (' + reference + ')' : '');
-    /* Payment received: the row the customer page's "add transaction" writes. */
-    await transactions.updateOne(
+    // Read back the row atomically. $setOnInsert leaves an existing row
+    // untouched, so a matched ID alone does not prove this payment was posted.
+    const receipt = {
+      sale_id: '',
+      customer_id: customerId,
+      branch_id: sale.branch_id,
+      license: sale.license,
+      amount,
+      type: 'in',
+      pending: 0,
+      date: now,
+      ...(direct ? { credit_sale_id: sale._id } : { invoice_id: entry.invoiceId }),
+    };
+    const received = await transactions.findOneAndUpdate(
       { _id: entry.ledgerId },
       {
         $setOnInsert: {
-          sale_id: '',
-          customer_id: customerId,
+          ...receipt,
           customer_name: String(sale.customer_name || ''),
           customer_phone: String(sale.customer_phone || ''),
-          branch_id: sale.branch_id || null,
           branch_name: String(sale.branch_name || ''),
-          amount,
-          type: 'in',
-          pending: 0,
           description,
           transaction_image: '',
-          date: now,
           created_date: now,
           updated_date: now,
-          license: sale.license,
-          ...(direct ? { credit_sale_id: sale._id } : { invoice_id: invoice._id }),
         },
       },
-      { upsert: true }
+      {
+        upsert: true,
+        returnDocument: 'after',
+        includeResultMetadata: false,
+        projection: {
+          _id: 0, sale_id: 1, customer_id: 1, branch_id: 1, license: 1,
+          amount: 1, type: 1, pending: 1, date: 1, credit_sale_id: 1, invoice_id: 1,
+        },
+      }
     );
+    if (!require('node:util').isDeepStrictEqual(received, receipt)) ledgerConflict();
     /* customer balance = money in - money out, the same sum the customer
        page and the transaction endpoint compute */
     const filter = { customer_id: customerId, license: sale.license };

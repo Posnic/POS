@@ -212,6 +212,34 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
       const collect = (changes={},scope={}) => sync.recordCreditPayment(String(sale._id),{...first,...changes},{...context,...scope});
       for (const scope of [{branchId:new ObjectId()},{licenseId:new ObjectId()}]) assert.equal((await collect({},scope)).status,false);
       for (const changes of [{amount:20},{amount:0},{amount:1.001},{request_id:''},{payment_revision:1},{customer_id:String(new ObjectId())},{expected_balance:9},{method:'Credit'}]) assert.equal((await collect(changes)).status,false);
+      async function verifyPendingLedger(retry) {
+        const pending = await db.collection('sales').findOne({_id: sale._id});
+        const requestId = pending.invoice_payment_pending;
+        const receipt = pending.invoice_payment_receipts.find(row => row.requestId === requestId);
+        const received = await ledger.findOne({_id: receipt.ledgerId});
+        const debit = await ledger.findOne({_id: original._id});
+        const customer = await db.collection('customers').findOne({_id: customerId});
+        for (const [row, changes] of [
+          [received, [
+            {amount: 9.99}, {date: new Date(0)}, {customer_id: new ObjectId()}, {license: new ObjectId()},
+            {branch_id: new ObjectId()}, {type: 'out'}, {pending: 1}, {sale_id: sale._id},
+            direct ? {credit_sale_id: new ObjectId()} : {invoice_id: new ObjectId()},
+            direct ? {invoice_id: invoice._id} : {credit_sale_id: sale._id},
+          ]],
+          [debit, [{amount: 9.99}, {pending: 8}, {sale_total: 18}]],
+        ]) {
+          for (const patch of changes) {
+            const changed = {...row, ...patch};
+            await ledger.replaceOne({_id: row._id}, changed);
+            await assert.rejects(retry(), {code: 'INVOICE_LEDGER_CONFLICT'});
+            assert.deepEqual(await ledger.findOne({_id: row._id}), changed);
+            assert.deepEqual(await db.collection('sales').findOne({_id: sale._id}), pending);
+            assert.deepEqual(await db.collection('customers').findOne({_id: customerId}), customer);
+            assert.equal(await ledger.countDocuments(), 2);
+          }
+          await ledger.replaceOne({_id: row._id}, row);
+        }
+      }
       if(!direct) assert.match((await collect()).message,/linked invoice/);
       await check(19, 'Unpaid');
       if(direct) {
@@ -224,6 +252,7 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
         // Simulate losing the final journal clear after both ledger writes.
         await db.collection('sales').updateOne({_id:sale._id},{$set:{invoice_payment_pending:first.request_id}});
         assert.equal((await collect({resume:true,request_id:'unseen'})).status,false);
+        await verifyPendingLedger(() => collect({resume: true}));
         assert.equal((await collect({resume:true})).status,true);
         assert.equal((await collect({resume:true})).status,false);
         await check(9,'Partialy Paid');
@@ -253,6 +282,7 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
         await db.collection('invoices').insertOne(other);
         assert.equal((await sync.recordPayment(other, payment, context)).status, false);
         assert.equal((await db.collection('invoices').findOne({_id: other._id})).payments, undefined);
+        await verifyPendingLedger(() => sync.recordPayment(invoice, payment, context));
         assert.equal((await sync.recordPayment(invoice, payment, context)).status, true);
         assert.equal((await sync.recordPayment(invoice, {...payment, amount: 1, request_id: 'late'}, context)).status, false);
         await check(9, 'Partialy Paid');
@@ -261,7 +291,7 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
         assert.equal((await db.collection('sales').findOne({_id: sale._id})).invoice_payment_pending, undefined);
       }
       const payments = [
-        [10, 19, 9, 'first'],
+        [10, 19, 9, first.request_id],
         [0.1, 9, 8.9, 'small-one'],
         [0.2, 8.9, 8.7, 'small-two'],
         [8.7, 8.7, 0, 'final'],
@@ -307,6 +337,32 @@ for (const direct of [false,true]) test('marketplace credit survives retries ' +
       }
       assert.equal(await db.collection('sales').countDocuments(), 1);
       assert.equal(await db.collection('transaction').countDocuments({type: 'in'}), payments.length);
+      if (!direct) {
+        // Crash after the invoice became paid but before the sale journal cleared.
+        const controller = api('./src/controllers/invoices.controller');
+        const sales = db.collection('sales');
+        const id = {_id: sale._id};
+        const final = {amount: 8.7, expected_balance: 8.7, method: 'Bank transfer', request_id: 'final'};
+        await sales.updateOne(id, {$set: {invoice_payment_pending: 'final'}});
+        const retry = (patch = {}, write = true) => controller.payment({
+          params: {id: String(invoice._id)}, body: {...final, ...patch},
+          user: {_id: userId, license, branch_id: branchId, access: {sale: {write}}},
+        }, {status(code) {this.code = code; return this;}, json(body) {return {code: this.code || 200, ...body};}});
+        assert.equal((await retry({}, false)).code, 403);
+        for (const patch of [{request_id: 'unknown'}, {expected_balance: 10}, {amount: 8.6}, {request_id: 'first', amount: 10, expected_balance: 19}])
+          assert.equal((await retry(patch)).type, 'error');
+        assert.equal((await sales.findOne(id)).invoice_payment_pending, 'final');
+        const latest = (await sales.findOne(id)).invoice_payment_receipts.at(-1);
+        await ledger.updateOne({_id: latest.ledgerId}, {$set: {amount: 8.69}});
+        assert.equal((await retry()).code, 409);
+        assert.equal((await sales.findOne(id)).invoice_payment_pending, 'final');
+        await ledger.updateOne({_id: latest.ledgerId}, {$set: {amount: 8.7}});
+        const recovered = await retry();
+        assert.equal(recovered.type, 'success', recovered.message);
+        assert.equal((await sales.findOne(id)).invoice_payment_pending, undefined);
+        assert.equal((await retry()).data.already, true);
+        assert.equal(await ledger.countDocuments({type: 'in'}), payments.length);
+      }
       if(direct) assert.equal(await db.collection('invoices').countDocuments(),0);
       else assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, payments.length);
     } finally {

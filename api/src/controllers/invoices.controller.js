@@ -247,7 +247,16 @@ module.exports = {
       if (!found.status) return fail(res, found.message, 404);
       let inv = found.data;
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
-      if (inv.status === 'paid') return fail(res, 'This invoice is already paid');
+      if (inv.status === 'paid') {
+        // Only a recorded marketplace payment can need journal recovery after
+        // the paid invoice was saved. Never issue or collect again here.
+        const requestId = req.body?.request_id;
+        if (!requestId || !Array.isArray(inv.payments) ||
+            !inv.payments.some((row) => row?.request_id === requestId))
+          return fail(res, 'This invoice is already paid');
+        const result = await require('../services/extension-credit').recordPayment(inv, req.body, ctx);
+        return result.status ? ok(res, result.data, result.message) : fail(res, result.message);
+      }
       if (!inv.sale_id) {
         const issued = await invoiceBooking.issueInvoice(req.params.id, ctx);
         if (!issued.status) return fail(res, issued.message);
@@ -258,6 +267,7 @@ module.exports = {
       const r = await invoiceSync.recordPayment(inv, req.body || {}, ctx);
       return r.status ? ok(res, r.data, r.message) : fail(res, r.message);
     } catch (error) {
+      if (error.code === 'INVOICE_LEDGER_CONFLICT') return fail(res, error.message, 409);
       console.error('Error in invoices payment:', error);
       return fail(res, error.message, 500);
     }
