@@ -65130,6 +65130,35 @@ test('Community supplier price alerts and past increases guide separate tasks wi
  assert.equal(await schedules.countDocuments({}),before);
 });
 
+test('supplier price follow-ups keep the outlet and product across short period changes',async()=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true}});
+ await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});
+ const tea=await item('LEAF',{name:'Tea'}),coffee=await item('BEAN',{name:'Coffee'}),supplier_id=new ObjectId();
+ const start=require('moment-timezone').tz('Asia/Kolkata').day(0).startOf('day');
+ const bill=(days,price)=>({...scope,supplier_id,supplier_name:'Atlas',currencyCode:'INR',
+   receiving_status:'Received',date:start.clone().add(days,'days').toDate(),
+   items:[{item_id:String(tea),item_name:'Tea',item_sku:'LEAF',item_price:price,item_quantity:2,tax_type:'exclusive'},
+          {item_id:String(coffee),item_name:'Coffee',item_sku:'BEAN',item_price:5,item_quantity:1,tax_type:'exclusive'}]});
+ await db.collection('receivings').insertMany([bill(-2,35),bill(0,42),{...bill(0,90),branch_id:otherBranch}]);
+ const open=()=>ask('Compare supplier prices for Tea last week');
+ const follow=(r,question)=>post('ask',{question,conversation_id:r.conversation_id});
+ const first=await open();
+ const cheapest=await follow(first,'Which supplier was cheapest?');
+ assert.equal(cheapest.period,'last week');
+ assert.match(cheapest.answer,/Atlas · INR 35 per unit/);
+ for(const q of ['This week?','Same for this week','How about this week instead?','Show this week instead','Only this week']){
+   const r=await follow(await open(),q);
+   assert.equal(r.intent,'supplier_prices',q+' '+r.answer);
+   assert.equal(r.period,'this week');
+   assert.equal(r.scope.product_id,String(tea));
+   assert.equal(r.presentation.rows.length,1);
+   assert.ok(r.presentation.rows[0].includes(42),JSON.stringify(r.presentation.rows));
+ }
+ const switched=await follow(await open(),'How to find low stock?');
+ assert.notEqual((await follow(switched,'This week?')).intent,'supplier_prices');
+ assert.notEqual((await ask('This week?')).intent,'supplier_prices');
+});
+
 test('supplier price increases use last week at the outlet instead of today',async()=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.receiving.read':true}});
  await db.collection('branches').updateOne({_id:branch},{$set:{time_zone:'Asia/Kolkata'}});

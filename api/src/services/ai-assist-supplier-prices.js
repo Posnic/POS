@@ -231,12 +231,26 @@ function parseComparison(question) {
   const text = label(question)
     .replace(/[?!.]+$/, '')
     .replace(/^who['’]s /, 'who is ');
+  // A period-only reply belongs to the preceding report, even without
+  // a lead-in. Check before interpreting "only" or "how about" as an item.
+  const time = text
+    .replace(
+      /^(?:what about|how about|and|same for|same report for|show me|show|only|just|for) /,
+      ''
+    )
+    .replace(/ instead$/, '');
+  const dateOnly = (' ' + time).match(pricePeriod);
+  if (dateOnly?.index === 0)
+    return {
+      changePeriod: true,
+      period: dateOnly[1].endsWith('months') ? 'last six months' : dateOnly[1],
+    };
   const direct = query(text);
   const suffix = text.match(pricePeriod);
   const stem = suffix ? text.slice(0, suffix.index) : text;
   const period = suffix ? (suffix[1].endsWith('months') ? 'last six months' : suffix[1]) : null;
   const contextualCheapest =
-    /^(?:who is|which (?:one|supplier|vendor) is) (?:the )?cheapest(?: (?:one|supplier|vendor))?$/.test(
+    /^(?:who|which (?:one|supplier|vendor)) (?:is|was) (?:the )?cheapest(?: (?:one|supplier|vendor))?$/.test(
       stem
     );
   if (direct && !contextualCheapest) return { direct };
@@ -272,13 +286,24 @@ function costFollowup(text) {
 }
 
 async function chatQuery(req, question) {
-  const { stem, period, direct, contextualCheapest, suffix } = parseComparison(question);
-  if (!stem) return direct;
+  const {
+    stem = '',
+    period,
+    direct,
+    contextualCheapest,
+    suffix,
+    changePeriod,
+  } = parseComparison(question);
+  if (!stem && !changePeriod) return direct;
   if (!req.body.conversation_id) return direct;
   const sku = /^(?:sku[: ]+)(.{1,150})$/.exec(stem);
   const other = /^(?:what about|how about|just|only) (.{1,150})$/.exec(stem);
-  const changePeriod = suffix && /^(?:what about|how about|and)$/.test(stem);
-  const cost = !suffix && !req.body.cart_review && !req.body.checkout_draft && costFollowup(stem);
+  const cost =
+    !changePeriod &&
+    !suffix &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    costFollowup(stem);
   if (!contextualCheapest && !other && !changePeriod && !sku && !cost) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
