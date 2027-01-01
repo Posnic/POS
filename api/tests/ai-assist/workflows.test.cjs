@@ -81632,6 +81632,16 @@ for (const [topic,cases] of [
  }
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
 });
+test('Draft schedule questions in Community never imply activation or delivery',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Every Monday draft low stock POs up to five hundred at 8:30 am');
+ for(const [question,pattern] of [['did you save this?',/Nothing was scheduled/],['who receives it?',/No recipient/],['will it place orders automatically?',/No order was placed/],['what is the budget?',/No scheduled spending limit/],['when will it run?',/Nothing was scheduled/]]){
+  const r=await post('ask',{conversation_id:first.conversation_id,question});
+  assert.match(r.answer,pattern,r.answer);
+  assert.ok(!r.schedule_setup&&!r.schedule_request_id&&!r.action&&!r.proposal);
+ }
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
 test('Draft schedule questions keep purchase approval, timing and spending changes together',async()=>{
  await db.collection('users').updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});

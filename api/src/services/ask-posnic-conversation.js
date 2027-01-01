@@ -998,8 +998,8 @@ function resolve(question, previous, { community = false } = {}) {
     return { intent: previous.intent };
   const purchasing = require('./ai-assist-purchase-budget');
   const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
-  const costQuestion = purchasing.costQuestion(question);
-  if (costQuestion || purchasing.spendingReply(question)) {
+  const purchaseCostQuestion = purchasing.costQuestion(question);
+  if (purchaseCostQuestion || purchasing.spendingReply(question)) {
     const filteredGuide =
       previous?.intent === 'help' && ['positive', 'below', 'exact'].includes(previous.stock_guide);
     if ((lowGuide || filteredGuide) && (community || purchasing.spendingReply(question)))
@@ -1019,7 +1019,7 @@ function resolve(question, previous, { community = false } = {}) {
     if (
       stockCost &&
       previous.scope?.branch_id &&
-      (costQuestion || previous.intent === 'reorder_suggestions' || stockCost === 'all')
+      (purchaseCostQuestion || previous.intent === 'reorder_suggestions' || stockCost === 'all')
     )
       return {
         intent: 'purchase_budget',

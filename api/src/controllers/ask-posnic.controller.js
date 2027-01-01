@@ -1555,6 +1555,12 @@ class AskPosnicController {
             )) &&
           !schedules.managementRequest(question) &&
           schedules.setupFromQuestion(question);
+        const previewTopic =
+          !requested &&
+          !req.body.cart_review &&
+          !req.body.checkout_draft &&
+          req.body.conversation_id &&
+          schedules.previewQuestion(question);
         const declineEdit =
           !requested &&
           !req.body.cart_review &&
@@ -1568,7 +1574,8 @@ class AskPosnicController {
           require('../services/ai-assist-product-watch').thresholdReply(question);
         const previous =
           req.body.conversation_id &&
-          (watchEdit ||
+          (previewTopic ||
+            watchEdit ||
             declineEdit ||
             (!requested && (budgetEdit || schedules.clockReply(question))))
             ? await platform.previousAnswer(req, req.body.conversation_id, {
@@ -1602,6 +1609,17 @@ class AskPosnicController {
                   ? 'Scheduling purchase orders requires Posnic Cloud. Nothing was scheduled or sent.\nOpen Low Stock and select Restock to prepare an order.'
                   : 'Scheduled reports require Posnic Cloud.\nNothing was scheduled or sent.',
           };
+          if (previewTopic && previous?.schedule_help) {
+            data.answer =
+              previewTopic === 'recipient'
+                ? 'No recipient was set. Nothing was scheduled or sent.'
+                : previewTopic === 'orders' && purchaseHelp
+                  ? 'No order was placed and no supplier was contacted.'
+                  : previewTopic === 'budget' && purchaseHelp
+                    ? 'No scheduled spending limit was saved.'
+                    : 'Nothing was scheduled or sent.';
+            data.answer += '\nScheduled reports require Posnic Cloud.';
+          }
           data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
             question,
           });
