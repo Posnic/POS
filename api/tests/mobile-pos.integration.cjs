@@ -1930,6 +1930,58 @@ test('authenticated handset only reconciles a committed cash refund once after a
       ],
     };
   };
+  // The amount and individual posting can agree even when the same unit is
+  // still on the bill or a second posting reuses it.
+  const verifyQuantityConflicts = async () => {
+    const saved = await reviews.findOne({ _id: claim._id });
+    const duplicate = secondReturn(10.5);
+    for (const patch of [
+      { 'items.0.item_quantity': 2 },
+      { 'items.0.item_quantity': 0 },
+      { 'items.0.item_quantity': '1' },
+      { 'items.0.item_quantity': 1.001 },
+      { ...duplicate, items: recorded.items },
+    ]) {
+      await bills.updateOne(key, { $set: patch });
+      const conflicting = await bills.findOne(key);
+      const held = await status();
+      assert.equal((await check()).status, 409, JSON.stringify(patch));
+      assert.equal((await confirm()).status, 409);
+      assert.equal(held.refundReviewRequired, true);
+      for (const field of ['returnJournal', 'cashStatus', 'recordedCash', 'returnIds'])
+        assert.equal(held[field], undefined);
+      assert.deepEqual(await reviews.findOne({ _id: claim._id }), saved);
+      assert.deepEqual(await bills.findOne(key), conflicting);
+      assert.equal(await stock(), opening);
+      assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+      assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+      await bills.replaceOne(key, recorded);
+    }
+  };
+  await verifyQuantityConflicts();
+  // A valid second unit and a weighed line must still reconcile. This is a
+  // status-only fixture: the changed quantities do not post any return.
+  await bills.updateOne(key, { $set: secondReturn(10.5) });
+  assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
+  await bills.replaceOne(key, recorded);
+  const journalKey = { _id: journal._id };
+  const journalStore = db.collection('mobile_sales');
+  await journalStore.updateOne(journalKey, { $set: {
+    'lines.0.quantityScale': 1000, 'lines.0.quantity': 0.3,
+    'sale.cart.lines.0.quantityScale': 1000, 'sale.cart.lines.0.quantity': 0.3,
+  } });
+  await reviews.updateOne({ _id: claim._id }, { $set: { 'payload.items_return.0.item_quantity': 0.1 } });
+  await bills.updateOne(key, { $set: {
+    'items.0.item_quantity': 0.2,
+    'items_return.0.returnArray.returnValue.0.item_quantity': 0.1,
+  } });
+  assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
+  await bills.updateOne(key, { $set: { 'items.0.item_quantity': 0.201 } });
+  assert.equal((await status()).refundReviewRequired, true);
+  assert.equal((await check()).status, 409);
+  await journalStore.replaceOne(journalKey, journal);
+  await reviews.replaceOne({ _id: claim._id }, claim);
+  await bills.replaceOne(key, recorded);
   const verifyPaymentConflicts = async () => {
     const payments = db.collection('mobile_sales');
     const savedReview = await reviews.findOne({ _id: claim._id });
@@ -2205,6 +2257,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await db.collection('mobile_sales').updateOne({ _id: journal._id }, { $unset: { drawer: 1 } });
   assert.deepEqual((await status()).returnIds, reopened.returnIds);
   const complete = await reviews.findOne({ _id: claim._id });
+  await verifyQuantityConflicts();
   // Earlier servers finalized cash refunds by retiring the draft selection.
   // Only the exact saved outcome and matching journal/ledger may prove a replay.
   await reviews.updateOne({ _id: claim._id }, { $unset: { payload: 1 } });

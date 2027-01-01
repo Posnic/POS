@@ -261,7 +261,6 @@ function sameSelection(expected, posted) {
     const selected = keys.get(key);
     if (
       !selected ||
-      !stockProof(line) ||
       (selected.refund_condition ?? null) !== (line.refund_condition ?? null) ||
       orderLine.id(selected) !== orderLine.id(line) ||
       !orderLine.product(line) ||
@@ -275,44 +274,56 @@ function sameSelection(expected, posted) {
   }
   return keys.size === 0;
 }
-// A retired draft has no selection to compare. Use the original handset journal
-// and require returned plus remaining units to account for each selected item.
-function archivedSelection(entry, bill, posted) {
+// A saved draft proves what was requested, not what remains on the bill.
+// Count catalogue units across the original journal, remaining items and all
+// returns. The handset records weighed quantities in thousandths.
+function quantitiesMatch(entry, bill, posted, archived) {
   const lines = entry?.lines ?? entry?.sale?.cart?.lines;
   if (!Array.isArray(lines) || !Array.isArray(bill.items)) return false;
-  const quantities = new Map();
+  const balances = new Map();
   for (const line of lines) {
-    if (!line?.itemId) continue;
-    if (quantities.has(line.itemId)) return false;
-    quantities.set(line.itemId, line.quantity);
+    if (!line.itemId) continue;
+    // With no draft, only an unambiguous whole-unit line can prove the return.
+    if (archived && balances.has(line.itemId)) return false;
+    const scale = archived ? 1 : (line.quantityScale ?? 1);
+    const units = Math.round(line.quantity * scale);
+    if (
+      (scale !== 1 && scale !== 1000) ||
+      !Number.isSafeInteger(units) ||
+      units <= 0 ||
+      units / scale !== line.quantity
+    )
+      return false;
+    const balance = balances.get(line.itemId) ?? { scale, units: 0 };
+    if (balance.scale !== scale || !Number.isSafeInteger(balance.units + units)) return false;
+    balance.units += units;
+    balances.set(line.itemId, balance);
   }
-  const accounted = new Map();
-  for (const group of [
-    bill.items,
-    ...bill.items_return.map((row) => row?.returnArray?.returnValue),
-  ]) {
+  const selected = new Set();
+  for (const line of posted) {
+    const product = orderLine.product(line);
+    if (!balances.has(product) || !stockProof(line) || !(line.item_quantity > 0)) return false;
+    if (archived && (orderLine.id(line) || selected.has(product))) return false;
+    selected.add(product);
+  }
+  for (const group of [bill.items, ...bill.items_return.map((r) => r?.returnArray?.returnValue)]) {
     if (!Array.isArray(group)) return false;
     for (const line of group) {
       const product = orderLine.product(line);
-      if (!Number.isSafeInteger(line.item_quantity) || line.item_quantity < 0) return false;
-      accounted.set(product, (accounted.get(product) || 0) + line.item_quantity);
+      if (!selected.has(product)) continue;
+      const balance = balances.get(product);
+      const units = Math.round(line.item_quantity * balance.scale);
+      if (
+        !Number.isSafeInteger(units) ||
+        units < 0 ||
+        units / balance.scale !== line.item_quantity ||
+        units > balance.units
+      )
+        return false;
+      balance.units -= units;
     }
   }
-  for (const line of posted) {
-    const product = orderLine.product(line);
-    const sold = quantities.get(product);
-    if (
-      orderLine.id(line) ||
-      !stockProof(line) ||
-      !Number.isSafeInteger(sold) ||
-      !Number.isSafeInteger(line.item_quantity) ||
-      line.item_quantity <= 0 ||
-      accounted.get(product) !== sold
-    )
-      return false;
-    quantities.delete(product);
-  }
-  return true;
+  return [...selected].every((product) => balances.get(product).units === 0);
 }
 function recordedRefund(bill, c, review, amount, payload, entry) {
   const transactions = bill?.return_refund_transactions;
@@ -343,11 +354,9 @@ function recordedRefund(bill, c, review, amount, payload, entry) {
     return null;
   try {
     if (!detail.returnValue.every((line) => line?.return_id === tx.return_id)) return null;
-    const matchesSelection =
-      payload === null
-        ? archivedSelection(entry, bill, detail.returnValue)
-        : sameSelection(payload?.items_return, detail.returnValue);
-    if (!matchesSelection) return null;
+    const archived = payload === null;
+    if (!archived && !sameSelection(payload?.items_return, detail.returnValue)) return null;
+    if (!quantitiesMatch(entry, bill, detail.returnValue, archived)) return null;
   } catch {
     // A malformed stored line ID must not break the rest of the receipt list.
     return null;
@@ -450,7 +459,7 @@ async function offerRecovery(req, c, page, pending) {
       }
     }
     if (row.refundReviewRequired || !claim || !withinLimit(req, claim.amount / 100)) continue;
-    const proof = recordedRefund(bill, c, claim.review, claim.amount, row.cashSelection);
+    const proof = recordedRefund(bill, c, claim.review, claim.amount, row.cashSelection, row);
     if (
       Object.hasOwn(row, 'cashOutcome') &&
       (!proof || !isDeepStrictEqual(row.cashOutcome, proof))
@@ -459,7 +468,10 @@ async function offerRecovery(req, c, page, pending) {
       pending.delete(row._id);
       continue;
     }
-    if (!proof) continue;
+    if (!proof) {
+      if (posted.has(claim.review)) row.refundReviewRequired = true;
+      continue;
+    }
     const ids = bill.items_return.map((r) => r?.returnArray?.returnId);
     if (ids.every(Boolean)) {
       row.returnIds = ids.map(String);
