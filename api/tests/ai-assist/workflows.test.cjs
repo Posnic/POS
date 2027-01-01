@@ -65118,6 +65118,18 @@ test('private receivable schedules prepare current balances and Monday drafts wi
   if(process.env.REVIEW_PROOF)fs.writeFileSync(process.env.REVIEW_PROOF+'.json',JSON.stringify({scope,people,records,runs,transport:'isolated callback'},null,2));
 });
 
+test('Community supplier price alerts and past increases guide separate tasks without scheduling',async()=>{
+ cloud=false;subscriptionState='community';
+ const schedules=db.collection('ask_posnic_schedules'),before=await schedules.countDocuments({});
+ const first=await ask('Tell me if suppliers start charging more');
+ assert.match(first.answer,/Scheduled reports require Posnic Cloud.*Nothing was scheduled or sent/s);
+ const past=await post('ask',{question:'Did any supplier raise prices last week?',conversation_id:first.conversation_id});
+ assert.match(past.answer,/^Open Purchases and find deliveries from last week\.\nCompare Unit cost .*same supplier, item and unit\.$/);
+ assert.equal(past.mode,'purchase_guide');
+ for(const r of [first,past])assert.ok(!r.schedule_setup&&!r.proposal&&!r.action);
+ assert.equal(await schedules.countDocuments({}),before);
+});
+
 test('supplier price alerts distinguish future purchase costs from historical questions',async()=>{
  const users=db.collection('users'),schedules=db.collection('ask_posnic_schedules');
  const before=await schedules.countDocuments({});

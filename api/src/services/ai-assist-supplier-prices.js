@@ -250,6 +250,14 @@ function guidance(question, community) {
   const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
   if (!community && !how.test(question.trim())) return;
   const { direct } = parseComparison(question.trim().replace(how, ''));
+  if (direct?.intent === 'purchase_increases') {
+    const period = direct.period ? ' from ' + direct.period : '';
+    return (
+      'Open Purchases and find deliveries' +
+      period +
+      '.\nCompare Unit cost with the previous delivery for the same supplier, item and unit.'
+    );
+  }
   if (!direct || !['cheapest_supplier', 'supplier_prices'].includes(direct.intent)) return;
   return 'In Purchases, open each supplier’s order and check Unit cost for the same item.\nCompare matching units, currency and tax treatment.';
 }
