@@ -453,6 +453,7 @@ module.exports=async function cashReturn(page,{db},session){
                 await page.keyboard.down('Enter');
                 await page.keyboard.down('Enter');
                 await page.keyboard.up('Enter');
+                let otherReceipt;
                 const marker=()=>page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('posnic.till.exchange.v1.')));
                 const changeTill=async (field,value)=>page.evaluate(async ({field,value})=>{
                     const previous=localStorage.getItem(field);
@@ -519,6 +520,70 @@ module.exports=async function cashReturn(page,{db},session){
                     }
                     await key('Escape');
                     await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                    if(process.argv.includes('--exchange-unrelated')){
+                        const original=await sales.distinct('sales_id');
+                        await page.focus('#product-query');
+                        await page.keyboard.type('Cro');
+                        await key('Enter');
+                        await wait('#kb-save:enabled');
+                        await page.keyboard.down('Shift');
+                        await key('F9');
+                        await page.keyboard.up('Shift');
+                        await page.waitForFunction(()=>!document.querySelector('.lines').childElementCount);
+                        otherReceipt=(await sales.findOne({sales_id:{$nin:original}})).sales_id;
+                        const menu=await page.$eval('#browse-receipts',b=>b.closest('details').className);
+                        await page.click('.'+menu+' summary');
+                        await page.click('#browse-receipts');
+                        await wait('#receipt-picker li > button');
+                        await page.keyboard.type(otherReceipt);
+                        await key('Enter');
+                        await wait('#receipt-picker li > button:focus');
+                        await key('Enter');
+                        await wait('#receipt-picker .return-items');
+                        await page.click('#receipt-picker .return-items');
+                        await capture('other');
+                        await wait('#refund[open] .refund-line input:focus');
+                        assert.ok(await page.$eval('#refund h2',(el,id)=>el.textContent.includes('#'+id),otherReceipt));
+                        assert.ok(await page.$eval('#start-exchange',el=>el.hidden));
+                        assert.deepEqual(await marker(),stored);
+                        await key('Escape');
+                        await page.waitForFunction(()=>!document.querySelector('#refund[open]'));
+                        for(const bad of ['', '{', JSON.stringify({...JSON.parse(stored[0][1]),id:['a'.repeat(24)]})]){
+                            await page.evaluate((key,value)=>localStorage.setItem(key,value),stored[0][0],bad);
+                            await page.click('#receipt-picker .return-items');
+                            await page.waitForFunction(()=>document.querySelector('#refund[open]')?.innerText.includes('Do not move cash'),{timeout:5000});
+                            assert.equal(await page.$('#refund .refund-line input'),null);
+                            if(!bad)await capture('damaged');
+                            assert.deepEqual(await marker(),[[stored[0][0],bad]]);
+                            await key('Escape');
+                            await page.waitForFunction(()=>!document.querySelector('#refund[open]'));
+                        }
+                        await page.evaluate(([key,value])=>localStorage.setItem(key,value),stored[0]);
+                        await key('Escape');
+                        await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                        assert.equal(requests.length,1);
+                        console.log('PASS unrelated receipt and three damaged references');
+                        delete process.env.POSNIC_DEMO_CASH_EXCHANGE;
+                        try{
+                            await page.reload();
+                            await wait('#find-return');
+                            await page.focus('#find-return');
+                            await key('Enter');
+                            await wait('#refund-number:focus');
+                            await page.keyboard.type(sale.sales_id);
+                            await key('Enter');
+                            await page.waitForFunction(()=>document.querySelector('#refund[open]')?.innerText.includes('Do not move cash'),{timeout:5000});
+                            assert.equal(await page.$('#refund .refund-line input'),null);
+                            assert.deepEqual(await marker(),stored);
+                            assert.equal(requests.length,1);
+                            await capture('disabled');
+                        }finally{process.env.POSNIC_DEMO_CASH_EXCHANGE='1';}
+                        await page.reload();
+                        await wait('#exchange[open] .primary:focus');
+                        await key('Escape');
+                        await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                        console.log('PASS original protected after disabling and re-enabling exchange');
+                    }
                     await page.focus('#find-return');
                     await key('Enter');
                     await wait('#exchange[open] .primary:focus');
@@ -550,8 +615,9 @@ module.exports=async function cashReturn(page,{db},session){
                     assert.equal(await request('sales/keyboard-exchange',{...requests[1],reference:'0'.repeat(64)}),409);
                 }
                 const after=await snapshot();
-                assert.equal(after[0].length,2);
-                const replacement=after[0].find(receipt=>receipt.sales_id!==sale.sales_id);
+                const extra=otherReceipt?1:0;
+                assert.equal(after[0].length,2+extra);
+                const replacement=after[0].find(receipt=>receipt.sales_id!==sale.sales_id&&receipt.sales_id!==otherReceipt);
                 const pairs=await page.$$eval('#exchange .exchange-receipt',rows=>rows.map(row=>[
                     row.firstElementChild.textContent,row.lastElementChild.textContent.replace(/[\u2066\u2069]/g,''),
                     row.scrollWidth<=row.clientWidth
@@ -560,9 +626,9 @@ module.exports=async function cashReturn(page,{db},session){
                     ['Original receipt','#'+sale.sales_id,true],
                     ['Replacement receipt','#'+replacement.sales_id,true]
                 ]);
-                assert.equal(after[1].length,beforeReview[1].length+2);
-                assert.equal(after[2][0].register_sales.reduce((sum,row)=>sum+row.register_amount,0),140);
-                assert.equal(await stock(),before-2);
+                assert.equal(after[1].length,beforeReview[1].length+2+extra);
+                assert.equal(after[2][0].register_sales.reduce((sum,row)=>sum+row.register_amount,0),140+40*extra);
+                assert.equal(await stock(),before-2-extra);
                 assert.equal((await products.findOne({_id:roll._id})).available_quantity,roll.available_quantity-1);
                 assert.equal(await db.collection('sale_exchange_commands').countDocuments({state:'done'}),1);
                 assert.equal(await db.collection('audit_log').countDocuments({event:'sale_refund'}),1);

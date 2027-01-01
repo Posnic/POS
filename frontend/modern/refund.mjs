@@ -45,7 +45,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         input.focus();
         input.select();
     }
-    function checkPendingExchange(){
+    function checkPendingExchange(receiptId){
         guardReceipts();
         if(receiptBlocked()){
             if(!dialog.open){
@@ -56,6 +56,8 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         }
         const pending=client.readPendingExchange?.();
         if(!pending||!exchange)return false;
+        // History can still open another receipt. The general launcher resumes recovery.
+        if(receiptId && pending.exchangeReturn.id!==receiptId)return false;
         exchange.recover(pending);
         return true;
     }
@@ -455,6 +457,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
                 refresh();
             } else select([],itemQuery);
         } catch (error) {
+            if(error.exchangeUnconfirmed){
+                show('error',t('lang_exchange_unknown','Exchange unconfirmed. Do not move cash or repeat the exchange. Check the same request.'));
+                return;
+            }
             if(number){
                 lookup(number);
                 alert.textContent=error.status===404?words.returnMissing:
@@ -757,7 +763,7 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         attempted=false;
     });
     function open(sale,afterAttempt,itemQuery=''){
-        if(busy || dialog.open || checkPendingExchange())return;
+        if(busy || dialog.open || checkPendingExchange(sale._id))return;
         saved=sale;
         attempted=false;
         get('h2').textContent=title+' · ';

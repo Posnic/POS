@@ -792,10 +792,12 @@ async function start(client) {
     ].join(".");
   function pendingReturn(id) {
     const raw = localStorage.getItem(returnKey(id));
-    if (!raw) return;
+    if (raw === null) return;
     const entry = JSON.parse(raw);
     if (
-      !/^[a-f0-9]{24}$/.test(entry?.requestId) ||
+      typeof entry?.requestId !== "string" ||
+      !/^[a-f0-9]{24}$/.test(entry.requestId) ||
+      !Number.isFinite(entry.confirm) ||
       !(entry.confirm > 0) ||
       entry.currency !== session.currency ||
       entry.digits !== session.digits
@@ -810,10 +812,7 @@ async function start(client) {
   async function recordReturn(input) {
     check();
     const { id, requestId, confirm } = input;
-    if (
-      pendingReturn(id) ||
-      (exchangeEnabled && readExchange()?.exchangeReturn.id === id)
-    )
+    if (pendingReturn(id) || readExchange()?.exchangeReturn.id === id)
       throw Error("Check refund history.");
     localStorage.setItem(
       returnKey(id),
@@ -880,9 +879,12 @@ async function start(client) {
   }
   function readExchange() {
     const raw = localStorage.getItem(exchangeKey);
-    if (!raw) return;
+    if (raw === null) return;
     const { id, reference, confirmation: c } = JSON.parse(raw);
     if (
+      typeof id !== "string" ||
+      typeof reference !== "string" ||
+      typeof c?.request !== "string" ||
       !/^[a-f0-9]{24}$/.test(id) ||
       !/^[a-f0-9]{64}$/.test(reference) ||
       !/^[a-f0-9]{24}$/.test(c?.request) ||
@@ -1195,11 +1197,24 @@ async function start(client) {
               : {}),
             async review(input) {
               const result = await refundRequest(input);
-              if (
-                exchangeEnabled &&
-                result.canPreviewExchange &&
-                !pendingReturn(input.id)
-              )
+              // A read-only refund check must still work during exchange recovery.
+              if (input.checkRequest) return result;
+              const id = result.id ?? input.id;
+              if (pendingReturn(id)) return result;
+              let pending;
+              try {
+                pending = readExchange();
+                if (pending && (!id || pending.exchangeReturn.id === id))
+                  throw Error("Check Sales history.");
+              } catch {
+                throw Object.assign(Error("Check exchange."), {
+                  exchangeUnconfirmed: true,
+                });
+              }
+              if (pending) {
+                result.canPreviewExchange = false;
+                result.canExchange = false;
+              } else if (exchangeEnabled && result.canPreviewExchange)
                 result.canExchange = true;
               return result;
             },
