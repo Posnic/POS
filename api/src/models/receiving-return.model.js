@@ -49,6 +49,26 @@ async function returnReceivingOrder(data) {
       returnItemCount: returnItems.length,
     });
 
+    const scope = {
+      _id: receivingId,
+      license: new ObjectId(license),
+      branch_id: new ObjectId(currentBranch),
+    };
+    const before = await collection.findOne(scope);
+    if (!before) return { status: false, data: null, message: 'Receiving not found' };
+    const original = require('../services/tax-reporting/snapshot').originalTaxSnapshot(before);
+    if (original) {
+      await collection.updateOne(
+        {
+          ...scope,
+          original_tax_snapshot: { $exists: false },
+          'items_return.0': { $exists: false },
+          items: before.items,
+        },
+        { $set: { original_tax_snapshot: original } }
+      );
+    }
+
     // Process each return item
     for (const item of returnItems) {
       const returnPrefixId =
@@ -79,7 +99,7 @@ async function returnReceivingOrder(data) {
       // Update or remove item from receiving based on remaining quantity
       if (parseFloat(item.item_quantity) > 0) {
         await collection.updateOne(
-          { _id: receivingId, 'items.item_id': item.item_id, license: new ObjectId(license) },
+          { ...scope, 'items.item_id': item.item_id },
           {
             $set: {
               updated_date: new Date(),
@@ -93,7 +113,7 @@ async function returnReceivingOrder(data) {
         );
       } else {
         await collection.updateOne(
-          { _id: receivingId, 'items.item_id': item.item_id, license: new ObjectId(license) },
+          { ...scope, 'items.item_id': item.item_id },
           { $pull: { items: { item_id: item.item_id } }, $set: { updated_date: new Date() } }
         );
       }
@@ -230,10 +250,10 @@ async function returnReceivingOrder(data) {
       },
     };
 
-    await collection.updateOne(
-      { _id: receivingId, license: new ObjectId(license) },
-      { $push: { items_return: itemsReturnData }, $set: { updated_date: new Date() } }
-    );
+    await collection.updateOne(scope, {
+      $push: { items_return: itemsReturnData },
+      $set: { updated_date: new Date() },
+    });
 
     // Recalculate totals
     const receivingDoc = await collection.findOne({
@@ -282,7 +302,7 @@ async function returnReceivingOrder(data) {
       updated_date: new Date(),
     };
 
-    await collection.updateOne({ _id: receivingId }, { $set: updateData });
+    await collection.updateOne(scope, { $set: updateData });
 
     return {
       status: true,
