@@ -1831,7 +1831,37 @@ async function discountPreview(req, bill, lines, percent) {
   );
 }
 
+function asksBillTax(question) {
+  const text = question
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trimEnd()
+    .replace(/\s+/g, ' ');
+  return (
+    /^(?:is )?(?:the )?(?:tax|gst|vat) (?:included|extra|added)(?: or (?:extra|added|included))?(?: (?:in|on|to) (?:the|this|my) (?:bill|cart|basket|total))?$/i.test(
+      text
+    ) ||
+    /^does (?:the|this|my) (?:bill|cart|basket|total) include (?:the )?(?:tax|gst|vat)$/i.test(text)
+  );
+}
+
+function billTaxBasis(lines) {
+  // Match the checkout engine: only an explicit exclusive rate is added.
+  const taxed = lines.filter((line) => line.tax_value > 0);
+  if (!taxed.length) return 'No tax applies to the items on this bill.';
+  const extra = taxed.filter((line) => line.tax_type === 'exclusive');
+  if (!extra.length) return 'Tax is already included in the taxable item prices.';
+  if (extra.length === taxed.length) return 'Tax is added to the taxable item prices.';
+  const included = taxed.filter((line) => line.tax_type !== 'exclusive');
+  const describe = (group) =>
+    group.length === 1 && group[0].item_name.length <= 32
+      ? group[0].item_name.replace(/\s+/g, ' ').trim()
+      : group.length + (group.length === 1 ? ' line' : ' lines');
+  return 'Tax included for ' + describe(included) + ', added for ' + describe(extra) + '.';
+}
+
 function basketQuestion(question) {
+  if (asksBillTax(question)) return 'tax_basis';
   if (require('./ai-assist-product-price-question').payableFollowUp(question)) return 'total';
   const q = question
     .trim()
@@ -2080,7 +2110,9 @@ async function cartPresence(req, question) {
           : '') +
         lines.length +
         (lines.length === 1 ? ' line' : ' lines');
-      if (summary.discount !== undefined) {
+      if (summary === 'tax_basis') {
+        answer = billTaxBasis(lines) + '\n' + total;
+      } else if (summary.discount !== undefined) {
         answer = await discountPreview(req, bill, lines, summary.discount);
       } else if (summary === 'rounding') {
         answer =
@@ -2135,6 +2167,9 @@ async function cartPresence(req, question) {
   };
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...response,
+    ...(summary === 'tax_basis' && cart
+      ? { bill_tax_review: { branch: String(req.tenantContext.branchId), review: cart } }
+      : {}),
     ...(manualLine ? { manual_bill_line: String(req.tenantContext.branchId) } : {}),
     ...(ambiguousPrice
       ? { awaiting_bill_line: { branch: String(req.tenantContext.branchId), review: cart || null } }
@@ -2859,8 +2894,21 @@ async function reviseFromChat(req, question) {
   const preferences = await authorize(req, true);
   // A checkout basket has no payment review yet. Reprice the displayed IDs
   // in this outlet only for a recognised edit. Never revive it from chat text.
-  let id = displayed?.[1] || prior?.[1] || prompt?.id;
-  let revision = displayed ? Number(displayed[2]) : (prompt?.revision ?? previous?.revision ?? 0);
+  // A tax explanation is read-only. Keep the verified review available
+  // for the immediate split, with the same session and revision checks below.
+  const taxReply =
+    split &&
+    !req.body.checkout_draft &&
+    !displayed &&
+    previous?.intent === 'receipt_help' &&
+    previous.bill_tax_review?.branch === String(req.tenantContext.branchId) &&
+    /^([a-f\d]{24}):(\d+)$/i.exec(previous.bill_tax_review.review);
+  let id = displayed?.[1] || prior?.[1] || prompt?.id || taxReply?.[1];
+  let revision = displayed
+    ? Number(displayed[2])
+    : taxReply
+      ? Number(taxReply[2])
+      : (prompt?.revision ?? previous?.revision ?? 0);
   const draftLines =
     !displayed && req.body.checkout_draft ? checkoutLines(req, previous) : undefined;
   if (draftLines && (customerPrice || pending))

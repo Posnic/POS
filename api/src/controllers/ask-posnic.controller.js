@@ -8768,6 +8768,7 @@ class AskPosnicController {
           message.payload.manual_supplier_branch ||
           message.payload.awaiting_bill_line ||
           message.payload.bill_line_focus ||
+          message.payload.bill_tax_review ||
           message.payload.manual_cash_branch ||
           message.payload.manual_sales_day ||
           message.payload.basket_context ||
@@ -8793,6 +8794,7 @@ class AskPosnicController {
           delete payload.manual_supplier_branch;
           delete payload.awaiting_bill_line;
           delete payload.bill_line_focus;
+          delete payload.bill_tax_review;
           delete payload.manual_cash_branch;
           delete payload.manual_sales_day;
           delete payload.awaiting_cash_quantity;

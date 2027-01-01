@@ -6800,6 +6800,10 @@ test('priced bill clarification accepts the next quantity and product on the sam
      assert.match(await panel.evaluate(el=>Array.from(el.querySelectorAll('.assist-sale-review')).at(-1).innerText),/INR 140\.00/);
      assert.equal(fixed.bill_line_focus,undefined);
      await panel.screenshot({path:path.join(process.env.ASSIST_COUNTER_BROWSER,'bill-correction.png')});
+     const basis=await send('Is tax included in this bill?');
+     assert.match(basis.answer,/No tax applies.*\nTotal INR 140\.00 including tax 0\.00/);
+     await page.waitForFunction(()=>document.querySelector('.assist-feed').innerText.includes('No tax applies'));
+     await panel.screenshot({path:path.join(process.env.ASSIST_COUNTER_BROWSER,'bill-tax.png')});
      assert.deepEqual(errors,[]);
    }finally{await browser.close()}
    assert.equal(await db.collection('sales').countDocuments(scope),0);
@@ -90467,6 +90471,25 @@ for (const first of ['Coke', 'Chips'])
     }
   );
 
+test('basket tax answers use the current line basis without applying tax twice',async()=>{
+ await setMode('ask');
+ const customer=new ObjectId();
+ await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+ await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,register:[]}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+ const id=await item('COLA',{name:'Coke',selling_price:40,tax:18,tax_type:'exclusive'});
+ const start=await ask('Create a bill for 2 Coke.');
+ const checkout_draft={branch_id:String(branch),lines_text:'2 x '+id};
+ const read=question=>post('ask',{question,checkout_draft,conversation_id:start.conversation_id});
+ assert.match((await read('Does this bill include GST?')).answer,/added to.*\nTotal INR 94\.40 including tax 14\.40/);
+ await db.collection('items').updateOne({_id:id},{$set:{tax_type:'inclusive',selling_price:47.20}});
+ assert.match((await read('tax included or extra?')).answer,/already included.*\nTotal INR 94\.40 including tax 14\.40/);
+ await db.collection('items').updateOne({_id:id},{$set:{tax:0}});
+ assert.match((await read('is tax included in my cart ?')).answer,/No tax applies.*\nTotal INR 94\.40 including tax 0\.00/);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments(),0);
+});
+
 test('spoken split applies only to the current open checkout and requires confirmation',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
@@ -90481,7 +90504,18 @@ test('spoken split applies only to the current open checkout and requires confir
  const checkout_draft={branch_id:String(branch),lines_text:basket.payload.lines.map(l=>l.qty+' x '+l.item_id).join('\n')};
  const conversation_id=start.conversation_id;
  const follow=question=>post('ask',{conversation_id,question});
+ const tax=await post('ask',{conversation_id,question:'Is tax included in this bill?',checkout_draft});
+ assert.equal(tax.checkout_draft_active,true,tax.answer);
+ assert.match(tax.answer,/included.*Chips.*added.*Pepsi/i);
+ assert.match(tax.answer,/INR 299\.00.*tax 39\.00/);
+ assert.equal(tax.answer.split('\n').length,2);
  const review=await post('ask',{conversation_id,question:'Apply a 10% discount and complete the sale.',checkout_draft});
+ const taxAfter=await post('ask',{conversation_id,question:'GST included or extra?',cart_review:review.cash_review+':'+review.revision});
+ assert.match(taxAfter.answer,/included.*Chips.*added.*Pepsi/i);
+ assert.match(taxAfter.answer,/INR 269\.10.*tax 39\.00/);
+ assert.ok(!taxAfter.action&&!taxAfter.cash_review&&!taxAfter.bill_tax_review);
+ assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+conversation_id)),/bill_tax_review/);
+ await post('ask',{conversation_id,question:'GST included or extra?',cart_review:review.cash_review+':99'},{status:409});
  const prompt=()=>follow('Split payment between cash, card and UPI.');
  const amounts={conversation_id,question:'100 cash 100 card balance upi'};
  assert.equal((await prompt()).split_amounts.total,269.1);
