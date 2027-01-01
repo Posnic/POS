@@ -1754,15 +1754,89 @@ function declineReply(question) {
 
 // Only revise the latest unsaved preview. Keep the same create request so
 // submitting two versions cannot schedule duplicate deliveries.
+// Read-only questions about the last complete preview. Keep the preview ID
+// so a later correction edits the same proposal and never starts delivery.
+function previewQuestion(question) {
+  const text = question
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .trim();
+  const subject =
+    '(?:it|this|that|this schedule|the schedule|this report|the report|this alert|the alert)';
+  const matches = (pattern) => new RegExp('^' + pattern.replaceAll('@', subject) + '$').test(text);
+  if (
+    matches(
+      '(?:is @ (?:already )?(?:active|running|enabled|saved|scheduled|set up)(?: now| yet)?|did you (?:already )?save @(?: yet)?|has @ been (?:saved|scheduled)|will @ (?:send|run|start) automatically)'
+    )
+  )
+    return 'status';
+  if (
+    matches(
+      '(?:(?:when|what time|how often) (?:will|does) @ (?:run|start|send|check)(?: again| next)?|when (?:will @ be|is @) sent|what time is @ scheduled for)'
+    )
+  )
+    return 'time';
+  if (
+    matches(
+      '(?:who (?:receives|gets) @|who will (?:receive|get) @|who (?:will @ be|is @) sent to|where will @ be sent)'
+    )
+  )
+    return 'recipient';
+  if (
+    matches(
+      '(?:will (?:@|you) (?:place orders?|order|buy|contact (?:the )?suppliers?)(?: automatically| without my approval)?|does @ (?:place orders?|order) automatically)'
+    )
+  )
+    return 'orders';
+  if (
+    /^(?:what is|what['’]s|show me) (?:the |my )?(?:budget|spending limit|purchase limit)(?: for (?:this|it|each review))?$/.test(
+      text
+    )
+  )
+    return 'budget';
+}
+
+function previewAnswer(topic, data) {
+  const draft = data.schedule_setup;
+  const cadence = data.schedule_preview.cadence + ' (' + draft.timezone + ')';
+  const timing = draft.frequency === 'watch' ? 'Checks about once a minute' : cadence;
+  if (topic === 'recipient')
+    return (
+      (draft.account_email_only
+        ? 'Only your account email can receive this report.'
+        : 'Review the recipient in the delivery settings.') +
+      '\nThis draft is unsaved. No delivery has started.'
+    );
+  if (topic === 'orders')
+    return 'No. This only prepares private purchase proposals for your review.\nIt never places orders or contacts suppliers.';
+  if (topic === 'budget')
+    return (
+      (draft.proposal_limit
+        ? 'Limit per review: ' + draft.proposal_limit + ' before tax and freight.'
+        : 'No spending limit is set for this draft.') + '\nNo order has been placed.'
+    );
+  return 'This draft is unsaved. Save it to start the schedule.\n' + timing + '.';
+}
+
 async function reviseClock(question, previous, context) {
   const clockEdit = clockReply(question);
   const budgetEdit = budgetReply(question);
   const watchEdit = require('./ai-assist-product-watch').thresholdReply(question);
   const declineEdit = declineReply(question);
-  if (!clockEdit && !budgetEdit && !watchEdit && !declineEdit) return null;
+  const topic = previewQuestion(question);
+  if (!clockEdit && !budgetEdit && !watchEdit && !declineEdit && !topic) return null;
   const last = await previous();
   const draft = last?.schedule_setup || last?.pending_schedule_clock;
+  if (
+    topic &&
+    (!last?.schedule_setup ||
+      (['budget', 'orders'].includes(topic) && draft.report !== 'replenishment'))
+  )
+    return null;
   const edit =
+    (topic && { topic }) ||
     clockEdit ||
     (draft?.report === 'sales_drop' ? declineEdit : draft?.stock_target ? watchEdit : budgetEdit);
   if (!edit) return null;
@@ -1780,7 +1854,7 @@ async function reviseClock(question, previous, context) {
     (weekday !== undefined && draft.frequency !== 'weekly') ||
     !(
       FREQUENCIES.has(draft.frequency) ||
-      ((namedStockout || draft.report === 'replenishment') && draft.frequency === 'watch')
+      ((topic || namedStockout || draft.report === 'replenishment') && draft.frequency === 'watch')
     ) ||
     !supportsReport(draft.report)
   )
@@ -1901,7 +1975,12 @@ async function reviseClock(question, previous, context) {
       },
       requestId,
     };
-  return { draft: { ...revised, ...clock }, requestId, ...(edit.cap && { previousDraft: draft }) };
+  return {
+    draft: { ...revised, ...clock },
+    requestId,
+    ...(topic && { topic }),
+    ...(edit.cap && { previousDraft: draft }),
+  };
 }
 
 function nextRun(schedule, from = new Date()) {
@@ -2876,6 +2955,7 @@ module.exports = {
   alertCondition,
   statementSchedule: require('./ai-assist-profit-statement').scheduleRequest,
   reviseClock,
+  previewAnswer,
   clockReply,
   declineReply,
   budgetReply,

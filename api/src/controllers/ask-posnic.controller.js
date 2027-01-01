@@ -1904,6 +1904,7 @@ class AskPosnicController {
             data.schedule_preview.cadence = cadence + ' at ' + time;
             data.answer = cadence + ' at ' + time + ' (' + timezone + '). ' + review;
           }
+          if (revised?.topic) data.answer = schedules.previewAnswer(revised.topic, data);
         }
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,

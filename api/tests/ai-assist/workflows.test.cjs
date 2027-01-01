@@ -81582,6 +81582,84 @@ test('spoken replenishment limits never turn unclear amounts into uncapped propo
  }
 });
 
+for (const [topic,cases] of [
+ ['inventory and purchases',[
+  ["Manage my inventory automatically.",'replenishment'],
+  ["Automatically prepare purchase orders when stock is low.",'replenishment'],
+  ["Alert me whenever a product goes out of stock.",'stockout_alert'],
+  ["Monitor products approaching their expiry dates.",'stock_expiry'],
+  ["Notify me when supplier prices increase.",'purchase_increases'],
+  ["Automatically identify dead stock every month.",'dormant_stock'],
+  ["Recommend clearance promotions every week.",'clearance_review'],
+ ]],
+ ['sales, payments and profit',[
+  ["Every morning, send me yesterday's business summary.",'sales'],
+  ["Notify me whenever daily sales decrease significantly.",'sales_drop'],
+  ["Prepare a weekly profit and loss report.",'profit'],
+  ["Monitor customer outstanding payments.",'customer_balances'],
+  ["Prepare payment reminders every Monday.",'payment_reminders'],
+  ["Monitor products being sold at a loss.",'product_loss'],
+ ]],
+ ['outlet and employee reviews',[
+  ["Monitor my business and alert me about unusual activities.",'business_alerts'],
+  ["Review my business every week and suggest improvements.",'business_review'],
+  ["Review unusual employee activities daily.",'staff_signals'],
+  ["Monitor cash register discrepancies.",'register_variance'],
+  ["Review branch performance every week.",'branch_performance'],
+  ["Perform a complete business health check every month.",'business_health'],
+ ]]
+])test('Draft schedule questions preserve the original preview across '+topic,async()=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ for(const [question,report] of cases){
+  const first=await ask(question);
+  assert.equal(first.schedule_setup?.report,report,first.answer);
+  const next=q=>post('ask',{question:q,conversation_id:first.conversation_id});
+  for(const q of ['when will it run?','who receives it?','did you save this?']){
+   const r=await next(q);
+   assert.equal(r.intent,'schedule_setup',report+' '+r.answer);
+   assert.equal(r.schedule_request_id,first.schedule_request_id);
+   assert.deepEqual(r.schedule_setup,first.schedule_setup);
+   assert.match(r.answer,/unsaved/);
+   if(q.startsWith('who'))assert.match(r.answer,first.schedule_setup.account_email_only?/account email/:/recipient/);
+   else assert.ok(r.answer.toLowerCase().includes(first.schedule_preview.cadence.toLowerCase()),r.answer);
+   assert.doesNotMatch(r.answer,/@|example.invalid/);
+   assert.ok(!r.proposal&&!r.action&&r.answer.split('\n').length<=3);
+  }
+ }
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+});
+test('Draft schedule questions keep purchase approval, timing and spending changes together',async()=>{
+ await db.collection('users').updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR',currencyCode:'INR'}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const first=await ask('Every Monday draft low stock POs with a budget of Rs. 1,200.50 at 8:30 am');
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.match((await next('will you order without my approval?')).answer,/never places orders or contacts suppliers/);
+ assert.match((await next('what is the budget?')).answer,/INR 1200\.50/);
+ await next('change it to Friday at 9 am with a budget of 800');
+ const updated=await next('is it active now?');
+ assert.equal(updated.schedule_request_id,first.schedule_request_id);
+ assert.match(updated.answer,/unsaved.*\nEvery Friday at 09:00/);
+ assert.match((await next("what's my spending limit?")).answer,/INR 800\.00/);
+ await next('show low stock');
+ assert.ok(!(await next('when will it run?')).schedule_setup);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+test('Draft schedule questions recognize a saved preview without a second subscription',async()=>{
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const first=await ask("Every morning at 8:15 send me yesterday's sales summary");
+ const input={...first.schedule_setup,request_id:first.schedule_request_id,destination:'approval@example.invalid',channel:'email',timezone:'UTC'};
+ await post('schedules',input,{status:201});
+ const r=await post('ask',{question:'did you save this?',conversation_id:first.conversation_id});
+ assert.match(r.answer,/already saved/);
+ assert.ok(!r.schedule_setup&&!r.schedule_request_id);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),1);
+});
 test('unsaved replenishment corrections keep one schedule across time and budget changes',async t=>{
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{email:'inventory-manager@example.invalid','access.receiving.write':true,'access.report.read':true}});
