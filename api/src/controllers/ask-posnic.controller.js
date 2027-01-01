@@ -1904,7 +1904,15 @@ class AskPosnicController {
             data.schedule_preview.cadence = cadence + ' at ' + time;
             data.answer = cadence + ' at ' + time + ' (' + timezone + '). ' + review;
           }
-          if (revised?.topic) data.answer = schedules.previewAnswer(revised.topic, data);
+          if (revised?.topic) {
+            data.answer = schedules.previewAnswer(revised.topic, data);
+            // The chat renders the review card instead of the plain answer.
+            // The card already lists the time and delivery destination.
+            data.schedule_preview.description =
+              revised.topic === 'time' || revised.topic === 'status'
+                ? data.answer.split('\n')[0]
+                : data.answer;
+          }
         }
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,

@@ -81623,6 +81623,7 @@ for (const [topic,cases] of [
    assert.equal(r.schedule_request_id,first.schedule_request_id);
    assert.deepEqual(r.schedule_setup,first.schedule_setup);
    assert.match(r.answer,/unsaved/);
+   assert.match(r.schedule_preview.description,/unsaved/);
    if(q.startsWith('who'))assert.match(r.answer,first.schedule_setup.account_email_only?/account email/:/recipient/);
    else assert.ok(r.answer.toLowerCase().includes(first.schedule_preview.cadence.toLowerCase()),r.answer);
    assert.doesNotMatch(r.answer,/@|example.invalid/);
