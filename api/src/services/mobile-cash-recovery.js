@@ -32,13 +32,18 @@ function receiptScope(c, entry) {
     refund_reconciliation_pending: { $exists: false },
   };
 }
-function handsetOwns(req, c, entry) {
+function cashReceipt(entry) {
   return (
     entry?.state === 'complete' &&
     !Object.hasOwn(entry, 'policyReview') &&
     !Object.hasOwn(entry, 'drawer') &&
     entry.sale?.payment?.method === 'cash' &&
-    !!entry.serverId &&
+    !!entry.serverId
+  );
+}
+function handsetOwns(req, c, entry) {
+  return (
+    cashReceipt(entry) &&
     entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
   );
 }
@@ -417,7 +422,9 @@ function recordedRefund(bill, c, review, amount, payload, entry) {
 async function offerRecovery(req, c, page, pending) {
   if (!eligible(req, c)) return;
   const candidates = page.filter(
-    (row) => (pending.has(row._id) || row.cashHistory?.length) && handsetOwns(req, c, row)
+    (row) =>
+      (pending.has(row._id) && handsetOwns(req, c, row)) ||
+      (!pending.has(row._id) && row.cashHistory?.length && cashReceipt(row))
   );
   if (!candidates.length) return;
   const bills = await req.db
