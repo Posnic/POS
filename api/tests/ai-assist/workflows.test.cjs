@@ -6531,6 +6531,39 @@ test('counter creation keeps cost rates separate through selling rate follow-up 
  assert.deepEqual([row?.company_price,row?.selling_price,row?.tax,row?.tax_type],[30,40,18,'exclusive']);
 });
 
+test('Customer payable questions use the named product, tax and quantity after checking a saved item',async()=>{
+ const {standard,read,items}=await taxCorrectionFixture();
+ const sales=db.collection('sales');
+ const count=await sales.countDocuments(scope);
+ const start=await ask('what is the sales today ?');
+ const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const created=await next('add coke to the items price 40rs plus tax');
+ assert.match(created.answer,/40 plus 18% default tax/i);
+ assert.match((await next('we have coke already ?')).answer,/already exists/i);
+ for(const [q,total] of [
+  ['how much customer will pay for coke?', '47.20'],
+  ['What will the customer pay for Coke?', '47.20'],
+  ['How much will the customer pay for 2 Coke?', '94.40'],
+  ['How much does a customer pay for Coke?', '47.20'],
+  ['customer will pay how much for 3 coke?', '141.60'],
+  ['how much customer will pay for Coke with GST?', '47.20']
+ ]){
+  const r=await next(q);
+  assert.equal(r.intent,'price_estimate',q+' '+r.answer);
+  assert.ok(r.answer.includes(total),q+' '+r.answer);
+  assert.ok(!r.proposal&&!r.cash_review);
+ }
+ const help=await next('how to find low stock ?');
+ assert.match(help.answer,/Open Low Stock/);
+ assert.ok(help.answer.split('\n').length<=3);
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,saved.tax,String(saved.tax_id)],[40,18,String(standard)]);
+ assert.equal(await items.countDocuments(scope),1);
+ assert.equal(await sales.countDocuments(scope),count);
+ const {productPriceQuestion}=require('../../src/services/ai-assist-product-price-question');
+ for(const text of ['what will the customer pay for invoice 5','how much customer will pay for yesterday','what will a customer pay for Coke at another outlet','customer will pay how much for supplier balance','how much would the customer pay for Coke and update stock'])
+  assert.equal(productPriceQuestion(text),undefined,text);
+});
 test('Counter creation retains proposed price and outlet GST after checking whether the product exists',async()=>{
  const {items,read,standard}=await taxCorrectionFixture();
  await setMode('ask');

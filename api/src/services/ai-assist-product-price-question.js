@@ -3,7 +3,7 @@
 // These questions read the current item price. Keep receipt tax, tax
 // collection reports, edits and historical periods with their own tools.
 function productPriceQuestion(input) {
-  const text = input
+  let text = input
     .replace(/\s+/g, ' ')
     .replace(/^please /i, '')
     .replace(/^what (tax|gst|vat)(?: rate)? is (?:set )?(?:on|for) /i, 'what $1 is on ')
@@ -14,6 +14,12 @@ function productPriceQuestion(input) {
     )
   )
     return 'How much for it including tax';
+  // Normalize only the lead-in. Keep the full product, quantity and any
+  // qualifiers for the same report exclusions and tax calculation below.
+  text = text.replace(
+    /^(?:(?:what|how much) (?:(?:will|would|does|should) (?:the |a )?customer pay|(?:the |a )?customer (?:(?:will|would|should) pay|pays))|(?:the |a )?customer (?:will|would|should) pay how much) for (?=\S)/i,
+    'how much do i collect for '
+  );
   const units =
     /^what (?:would|will|does) ([1-9]\d{0,3}(?:\.\d{1,3})?) (?:cost|come to)(?: (?:including|with|after|plus) (?:tax|gst|vat))?$/i.exec(
       text
@@ -21,7 +27,7 @@ function productPriceQuestion(input) {
   if (units) return 'How much for ' + units[1] + ' of them including tax';
   if (
     /\b(?:sales?|bills?|orders?|purchases?|receipts?|refunds?|revenue|collected|invoices?|transactions?|expenses?|today|yesterday|tomorrow|month|week|year|quarter|branch|outlet|customers?|supplier|balance|payment|owed|paid|change|set|update|remove|apply to all)\b/i.test(
-      text.replace(/^(how much (?:will|does) )(?:the )?customer pay for /i, '')
+      text
     )
   )
     return;
@@ -66,7 +72,7 @@ function productPriceQuestion(input) {
       text
     );
   const final =
-    /^(?:(?:what is )?(?:(?:its|the) )?final (?:price|rate)(?: (?:for|of) (.+?))?|how much (?:do (?:i|we) collect|(?:will|does) (?:the )?customer pay) for (.+?))(?: (?:with|including|incl\.?|after) (?:tax|gst|vat))?$/i.exec(
+    /^(?:(?:what is )?(?:(?:its|the) )?final (?:price|rate)(?: (?:for|of) (.+?))?|how much do (?:i|we) collect for (.+?))(?: (?:with|including|incl\.?|after) (?:tax|gst|vat))?$/i.exec(
       text
     );
   const quoted =
