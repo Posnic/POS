@@ -405,6 +405,10 @@ const saleSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    einvoice_seller: mongoose.Schema.Types.Mixed,
+    einvoice_currency: String,
+    customer_legal_name: String,
+    customer_pincode: String,
     customer_address: {
       type: String,
       trim: true,

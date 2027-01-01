@@ -7580,16 +7580,10 @@ class SalesRepository {
         ])
         .toArray();
 
-      const byCtin = new Map();
-      for (const row of rows) {
-        const ctin = String(row._id.ctin || '').trim();
-        const inum = String(row._id.sales_id || '').trim();
-        if (!inum) continue;
-
-        if (!byCtin.has(ctin)) byCtin.set(ctin, new Map());
-        const invoices = byCtin.get(ctin);
-
-        if (!invoices.has(inum)) {
+      const gstOne = require('../services/tax-reporting/b2b').b2b(
+        rows.map((row) => {
+          const ctin = String(row._id.ctin || '').trim();
+          const inum = String(row._id.sales_id || '').trim();
           const d = row.date ? new Date(row.date) : null;
           const idt =
             d && !Number.isNaN(d.getTime())
@@ -7598,43 +7592,30 @@ class SalesRepository {
                   '0'
                 )}-${d.getFullYear()}`
               : '';
-          invoices.set(inum, {
+          const igst = round(Number(row.igst) || 0);
+          const cgst = round(Number(row.cgst) || 0);
+          const sgst = round(Number(row.sgst) || 0);
+
+          return {
+            ctin,
             inum,
             idt,
-            // Invoice value: the sale's own total, not a sum of lines -
-            // charges, round-off and bill-level discounts belong in it.
             val: round(Number(row.invoice_value) || 0),
             pos: row.place_of_supply
               ? gstStateCode('', row.place_of_supply)
               : gstStateCode(ctin, row.customer_state),
-            rchrg: 'N',
-            inv_typ: 'R',
-            itms: [],
-          });
-        }
-
-        const invoice = invoices.get(inum);
-        const igst = round(Number(row.igst) || 0);
-        const cgst = round(Number(row.cgst) || 0);
-        const sgst = round(Number(row.sgst) || 0);
-        invoice.itms.push({
-          num: invoice.itms.length + 1,
-          itm_det: {
-            rt: round(Number(row._id.rate) || 0),
-            // taxable value = what the lines came to, less their tax
-            txval: round((Number(row.items_value) || 0) - (igst + cgst + sgst)),
-            iamt: igst,
-            camt: cgst,
-            samt: sgst,
-            csamt: 0,
-          },
-        });
-      }
-
-      const gstOne = [];
-      for (const [ctin, invoices] of byCtin) {
-        gstOne.push({ ctin, inv: Array.from(invoices.values()) });
-      }
+            detail: {
+              rt: round(Number(row._id.rate) || 0),
+              // taxable value = what the lines came to, less their tax
+              txval: round((Number(row.items_value) || 0) - (igst + cgst + sgst)),
+              iamt: igst,
+              camt: cgst,
+              samt: sgst,
+              csamt: 0,
+            },
+          };
+        })
+      );
 
       return {
         status: true,

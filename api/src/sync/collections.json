@@ -42,6 +42,7 @@
     "modifier_groups": "branch"
   },
   "local_only": {
+    "gst_statement_reviews": "Append-only review of locally supplied statements and local book revisions, never a posting or an automatic grant of credit.",
     "_local_parked_stock": "Only the writer that reserved stock can release it. A replicated cart cannot confer cancellation authority.",
     "owner_grants": "Verified account and company grants belong to this tenant authority. Never replicate permissions to a till.",
     "owner_variants": "Reviewed product pairs and carrying costs are private to the issuing authority.",

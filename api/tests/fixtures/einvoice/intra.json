@@ -1,0 +1,75 @@
+{
+  "Version": "1.1",
+  "TranDtls": {
+    "TaxSch": "GST",
+    "SupTyp": "B2B",
+    "RegRev": "N",
+    "IgstOnIntra": "N"
+  },
+  "DocDtls": {
+    "Typ": "INV",
+    "No": "SB1D1-000045",
+    "Dt": "14/08/2026"
+  },
+  "SellerDtls": {
+    "Gstin": "33AAAAA0000A1Z9",
+    "LglNm": "Synthetic Traders Private Limited",
+    "Addr1": "1 Test Street",
+    "Loc": "Chennai",
+    "Pin": 600001,
+    "Stcd": "33"
+  },
+  "BuyerDtls": {
+    "Gstin": "33DDDDD3333D1Z0",
+    "LglNm": "Fixture Retail LLP",
+    "Addr1": "2 Sample Road",
+    "Loc": "Chennai",
+    "Pin": 600002,
+    "Stcd": "33",
+    "Pos": "33"
+  },
+  "ItemList": [
+    {
+      "SlNo": "1",
+      "PrdDesc": "Fixture rice 5 kg",
+      "IsServc": "N",
+      "HsnCd": "100630",
+      "Qty": 2,
+      "Unit": "KGS",
+      "UnitPrice": 250,
+      "TotAmt": 500,
+      "Discount": 0,
+      "AssAmt": 500,
+      "GstRt": 5,
+      "IgstAmt": 0,
+      "CgstAmt": 12.5,
+      "SgstAmt": 12.5,
+      "TotItemVal": 525
+    },
+    {
+      "SlNo": "2",
+      "PrdDesc": "Fixture handset",
+      "IsServc": "N",
+      "HsnCd": "85171300",
+      "Qty": 1,
+      "Unit": "PCS",
+      "UnitPrice": 10000,
+      "TotAmt": 10000,
+      "Discount": 0,
+      "AssAmt": 10000,
+      "GstRt": 18,
+      "IgstAmt": 0,
+      "CgstAmt": 900,
+      "SgstAmt": 900,
+      "TotItemVal": 11800
+    }
+  ],
+  "ValDtls": {
+    "AssVal": 10500,
+    "CgstVal": 912.5,
+    "SgstVal": 912.5,
+    "IgstVal": 0,
+    "RndOffAmt": 0,
+    "TotInvVal": 12325
+  }
+}
