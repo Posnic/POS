@@ -3495,7 +3495,8 @@ class AskPosnicController {
           if (answer === directory.supportGuide) data.tool = 'support';
           const lowStockPage =
             !guide &&
-            directory.mobileReport(question, req.user, guideDestination)?.prompt === 'Show low stock';
+            directory.mobileReport(question, req.user, guideDestination)?.prompt ===
+              'Show low stock';
           const topic = guide ? guide.topic : lowStockPage ? 'low' : null;
           await platform.saveMessage(
             req,
