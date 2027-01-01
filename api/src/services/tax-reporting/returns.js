@@ -110,7 +110,7 @@ function paper(report) {
     if (!rates.size) continue;
     const details = { ...ref, ctin: row.partyTaxId, rates: grouped(rates) };
     if (note) {
-      if (!registered) issue(row,'VERIFY_ORIGINAL_B2CL_OR_NET_B2CS');
+      if (!registered) issue(row, 'VERIFY_ORIGINAL_B2CL_OR_NET_B2CS');
       tabs[registered ? 'cdnr' : 'cdnur'].push({
         ...details,
         type: row.type,

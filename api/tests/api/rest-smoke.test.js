@@ -155,27 +155,23 @@ describeIfDb('the REST API, against a real database', () => {
         }),
       'x-branch-id': String(branch),
     };
-    await db
-      .collection('users')
-      .insertOne({
-        _id: userId,
-        license,
-        username: 'gst-synthetic',
-        email: 'gst-synthetic@example.test',
-        usertype: 'staff',
-        branch_access: [{ branch_id: branch }],
-        access: { report: { read: true, write: true } },
-      });
-    await db
-      .collection('branches')
-      .insertOne({
-        _id: branch,
-        license,
-        branch_name: 'Synthetic',
-        currency_text: 'INR',
-        time_zone: 'Asia/Kolkata',
-        branch_gstin_number: SELLER_GSTIN,
-      });
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'gst-synthetic',
+      email: 'gst-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true } },
+    });
+    await db.collection('branches').insertOne({
+      _id: branch,
+      license,
+      branch_name: 'Synthetic',
+      currency_text: 'INR',
+      time_zone: 'Asia/Kolkata',
+      branch_gstin_number: SELLER_GSTIN,
+    });
     const purchase = {
       license,
       branch_id: branch,
