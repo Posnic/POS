@@ -1277,6 +1277,7 @@
 ["get","/settings/getJSONTimeZone","get_settings_getJSONTimeZone"],
 ["post","/settings/forgotPassword","post_settings_forgotPassword"],
 ["post","/settings/receiptDesignQr","post_settings_receiptDesignQr"],
+["post","/settings/receiptQuotePreview","post_settings_receiptQuotePreview"],
 ["get","/settings/getDefaultCustomer","get_settings_getDefaultCustomer"],
 ["get","/settings/getDefaultSupplier","get_settings_getDefaultSupplier"],
 ["get","/settings/getDefaultCustomerSupplier","get_settings_getDefaultCustomerSupplier"],

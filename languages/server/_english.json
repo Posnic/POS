@@ -4690,5 +4690,8 @@
   ],
   "¿A qué hora abrió hoy esta tienda? Indica la hora local (por ejemplo, 08:00) o elige Hoy para consultar el día completo.": [
     "src/services/ask-posnic-routing.js"
+  ],
+  "Choose a Kural number from 1 to 1330.": [
+    "src/controllers/settings.controller.js"
   ]
 }
