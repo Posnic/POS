@@ -1702,8 +1702,7 @@ function cartSubject(question) {
   return subject;
 }
 
-async function previewBasket(req, linesText) {
-  const model = await dashboard.ensureContext(req);
+async function previewOutlet(req) {
   const outlet = await req.db.collection('branches').findOne(
     { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
     {
@@ -1719,12 +1718,66 @@ async function previewBasket(req, linesText) {
     }
   );
   if (!outlet) throw new Error('Outlet unavailable.');
+  return outlet;
+}
+
+async function previewBasket(req, linesText) {
+  const model = await dashboard.ensureContext(req);
+  const outlet = await previewOutlet(req);
   const payload = await drafts.prepare(model, { lines_text: linesText }, true, 'pos', {
     branch: outlet,
   });
   const receipt_summary = basketSummary(outlet, payload.lines);
 
   return { payload, receipt_summary };
+}
+
+const discountRange = 'Use a discount above 0% and up to 100%, with at most two decimal places.';
+function validDiscount(percent) {
+  return (
+    Number.isFinite(percent) &&
+    percent > 0 &&
+    percent <= 100 &&
+    Math.abs(percent * 100 - Math.round(percent * 100)) <= 1e-8
+  );
+}
+
+function discountGuide(question) {
+  const rate = basketQuestion(question)?.discount;
+  if (rate === undefined) return;
+  if (!validDiscount(rate)) return discountRange;
+  const remaining = (10000 - Math.round(rate * 100)) / 100;
+  return (
+    'With ' +
+    rate +
+    '% off, you pay ' +
+    remaining +
+    '% of the bill before rounding.\nCheck the total in New Sale. No discount was applied.'
+  );
+}
+
+async function discountPreview(req, bill, lines, percent) {
+  if (!validDiscount(percent)) return discountRange;
+  const outlet = await previewOutlet(req);
+  const { currency, label, header } = priceBasket(outlet, lines, percent);
+  if (
+    label !== bill.currency ||
+    currency.currencyDigits !== (bill.currencyDigits ?? 2) ||
+    priceBasket(outlet, lines, bill.discountPercent || 0).header.salesTotalForDoc !== bill.total
+  )
+    return 'The bill or outlet settings changed. Review the current prices before comparing discounts.';
+  const format = (amount) => label + ' ' + amount.toFixed(currency.currencyDigits);
+  return (
+    'With ' +
+    percent +
+    '% off, the total would be ' +
+    format(header.salesTotalForDoc) +
+    '.\n' +
+    (bill.discountPercent ? 'This would replace the current bill discount. ' : '') +
+    'The bill stays at ' +
+    format(bill.total) +
+    '.'
+  );
 }
 
 function basketQuestion(question) {
@@ -1746,6 +1799,15 @@ function basketQuestion(question) {
     )
   )
     return 'rounding';
+  const estimate =
+    /^(?:what is|what's|what would (?:the |this )?(?:total|bill) be (?:with|after)|how much (?:with|after)) (.+)$/.exec(
+      q
+    );
+  if (estimate) {
+    const deal = billDiscount(estimate[1]);
+    if (deal && !/\b(?:complete|finish|finali[sz]e)\b/.test(estimate[1]))
+      return { discount: Number(deal[1]) };
+  }
   const rate = /^(?:(?:what is|what's) (?:the )?)?(?:rate|price) per ([a-z]+)$/.exec(q);
   const unit = rate && drafts.sellingUnit(rate[1])?.[0];
   if (unit) return { rate: unit };
@@ -1793,6 +1855,7 @@ async function cartPresence(req, question) {
             'bill.currencyDigits': 1,
             'bill.tax': 1,
             'bill.rounding': 1,
+            'bill.discountPercent': 1,
             'bill.total': 1,
           },
         }
@@ -1853,7 +1916,9 @@ async function cartPresence(req, question) {
           : '') +
         lines.length +
         (lines.length === 1 ? ' line' : ' lines');
-      if (summary === 'rounding') {
+      if (summary.discount !== undefined) {
+        answer = await discountPreview(req, bill, lines, summary.discount);
+      } else if (summary === 'rounding') {
         answer =
           'Outlet rounding on this bill is ' +
           bill.currency +
@@ -2032,8 +2097,33 @@ function requestsSplit(question) {
 }
 
 function billDiscount(question) {
-  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(
-    question
+  const text = question.trim().replace(/\s+/g, ' ');
+  if (
+    text.endsWith('?') &&
+    !/^(?:please |can you |could you |would you |apply |give |take |knock |discount |reduce )/i.test(
+      text
+    )
+  )
+    return null;
+  const request = text
+    .replace(/^(?:please |can you |could you |would you ){1,2}/i, '')
+    .replace(/(?:,? please)?[?!.]?$/i, '')
+    .replace(/^(?:give me|knock) /i, 'take ')
+    .replace(
+      /^(?:discount|reduce) (?:the |this |my )?(?:whole |entire |current )?(?:bill|sale|cart|basket) by ([a-z]+(?:[ -][a-z]+)?|\d+(?:\.\d+)?) ?(%|per ?cent)$/i,
+      'apply $1 $2 off'
+    )
+    .replace(/\bper cent\b/i, 'percent')
+    .replace(/\b(the|this|my) (?:whole|entire) (bill|sale|cart|basket)$/i, 'the $2')
+    .replace(
+      /^(?:(?:apply|give|add|set|take) )?(?:a )?([a-z]+(?:[ -][a-z]+)?) ?(?:per ?cent|%)(?= |$)/i,
+      (original, word) => {
+        const rate = spokenNumber(word);
+        return rate === undefined ? original : rate + '%';
+      }
+    );
+  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart|basket))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(
+    request
   );
 }
 
@@ -3236,6 +3326,7 @@ module.exports = {
   spokenParts,
   customerPriceRequest,
   billDiscount,
+  discountGuide,
   basketSummary,
   previewBasket,
   repairStock,

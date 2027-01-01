@@ -3895,6 +3895,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         'For a tax-inclusive amount, divide the total by 1 plus the tax rate as a decimal.\nSubtract that result from the total to get the tax.';
     } else if (comparison?.mode === 'percent' || comparison?.mode === 'discount') {
       data.answer =
+        require('./ai-assist-cash-sales').discountGuide(question) ||
         'In New Sale, a bill discount reduces the total after item tax.\nRemove items after checking prices.';
     } else if (check?.manualPair || check?.names) {
       data.answer = check.incoming

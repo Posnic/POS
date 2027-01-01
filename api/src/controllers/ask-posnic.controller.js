@@ -3862,6 +3862,8 @@ class AskPosnicController {
             ? 'loyalty_points'
             : selectedReport?.intent || assistant.intentFrom(question);
       const manualDiscount = !req.assistAccess.cloud && cashSales.billDiscount(question);
+      const discountGuide =
+        req.assistAccess.state === 'community' && cashSales.discountGuide(question);
       const manualSplit =
         !req.assistAccess.cloud &&
         (cashSales.requestsSplit(question) || cashSales.spokenParts(question));
@@ -3923,6 +3925,7 @@ class AskPosnicController {
           manualPair ||
           manualQuantity ||
           manualDiscount ||
+          discountGuide ||
           manualSplit ||
           manualCustomerPrice ||
           contactField ||
@@ -4177,6 +4180,7 @@ class AskPosnicController {
               'In New Sale, set the item quantity to ' +
               manualCount +
               '.\nCheck the total before paying. No sale was saved.';
+          else if (discountGuide) answer = discountGuide;
           else if (
             manualDiscount &&
             Number(manualDiscount[1]) > 0 &&

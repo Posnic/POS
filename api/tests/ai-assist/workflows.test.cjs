@@ -38070,6 +38070,64 @@ test('Community checkout requests give short manual steps without starting a sal
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Community bill discount questions explain the percentage without claiming to see a sale',async()=>{
+  cloud=false;subscriptionState='community';
+  for(const [question,expected] of [['How much with 20% off?',/you pay 80%/],['What is 10% off this bill?',/you pay 90%/],['How much after 12.5% discount?',/you pay 87.5%/]]){
+    const result=await ask(question);
+    assert.match(result.answer,expected);
+    assert.match(result.answer,/New Sale.*No discount was applied/);
+    assert.ok(!result.action&&!result.cash_review);
+  }
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+test('spoken whole bill discounts review the exact basket before one approved sale',async()=>{
+  const customer = new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,cash_register_enable:false,currency:'INR',country:'India',register:[],roundOff:false}});
+  const pepsi=await item('P5',{name:'Pepsi',selling_price:40,unit:'bottle'});
+  const chips=await item('C3',{name:'Chips',selling_price:20,unit:'packet'});
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:{$each:['sale_checkout','sale_draft']}}},{upsert:true});
+  const open=async()=>{const first=await ask('Create a bill for 5 Pepsi and 3 packets of chips.');
+  return {conversation_id:first.conversation_id,checkout_draft:{branch_id:String(branch),lines_text:'5 x '+pepsi+'\n3 x '+chips}}};
+  const sales=db.collection('sales');
+  const stock=()=>Promise.all([pepsi,chips].map(async id=>(await db.collection('items').findOne({_id:id})).available_quantity));
+  const {billDiscount}=require('../../src/services/ai-assist-cash-sales');
+  for(const q of ['What is 10% off this bill?','10% off?','Take ten percent off Pepsi only','Discount the whole bill by 10% except chips','Do not give me 10% off','Give me 10 off'])
+    assert.ok(!billDiscount(q),q);
+  for(const [question,total] of [['Take ten percent off the bill',234],['Give me 10% off',234],['Discount the whole bill by twenty-five percent',195],['10% off the entire bill please',234],['Apply ten percent discount and complete the sale',234],['Take 10% off Pepsi',240]]){
+    const review=await post('ask',{...await open(),question});
+    assert.ok(review.cash_review,question+' '+review.answer);
+    assert.equal(review.receipt_summary.total,total,question);
+  }
+  const draft=await open();
+  const reviews=db.collection('assist_cash_reviews');
+  const reviewCount=await reviews.countDocuments({});
+  const preview=await post('ask',{...draft,question:'What is 10% off this bill?'});
+  assert.equal(preview.answer,'With 10% off, the total would be INR 234.00.\nThe bill stays at INR 260.00.');
+  assert.ok(!preview.cash_review&&!preview.action);
+  assert.equal(await reviews.countDocuments({}),reviewCount);
+  const final=await post('ask',{...draft,question:'Can you knock 10% off this bill?'});
+  const key={_id:new ObjectId(final.cash_review)};
+  const before=await reviews.findOne(key);
+  assert.ok(before);
+  const compare=question=>post('ask',{conversation_id:draft.conversation_id,cart_review:final.cash_review+':'+final.revision,question});
+  const alternative=await compare('What would the total be with twenty percent off?');
+  assert.equal(alternative.answer,'With 20% off, the total would be INR 208.00.\nThis would replace the current bill discount. The bill stays at INR 234.00.');
+  assert.ok(!alternative.cash_review&&!alternative.action);
+  assert.match((await compare('How much with 120% off?')).answer,/up to 100%/);
+  assert.deepEqual(await reviews.findOne(key),before);
+  assert.equal(final.receipt_summary.total,234);
+  assert.equal(await sales.countDocuments(scope),0);
+  assert.deepEqual(await stock(),[10,10]);
+  const confirm=()=>post('cash-sales/'+final.cash_review+'/confirm',{revision:final.revision});
+  await confirm();
+  assert.equal((await confirm()).duplicate,true);
+  assert.equal(await sales.countDocuments(scope),1);
+  assert.equal((await sales.findOne(scope)).sales_total,234);
+  assert.deepEqual(await stock(),[5,7]);
+});
+
 test('original bill request opens a two-product checkout basket without assuming payment', async t => {
   const customer = new ObjectId();
   await db.collection('customers').insertOne({...scope, _id: customer, name: 'Walk-in'});
@@ -38161,7 +38219,11 @@ test('original bill request opens a two-product checkout basket without assuming
       await page.type('#ai-assist-chat textarea',text);
       await page.keyboard.press('Enter');
     };
-    await send(question);
+    await send('What is 10% off this bill?');
+    await page.waitForFunction(()=>document.querySelector('#ai-assist-chat')?.innerText.includes('The bill stays at INR 260.00.'));
+    assert.equal(await panel.$('.assist-cash-tender input'),null);
+    await panel.screenshot({path:path.join(dir,'preview.png')});
+    await send('Can you knock 10% off this bill?');
     await page.waitForSelector('.assist-cash-tender input',{visible:true});
     assert.match(await panel.evaluate(n=>n.innerText),/234[.]00/);
     await panel.screenshot({path:path.join(dir,'discount.png')});
