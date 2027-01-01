@@ -251,11 +251,13 @@ async function checkoutPackages(t, id = 'example.inventory') {
   return { f, id, stage, restart, root, queue, runtime, releases, scope, actorId };
 }
 
-async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery', shop = db) {
+async function paymentRecoveryClient(t, scope, endpoint = 'cash-recovery', shop = db, connection) {
   const express = require('express');
   const app = express();
   const manager = new ObjectId();
   const second = new ObjectId();
+  if (connection) app.use((req, res, next) =>
+    require('../src/db/tenant-context').runWithTenant({ db: shop, connection }, next));
   app.use(express.json());
   app.use(require('../src/routes/extensions.routes').createRouter({
     authenticate(req, res, next) {
@@ -513,9 +515,12 @@ test('stock review keeps branch edits local and only requests a retry of existin
   await capture('stock-branch-changed');
 });
 
-async function interruptedCapture(capture = true) {
+async function interruptedCapture(capture = true, keyed = false) {
   const f = await fixture(false, 'example.provider');
-  const { paymentId } = await preparePayment(f.context, { ...f.input, method: 'card' });
+  const { paymentId } = await preparePayment(f.context, {
+    ...f.input, method: 'card',
+    ...(keyed && { checkoutKey: await checkoutKey(f.context, 'open-restored-capture') }),
+  });
   const input = { paymentId };
   const calls = { intents: 0, sessions: 0, reads: 0 };
   let intent, captured = false;
@@ -782,6 +787,111 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   assert.deepEqual((await request(id)).items, []);
   assert.equal(await target.collection('sales').countDocuments(), 1);
   assert.deepEqual(calls, originalCalls);
+});
+
+test('restored keyed capture requires fresh installation approval and a verified manager receipt', async t => {
+  const { f, input, calls, options } = await interruptedCapture(true, true);
+  const before = { ...calls };
+  const { scope, extensionId: id } = f.context;
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  const source = client.db('capture_source_' + new ObjectId());
+  const target = client.db('capture_target_' + new ObjectId());
+  const payment = await db.collection('extension_payments').findOne({ _id: input.paymentId });
+  for (const [name, filter] of [
+    ['branches', { _id: scope.branchId }], ['users', { license: scope.license }],
+    ['items', { _id: f.item._id }], ['extension_stock_commands', { _id: payment.stockOperationId }],
+    ['extension_checkout_origins', { origin: payment.checkoutOrigin }],
+    ['extension_payments', { _id: input.paymentId }], ['dojo_payment_operations', { license: scope.license }],
+  ]) {
+    const record = await db.collection(name).findOne(filter);
+    assert.ok(record, name);
+    await source.collection(name).insertOne(record);
+  }
+  await source.collection('extension_installations').insertOne({
+    ...key, enabled: true, version: '1.1.0', packageDigest: 'e'.repeat(64),
+  });
+  await source.collection('extension_namespaces').insertOne({
+    ...key, lifecycle: { enabled: false, generation: 1 },
+  });
+  const fs = require('node:fs');
+  const root = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'capture-restore-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const manager = database => {
+    const Backup = require('../../src/backup-manager');
+    const backup = new Backup({ userDataPath: root, dbName: database.databaseName, getMongoUri: () => mongo.getUri() });
+    backup.grantBackupPath(root);
+    backup.saveConfig({ path: root });
+    return backup;
+  };
+  const copy = await manager(source).runBackup();
+  assert.equal(copy.success, true, copy.error);
+  const restore = await manager(target).restoreBackup(copy.path);
+  assert.equal(restore.success, true, restore.error);
+  assert.equal(await target.collection('extension_checkout_origins').countDocuments(), 0);
+  const wrong = await paymentRecoveryClient(t, scope, 'terminal-recovery', target);
+  const { request, manager: reviewer } = await paymentRecoveryClient(t, scope, 'terminal-recovery',
+    target, mongoose.connection.useDb(target.databaseName));
+  await request(id, 'manager', 409);
+  // Model a freshly approved installation with the extension still disabled.
+  const approval = await target.collection('extension_installations').updateOne(
+    { ...key, enabled: false }, { $set: { enabled: true } });
+  assert.equal(approval.modifiedCount, 1);
+  const restored = { ...f.context, db: target };
+  await assert.rejects(processDojoPayment(restored, input, options), { code: 'extension_payment_origin_required' });
+  const [item] = (await request(id)).items;
+  assert.equal(item.paymentId, input.paymentId);
+  const action = { id, paymentId: item.paymentId, confirmation: item.confirmation, receiptVerified: true };
+  await request(action, 'revoked', 403);
+  await request({ ...action, receiptVerified: false }, 'manager', 409);
+  const operations = target.collection('dojo_payment_operations');
+  const original = await operations.findOne({ license: scope.license });
+  await operations.updateOne({ _id: original._id }, { $set: { status: 'pending' } });
+  await request(action, 'manager', 409);
+  assert.equal(await target.collection('sales').countDocuments(), 0);
+  await operations.replaceOne({ _id: original._id }, original);
+  const [misrouted] = (await wrong.request(id)).items;
+  await wrong.request({ ...action, confirmation: misrouted.confirmation }, 'manager', 409);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  assert.equal(await target.collection('sales').countDocuments(), 0);
+  assert.equal((await target.collection('extension_payments').findOne({ _id: input.paymentId })).status, 'pending');
+  const { enableMultiTenant, isMultiTenant } = require('../src/db/tenant-context');
+  // A second server can have the same database name and an old copy
+  // of the payment. It cannot see the new manager claim on the target.
+  const other = await MongoMemoryServer.create({
+    binary: { systemBinary: process.env.MONGOMS_SYSTEM_BINARY },
+  });
+  let stale;
+  t.after(async () => {
+    await stale?.close();
+    await other.stop();
+  });
+  stale = await mongoose.createConnection(other.getUri(target.databaseName)).asPromise();
+  assert.equal(stale.name, target.databaseName);
+  await stale.db.collection('extension_payments').insertOne(payment);
+  const staleClient = await paymentRecoveryClient(t, scope, 'terminal-recovery', target, stale);
+  const previousMode = isMultiTenant();
+  enableMultiTenant(true);
+  try {
+    const [staleItem] = (await staleClient.request(id)).items;
+    await staleClient.request({ ...action, confirmation: staleItem.confirmation }, 'manager', 409);
+    assert.equal(await stale.db.collection('sales').countDocuments(), 0);
+    assert.equal(await target.collection('sales').countDocuments(), 0);
+    const held = await target.collection('extension_payments').findOne({ _id: input.paymentId });
+    assert.equal(held.status, 'pending');
+    assert.equal(held.terminalRecoveryResumes.length, 1);
+    assert.deepEqual(await request(action), { status: 'paid', saleId: item.saleId });
+    await request(action, 'manager', 409);
+  } finally {
+    enableMultiTenant(previousMode);
+  }
+  const row = await target.collection('extension_payments').findOne({ _id: input.paymentId });
+  assert.equal(row.terminalRecoveryResumes.at(-1).manager, String(reviewer));
+  assert.equal(row.status, 'paid');
+  assert.equal(await target.collection('sales').countDocuments(), 1);
+  assert.equal(await db.collection('sales').countDocuments({ license: scope.license }), 0);
+  assert.equal((await target.collection('items').findOne({ _id: f.item._id })).available_quantity, 2);
+  assert.equal(await target.collection('extension_checkout_origins').countDocuments(), 0);
+  assert.deepEqual(calls, before);
 });
 
 test('disabled provider recovery requires the original verified capture without contacting a terminal', async t => {

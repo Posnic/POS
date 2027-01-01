@@ -9,6 +9,32 @@ const fail = () => {
   throw error;
 };
 
+// The payment journal uses the native driver while the sale repository
+// uses the tenant's Mongoose model. A restore must route both to the same
+// database before the journal can authorize a sale.
+function assertSaleDestination(db) {
+  const destination = require('../models/sale.model').db;
+  if (!db.databaseName || db.databaseName !== destination?.name) fail();
+  return destination.db;
+}
+
+// Matching database names alone cannot distinguish two servers. Check
+// the fresh manager audit through the sale writer's own connection.
+async function assertRecoveryClaim(db, row, field, claimId) {
+  const target = assertSaleDestination(db);
+  if (!claimId || !(await target.collection('extension_payments').findOne(
+    {
+      _id: row._id,
+      license: row.license,
+      branch_id: row.branch_id,
+      extensionId: row.extensionId,
+      saleId: row.saleId,
+      [field + '.claimId']: claimId,
+    },
+    { projection: { _id: 1 } }
+  ))) fail();
+}
+
 function assertPaymentLedger(row, sale) {
   const ledger = sale?.multi_payment;
   const split = row.method === 'split';
@@ -117,4 +143,4 @@ async function resumeSaleCommit(db, scope, paymentId, stockGrant) {
   require('../sync/nudge').nudgeSyncAgent();
   return sale;
 }
-module.exports = { resumeSaleCommit, assertPaymentLedger };
+module.exports = { resumeSaleCommit, assertPaymentLedger, assertSaleDestination, assertRecoveryClaim };

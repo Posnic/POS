@@ -148,7 +148,10 @@ async function settle(db, scope, manager, input, revalidate) {
   // Keep the original sale owner and stock allocation. Record the approving
   // manager separately before entering the existing idempotent sale writer.
   const operationId = current.resume ? row.attempt.id : 'cash-recovery-' + current.confirmation;
-  const audit = { manager, operationId, tenderMinor: input.tenderMinor, reviewedAt: new Date() };
+  const { assertSaleDestination, assertRecoveryClaim } = require('./extension-sale-commit');
+  assertSaleDestination(db);
+  const claimId = require('node:crypto').randomUUID();
+  const audit = { manager, operationId, claimId, tenderMinor: input.tenderMinor, reviewedAt: new Date() };
   const expected = {
     ...filter,
     _id: row._id,
@@ -173,6 +176,7 @@ async function settle(db, scope, manager, input, revalidate) {
       }
     );
     if (!claimed.matchedCount) unavailable();
+    await assertRecoveryClaim(db, row, 'cashRecoveryResumes', claimId);
   }
   const result = await confirmCash(
     {

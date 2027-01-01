@@ -145,6 +145,9 @@ async function settle(db, scope, manager, input, revalidate) {
   await revalidate();
   const latest = await branch(db, scope, input.id);
   if (JSON.stringify(latest.revision) !== JSON.stringify(revision)) unavailable();
+  const { assertSaleDestination, assertRecoveryClaim } = require('./extension-sale-commit');
+  assertSaleDestination(db);
+  const claimId = require('node:crypto').randomUUID();
   const claimed = await payments.updateOne(
     {
       ...filter,
@@ -163,9 +166,10 @@ async function settle(db, scope, manager, input, revalidate) {
       providerCommitDocument: row.providerCommitDocument || { $exists: false },
       'terminalRecoveryResumes.49': { $exists: false },
     },
-    { $push: { terminalRecoveryResumes: { manager, operationId, reviewedAt: new Date() } } }
+    { $push: { terminalRecoveryResumes: { manager, operationId, claimId, reviewedAt: new Date() } } }
   );
   if (!claimed.matchedCount) unavailable();
+  await assertRecoveryClaim(db, row, 'terminalRecoveryResumes', claimId);
   // Replay the host's already authorized sale. No terminal configuration,
   // amount, payment reference or replacement operation comes from the caller.
   const resume = row.method === 'split' ? confirmSplit : confirmExternalCard;

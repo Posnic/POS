@@ -381,7 +381,14 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
   const attemptId = context.operationId;
   let row = await collection.findOne({ _id: input.paymentId, ...scope });
   if (!row || row.method !== method) fail(`extension_${method}_payment_unavailable`);
-  await checkReplicatedSale(db, row);
+  // A manager can record a previously verified capture after restore.
+  // No terminal dispatch occurs here. The restored till still cannot
+  // originate a payment or claim a sale already present in its database.
+  if (options.authorization === dojoAuthorization && options.captureMatch) {
+    if (row.status === 'pending') await assertSaleAbsent(db, row.saleId);
+  } else {
+    await checkReplicatedSale(db, row);
+  }
   if (method === 'split' && input.cashMinor + input.cardMinor !== row.valueMinor)
     fail('extension_split_total_invalid');
   if (row.provider && options.authorization !== dojoAuthorization)
@@ -451,7 +458,15 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
     row.attempt.digest !== confirmationDigest
   )
     fail('extension_payment_submission_conflict');
-  if (options.captureMatch) await capturedSale(db, context.scope, row);
+  if (options.cashRecovery)
+    await require('./extension-sale-commit').assertRecoveryClaim(
+      db, row, 'cashRecovery', options.cashRecovery.audit.claimId
+    );
+  if (options.captureMatch) {
+    const current = await capturedSale(db, context.scope, row);
+    if (current.captureDigest !== options.expectedCaptureDigest)
+      fail('dojo_reconciliation_required');
+  }
   if (options.resumeOnly && (!row.attempt.authorized || !row.commitDocument))
     fail('extension_payment_sale_unresolved');
   const saleFilter = {
@@ -805,6 +820,7 @@ async function finishCapturedSale(context, paymentId, expectedDigest) {
     'card',
     {
       authorization: dojoAuthorization,
+      expectedCaptureDigest: expectedDigest,
       captureMatch: {
         ...paymentScope(context),
         method: 'card',

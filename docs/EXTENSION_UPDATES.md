@@ -515,6 +515,26 @@ the original provider flow before local recovery. If no confirmed capture was
 recorded, a response was lost during payment creation, or records disagree,
 leave the payment unresolved. The manager cannot override the hold.
 
+### Recording a verified capture after a business backup restore
+
+Keep the original till out of service and reconcile its latest sales, terminal
+receipts, refunds and sync history first. A backup cannot show later changes.
+If another copy may have recorded the sale, stop and reconcile it before
+proceeding. Never initiate a second payment to test the restored installation.
+
+The restore disables the installation and removes access grants. Follow the
+normal approval process before recovery and keep the extension disabled for
+the branch during manager review. The restored database does not acquire the
+original checkout ownership. A manager can record the original sale only when
+the saved capture and frozen sale agree and the receipt has been verified.
+The recovery action neither contacts the terminal nor restores ownership.
+
+If recovery reports a sale destination mismatch, keep checkout paused. Verify
+that the payment journal and sale writer connect to the same shop database.
+Matching database names alone are insufficient. The sale connection must see
+the current manager's recovery record. After recording the sale, verify its
+original sale ID, card total and stock balance before returning to service.
+
 ### Host recovery for cash payments (development)
 
 The authenticated POS API exposes `GET /extensions/v1/installation/cash-recovery?id=…`
