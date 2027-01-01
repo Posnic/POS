@@ -99214,3 +99214,54 @@ test('spoken cost questions give manual guidance without a live total in '+state
  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('catalog pronouns follow a live product and preserve the count only for an actual quote',async()=>{
+ const {tea}=await seedFruitShop();
+ await item('DISTRACTOR',{name:'Of These',available_quantity:88,selling_price:500});
+ const before=await db.collection('sales').countDocuments(scope);
+ for(const [question,pattern] of [
+  ['How much will it cost?',/47\.20/],
+  ['How much does it cost with tax?',/47\.20/],
+  ['What will that cost?',/47\.20/],
+  ['How much do I charge for it?',/47\.20/],
+  ['How many of these are left?',/4 on hand/],
+  ['How many more do we need for 10?',/Short by 6/],
+  ['How much will it cost for 3?',/141\.60/]
+ ]){
+  const first=await ask('Do we have Peach Tea already?');
+  const r=await post('ask',{question,conversation_id:first.conversation_id});
+  assert.match(r.answer,pattern,question+' '+r.answer);
+  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ const quote=await ask('How much for two Peach Tea?');
+ const next=question=>post('ask',{question,conversation_id:quote.conversation_id});
+ assert.match((await next('How much will that cost?')).answer,/94\.40/);
+ await db.collection('items').updateOne({_id:tea},{$set:{selling_price:50}});
+ assert.match((await next('What will it cost with tax?')).answer,/118\.00/);
+ await next('how to find low stock ?');
+ assert.doesNotMatch((await next('How much will it cost?')).answer,/118\.00|Peach Tea/);
+ const mixed=await ask('How much for two Peach Tea and one Mango Juice?');
+ const full=await post('ask',{question:'What will that cost?',conversation_id:mixed.conversation_id});
+ assert.match(full.answer,/173\.00/,full.answer);
+ assert.equal(await db.collection('sales').countDocuments(scope),before);
+});
+
+for(const state of ['community','unknown'])
+test('catalog cost references keep manual price guidance scoped to the last topic in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ const first=await ask('Do we have Peach Tea already?');
+ const next=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const unit=await next('How much will it cost?');
+ assert.match(unit.answer,/New Sale.*quantity.*tax/i,unit.answer);
+ const three=await next('How much will it cost for 3?');
+ assert.match(three.answer,/New Sale.*3.*tax/i,three.answer);
+ for(const r of [unit,three]){
+  assert.ok(!r.proposal&&!r.cash_review&&!r.action);
+  assert.ok(r.answer.split('\n').length<=3);
+  assert.doesNotMatch(r.answer,/47\.20|141\.60/);
+ }
+ await next('how to find low stock ?');
+ const later=await next('what will that cost?');
+ assert.doesNotMatch(later.answer,/Peach Tea|141\.60|New Sale.*3/i);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});

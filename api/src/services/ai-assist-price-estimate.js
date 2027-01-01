@@ -1320,7 +1320,7 @@ function remainingStock(text) {
     .replace(/^(?:please |can you |could you )/i, '');
   // Do not turn "do we have" into a literal product name. Keep named
   // products, locations and date qualifiers for their own handlers.
-  return /^how (?:many|much)(?: of (?:it|them|those))? (?:(?:is|are) |do (?:we|i) (?:still )?have )?(?:left|in stock|on hand|remaining)$/i.test(
+  return /^how (?:many|much)(?: of (?:it|them|those|these))? (?:(?:is|are) |do (?:we|i) (?:still )?have )?(?:left|in stock|on hand|remaining)$/i.test(
     input
   );
 }
@@ -2825,10 +2825,12 @@ function manualTenderGuide(tender) {
   );
 }
 
-async function manualPriceFollowUp(req, text, tender) {
+const manualBasketPrice =
+  'In an empty New Sale, enter each quantity and check the total with tax.\nRemove items after checking prices.';
+async function manualPriceFollowUp(req, text, tender, spokenPrice) {
   const adjust =
     !req.body.checkout_draft && !req.body.cart_review && relativeCount(text.toLowerCase());
-  if (adjust || tender) {
+  if (adjust || tender || spokenPrice) {
     const prior =
       req.body.conversation_id &&
       (await platform.previousAnswer(req, req.body.conversation_id, {
@@ -2844,6 +2846,12 @@ async function manualPriceFollowUp(req, text, tender) {
         manualQuantity: sameQuote ? prior.manualQuantity : undefined,
       };
     if (!sameQuote) return;
+    if (spokenPrice) {
+      const qty = spokenPrice.qty ?? prior.manualQuantity;
+      return validQuantity(qty)
+        ? { manualQuantity: qty, answer: await manualQuantityGuide(qty) }
+        : manualBasketPrice;
+    }
     const qty = validQuantity(prior.manualQuantity) && adjust(prior.manualQuantity);
     if (!validQuantity(qty))
       return 'In an empty New Sale, enter the revised quantity for each item and check the total with tax.\nRemove the items after checking.';
@@ -3069,6 +3077,21 @@ function checkQuoteUnit(items, units) {
   throw new QuoteUnitMismatch(item, each ? 'individual unit' : saved);
 }
 
+// Resolve cost pronouns only against a current product or a verified quote.
+// A purchase plan can also be followed by "what will that cost?".
+function spokenPriceReference(text) {
+  const phrase = priceSubject(text.toLowerCase().replace(/\s+/g, ' '));
+  const match =
+    /^(?:how much|what) (?:will|would|does) (?:it|that|this) cost(?: me)?(?: for (.+))?$/.exec(
+      phrase
+    );
+  if (!match && !/^how much (?:do|should) (?:i|we) charge for (?:it|that|this)$/.test(phrase))
+    return;
+  if (!match?.[1]) return { whole: true };
+  const qty = standaloneQuantity(match[1]);
+  if (validQuantity(qty)) return { qty };
+}
+
 // Resolve conversational fragments through the same scoped reads as a full
 // question. Never strip a product name, date, outlet, or additional instruction.
 function shortProductRead(text) {
@@ -3081,6 +3104,11 @@ function shortProductRead(text) {
       .replace(/^(?:and|so) /, '')
       .replace(/ (?:right now|now|please|pls)$/, '')
   );
+  const gap = /^how many more do (?:i|we) need for (.+)$/.exec(phrase);
+  if (gap) {
+    const qty = standaloneQuantity(gap[1]);
+    if (validQuantity(qty)) return { query: 'Do we have enough for ' + qty };
+  }
   const tender = changeQuestion(phrase);
   if (tender)
     return { query: 'How much for them including tax', whole: true, keepDiscount: true, tender };
@@ -4142,6 +4170,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     // it as a quantity. Preserve full unit and tax details for payable questions.
     !(productPrice.possibleCount(originalText) && /\bprice for\b/i.test(originalText)) &&
     ((taxQuestion && shortProductRead(originalText)) || shortProductRead(text));
+  const spokenPrice = readPrice && req.body.conversation_id && spokenPriceReference(text);
   // A tax follow-up can also refer to a report. Only reuse a current product
   // or verified basket. The quote reader reloads prices and checks access.
   if (
@@ -4149,7 +4178,8 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     readPrice &&
     req.assistAccess.cloud &&
     req.body.conversation_id &&
-    (productPrice.taxFollowUp(text) ||
+    (spokenPrice ||
+      productPrice.taxFollowUp(text) ||
       productPrice.contextualTax(text) ||
       productPrice.payableFollowUp(text))
   ) {
@@ -4167,8 +4197,13 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     )
       fragment = { query: 'How much for it including tax', breakdown: true };
     else if (products.productForRead(req, last) || basket)
-      fragment =
-        last.intent === 'price_estimate'
+      fragment = spokenPrice?.qty
+        ? {
+            query: 'How much for ' + spokenPrice.qty + ' of them including tax',
+            qty: spokenPrice.qty,
+            keepDiscount: true,
+          }
+        : last.intent === 'price_estimate'
           ? {
               query: 'How much for them including tax',
               breakdown: true,
@@ -4328,7 +4363,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         : fragment?.qty
           ? await manualQuantityGuide(fragment.qty, fragment.requestedUnits, req, originalText)
           : (await require('./ai-assist-item-tax').manualCorrection(req, originalText)) ||
-            (await manualPriceFollowUp(req, text, fragment?.tender)));
+            (await manualPriceFollowUp(req, text, fragment?.tender, spokenPrice)));
     const manualPrice =
       guide ||
       quoted ||
@@ -4376,7 +4411,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       intent: 'help',
       answer: stock
         ? 'Open Inventory → Items and search by name or SKU.\nCheck the quantity for this branch. Untracked items have no stock count.'
-        : 'In an empty New Sale, enter each quantity and check the total with tax.\nRemove items after checking prices.',
+        : manualBasketPrice,
       conversation_id,
     };
     if (estimate) {
