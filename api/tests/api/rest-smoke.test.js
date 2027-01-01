@@ -337,7 +337,19 @@ describeIfDb('the REST API, against a real database', () => {
       .collection('sales')
       .updateOne({ _id: sale._id }, { $set: { payment_status: 'Cancelled' } });
     expect((await check(confirm)).status).toBe(409);
-    expect((await check({})).body.data.json).toBeNull();
+    for (const pin of ['', '600002']) {
+      await db
+        .collection('sales')
+        .updateOne({ _id: sale._id }, { $set: { customer_pincode: pin } });
+      const cancelled = await check({});
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body.data).toMatchObject({
+        status: 'blocked',
+        json: null,
+        findings: [expect.objectContaining({ field: 'invoice status' })],
+      });
+      expect(cancelled.body.data).not.toHaveProperty('fields');
+    }
 
     const negative = {
       ...sale,

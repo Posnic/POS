@@ -2,7 +2,7 @@
 const { createHash } = require('node:crypto');
 const { context, fail } = require('../../utils/branch-access');
 const applicability = require('./applicability');
-const { prepareInvoice } = require('./export');
+const { prepareInvoice, hasExportableStatus } = require('./export');
 const { isCandidate, DOC_NO } = require('./validate');
 
 function sellerAtIssue(branch) {
@@ -81,6 +81,23 @@ async function offline(req) {
       ],
     };
   }
+  if (confirm === true && version !== revision) fail('This invoice changed. Check it again.', 409);
+  // Party corrections cannot make a cancelled, returned or already issued bill exportable.
+  // Omit fields so the review screen does not offer a download for such bills.
+  if (!hasExportableStatus(sale)) {
+    return {
+      status: 'blocked',
+      json: null,
+      findings: [
+        {
+          code: 'EXPORT_EVIDENCE',
+          severity: 'block',
+          field: 'invoice status',
+          message: 'Review invoice status before export.',
+        },
+      ],
+    };
+  }
   const seller = { ...snapshot };
   const bill = {
     ...sale,
@@ -109,7 +126,6 @@ async function offline(req) {
   );
   const result = prepareInvoice({ sale: bill, branch: seller, state });
   if (confirm === true) {
-    if (version !== revision) fail('This invoice changed. Check it again.', 409);
     if (typeof windowApplies !== 'boolean') fail('Confirm the applicable reporting window.');
   } else result.json = null;
   return {
