@@ -81661,6 +81661,54 @@ test('Draft schedule questions keep purchase approval, timing and spending chang
  assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
+test('Saved schedule questions read pause, resume, worker handoff and deletion without replaying delivery',async()=>{
+ const runner=require('../../src/services/ask-posnic-runner.service');
+ const col=db.collection('ask_posnic_schedules');
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const first=await ask("Every morning at 8:15 send me yesterday's sales summary");
+ const input={...first.schedule_setup,request_id:first.schedule_request_id,destination:'approval@example.invalid',channel:'email',timezone:'UTC'};
+ const saved=await post('schedules',input,{status:201});
+ const id=new ObjectId(saved._id),route='schedules/'+id+'/';
+ const current=()=>col.findOne({_id:id});
+ const next=async(question,expected)=>{
+   const before=await current();
+   const r=await post('ask',{question,conversation_id:first.conversation_id});
+   assert.match(r.answer,expected,question+' '+r.answer);
+   assert.doesNotMatch(JSON.stringify(r),/example.invalid|preview_request_id|saved_schedule_ref/);
+   assert.ok(!r.action&&!r.schedule_setup&&!r.presentation&&r.answer.split('\n').length<=3);
+   assert.deepEqual(await current(),before);
+   return r;
+ };
+ await next('is it active now?',/Enabled.*\nNo runs yet.*\nNext run: .*08:15/);
+ await post(route+'pause',{revision:saved.updated_at});
+ const paused=await next('when will it run?',/Paused/);
+ assert.doesNotMatch(paused.answer,/Next run:/);
+ const resumed=await post(route+'resume',{revision:(await current()).updated_at});
+ await next('is it paused?',/Enabled/);
+ const args={db,context:{licenseId:String(license),branchId:String(branch)},at:new Date(+new Date(resumed.next_run_at)+1)};
+ let sends=0;
+ const send=async row=>{assert.equal(row.destination,input.destination);sends++;return {status:'sent',provider:'smtp',reference:'isolated-test'};};
+ await runner.sweep({...args,send});
+ assert.equal(sends,1);
+ await next('did it go out?',/Sent to provider.*Receipt is unconfirmed/);
+ await next('who receives it?',/check the saved recipient/);
+ assert.equal(sends,1);
+ await call(assistant+route.slice(0,-1),{method:'DELETE',body:{revision:(await current()).updated_at}});
+ await next('is it still active?',/cancelled/);
+ assert.deepEqual(await current(),{_id:id,cancelled:true});
+});
+test('Saved schedule questions detect cancellation before the first preview follow-up',async()=>{
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ const first=await ask("Every morning at 8:15 send me yesterday's sales summary");
+ const input={...first.schedule_setup,request_id:first.schedule_request_id,destination:'approval@example.invalid',channel:'email',timezone:'UTC'};
+ const saved=await post('schedules',input,{status:201});
+ await call(assistant+'schedules/'+saved._id,{method:'DELETE',body:{revision:saved.updated_at}});
+ for(const question of ['when will it run?','did it go out?']){
+  const r=await post('ask',{question,conversation_id:first.conversation_id});
+  assert.match(r.answer,/cancelled/);
+  assert.ok(!r.action&&!r.schedule_setup&&!r.schedule_request_id);
+ }
+});
 test('Draft schedule questions recognize a saved preview without a second subscription',async()=>{
  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
  const first=await ask("Every morning at 8:15 send me yesterday's sales summary");

@@ -1768,7 +1768,13 @@ function previewQuestion(question) {
   const matches = (pattern) => new RegExp('^' + pattern.replaceAll('@', subject) + '$').test(text);
   if (
     matches(
-      '(?:is @ (?:already )?(?:active|running|enabled|saved|scheduled|set up)(?: now| yet)?|did you (?:already )?save @(?: yet)?|has @ been (?:saved|scheduled)|will @ (?:send|run|start) automatically)'
+      '(?:did @ (?:run|send|go out)|was @ (?:sent|delivered)|has @ (?:run|been sent|been delivered)|is @ paused)(?: yet| already| now)?'
+    )
+  )
+    return 'activity';
+  if (
+    matches(
+      '(?:is @ (?:(?:already|still) )?(?:active|running|enabled|saved|scheduled|set up)(?: now| yet)?|did you (?:already )?save @(?: yet)?|has @ been (?:saved|scheduled)|will @ (?:send|run|start) automatically)'
     )
   )
     return 'status';
@@ -1820,6 +1826,86 @@ function previewAnswer(topic, data) {
   return 'This draft is unsaved. Save it to start the schedule.\n' + timing + '.';
 }
 
+function scheduleId(doc, requestId) {
+  const scope = [doc.license, doc.branch_id, doc.user_id, doc.source || 'assist', requestId];
+  return new ObjectId(
+    crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
+  );
+}
+
+async function savedPreview(context, requestId) {
+  if (!/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) return null;
+  const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
+  const scope = {
+    license: String(context.licenseId),
+    branch_id: String(context.branchId),
+    user_id: String(context.userId),
+  };
+  // Cancellation retains only the scoped creation ID and a cancelled flag.
+  return col.findOne(
+    {
+      _id: scheduleId(scope, requestId),
+      $or: [
+        { cancelled: true },
+        { ...scope, source: { $ne: 'messaging' }, preview_request_id: requestId },
+      ],
+    },
+    {
+      projection: {
+        _id: 0,
+        cancelled: 1,
+        report: 1,
+        frequency: 1,
+        enabled: 1,
+        last_status: 1,
+        run_phase: 1,
+        next_run_at: 1,
+        timezone: 1,
+        proposal_limit: 1,
+      },
+    }
+  );
+}
+
+function savedAnswer(row, topic, accountOnly) {
+  if (row?.cancelled) return 'This schedule was cancelled. It has no next run.';
+  if (!row)
+    return 'I can no longer find that saved schedule in this outlet. Open Scheduled Reports to check it.';
+  const zone =
+    typeof row.timezone === 'string' && moment.tz.zone(row.timezone) ? row.timezone : 'UTC';
+  const [, state, activity, next] = scheduleView([row], '', { timezone: zone }).rows[0];
+  const header = 'This report is already saved. ' + state + '.';
+  if (topic === 'recipient')
+    return (
+      header +
+      '\n' +
+      (accountOnly
+        ? 'Delivery is restricted to your account email.'
+        : 'Open Scheduled Reports to check the saved recipient.')
+    );
+  if (topic === 'orders' && row.report === 'replenishment')
+    return (
+      'No. It prepares private proposals for review. It never places orders or contacts suppliers.\n' +
+      header
+    );
+  if (topic === 'budget' && row.report === 'replenishment')
+    return (
+      header +
+      '\n' +
+      (row.proposal_limit
+        ? 'Limit per review: ' + row.proposal_limit + ' before tax and freight.'
+        : 'No spending limit is set.')
+    );
+  const detail = activity + (row.last_status === 'sent' ? '. Receipt is unconfirmed.' : '');
+  const timing =
+    next === '—'
+      ? ''
+      : next === 'Unavailable'
+        ? 'Next run unavailable.'
+        : 'Next run: ' + next + ' (' + zone + ').';
+  return [header, detail, timing].filter(Boolean).join('\n');
+}
+
 async function reviseClock(question, previous, context) {
   const clockEdit = clockReply(question);
   const budgetEdit = budgetReply(question);
@@ -1828,6 +1914,11 @@ async function reviseClock(question, previous, context) {
   const topic = previewQuestion(question);
   if (!clockEdit && !budgetEdit && !watchEdit && !declineEdit && !topic) return null;
   const last = await previous();
+  if (topic && last?.intent === 'help' && last.saved_schedule_ref) {
+    const row = await savedPreview(context, last.saved_schedule_ref);
+    if (row && ['orders', 'budget'].includes(topic) && row.report !== 'replenishment') return null;
+    return { saved: true, topic, row, requestId: last.saved_schedule_ref };
+  }
   const draft = last?.schedule_setup || last?.pending_schedule_clock;
   if (
     topic &&
@@ -1867,20 +1958,8 @@ async function reviseClock(question, previous, context) {
     !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)
   )
     return null;
-  const col = await new BaseModel(COLLECTION).getCollection(COLLECTION);
-  if (
-    await col.findOne(
-      {
-        license,
-        branch_id,
-        user_id,
-        source: { $ne: 'messaging' },
-        preview_request_id: requestId,
-      },
-      { projection: { _id: 1 } }
-    )
-  )
-    return { saved: true };
+  const row = await savedPreview(context, requestId);
+  if (row) return { saved: true, topic, row, requestId };
   if (
     edit.watch &&
     (edit.invalid || (edit.below === 0 && !(edit.inclusive ?? draft.stock_target.inclusive)))
@@ -2277,17 +2356,8 @@ async function save(context, input, resume) {
   if (!input.id && input.request_id !== undefined) {
     if (typeof input.request_id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(input.request_id))
       throw new Error('Invalid schedule request ID.');
-    const scope = [
-      doc.license,
-      doc.branch_id,
-      doc.user_id,
-      doc.source || 'assist',
-      input.request_id,
-    ];
     doc.create_fingerprint = crypto.createHash('sha256').update(JSON.stringify(doc)).digest('hex');
-    doc._id = new ObjectId(
-      crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
-    );
+    doc._id = scheduleId(doc, input.request_id);
   }
   doc.updated_at = new Date();
   doc.next_run_at = nextRun(doc);
@@ -2957,6 +3027,7 @@ module.exports = {
   reviseClock,
   previewAnswer,
   previewQuestion,
+  savedAnswer,
   clockReply,
   declineReply,
   budgetReply,

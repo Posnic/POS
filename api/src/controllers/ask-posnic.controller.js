@@ -1736,8 +1736,33 @@ class AskPosnicController {
         ));
       if (revised?.saved) {
         await require('../services/ai-assist-access').requireMode(req, 'settings');
-        const data = await schedules.managementSummary(await scheduleDisplayContext(req), question);
-        data.answer = 'This report is already saved. Open Scheduled Reports to edit it.';
+        const context = scheduleContext(req);
+        const { topic, row, requestId } = revised;
+        const allowedLimit =
+          topic !== 'budget' ||
+          require('../services/ai-assist-replenishment').allowed(req, preferences);
+        const guide = 'Open Scheduled Reports to check the current status.';
+        const answer =
+          !topic && !row?.cancelled
+            ? 'This report is already saved. Open Scheduled Reports to edit it.'
+            : !allowedLimit
+              ? 'Check your purchase order access before viewing saved limits.'
+              : schedules.savedAnswer(row, topic, row && ownerEmailOnly(row.report));
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        await platform.saveMessage(req, conversation_id, 'assistant', {
+          intent: 'help',
+          answer: guide,
+          ...(row && { saved_schedule_ref: requestId }),
+        });
+        const data = {
+          intent: 'schedule_management',
+          answer,
+          conversation_id,
+          link: '#/settings/ai',
+          schedule_owner: { branch_id: context.branchId, user_id: context.userId },
+        };
         return res.json({ type: 'success', data });
       }
       const scheduleDraft =
