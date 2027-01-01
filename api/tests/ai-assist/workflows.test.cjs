@@ -38377,8 +38377,31 @@ test('an unsubmitted checkout supplies exact quantities to tax, availability and
  await db.collection('items').updateOne({_id:pepsi},{$set:{available_quantity:2}});
  const availability=await read(stock);
  assert.deepEqual(availability.presentation.rows,[['Pepsi',5,2,'Short by 3'],['Chips',3,10,'Available']]);
+ const empty=await read(alternatives);
+ assert(!empty.proposal&&!empty.cash_review);
+ assert.ok(!empty.presentations?.some(view=>view.title==='In-stock alternatives'));
+
+ const family={variant_group_id:'cola-family',unit:'bottle',tax:0};
+ await db.collection('items').updateOne({_id:pepsi},{$set:{variant_group_id:family.variant_group_id}});
+ for(const [sku,name,selling_price,available_quantity] of [
+  ['P-B','Cola Lime',49,12],
+  ['P-C','Cola Small',40,4],
+  ['P-A','Cola Cherry',42,7],
+ ])await item(sku,{...family,name,selling_price,available_quantity});
+ await item('P-D',{...family,name:'Other outlet cola',branch_id:otherBranch,selling_price:40,available_quantity:10});
+ await item('P-E',{...family,name:'Cola case',unit:'case',selling_price:40,available_quantity:10});
  const suggestions=await read(alternatives);
  assert(!suggestions.proposal&&!suggestions.cash_review);
+ assert.deepEqual(suggestions.presentations[1].rows.map(row=>row.slice(0,3)),[
+  ['Pepsi','Cola Cherry',7],['Pepsi','Cola Lime',12]
+ ]);
+ assert.match(suggestions.answer,/Cola Cherry for Pepsi.*5 × .*42\.00/s);
+ const chosen=await read('Use alternative 1');
+ assert.deepEqual(chosen.presentation.rows,[['Cola Cherry',5,7,'Available'],['Chips',3,10,'Available']]);
+ const revised=await read('What is the new total?');
+ assert.match(revised.answer,/273\.00/);
+ assert.equal((await db.collection('items').findOne({...scope,itemid:'P-A'})).available_quantity,7);
+ assert.deepEqual(revised.presentation.rows,[['Cola Cherry',5,'INR 0.00','INR 210.00'],['Chips',3,'INR 3.00','INR 63.00']]);
  assert.equal(await db.collection('assist_cash_reviews').countDocuments(),before);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  assert.equal((await db.collection('items').findOne({_id:pepsi})).available_quantity,2);
