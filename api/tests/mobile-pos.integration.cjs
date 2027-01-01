@@ -1757,6 +1757,12 @@ test('handset receipts flag an interrupted damaged cash refund without offering 
   const other = { ...claim, _id: new ObjectId() };
   await reviews.insertOne(other);
   assert.equal((await read()).pendingRefund, undefined);
+  assert.equal((await read()).refundReviewRequired, undefined);
+  const held = await read('digital=1&cashRecovery=1');
+  assert.equal(held.refundReviewRequired, true);
+  assert.equal(held.returnJournal, undefined);
+  assert.equal(held.pendingRefund, undefined);
+  assert.equal(held.cashStatus, undefined);
   await reviews.deleteMany({ _id: { $in: [claim._id, other._id] } });
 });
 
@@ -1982,7 +1988,12 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { ...plan, review: String(new ObjectId()) },
   ]) {
     await reviews.updateOne(claimKey, { $set: { recovery } });
-    assert.equal((await status()).cashStatus, undefined);
+    const conflict = await status();
+    assert.equal(conflict.refundReviewRequired, true);
+    assert.equal(conflict.cashStatus, undefined);
+    assert.equal(conflict.pendingRefund, undefined);
+    assert.equal(conflict.returnJournal, undefined);
+    assert.equal(conflict.returnIds, undefined);
     assert.equal((await check()).status, 409);
     assert.equal((await confirm()).status, 409);
     assert.equal((await reviews.findOne(claimKey)).state, 'processing');
@@ -2029,6 +2040,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const reopened = await status();
   assert.equal(reopened.returnJournal, undefined);
   assert.equal(reopened.pendingRefund, undefined);
+  assert.equal(reopened.refundReviewRequired, undefined);
   assert.equal(reopened.lines[0].returnKey, undefined);
   assert.deepEqual(reopened.returnIds, [first.data.returnId]);
   assert.deepEqual(reopened.recordedCash, [recoverable.cashStatus]);
