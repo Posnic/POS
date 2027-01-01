@@ -96,6 +96,7 @@ const CATALOGUE = {
   /* ---- state of the invoice ----------------------------------------- */
   'EI-301': { severity: 'block', title: 'Invoice has a return on it', fix: SCREENS.NONE },
   'EI-302': { severity: 'warn', title: 'Already registered', fix: SCREENS.NONE },
+  'EI-303': { severity: 'block', title: 'Negative invoice total', fix: SCREENS.SALE },
 };
 
 /*

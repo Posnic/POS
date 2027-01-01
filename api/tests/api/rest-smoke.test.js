@@ -338,6 +338,37 @@ describeIfDb('the REST API, against a real database', () => {
       .updateOne({ _id: sale._id }, { $set: { payment_status: 'Cancelled' } });
     expect((await check(confirm)).status).toBe(409);
     expect((await check({})).body.data.json).toBeNull();
+
+    const negative = {
+      ...sale,
+      _id: new ObjectId(),
+      sales_id: 'ROUND-NEG-1',
+      customer_pincode: '600002',
+      items: [
+        f.riceIntra({
+          quantity: 1,
+          unit_price: 10,
+          total: 10.5,
+          tax_amount: 0.5,
+          cgst_tax: 0.25,
+          sgst_tax: 0.25,
+        }),
+      ],
+      sales_sub_total: 10,
+      tax: 0.5,
+      round_off: -10.51,
+      sales_total: -0.01,
+    };
+    await db.collection('sales').insertOne(negative);
+    const blocked = (await check({ number: negative.sales_id })).body.data;
+    expect(blocked.status).toBe('blocked');
+    expect(blocked.findings).toContainEqual(expect.objectContaining({ code: 'EI-303' }));
+    const retry = await check({
+      number: negative.sales_id,
+      confirm: true,
+      revision: blocked.revision,
+    });
+    expect(retry.body.data).toMatchObject({ status: 'blocked', json: null });
   }, 30000);
 
   it('prepares, reviews and downloads a scoped synthetic tax report over HTTP', async () => {
