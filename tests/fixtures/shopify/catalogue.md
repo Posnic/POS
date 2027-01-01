@@ -31,3 +31,21 @@ blank or duplicate SKU, or invalid available quantity requires review.
 Zero is valid. Never sum multiple locations or choose one by position.
 Resolving multi-location conflicts is a separate task. This exercise does
 not cover concurrency, stock writes, remote authentication or live sync.
+
+## Optional product images
+
+[Media examples](media.json) for [#412](https://github.com/Posnic/POS/issues/412)
+use the same synthetic P1 and P2 keys. These are selected fields from
+[Product](https://shopify.dev/docs/api/admin-graphql/latest/objects/Product),
+with a complete gallery for each example. No image is downloaded or saved.
+
+For P1, preview the ready featured image first, then other ready images in
+gallery order. Count each media ID once. The result is front, then back.
+When the featured item is a video, the gallery gives back, then front.
+Ignore video, external video, 3D models and unknown types even if a preview
+is present. Skip processing, failed and missing images. See
+[MediaContentType](https://shopify.dev/docs/api/admin-graphql/latest/enums/MediaContentType)
+and [MediaImage](https://shopify.dev/docs/api/admin-graphql/latest/objects/MediaImage).
+
+P2 has no media. Both variants still appear. Image references are a separate
+preview and never change the item, price, barcode, branch or quantity.
