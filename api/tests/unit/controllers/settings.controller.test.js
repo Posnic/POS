@@ -2454,11 +2454,14 @@ describe('deleteAllSelectedCollection', () => {
 });
 
 describe('receipt quote preview', () => {
-  test.each([0, 1331, 1.5, 'bad', null, true, '51', [51]])('rejects invalid Kural number %s', async (number) => {
-    const res = mockRes();
-    await ctrl.previewReceiptQuote(mockReq({ body: { number } }), res);
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
+  test.each([0, 1331, 1.5, 'bad', null, true, '51', [51]])(
+    'rejects invalid Kural number %s',
+    async (number) => {
+      const res = mockRes();
+      await ctrl.previewReceiptQuote(mockReq({ body: { number } }), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+    }
+  );
   test('returns the chosen verse and matching QR from the offline library', async () => {
     const res = mockRes();
     await ctrl.previewReceiptQuote(mockReq({ body: { number: 51 } }), res);
