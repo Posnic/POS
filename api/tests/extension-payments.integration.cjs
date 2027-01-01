@@ -1293,6 +1293,104 @@ test('price changes before Dojo freeze cause no charge and leave cancellation av
   );
 });
 
+test('checkout key retains one uncertain card payment across new requests without merging distinct sales', async () => {
+  const f = await fixture();
+  const order = { ...f.input, method: 'card', checkoutKey: 'order-101-payment-001' };
+  const next = { ...f.context, operationId: 'new-prepare-operation-002', sequence: 3 };
+  let charges = 0;
+  const options = {
+    configurationId: 'merchant-one', terminalId: 'tm_test',
+    provider: { environment: 'sandbox', createIntent: async () => {
+      charges++;
+      throw Error('lost intent reply');
+    } },
+  };
+  const prepared = await preparePayment(f.context, order);
+  const pay = (ctx, payment) => processDojoPayment(ctx, { paymentId: payment.paymentId }, options);
+  await assert.rejects(pay(f.context, prepared), /lost intent reply/);
+  const retry = await preparePayment(next, order);
+  assert.equal(retry.paymentId, prepared.paymentId);
+  assert.equal(retry.saleId, prepared.saleId);
+  await assert.rejects(pay(next, retry), /reconciliation_required/);
+  assert.equal(charges, 1);
+  assert.equal(await f.stock(), 2);
+  for (const [ctx, changed] of [
+    [next, { ...order, method: 'cash' }],
+    [next, { ...order, customer: 'Another customer' }],
+    [{ ...next, actorId: String(new ObjectId()) }, order],
+  ]) await assert.rejects(preparePayment(ctx, changed), { code: 'extension_payment_conflict' });
+  const second = await preparePayment({ ...next, operationId: 'other-prepare-operation-003', sequence: 4 },
+    { ...order, checkoutKey: 'order-102-payment-001' });
+  assert.notEqual(second.paymentId, prepared.paymentId);
+  assert.notEqual(second.saleId, prepared.saleId);
+  assert.equal(second.valueMinor, prepared.valueMinor);
+  assert.equal(await f.stock(), 1);
+  assert.equal(await db.collection('extension_payments').countDocuments({ license: f.context.scope.license }), 2);
+  assert.equal(await db.collection('sales').countDocuments({ license: f.context.scope.license }), 0);
+});
+
+test('checkout key survives lost stock acknowledgement, cancellation and replay', async () => {
+  const f = await fixture();
+  const order = { ...f.input, checkoutKey: 'order-103-payment-001' };
+  const interrupted = { collection(name, options) {
+    const col = db.collection(name, options);
+    if (name === 'extension_payments') {
+      const update = col.updateOne.bind(col);
+      col.updateOne = async (filter, change, ...rest) => {
+        if (change.$set?.stockOperationId) throw Error('lost reservation reply');
+        return update(filter, change, ...rest);
+      };
+    }
+    return col;
+  } };
+  await assert.rejects(preparePayment({ ...f.context, db: interrupted }, order), /lost reservation reply/);
+  assert.equal(await f.stock(), 2);
+  const next = { ...f.context, operationId: 'new-prepare-operation-002', sequence: 3 };
+  const recovered = await preparePayment(next, order);
+  assert.equal(recovered.status, 'pending');
+  assert.equal(await f.stock(), 2);
+  await cancelPayment({ ...next, operationId: 'cancel-payment-operation-003', sequence: 4 },
+    { paymentId: recovered.paymentId });
+  assert.equal((await preparePayment(f.context, order)).status, 'cancelled');
+  assert.equal(await f.stock(), 3);
+});
+
+for (const adjusted of [false, true]) {
+  test('concurrent checkout key replays one cash sale with adjusted=' + adjusted, async () => {
+    const f = await fixture(adjusted);
+    const input = { ...f.input, checkoutKey: 'order-105-payment-001' };
+    const contexts = Array.from({ length: 6 }, (_, index) => ({
+      ...f.context, sequence: index + 2, operationId: 'concurrent-prepare-' + index,
+    }));
+    const results = await Promise.all(contexts.map(ctx => preparePayment(ctx, input)));
+    const { paymentId, saleId } = results[0];
+    for (const result of results) {
+      assert.equal(result.status, 'pending');
+      assert.equal(result.paymentId, paymentId);
+      assert.equal(result.saleId, saleId);
+    }
+    const original = await confirmCash(f.context, { paymentId, tenderMinor: 100 });
+    assert.equal(original.status, 'paid');
+    const retry = await preparePayment({ ...f.context, sequence: 9, operationId: 'later-prepare-operation' }, input);
+    assert.equal(retry.status, 'paid');
+    assert.equal(retry.saleId, saleId);
+    const filter = { license: f.context.scope.license };
+    assert.equal(await db.collection('sales').countDocuments(filter), 1);
+    assert.equal(await db.collection('extension_payments').countDocuments(filter), 1);
+    assert.equal(await f.stock(), adjusted ? 0 : 2);
+  });
+}
+
+test('invalid checkout keys never fall back to independent requests', async () => {
+  const f = await fixture();
+  for (const checkoutKey of [null, '', ' ', 'a'.repeat(161), 1, ['order-104-payment-001']]) {
+    await assert.rejects(preparePayment(f.context, { ...f.input, checkoutKey }),
+      { code: 'extension_payment_invalid' });
+  }
+  assert.equal(await f.stock(), 3);
+  assert.equal(await db.collection('extension_payments').countDocuments({ license: f.context.scope.license }), 0);
+});
+
 test('Dojo lost creation response retains payment and prevents manual cancellation or repeat charge', async () => {
   const f = await fixture();
   const prepared = await preparePayment(f.context, { ...f.input, method: 'card' });

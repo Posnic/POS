@@ -102,9 +102,22 @@ async function preparePayment(context, input) {
     fail('extension_payment_duplicate_item');
   if (input.stockOperationId && !/^[a-f\d]{64}$/.test(input.stockOperationId))
     fail('extension_payment_movement_invalid');
-  const id = hash(
-    `${scope.license}:${scope.branch_id}:${scope.extensionId}:${context.operationId}`
-  );
+  // One checkout attempt may span multiple host command IDs. Only an
+  // explicit stable key identifies it. Equal totals and baskets can be
+  // legitimate separate sales, including partial payments.
+  const keyed = input.checkoutKey !== undefined;
+  if (
+    keyed &&
+    (typeof input.checkoutKey !== 'string' ||
+      !/^[a-zA-Z0-9:_-]{16,160}$/.test(input.checkoutKey) ||
+      !Number.isSafeInteger(context.sequence) ||
+      context.sequence < 1)
+  )
+    fail('extension_payment_invalid');
+  const owner = `${scope.license}:${scope.branch_id}:${scope.extensionId}`;
+  const id = keyed
+    ? hash(`checkout:v1:${owner}:${input.checkoutKey}`)
+    : hash(`${owner}:${context.operationId}`);
   const digest = hash(
     JSON.stringify({
       actorId: scope.actorId,
@@ -126,6 +139,7 @@ async function preparePayment(context, input) {
       status: 'preparing',
       ...(input.stockOperationId ? { stockOperationId: input.stockOperationId } : {}),
       adjusted: Boolean(input.stockOperationId),
+      ...(keyed && { preparationSequence: context.sequence }),
       allowCounterPriceOverride: context.allowCounterPriceOverride === true,
       roundGrossUnit: context.roundGrossUnit === true,
       createdAt: new Date(),
@@ -200,9 +214,11 @@ async function preparePayment(context, input) {
       { license: scope.license, branchId: scope.branch_id, actorId: scope.actorId },
       {
         extensionId: scope.extensionId,
-        operationId: `${context.operationId}:payment`,
+        // Reuse both the movement and the original sequence if its
+        // acknowledgement was lost before stockOperationId was saved.
+        operationId: keyed ? `checkout:${id}:payment` : `${context.operationId}:payment`,
         lines: row.lines,
-        stream: { id: scope.extensionId, sequence: context.sequence },
+        stream: { id: scope.extensionId, sequence: keyed ? row.preparationSequence : context.sequence },
       }
     );
     if (movement.status === 'rejected') {

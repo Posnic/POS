@@ -126,6 +126,33 @@ compatibility rechecks, backup ordering and existing update preferences.
 No production feed, customer restart or platform installer is exercised by these
 tests. Do not describe the client rollout as complete before testing those.
 
+## Retrying an extension checkout
+
+On hosts that support it, a `payment.prepare` effect may include a
+`checkoutKey`. Generate a random UUID once per payment attempt and persist it
+before sending the first request. Keep the same key and identical payment
+details when recovering that attempt, even if the host command ID changes.
+Keep using the original command request key for transport retries.
+
+- Use 16 to 160 ASCII letters, digits, hyphens, underscores or colons. Keep
+  customer data and credentials out of this identifier.
+- Keys are scoped to the shop, branch and extension. Another operator or a
+  change of method, customer, stock movement or lines conflicts with the
+  original preparation. Use the authorized recovery flow to resolve it.
+- A pending payment may already have reached the terminal. Reconcile its
+  existing payment ID. Never start another attempt to clear uncertainty.
+  A paid, cancelled or rejected attempt stays closed. Reuse the saved sale
+  reference for a paid attempt without applying the order twice.
+- Give each independent payment its own key, including separate partial
+  purchases from one basket. Keep the order locked until the previous
+  payment is resolved. Different keys do not deduplicate identical items.
+
+Existing extensions without this field retain command-based identity. Older
+hosts may ignore the field. Require a compatible host before relying on
+cross-command retries. Do not introduce a key mid-attempt for an existing
+unkeyed payment. This mechanism applies within a shared payment database
+and does not coordinate disconnected tills with independent databases.
+
 ## When the dashboard cannot load
 
 Choose **Extension recovery** in the slow-start panel or open
