@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "E-invois B2B luar talian",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Selesaikan atau tangguhkan jualan sebelum menukar cawangan.",
   "lang_branch_request_queued": "Menunggu pada mesin ini. Akan dihantar apabila penyegerakan kembali dalam talian.",
   "lang_counter_acknowledge": "Sahkan penerimaan",

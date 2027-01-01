@@ -1594,6 +1594,12 @@ const processSale = async (
         currencyDigits: data.quick_sale.digits,
         ...(data.payment_mode === 'Cash' && { cash_received: data.cash_received, change_due: 0 }),
       }),
+      ...(pricingBranch.indian_gst === 'gst_on' && data.customer_gst_number
+        ? {
+            einvoice_seller: require('./einvoice/offline').sellerAtIssue(pricingBranch),
+            einvoice_currency: pricingBranch.currency_value?.[0]?.currency_text,
+          }
+        : {}),
       billing_transaction_id: data.billing_transaction_id || undefined,
       wallet_amount: 0.0,
       created_date: mongo_date,
@@ -1676,6 +1682,13 @@ const processSale = async (
         (existingSale?.customer_creation_pending === true &&
           String(existingSale.customer_id) === String(data.customer_id)),
       customer_address: (data.customer_address || '').trim(),
+      ...(pricingBranch.indian_gst === 'gst_on' && data.customer_gst_number && !id
+        ? {
+            customer_legal_name: String(pricingCustomer?.legal_name || '').trim(),
+            customer_pincode: String(pricingCustomer?.pincode || '').trim(),
+            customer_city: String(pricingCustomer?.city || '').trim(),
+          }
+        : {}),
       customer_phone: (data.customer_phone || '').trim(),
       ...(outlet
         ? {

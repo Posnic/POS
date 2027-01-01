@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Офлајн B2B е-фактура",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_branch_finish_sale": "Завршите продају или је ставите на чекање пре промене пословнице.",
   "lang_branch_request_queued": "На чекању на овој каси. Слање по наставку синхронизације.",
   "lang_counter_acknowledge": "Потврди пријем",
