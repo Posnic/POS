@@ -1930,7 +1930,16 @@ class ReceivingsController extends BaseController {
         };
       });
 
+      // The dashboard can still have the previous branch identity cached.
+      const branch = await currentConnection(mongoose.connection)
+        .collection('branches')
+        .findOne(
+          { _id: new ObjectId(branchId), license: new ObjectId(req.user.license) },
+          { projection: { branch_gstin_number: 1 } }
+        );
       const arrTableData = {
+        branch_gstin_number:
+          typeof branch?.branch_gstin_number === 'string' ? branch.branch_gstin_number.trim() : '',
         sales_data: receivingValues,
         returns_data: returnValues,
         product_data: productValues,

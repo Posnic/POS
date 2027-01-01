@@ -19,6 +19,10 @@ test('February includes both India calendar edges and excludes adjacent months',
     const license = new ObjectId();
     const query = { starting_date: '02/1/2024', ending_date: '02/29/2024' };
     const scope = { branch_id: branch.toHexString(), license: license.toHexString() };
+    await db.collection('branches').insertMany([
+      { _id: branch, license, branch_gstin_number: ' QA-SELECTED ' },
+      { _id: new ObjectId(), license, branch_gstin_number: 'OTHER' },
+    ]);
     const times = [
       '2024-01-31T18:29:59.999Z', '2024-01-31T18:30:00.000Z',
       '2024-02-29T18:29:59.999Z', '2024-02-29T18:30:00.000Z',
@@ -42,6 +46,12 @@ test('February includes both India calendar edges and excludes adjacent months',
       assert.equal(res.code, 403);
       const purchases = await receiving.gstTwoReportTable(req, res);
       assert.equal(res.code, 200, purchases.message);
+      assert.equal(purchases.data.branch_gstin_number, 'QA-SELECTED');
+      const other = await receiving.gstTwoReportTable({
+        ...req, user: { ...req.user, license: new ObjectId().toHexString() },
+      }, res);
+      assert.equal(other.data.branch_gstin_number, '');
+      assert.deepEqual(other.data.sales_data, []);
       assert.deepEqual({
         sales: response.data.sub_amount,
         purchases: purchases.data.sales_data.map(row => row.item_receiving_id).sort(),
