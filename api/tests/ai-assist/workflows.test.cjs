@@ -65118,6 +65118,25 @@ test('private receivable schedules prepare current balances and Monday drafts wi
   if(process.env.REVIEW_PROOF)fs.writeFileSync(process.env.REVIEW_PROOF+'.json',JSON.stringify({scope,people,records,runs,transport:'isolated callback'},null,2));
 });
 
+test('Community supplier price follow-ups retain the selected purchase period until a topic change',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Did any supplier raise prices last week?');
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ const current=await follow('This week?');
+ assert.match(current.answer,/deliveries from this week/);
+ const older=await follow('Same for last month');
+ assert.match(older.answer,/deliveries from last month/);
+ const cheapest=await follow('Which supplier was cheapest?');
+ assert.match(cheapest.answer,/Unit cost.*last month/);
+ assert.doesNotMatch(cheapest.answer,/latest order/);
+ for(const r of [current,older,cheapest]){
+   assert.equal(r.mode,'purchase_guide');
+   assert.ok(!r.action&&!r.proposal&&!r.price_guide);
+ }
+ await follow('How do I find low stock?');
+ assert.notEqual((await follow('Last week?')).mode,'purchase_guide');
+});
+
 test('Community supplier price alerts and past increases guide separate tasks without scheduling',async()=>{
  cloud=false;subscriptionState='community';
  const schedules=db.collection('ask_posnic_schedules'),before=await schedules.countDocuments({});

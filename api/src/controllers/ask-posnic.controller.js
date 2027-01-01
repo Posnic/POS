@@ -2027,7 +2027,7 @@ class AskPosnicController {
             req.user,
             req.assistFeatureValues
           ) ||
-          priceGuide);
+          priceGuide?.answer);
       if (purchaseHelp) {
         if (!platform.capabilityAllowed(preferences, 'help', req.user))
           return res
@@ -2048,8 +2048,12 @@ class AskPosnicController {
           conversation_id,
         };
         const savedGuide =
-          priceGuide && communityPurchases && priceGuide === purchaseHelp
-            ? { ...data, price_guide_branch: String(req.tenantContext.branchId) }
+          priceGuide && communityPurchases && priceGuide.answer === purchaseHelp
+            ? {
+                ...data,
+                price_guide_branch: String(req.tenantContext.branchId),
+                price_guide: { intent: priceGuide.intent, period: priceGuide.period },
+              }
             : data;
         await platform.saveMessage(req, conversation_id, 'assistant', savedGuide);
         return res.json({ type: 'success', data });
@@ -8690,6 +8694,7 @@ class AskPosnicController {
             supplier_balance_source,
             price_retry,
             price_guide_branch,
+            price_guide,
             ...payload
           } = message.payload;
           return { ...message, payload };

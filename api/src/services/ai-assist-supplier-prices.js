@@ -264,7 +264,18 @@ function guidance(question, community) {
   const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
   if (!community && !how.test(question.trim())) return;
   const { direct } = parseComparison(question.trim().replace(how, ''));
-  if (direct?.intent === 'purchase_increases') {
+  return priceInstructions(direct);
+}
+
+function priceInstructions(direct) {
+  if (!direct) return;
+  const { intent, period } = direct;
+  const answer = priceSteps(direct);
+  if (answer) return { answer, intent, period };
+}
+
+function priceSteps(direct) {
+  if (direct.intent === 'purchase_increases') {
     const period = direct.period ? ' from ' + direct.period : '';
     return (
       'Open Purchases and find deliveries' +
@@ -272,7 +283,13 @@ function guidance(question, community) {
       '.\nCompare Unit cost with the previous delivery for the same supplier, item and unit.'
     );
   }
-  if (!direct || !['cheapest_supplier', 'supplier_prices'].includes(direct.intent)) return;
+  if (!['cheapest_supplier', 'supplier_prices'].includes(direct.intent)) return;
+  if (direct.period)
+    return (
+      'In Purchases, compare Unit cost on each supplier’s orders from ' +
+      direct.period +
+      ' for the same item.\nCheck that units, currency and tax match before choosing the lowest price.'
+    );
   return 'In Purchases, open each supplier’s order and check Unit cost for the same item.\nCompare matching units, currency and tax treatment.';
 }
 
@@ -781,7 +798,8 @@ function orderQuantity(question) {
 async function guideFollowup(req, question) {
   if (!req.body.conversation_id) return;
   const qty = orderQuantity(question);
-  if (!qty && !parseComparison(question).contextualCheapest) return;
+  const follow = parseComparison(question);
+  if (!qty && !follow.contextualCheapest && !follow.changePeriod) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -790,11 +808,17 @@ async function guideFollowup(req, question) {
     previous.price_guide_branch !== String(req.tenantContext.branchId)
   )
     return;
-  return qty
+  if (!qty && (follow.changePeriod || follow.period || previous.price_guide?.period))
+    return priceInstructions({
+      intent: follow.contextualCheapest ? 'cheapest_supplier' : previous.price_guide?.intent,
+      period: follow.period || previous.price_guide?.period,
+    });
+  const answer = qty
     ? 'In Purchases, choose Create purchase order and select the supplier and item.\nEnter ' +
-        qty +
-        ' units, verify the unit cost and choose Save as draft.'
+      qty +
+      ' units, verify the unit cost and choose Save as draft.'
     : 'In Purchases, compare Unit cost on each supplier’s latest order for this item.\nCheck that units, currency and tax match before choosing the lowest price.';
+  return { answer, intent: qty ? undefined : 'cheapest_supplier' };
 }
 
 function explicitPriceOrder(question) {
