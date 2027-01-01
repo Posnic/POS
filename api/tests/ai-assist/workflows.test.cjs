@@ -55369,6 +55369,35 @@ test('receipt product units keep exact names, periods, exports and permissions s
   assert.deepEqual((await ask('C+ sold today?')).presentation.rows,[['C+',1]]);
 });
 
+test('Weekly item leaders follow spoken and Tamil questions with complete period and base unit totals',async()=>{
+ const tea=await item('T',{name:'Tea'}),soap=await item('S',{name:'Soap'});
+ const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};
+ const sales=db.collection('sales');
+ await sales.insertMany([
+  {...bill,items:[{item_id:tea,item_name:'Tea',item_sku:'T',item_quantity:1,unit_conversion:{factor:10}},{item_id:soap,item_name:'Soap',item_sku:'S',item_quantity:6}]},
+  {...bill,items:[{item_id:tea,item_name:'Tea',item_sku:'T',item_quantity:1}]},
+  {...bill,date:new Date(Date.now()-14*86400000),items:[{item_id:soap,item_name:'Soap',item_sku:'S',item_quantity:900}]},
+  {...bill,sale_process:'FullReturn',items:[{item_id:soap,item_name:'Soap',item_quantity:300}]}
+ ]);
+ const before=await sales.find(scope).toArray();
+ for(const question of ["Which items sold the most units this week?","Okay, can you tell me the highest selling items? By units sold this week, yes.","இந்த வாரம் அதிகம் விற்கப்பட்ட பொருட்கள் என்ன?","what sold the most this week?","which product moved the most this week?","which items are selling fast this week?","this week top selling items by qty","this week most sold product?","which products have we sold the most of this week?","இந்த வாரம் அதிகம் விற்ற பொருட்கள் என்ன?"]){
+  const r=await ask(question);
+  assert.equal(r.intent,'top_items',question+' '+r.answer);
+  assert.equal(r.period,'week',question);
+  assert.deepEqual(r.presentation.rows,[['Tea',11],['Soap',6]]);
+  if(/இந்த/.test(question))assert.match(r.answer,/இந்த வாரம்.*\nTea × 11/);
+  assert.ok(!r.action&&!r.proposal);
+ }
+ for(const [question,period] of [['What sold the most last week?','last_week'],['கடந்த மாதம் அதிகம் விற்ற பொருட்கள் எவை?','last_month'],['what sold most this month?','month']]){
+  const r=await ask(question);
+  assert.equal(r.period,period,question+' '+r.answer);
+  assert.ok(!r.answer.includes('undefined'));
+ }
+ assert.deepEqual(await sales.find(scope).toArray(),before);
+ const {quantityLeaderScope}=require('../../src/services/ai-assist-report-language');
+ for(const text of ['What sold most this week by revenue?','Which product moved the most this week in Chennai?','this month what sold most last week','show me top selling items by profit this year','இந்த வாரம் அதிகம் விற்ற பொருட்கள் என்ன நேற்று?'])
+  assert.equal(quantityLeaderScope(text),undefined,text);
+});
 test('best sellers rank distinct receipt products by base units even when names match',async()=>{
   const tea=await item('T'),soap=await item('S'),fine=await item('P');
   const bill={...scope,date:new Date(),sale_process:'Add',payment_status:'Paid'};

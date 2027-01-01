@@ -605,6 +605,17 @@ function receiptLanguage(question) {
 }
 
 function responseLocale(question, intent, preference) {
+  if (intent === 'top_items') {
+    const locale = require('./ai-assist-report-language').quantityLeaderScope(
+      question
+    )?.rankingLocale;
+    if (locale)
+      return !preference || preference === 'auto'
+        ? locale
+        : Object.hasOwn(directions, preference)
+          ? preference
+          : 'en';
+  }
   if (
     (intent === 'profit' || intent === 'gross_profit') &&
     require('./ai-assist-income-language').tamilProfitBasis(question) === intent
@@ -626,6 +637,12 @@ function responseLocale(question, intent, preference) {
 // eligible count, even when the presentation is limited to one page.
 const productLabels = {
   en: {
+    week: 'This week',
+    last_week: 'Last week',
+    month: 'This month',
+    last_month: 'Last month',
+    year: 'This year',
+    last_year: 'Last year',
     today: 'Today',
     yesterday: 'Yesterday',
     top: 'Best sellers by units',
@@ -635,6 +652,12 @@ const productLabels = {
     check: 'Compare the sold items with current stock in Inventory → Items.',
   },
   es: {
+    week: 'Esta semana',
+    last_week: 'La semana pasada',
+    month: 'Este mes',
+    last_month: 'El mes pasado',
+    year: 'Este año',
+    last_year: 'El año pasado',
     today: 'Hoy',
     yesterday: 'Ayer',
     top: 'Más vendidos por unidades',
@@ -644,6 +667,12 @@ const productLabels = {
     check: 'Compara los artículos vendidos con las existencias en Inventory → Items.',
   },
   pt: {
+    week: 'Esta semana',
+    last_week: 'Semana passada',
+    month: 'Este mês',
+    last_month: 'Mês passado',
+    year: 'Este ano',
+    last_year: 'Ano passado',
     today: 'Hoje',
     yesterday: 'Ontem',
     top: 'Mais vendidos por unidades',
@@ -653,6 +682,12 @@ const productLabels = {
     check: 'Compare os itens vendidos com o estoque em Inventory → Items.',
   },
   hi: {
+    week: 'इस सप्ताह',
+    last_week: 'पिछले सप्ताह',
+    month: 'इस महीने',
+    last_month: 'पिछले महीने',
+    year: 'इस साल',
+    last_year: 'पिछले साल',
     today: 'आज',
     yesterday: 'कल',
     top: 'मात्रा के अनुसार सबसे ज़्यादा बिके उत्पाद',
@@ -662,6 +697,12 @@ const productLabels = {
     check: 'बिके हुए सामान की तुलना Inventory → Items में मौजूदा स्टॉक से करें।',
   },
   ta: {
+    week: 'இந்த வாரம்',
+    last_week: 'கடந்த வாரம்',
+    month: 'இந்த மாதம்',
+    last_month: 'கடந்த மாதம்',
+    year: 'இந்த ஆண்டு',
+    last_year: 'கடந்த ஆண்டு',
     today: 'இன்று',
     yesterday: 'நேற்று',
     top: 'அளவின்படி அதிகம் விற்ற பொருட்கள்',
@@ -675,7 +716,7 @@ function summarizeProducts(answer, question, intent, period, preference) {
   if (!['top_items', 'no_sale_items'].includes(intent)) return;
   const history =
     intent === 'no_sale_items' && period === 'all_time' && /\p{Script=Devanagari}/u.test(question);
-  if (!history && !['today', 'yesterday'].includes(period)) return;
+  if (!history && intent !== 'top_items' && !['today', 'yesterday'].includes(period)) return;
   const lang = history
     ? preference && preference !== 'auto'
       ? preference
@@ -683,7 +724,7 @@ function summarizeProducts(answer, question, intent, period, preference) {
     : responseLocale(question, intent, preference);
   const copy = productLabels[lang];
   const table = answer.presentation;
-  if (!copy || !table?.rows) return;
+  if (!copy || !table?.rows || (!history && !Object.hasOwn(copy, period))) return;
   if (intent === 'top_items') {
     const first = table.rows[0];
     table.title = copy.top;

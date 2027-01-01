@@ -1296,6 +1296,43 @@ function quantityLeaderScope(question) {
     .toLowerCase()
     .replace(/\s+/gu, ' ')
     .replace(/[?!.]+$/u, '');
+  const tamil =
+    /^(இன்று|நேற்று|இந்த வாரம்|கடந்த வாரம்|இந்த மாதம்|கடந்த மாதம்) (?:மிக )?அதிகம் (?:விற்கப்பட்ட|விற்ற|விற்பனையான) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்கள்) (?:என்ன|எவை|யாவை)$/u.exec(
+      text
+    );
+  if (tamil)
+    return {
+      period: {
+        இன்று: 'today',
+        நேற்று: 'yesterday',
+        'இந்த வாரம்': 'week',
+        'கடந்த வாரம்': 'last_week',
+        'இந்த மாதம்': 'month',
+        'கடந்த மாதம்': 'last_month',
+      }[tamil[1]],
+      rankingLocale: 'ta',
+    };
+  // Consume the entire utterance, including exactly one period. Never
+  // silently discard a named product, branch, value metric or comparison.
+  const spoken = text
+    .replace(/^(?:okay|ok|yes),? /, '')
+    .replace(/^(?:please |(?:can|could) you (?:tell|show) me |show me )/, '')
+    .replace(/,? (?:yes|please)$/, '')
+    .replace(/[?,] by /, ' by ');
+  const time = /^(today|yesterday|(?:this|last) (?:week|month|year)) (.+)$/.exec(spoken);
+  const end = !time && /^(.+) (today|yesterday|(?:this|last) (?:week|month|year))$/.exec(spoken);
+  const subject = time?.[2] || end?.[1];
+  if (
+    subject &&
+    /^(?:(?:the )?(?:highest|top|best)[ -]selling (?:items|products|skus)|what sold (?:the )?most|(?:which|what) (?:products?|items?|skus?) (?:(?:sold|moved) (?:the )?most|(?:is|are) selling fast))(?: by (?:qty|quantity|units(?: sold)?))?$/.test(
+      subject
+    )
+  ) {
+    return {
+      rankingLocale: 'en',
+      period: (time?.[1] || end[2]).replace('this ', '').replace(' ', '_'),
+    };
+  }
   const named =
     /^(?:(?:please )?show (?:me )?(?:the )?)?(?:best[- ]selling|top) (?:items|products)(?: by (?:units|quantity))? (?:in|for) (?:the )?category (?:["“]([^"“”]{1,80})["”]|([\p{L}\p{N}&+'-]+(?: [\p{L}\p{N}&+'-]+){0,5})) (today|yesterday|(?:this|last) (?:week|month|year))$/u.exec(
       text
