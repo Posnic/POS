@@ -480,6 +480,7 @@ export function mountExchange(root,{on,t,money,locale,digits,client,approve,fini
             get('.difference')?.scrollIntoView({block:'nearest'});
             back.focus();
         }catch(error){
+            if(check && [401,403].includes(error.status))client.onAccessDenied?.();
             if(error.uncertain || (check && error.uncertain!==false)){
                 state='unknown';
                 if(client.readPendingExchange)back.textContent=close;

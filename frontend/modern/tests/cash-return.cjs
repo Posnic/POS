@@ -454,6 +454,25 @@ module.exports=async function cashReturn(page,{db},session){
                 await page.keyboard.down('Enter');
                 await page.keyboard.up('Enter');
                 const marker=()=>page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('posnic.till.exchange.v1.')));
+                const changeTill=async (field,value)=>page.evaluate(async ({field,value})=>{
+                    const previous=localStorage.getItem(field);
+                    const other=document.createElement('iframe');
+                    other.hidden=true;
+                    document.body.append(other);
+                    try{
+                        await new Promise((resolve,reject)=>{
+                            const timer=setTimeout(()=>reject(Error("No storage event")),3000);
+                            window.addEventListener('storage',function changed(event){
+                                if(event.key!==field)return;
+                                window.removeEventListener('storage',changed);
+                                clearTimeout(timer);
+                                resolve();
+                            });
+                            other.contentWindow.localStorage.setItem(field,value);
+                        });
+                        return previous;
+                    }finally{other.remove();}
+                },{field,value});
                 if(lost){
                     await page.waitForFunction(()=>document.querySelector('#exchange .primary').textContent==='Check exchange',{timeout:12000});
                     const stored=await marker();
@@ -461,6 +480,43 @@ module.exports=async function cashReturn(page,{db},session){
                     assert.deepEqual(Object.keys(JSON.parse(stored[0][1])).sort(),['confirmation','id','reference']);
                     assert.doesNotMatch(stored[0][1],/item_id|Cinnamon|customer|items|lines/);
                     await capture('check');
+                    for(const field of ['cash_register_id','branch_id_set','userid']){
+                        const previous=await changeTill(field,'000000000000000000999999');
+                        assert.ok(previous);
+                        await wait('#exchange .receipt-context button:focus');
+                        if(field==='cash_register_id')await capture('different-register');
+                        assert.equal(await page.evaluate(()=>['#exchange','#refund'].every(selector=>{
+                            const el=document.querySelector(selector);
+                            return !el.innerText.includes('Croissant')&&!el.innerText.includes('₹')&&
+                                el.querySelector('.primary').getBoundingClientRect().width===0;
+                        })),true);
+                        await changeTill(field,previous);
+                        await wait('#exchange .primary:focus');
+                        assert.deepEqual(await marker(),stored);
+                        assert.equal(requests.length,1);
+                        console.log('PASS protected exchange on switch',field);
+                    }
+                    if(process.argv.includes('--exchange-revoked')){
+                        await users.updateOne({_id:operator._id},{$set:{usertype:'cashier',
+                            access:{sales:{read:true,write:true},pos:{refund:false}}}});
+                        try{
+                            const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/sales/keyboard-exchange');
+                            await key('Enter');
+                            assert.equal((await denied).status(),403);
+                            await wait('#exchange .receipt-context button:focus');
+                            await capture('denied');
+                            assert.deepEqual(await marker(),stored);
+                            await page.reload();
+                            await wait('#product-query');
+                            assert.equal(await page.$('#find-return'),null);
+                            assert.equal(await page.$('#exchange[open]'),null);
+                            assert.deepEqual(await marker(),stored);
+                        }finally{await users.replaceOne({_id:operator._id},operator);}
+                        await page.reload();
+                        await wait('#exchange[open] .primary:focus');
+                        assert.deepEqual(requests.map(r=>r.confirmation.action),['confirm','recover']);
+                        console.log('PASS denied lookup retained marker and restored after access returned');
+                    }
                     await key('Escape');
                     await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
                     await page.focus('#find-return');
@@ -482,7 +538,10 @@ module.exports=async function cashReturn(page,{db},session){
                     nodes.every(el=>el.clientHeight<32)),true);
                 assert.match(await page.$eval('#exchange .difference',el=>el.innerText),/Net cash in/);
                 assert.deepEqual(await marker(),[]);
-                assert.deepEqual(requests.map(r=>r.confirmation.action),lost?['confirm','recover']:['confirm']);
+                const deniedLookup=lost&&process.argv.includes('--exchange-revoked');
+                assert.deepEqual(requests.map(r=>r.confirmation.action),deniedLookup?
+                    ['confirm','recover','recover']:lost?['confirm','recover']:['confirm']);
+                if(deniedLookup)assert.deepEqual(requests[2],requests[1]);
                 if(lost){
                     assert.equal(requests[1].confirmation.request,requests[0].confirmation.request);
                     assert.equal(requests[1].draft.items,undefined);
@@ -507,9 +566,30 @@ module.exports=async function cashReturn(page,{db},session){
                 assert.equal((await products.findOne({_id:roll._id})).available_quantity,roll.available_quantity-1);
                 assert.equal(await db.collection('sale_exchange_commands').countDocuments({state:'done'}),1);
                 assert.equal(await db.collection('audit_log').countDocuments({event:'sale_refund'}),1);
-                await key('Enter');
-                await page.waitForFunction(()=>!document.querySelector('#exchange').open);
-                await wait('#product-query:focus');
+                if(process.argv.includes('--exchange-close-away')){
+                    const previous=await changeTill('userid','000000000000000000999999');
+                    await wait('#exchange .receipt-context button:focus');
+                    await key('Enter');
+                    await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                    await capture('closed-away');
+                    const disclosed=await page.evaluate(number=>document.body.innerText.includes(number),replacement.sales_id);
+                    await page.focus('#find-return');
+                    await key('Enter');
+                    await wait('#refund .receipt-context button:focus');
+                    await changeTill('userid',previous);
+                    await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+                    await page.focus('#find-return');
+                    await key('Enter');
+                    await wait('#refund-number:focus');
+                    assert.equal(await page.$eval('#refund-number',el=>el.value),'');
+                    await key('Escape');
+                    console.log('STATE replacement visible to other user',disclosed);
+                    assert.equal(disclosed,false);
+                }else{
+                    await key('Enter');
+                    await page.waitForFunction(()=>!document.querySelector('#exchange').open);
+                    await wait('#product-query:focus');
+                }
                 console.log('PASS cashier exchange keyboard, lost reply',lost,'one refund, net 140, one audit');
                 return;
             }

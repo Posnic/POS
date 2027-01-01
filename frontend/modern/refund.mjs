@@ -46,6 +46,14 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         input.select();
     }
     function checkPendingExchange(){
+        guardReceipts();
+        if(receiptBlocked()){
+            if(!dialog.open){
+                warningOnly=true;
+                dialog.showModal();
+            }
+            return true;
+        }
         const pending=client.readPendingExchange?.();
         if(!pending||!exchange)return false;
         exchange.recover(pending);
@@ -65,8 +73,18 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
         approvalDialog(label,accepted,heading);
     }
     const previewOnly=!client.exchange && typeof client.previewExchange==='function';
-    const exchange=(client.exchange||previewOnly) && mountExchange(root,{on,t,money,locale,digits,client:client.readPendingExchange ? {...client,onUnresolved(){if(dialog.open)dialog.close();resumeScan?.();}} : client,approve,pickUnit,measure,
+    const exchangeClient=client.readPendingExchange ? {
+        ...client,
+        onAccessDenied(){denied=true;guardReceipts();},
+        onUnresolved(){if(dialog.open)dialog.close();if(!receiptBlocked())resumeScan?.();}
+    } : client;
+    const exchange=(client.exchange||previewOnly) && mountExchange(root,{on,t,money,locale,digits,client:exchangeClient,approve,pickUnit,measure,
         finished(result){
+            // A completed receipt belongs only to the till that opened it.
+            if(receiptBlocked()){
+                if(dialog.open)dialog.close();
+                return;
+            }
             attempted=true;
             refresh();
             exchanged?.(result);
@@ -74,8 +92,64 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
             if(!root.querySelector('dialog[open]'))resumeScan?.();
         }
     });
+    // A pending exchange can remain open above its original refund. Keep both
+    // receipts private when another tab changes the active cashier or drawer.
+    let denied=false,warningOnly=false;
+    const guards=[];
+    const receiptBlocked=()=>denied || !!client.checkoutMismatch?.();
+    function guardReceipts(){
+        const blocked=receiptBlocked();
+        // A launcher opened on the wrong till has no draft to resume.
+        if(!blocked && warningOnly){
+            warningOnly=false;
+            if(dialog.open)dialog.close();
+        }
+        for(const guard of guards)guard(blocked);
+    }
+    if(client.checkoutMismatch){
+        for(const panel of [dialog,exchange?.dialog].filter(Boolean)){
+            const heading=panel.getAttribute('aria-labelledby');
+            const warning=add(panel,'div','');
+            warning.className='receipt-context';
+            warning.hidden=true;
+            const reason=add(warning,'p','');
+            reason.id=panel.id+'-context';
+            reason.setAttribute('role','alert');
+            const close=add(warning,'button',t('lang_close','Close'));
+            close.type='button';
+            on(close,'click',()=>{
+                if(busy||exchange?.pending)return;
+                if(panel!==dialog && dialog.open)dialog.close();
+                panel.close();
+            });
+            let previous;
+            guards.push(blocked=>{
+                if(blocked){
+                    reason.textContent=denied?t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'):
+                        t('lang_credit_check_original_till','Check on the original till');
+                }
+                if(warning.hidden===!blocked)return;
+                if(blocked && panel.contains(document.activeElement))previous=document.activeElement;
+                warning.hidden=!blocked;
+                panel.toggleAttribute('data-context-changed',blocked);
+                panel.setAttribute('aria-labelledby',blocked?reason.id:heading);
+                if(!panel.open)return;
+                if(blocked)close.focus();
+                else if(document.activeElement===close || panel.contains(document.activeElement)){
+                    if(previous?.isConnected)previous.focus();
+                    else panel.focus();
+                }
+            });
+        }
+        on(window,'storage',event=>{
+            if(event.key===null || ['cash_register_id','branch_id_set','userid'].includes(event.key))guardReceipts();
+        });
+        on(window,'focus',guardReceipts);
+        on(document,'visibilitychange',guardReceipts);
+        guardReceipts();
+    }
     if(exchange && client.pendingExchange)queueMicrotask(()=>{
-        if(dialog.isConnected)exchange.recover(client.pendingExchange);
+        if(dialog.isConnected&&!receiptBlocked())exchange.recover(client.pendingExchange);
     });
     const swap=exchange && add(get('footer'),'button',previewOnly?
         t('lang_exchange_review','Review exchange'):words.exchangeItems);
@@ -672,9 +746,10 @@ export function mountRefund(root,{on,t,money,locale,digits=2,client,receipt,refr
     on(dialog,'close',()=>{
         // Native close is queued. A previous cancel may arrive after reopen.
         if(dialog.open)return;
+        warningOnly=false;
         const refresh=refreshReceipt;
         refreshReceipt=null;
-        if(attempted)refresh?.();
+        if(attempted&&!receiptBlocked())refresh?.();
         if(state==='done' && client.acknowledge && command?.requestId){
             try{client.acknowledge(saved._id,command.requestId);}catch{/* Keep the read-only check on the next visit. */}
         }

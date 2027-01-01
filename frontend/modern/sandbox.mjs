@@ -1155,6 +1155,7 @@ async function start(client) {
       ? {
           refundClient: {
             cashOnly: true,
+            checkoutMismatch,
             // Comparison stays read-only unless the demo server also permits cash exchanges.
             ...(new URL(location.href).searchParams.get("exchangeReview") ===
               "1" ||

@@ -2713,6 +2713,9 @@
 .modern-sale #bill-correction footer button { flex:auto; }
 
 .modern-sale #refund #start-exchange { flex: 1 1 100%; }
+.modern-sale :is(#refund,#exchange)[data-context-changed] > :not(.receipt-context) { display: none !important; }
+.modern-sale:has(#exchange[open][data-context-changed]) #refund[data-context-changed] { visibility: hidden; }
+.modern-sale .receipt-context:not([hidden]) { display: grid; justify-items: start; gap: 16px; }
 .modern-sale #exchange { width: min(520px,95vw); overflow-wrap: anywhere; }
 .modern-sale #exchange[open] { display: flex; flex-direction: column; max-height: 95dvh; padding: 16px; }
 .modern-sale #exchange .exchange-scroll { min-height: 0; overflow: auto; padding: 6px; scroll-padding: 6px; }
