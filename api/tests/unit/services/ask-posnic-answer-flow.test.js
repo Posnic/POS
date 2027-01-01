@@ -176,14 +176,19 @@ describe('Low Stock directions', () => {
     expect(ai.available).not.toHaveBeenCalled();
     const saved = { ...data };
     delete saved.link;
-    expect(platform.saveMessage).toHaveBeenLastCalledWith(req, 'conversation', 'assistant', { ...saved, stock_guide: 'low' });
+    expect(platform.saveMessage).toHaveBeenLastCalledWith(req, 'conversation', 'assistant', {
+      ...saved,
+      stock_guide: 'low',
+    });
   });
 
   test('respects inventory read, receiving write and the help policy', async () => {
     const req = request('How do I find low stock?');
     const limited = response();
     await controller.ask(req, limited);
-    expect(limited.json.mock.calls[0][0].data.answer).toMatch(/ask your shop admin for access to low stock/i);
+    expect(limited.json.mock.calls[0][0].data.answer).toMatch(
+      /ask your shop admin for access to low stock/i
+    );
     expect(limited.json.mock.calls[0][0].data.link).toBeUndefined();
     req.user.access = { item: { read: true } };
     const reader = response();
@@ -194,11 +199,7 @@ describe('Low Stock directions', () => {
     const denied = response();
     await controller.ask(req, denied);
     expect(denied.status).toHaveBeenCalledWith(403);
-    expect(platform.capabilityAllowed).toHaveBeenCalledWith(
-      expect.anything(),
-      'help',
-      req.user
-    );
+    expect(platform.capabilityAllowed).toHaveBeenCalledWith(expect.anything(), 'help', req.user);
   });
 
   test('keeps live data and qualified requests separate from page directions', () => {
