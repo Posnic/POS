@@ -1298,6 +1298,13 @@ function setupFromQuestion(question) {
     frequency = 'daily';
   const stockout = topics.length === 1 && topics[0][0] === 'stockout_alert' && !expiry;
   if (stockout && !frequency && monitor && weekday < 0) frequency = 'watch';
+  if (replenishment && !frequency && /\bwhenever\b/i.test(question)) {
+    if (/\bat\s+\d|\b(?:morning|evening|noon|midnight)\b/i.test(question))
+      return {
+        clarification: 'Choose a daily time or check for new shortages about once a minute.',
+      };
+    frequency = 'watch';
+  }
   if (
     !frequency &&
     replenishment &&
@@ -1563,7 +1570,10 @@ async function reviseClock(question, previous, context) {
       (draft.report !== 'low_stock' || !draft.stock_alert || !draft.stock_target?.id)) ||
     (edit.cap !== undefined && draft.report !== 'replenishment') ||
     (weekday !== undefined && draft.frequency !== 'weekly') ||
-    !(FREQUENCIES.has(draft.frequency) || (namedStockout && draft.frequency === 'watch')) ||
+    !(
+      FREQUENCIES.has(draft.frequency) ||
+      ((namedStockout || draft.report === 'replenishment') && draft.frequency === 'watch')
+    ) ||
     !supportsReport(draft.report)
   )
     return null;
@@ -1622,7 +1632,10 @@ async function reviseClock(question, previous, context) {
       },
       requestId,
     };
-  const daily = namedStockout && draft.frequency === 'watch' && (time || edit.below !== undefined);
+  const daily =
+    (namedStockout || draft.report === 'replenishment') &&
+    draft.frequency === 'watch' &&
+    (time || edit.below !== undefined);
   const clock = time
     ? deliveryClock('at ' + time, daily ? 'daily' : draft.frequency, [])
     : !last.schedule_setup &&
@@ -1677,7 +1690,10 @@ async function reviseClock(question, previous, context) {
 }
 
 function nextRun(schedule, from = new Date()) {
-  if (schedule.report === 'stockout_alert' && schedule.frequency === 'watch')
+  if (
+    ['stockout_alert', 'replenishment'].includes(schedule.report) &&
+    schedule.frequency === 'watch'
+  )
     return new Date(+from + 60000);
   return nextDelivery(
     {
@@ -1795,6 +1811,7 @@ function scheduleEdit(doc, resume) {
     ...(!doc.stale_hours ? { stale_hours: '' } : {}),
     ...(!doc.exceptions_only ? { exceptions_only: '' } : {}),
     stock_digest: '',
+    ...(doc.report === 'replenishment' && doc.frequency === 'watch' ? {} : { proposal_items: '' }),
     ...(!doc.stock_alert ? { stock_alert: '' } : {}),
     ...(!doc.expiry_alert ? { expiry_alert: '' } : {}),
     ...(!doc.proposal_limit ? { proposal_limit: '' } : {}),
@@ -1899,7 +1916,7 @@ async function save(context, input, resume) {
     throw new Error('Choose zero to three preparation retries.');
   if (
     !FREQUENCIES.has(input.frequency) &&
-    !(input.report === 'stockout_alert' && input.frequency === 'watch')
+    !(['stockout_alert', 'replenishment'].includes(input.report) && input.frequency === 'watch')
   )
     throw new Error('Choose daily, weekly or monthly delivery.');
   if (!supportsReport(input.report, context.source)) throw new Error('Choose a supported report.');
@@ -2029,6 +2046,7 @@ async function save(context, input, resume) {
     delete visible.running_claim;
     delete visible.recovery;
     delete visible.pending_stock_checkpoint;
+    delete visible.proposal_items;
     return visible;
   }
   doc.created_at = new Date();
@@ -2060,6 +2078,7 @@ async function save(context, input, resume) {
           running_claim: 0,
           recovery: 0,
           pending_stock_checkpoint: 0,
+          proposal_items: 0,
           'activity.usage': 0,
         },
       }
@@ -2089,6 +2108,7 @@ async function list(context, mine = false, projection) {
           running_claim: 0,
           recovery: 0,
           pending_stock_checkpoint: 0,
+          proposal_items: 0,
           'activity.usage': 0,
         },
       }
@@ -2276,6 +2296,16 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
         if (typeof report.needsAttention !== 'boolean')
           throw new Error('The report could not verify exception counts.');
         quiet = !manual && !report.needsAttention;
+      }
+      if (claim.report === 'replenishment' && claim.frequency === 'watch') {
+        // An open shortage is one event, even if more units sell. A recovery
+        // removes the product so a later shortfall can notify the owner again.
+        const previous = new Set(claim.proposal_items || []);
+        const current = report.proposalItems;
+        if (!Array.isArray(current) || current.some((id) => !/^[a-f0-9]{24}$/.test(id)))
+          throw new Error('Missing purchase proposal items.');
+        checkpoint.proposal_items = current;
+        quiet = quiet || (!manual && !current.some((id) => !previous.has(id)));
       }
       if (claim.report === 'low_stock' && claim.stock_alert === true) {
         if (

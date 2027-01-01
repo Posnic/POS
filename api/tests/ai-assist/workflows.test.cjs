@@ -71927,6 +71927,103 @@ test('purchase budget preserves minor units, rejects unclear caps and maximises 
   }
 });
 
+test('replenishment watch sends only newly eligible shortages to the owner for review',async t=>{
+  const runner=require('../../src/services/ask-posnic-runner.service');
+  const col=db.collection('ask_posnic_schedules'),orders=db.collection('purchase_orders'),items=db.collection('items');
+  const email='purchase-watch@example.invalid';
+  await db.collection('users').updateOne({_id:owner},{$set:{email,'access.receiving.write':true,'access.report.read':true}});
+  await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+  const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true}});
+  t.after(()=>branches.replaceOne({_id:branch},old));
+  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  const question='Prepare purchase orders whenever stock runs low';
+  const timed=await ask('Prepare purchase orders daily whenever stock runs low');
+  assert.equal(timed.schedule_setup?.frequency,'daily',timed.answer);
+  const reply=await ask(question);
+  assert.match(reply.answer,/new shortage/i);
+  assert.equal(reply.schedule_setup?.report,'replenishment',reply.answer);
+  assert.equal(reply.schedule_setup.frequency,'watch',reply.answer);
+  assert.equal(await col.countDocuments({}),0);
+  const input={...reply.schedule_setup,request_id:crypto.randomUUID(),timezone:'Asia/Kolkata'};
+  await post('schedules',input,{bearer:staffToken,status:403});
+  let id;
+  if(process.env.SCHEDULE_BROWSER_DIR){
+    const browser=await require('puppeteer').launch({headless:true,executablePath:process.env.ASSIST_BROWSER_BIN||undefined,pipe:true});
+    t.after(()=>browser.close());
+    const page=await browser.newPage(),errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    page.setDefaultTimeout(8000);
+    await page.setViewport({width:1280,height:850});
+    await openScheduleFixture(page);
+    await page.evaluate(r=>PosnicPro.askposnic.openScheduleDraft({...r.schedule_setup,schedule_request_id:r.schedule_request_id}),reply);
+    for(const stage of ['create','edit']){
+      if(stage==='edit')await page.click('.assist-schedule-row button[aria-label^="Edit"]');
+      await page.waitForSelector('#ask_schedule_editor[open]',{visible:true});
+      assert.equal(await page.$eval('#ask_schedule_frequency',el=>el.value),'watch');
+      assert.ok(await page.$eval('#ask_schedule_time',el=>el.disabled));
+      assert.ok(await page.$eval('#ask_schedule_destination',el=>el.disabled));
+      assert.match(await page.$eval('#ask_schedule_monitor_note',el=>el.innerText),/new shortage/i);
+      assert.ok(await page.$eval('#ask_schedule_editor',dialog=>{
+        const footer=dialog.querySelector('[type=submit]').getBoundingClientRect();
+        const label=dialog.querySelector('label[for="ask_schedule_report"]').getBoundingClientRect();
+        return label.top>=dialog.querySelector('header').getBoundingClientRect().bottom &&
+          footer.bottom<=dialog.getBoundingClientRect().bottom && dialog.scrollWidth<=dialog.clientWidth+1;
+      }));
+      await page.screenshot({path:path.join(process.env.SCHEDULE_BROWSER_DIR,'purchase-watch-'+stage+'.png')});
+      await page.click('#ask_schedule_editor [type=submit]');
+      await page.waitForSelector('#ask_schedule_editor[open]',{hidden:true});
+      await page.waitForSelector('.assist-schedule-row button[aria-label^="Edit"]',{visible:true});
+      const row=await col.findOne({report:'replenishment'});
+      assert.equal(row.frequency,'watch');
+      assert.equal(row.destination,email);
+      if(id)assert.equal(String(row._id),String(id));
+      id=row._id;
+    }
+    assert.deepEqual(errors,[]);
+    assert.equal(await col.countDocuments({}),1);
+  }else{
+    const saved=await post('schedules',input,{status:201});
+    id=new ObjectId(saved._id);
+  }
+  const supplier={supplier_id:new ObjectId(),supplier_name:'Test supplier',available_quantity:15,reorder_point:12,company_price:2};
+  const tea=await item('TEA-WATCH',supplier),milk=await item('MILK-WATCH',supplier);
+  const sent=[];
+  const incoming={...scope,status:'ordered',items:[{item_id:tea,qty_ordered:4,qty_received:0}]};
+  async function tick(expected){
+    const row=await col.findOne({_id:id});
+    const at=row.next_run_at;
+    const [outcome]=await runner.sweep({db,context:{licenseId:String(license),branchId:String(branch)},at,send:async(job,report)=>{
+      assert.equal(job.destination,email);
+      sent.push(report.tables);
+      return {status:'sent',provider:'smtp',reference:'isolated'};
+    }});
+    assert.equal(outcome?.status,expected,JSON.stringify(outcome));
+    assert.equal(+(await col.findOne({_id:id})).next_run_at-Number(at),60000);
+    assert.equal(await orders.countDocuments({...scope,status:'draft'}),0);
+  }
+  const stock=(_id,available_quantity)=>items.updateOne({_id},{$set:{available_quantity}});
+  await tick('no_changes');
+  await orders.insertOne(incoming);
+  await stock(tea,8);
+  await tick('no_changes');
+  await orders.updateOne({_id:incoming._id},{$set:{status:'cancelled'}});
+  await tick('sent');
+  assert.equal(sent[0][0].rows[0][3],'4');
+  await stock(tea,7);
+  await tick('no_changes');
+  await stock(milk,5);
+  await tick('sent');
+  await stock(tea,15);
+  await tick('no_changes');
+  await stock(tea,9);
+  await tick('sent');
+  await tick('no_changes');
+  assert.equal(sent.length,3);
+  assert.equal(await orders.countDocuments(scope),1);
+  const [visible]=await call(assistant+'schedules?mine=1');
+  assert.equal(visible.proposal_items,undefined);
+});
+
 test('automatic low-stock proposals stay private, recheck incoming stock and require signed-in approval',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const docs=require('../../src/services/report-document.service');

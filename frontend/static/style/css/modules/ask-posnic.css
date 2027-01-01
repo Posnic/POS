@@ -2206,6 +2206,10 @@ body:has(> #ai-assist-chat:not([hidden])) > #posnic-desktop-fab{display:none}
   #ask_posnic_schedule_form .form-group:has(#ask_schedule_frequency, #ask_schedule_weekday) label { font-size:.82rem; }
 }
 
+@media (min-width:561px) and (max-height:960px) {
+  #ask_schedule_editor { max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); }
+}
+
 @media (max-height:900px) and (max-width:560px) {
   #ask_schedule_editor { max-height:calc(100dvh - 20px); }
   #ask_posnic_schedule_form .assist-schedule-footer {

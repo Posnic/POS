@@ -1168,9 +1168,10 @@ PosnicPro.askposnic = {
             if (this.value === 'clearance_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Reviews 30 complete days of demand. Recommendations never change prices or activate promotions.');
             var stockout = this.value === 'stockout_alert';
+            var canWatch = stockout || this.value === 'replenishment';
             var frequency = $('#ask_schedule_frequency');
-            frequency.find('[value="watch"]').prop('hidden',!stockout).prop('disabled',!stockout);
-            if (!stockout && !frequency.val()) frequency.val('daily');
+            frequency.find('[value="watch"]').prop('hidden',!canWatch).prop('disabled',!canWatch);
+            if (!canWatch && !frequency.val()) frequency.val('daily');
             frequency.trigger('change');
             if (stockout) $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Alerts when a tracked item drops from positive stock to zero or below. Enable stock management first. Late or missing stock logs can leave gaps.');
@@ -1188,7 +1189,7 @@ PosnicPro.askposnic = {
             $('#ask_schedule_limit_window').prop('hidden',this.value!=='replenishment');
             $('#ask_schedule_proposal_limit').prop('disabled',this.value!=='replenishment');
             if (this.value === 'replenishment') $('#ask_schedule_monitor_note').prop('hidden',false).text(
-                'When stock falls below its reorder level, receive a PDF grouped by supplier at your account email. Incoming orders reduce the proposed quantities. Review before saving. Suppliers are never contacted.');
+                'Every check emails you when a new shortage qualifies. Timed summaries include ongoing shortages. Review before saving. Suppliers are never contacted.');
             if (this.value === 'business_alerts') $('#ask_schedule_monitor_note').prop('hidden',false).text('Checks sales declines of at least 20%, supplier price increases and unusual till differences for the last complete period. Only findings and incomplete records go to your account email.');
             if (this.value === 'business_health') $('#ask_schedule_monitor_note').prop('hidden',false).text(PosnicPro.i18n.t('lang_completed_period_results_and_current_inven', 'Completed period results and current inventory and balances go only to your account email.'));
             if (this.value === 'business_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(

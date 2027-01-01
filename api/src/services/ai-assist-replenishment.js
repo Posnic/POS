@@ -192,6 +192,7 @@ async function prepare(model, branch, at, cap) {
     range: { snapshot: true, starting_date: at, ending_date: at },
     monitorTitle: 'Low-stock purchase proposals',
     source: 'Current inventory and outstanding supplier orders',
+    proposalItems: plan.orders.flatMap((order) => order.items.map((item) => item.item_id)).sort(),
     quiet: !tables.length,
     tables,
     answer:

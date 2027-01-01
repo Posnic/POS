@@ -175,6 +175,7 @@ async function authorize(db, schedule, preparedReport) {
         }
       );
       if (
+        JSON.stringify(fresh.proposalItems) !== JSON.stringify(preparedReport.proposalItems) ||
         JSON.stringify(fresh.tables) !== JSON.stringify(preparedReport.tables) ||
         fresh.answer !== preparedReport.answer
       )

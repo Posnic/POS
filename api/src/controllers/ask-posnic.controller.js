@@ -1737,7 +1737,9 @@ class AskPosnicController {
                   '24 hours',
                   scheduleDraft.stale_hours + (scheduleDraft.stale_hours === 1 ? ' hour' : ' hours')
                 )
-              : monitor.summary) +
+              : scheduleDraft.report === 'replenishment' && scheduleDraft.frequency === 'watch'
+                ? 'A new shortage after incoming orders triggers a private proposal for your account email. Review before saving. Suppliers are never contacted.'
+                : monitor.summary) +
             (scheduleDraft.proposal_limit
               ? ' Limit ' +
                 scheduleDraft.proposal_limit +
