@@ -235,9 +235,14 @@ class AskPosnicController {
         assistant.periodFrom(question, req.body?.period, preferences.default_period);
       const capability = intent.endsWith('_action')
         ? 'actions'
-        : ['receipt_help', 'offline_help', 'refund_help', 'features_help', 'unknown'].includes(
-              intent
-            )
+        : [
+              'receipt_help',
+              'offline_help',
+              'refund_help',
+              'features_help',
+              'low_stock_help',
+              'unknown',
+            ].includes(intent)
           ? 'help'
           : 'insights';
       if (!platform.capabilityAllowed(preferences, capability, req.user))
@@ -264,6 +269,34 @@ class AskPosnicController {
         };
         await platform.saveMessage(req, conversationId, 'assistant', data);
         return res.json({ type: 'success', message: 'Next step', data });
+      }
+      if (intent === 'low_stock_help') {
+        const canRead = isOwner(req) || req.user?.access?.item?.read === true;
+        const data = {
+          intent: 'help',
+          period,
+          conversation_id: conversationId,
+          mode: 'direct',
+          source: 'Low Stock',
+          verified: true,
+          metrics: [],
+          citations: [],
+          ...(canRead ? { link: '#/lowstockitems' } : {}),
+          answer: canRead
+            ? 'Open Low Stock for this branch to see items at or below their alert level.' +
+              (canPrepare(req, 'purchase_order')
+                ? '\nTo reorder, select Restock beside an item.'
+                : '')
+            : 'Ask your manager for permission to view items, then open Low Stock.',
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', {
+          intent: data.intent,
+          mode: data.mode,
+          verified: data.verified,
+          citations: data.citations,
+        });
+        return res.json({ type: 'success', message: 'Answer', data });
       }
       const help = assistant.answerHelp(intent);
       if (intent === 'features_help') {
