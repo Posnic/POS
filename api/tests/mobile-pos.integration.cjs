@@ -3028,34 +3028,68 @@ test(
         );
         await page.getByTestId('return-preview').click();
         await expect(page.getByTestId('return-confirm')).toContainText('10.50');
-        const repeatSelection = page.waitForRequest(
-          (r) => r.url().endsWith('/mobile/v1/returns/confirm')
-        );
         await capture('cash-rows-review');
+        const previewRequest = await originalPreview;
+        const auth = { authorization: await previewRequest.headerValue('authorization') };
+        const selection = previewRequest.postDataJSON();
+        const reviews = db.collection('mobile_return_reviews');
+        const ready = await reviews.findOne({ journal: selection.journal, state: 'ready' });
+        const bills = db.collection('sales');
+        const key = { _id: sale._id };
+        const lookup = (digital) => page.request.get(base + '/mobile/v1/receipts', {
+          headers: auth,
+          params: { q: number, multiple: '1', digital, cashRows: '1', cashRecovery: '1' },
+        });
+        const confirmAgain = () => page.request.post(base + '/mobile/v1/returns/confirm', {
+          headers: auth, data: { review: String(ready._id) },
+        });
+        const openingLogs = await db.collection('stocklogs').countDocuments();
+        for (const changed of [
+          { multi_payment: { Card: 10.5 } },
+          { multi_payment: { Cash: 9, Card: 1.5 } },
+          { 'mobile_tenders.0.applied': 299 },
+          { 'mobile_tenders.0.id': sale.mobile_tenders[1].id },
+          { 'mobile_tenders.0.change': 1 },
+          { 'mobile_tenders.0.received': 301 },
+          { paid_amount: 10.49 },
+          { sales_total: 10.49 },
+        ]) {
+          await bills.updateOne(key, { $set: changed });
+          try {
+            const changedBill = await bills.findOne(key);
+            const list = await lookup('1');
+            assert.equal(list.status(), 200);
+            const [receipt] = (await list.json()).receipts;
+            assert.equal(receipt.returnJournal, undefined);
+            assert.equal(receipt.lines[0].returnKey, undefined);
+            const stale = await page.request.post(base + '/mobile/v1/returns/preview', {
+              headers: auth, data: selection,
+            });
+            assert.equal(stale.status(), 409, JSON.stringify(changed));
+            assert.equal((await confirmAgain()).status(), 409);
+            assert.deepEqual(await reviews.findOne({ _id: ready._id }), ready);
+            assert.deepEqual(await bills.findOne(key), changedBill);
+            assert.equal(await db.collection('stocklogs').countDocuments(), openingLogs);
+            assert.equal(await stock(), before - 1);
+          } finally {
+            await bills.replaceOne(key, sale);
+          }
+        }
         await page.getByTestId('return-confirm').click();
         await expect(page.getByText(/Cash refund recorded/)).toBeVisible();
         await capture('cash-rows-return');
-        const confirmed = await repeatSelection;
-        const headers = await confirmed.allHeaders();
-        const { review } = confirmed.postDataJSON();
-        const reviews = db.collection('mobile_return_reviews');
-        const savedReview = await reviews.findOne({ _id: new ObjectId(review) });
-        const bills = db.collection('sales');
-        const key = { _id: sale._id };
+        const savedReview = await reviews.findOne({ _id: ready._id });
+        assert.equal((await confirmAgain()).status(), 200);
         const posted = await bills.findOne(key);
         const logs = await db.collection('stocklogs').countDocuments();
         await bills.replaceOne(key, sale);
         try {
           const repeat = await page.request.post(base + '/mobile/v1/returns/preview', {
-            headers: { authorization: headers.authorization },
-            data: (await originalPreview).postDataJSON(),
+            headers: auth, data: selection,
           });
           assert.equal(repeat.status(), 409);
           for (const digital of ['0', '1']) {
-            const list = await page.request.get(base + '/mobile/v1/receipts', {
-              headers: { authorization: headers.authorization },
-              params: { q: number, multiple: '1', digital, cashRows: '1', cashRecovery: '1' },
-            });
+            const list = await lookup(digital);
             assert.equal(list.status(), 200);
             const [held] = (await list.json()).receipts;
             assert.equal(held.refundReviewRequired, true);

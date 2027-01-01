@@ -1594,6 +1594,7 @@ async function receipts(req) {
               paid_amount: 1,
               sales_total: 1,
               multi_payment: 1,
+              mobile_tenders: 1,
               cashregister_id: 1,
               payment_correction_pending: 1,
               refund_reconciliation_pending: 1,

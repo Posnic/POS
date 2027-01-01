@@ -609,13 +609,48 @@ async function offerRecovery(req, c, page, pending) {
 }
 // Other tender types have their own checks. If either side records a cash
 // sale, both sides must describe the same cash payment.
+function splitCashMatches({ payment, total }, bill) {
+  if (
+    !require('./mobile-digital-refunds').cashOnly(payment) ||
+    !Number.isSafeInteger(total) ||
+    total <= 0 ||
+    bill.payment_mode !== 'Multiple' ||
+    bill.paid_amount !== total / 100 ||
+    bill.sales_total !== total / 100 ||
+    !isDeepStrictEqual(bill.multi_payment, { Cash: total / 100 }) ||
+    !Array.isArray(bill.mobile_tenders) ||
+    bill.mobile_tenders.length !== payment.rows.length
+  )
+    return false;
+  const seen = new Set();
+  let due = total;
+  for (const [i, row] of payment.rows.entries()) {
+    const { id, label, received, applied, change } = row;
+    if (
+      typeof id !== 'string' ||
+      !id ||
+      seen.has(id) ||
+      !Number.isSafeInteger(received) ||
+      received < applied ||
+      applied !== Math.min(due, received) ||
+      change !== received - applied ||
+      !isDeepStrictEqual(bill.mobile_tenders[i], { id, label, received, applied, change })
+    )
+      return false;
+    seen.add(id);
+    due -= applied;
+  }
+  return due === 0;
+}
 function consistentCashSource(entry, bill, requested = 0) {
   if (!bill || !entry?.sale?.payment) return false;
   const cash = entry.sale.payment.method === 'cash';
-  if (bill.payment_mode !== 'Cash') return !cash;
+  const multiple = entry.sale.payment.method === 'multiple';
+  if (!cash && !multiple) return bill.payment_mode !== 'Cash';
   if (
-    !cash ||
-    !cashPaymentMatches(entry, bill) ||
+    (multiple
+      ? !splitCashMatches(entry.sale, bill)
+      : bill.payment_mode !== 'Cash' || !cashPaymentMatches(entry, bill)) ||
     !Number.isSafeInteger(requested) ||
     requested < 0 ||
     requested > entry.sale.total
