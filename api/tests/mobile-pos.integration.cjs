@@ -4303,6 +4303,61 @@ test('authenticated handset only reconciles a committed cash refund once after a
   // existing ledger. These fixtures do not submit another return.
   const plan = { review, amount: 1050, digital: 0, cash: 1050 };
   const claimKey = { _id: claim._id };
+  // A status read must not replace an existing result, even on a processing row.
+  const posted = { review, amount: 1050, returnId: reference };
+  for (const outcome of [
+    { ...posted, amount: 1049 },
+    { ...posted, returnId: 'RFS' + String(new ObjectId()) },
+    { ...posted, review: String(new ObjectId()) },
+    { ...posted, digital: 1050 },
+    null,
+  ]) {
+    await reviews.updateOne(claimKey, { $set: { outcome } });
+    const preserved = await reviews.findOne(claimKey);
+    const conflict = await status();
+    assert.equal((await check()).status, 409);
+    assert.equal((await confirm()).status, 409);
+    assert.deepEqual(await reviews.findOne(claimKey), preserved);
+    assert.equal(conflict.cashStatus, undefined);
+    assert.equal(conflict.pendingRefund, undefined);
+    assert.equal(conflict.returnJournal, undefined);
+    assert.equal(conflict.refundReviewRequired, true);
+    assert.deepEqual(await bills.findOne(key), recorded);
+  }
+  // A different result can arrive after the API reads the review but before
+  // MongoDB applies the completion. Exercise the real conditional update.
+  const collection = Object.getPrototypeOf(reviews);
+  const update = collection.updateOne;
+  for (const initial of [claim, { ...claim, outcome: posted }]) {
+    await reviews.replaceOne(claimKey, initial);
+    const other = { ...posted, amount: 1049 };
+    let injected = false;
+    const race = t.mock.method(collection, 'updateOne', async function (filter, change, ...args) {
+      if (
+        !injected &&
+        this.collectionName === reviews.collectionName &&
+        String(filter._id) === review &&
+        change.$set?.state === 'complete'
+      ) {
+        injected = true;
+        await update.call(reviews, claimKey, { $set: { outcome: other } });
+      }
+      return update.call(this, filter, change, ...args);
+    });
+    try {
+      assert.equal((await check()).status, 409);
+    } finally {
+      race.mock.restore();
+    }
+    assert.equal(injected, true);
+    assert.deepEqual(await reviews.findOne(claimKey), { ...claim, outcome: other });
+    assert.deepEqual(await bills.findOne(key), recorded);
+  }
+  await reviews.updateOne(claimKey, { $set: { outcome: posted } });
+  assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
+  assert.equal((await check()).status, 200);
+  assert.deepEqual((await reviews.findOne(claimKey)).outcome, posted);
+  await reviews.replaceOne(claimKey, claim);
   for (const recovery of [
     null,
     { ...plan, digital: 1, cash: 1049 },
