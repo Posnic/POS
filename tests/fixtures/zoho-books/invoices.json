@@ -1,0 +1,57 @@
+{
+  "synthetic": true,
+  "currency": "INR",
+  "unit": "paise",
+  "cases": [
+    {
+      "sale": {
+        "sales_id": "DEMO-S1", "branch": "DEMO-A", "date": "2026-01-12",
+        "customer": { "id": "DEMO-C1", "name": "Sample Cafe" },
+        "items": [
+          { "sku": "DEMO-MUG", "quantity": 2, "unit_price": 4995, "discount": 1000,
+            "tax_rate": 18, "cgst": 809, "sgst": 809, "igst": 0 }
+        ],
+        "subtotal": 9990, "discount": 1000, "tax_amount": 1618,
+        "round_off": -8, "sales_total": 10600, "payment_status": "Paid",
+        "payments": [{ "id": "DEMO-P1", "amount": 10600, "method": "cash" }]
+      },
+      "zoho_review": {
+        "invoice_number": "DEMO-S1", "invoice_date": "2026-01-12", "contact": "Sample Cafe",
+        "lines": [{ "sku": "DEMO-MUG", "quantity": 2, "rate": 4995, "discount": 1000, "tax": "DEMO-SPLIT-18", "amount": 8990 }],
+        "tax_amount": 1618, "adjustment": -8, "total": 10600, "status": "Paid", "balance": 0
+      }
+    },
+    {
+      "sale": {
+        "sales_id": "DEMO-S2", "branch": "DEMO-A", "date": "2026-01-13",
+        "customer": { "id": "DEMO-C2", "name": "Example Market" },
+        "items": [
+          { "sku": "DEMO-TEA", "quantity": 1, "unit_price": 12560, "discount": 0,
+            "tax_rate": 5, "cgst": 0, "sgst": 0, "igst": 628 }
+        ],
+        "subtotal": 12560, "discount": 0, "tax_amount": 628,
+        "round_off": 12, "sales_total": 13200, "payment_status": "Partial",
+        "payments": [{ "id": "DEMO-P2", "amount": 5000, "method": "cash" }]
+      },
+      "zoho_review": {
+        "invoice_number": "DEMO-S2", "invoice_date": "2026-01-13", "contact": "Example Market",
+        "lines": [{ "sku": "DEMO-TEA", "quantity": 1, "rate": 12560, "discount": 0, "tax": "DEMO-IGST-5", "amount": 12560 }],
+        "tax_amount": 628, "adjustment": 12, "total": 13200, "status": "Partial", "balance": 8200
+      }
+    },
+    {
+      "sale": {
+        "sales_id": "DEMO-S3", "branch": "DEMO-A", "date": "2026-01-14",
+        "customer": { "id": "DEMO-C3", "name": "Example Workshop" },
+        "items": [
+          { "sku": "DEMO-PEN", "quantity": 1, "unit_price": 10000, "discount": 0,
+            "tax_rate": 5, "cgst": 0, "sgst": 0, "igst": 500 }
+        ],
+        "subtotal": 10000, "discount": 0, "tax_amount": 500,
+        "round_off": 0, "sales_total": 10501, "payment_status": "Unpaid", "payments": []
+      },
+      "zoho_review": null,
+      "rejection": { "reason": "total_mismatch", "expected": 10500, "reported": 10501 }
+    }
+  ]
+}

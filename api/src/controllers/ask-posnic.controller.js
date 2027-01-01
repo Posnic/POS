@@ -3503,9 +3503,14 @@ class AskPosnicController {
             'assistant',
             topic ? { ...data, stock_guide: topic } : data
           );
-          // The original Ask Posnic page needs an explicit link. Recheck access
-          // each turn and leave the shortcut out of saved history.
-          if (lowStockPage && !req.body.client?.surface) data.link = '#/lowstockitems';
+          // Only attach a page link to this authorized response. Mobile uses
+          // its own report action, and history must not retain an old grant.
+          if (
+            lowStockPage &&
+            req.body.client?.surface !== 'mobile' &&
+            (!req.body.client?.surface || (answer && assistant.lowStockDirections(question)))
+          )
+            data.link = '#/lowstockitems';
           // A report shortcut belongs to the current outlet and live turn only.
           if (mobileReport) {
             data.scope = { branch_id: platform.scope(req).branch_id };
@@ -5131,9 +5136,14 @@ class AskPosnicController {
       }
       const capability = intent.endsWith('_action')
         ? 'actions'
-        : ['receipt_help', 'offline_help', 'refund_help', 'features_help', 'unknown'].includes(
-              intent
-            )
+        : [
+              'receipt_help',
+              'offline_help',
+              'refund_help',
+              'features_help',
+              'low_stock_help',
+              'unknown',
+            ].includes(intent)
           ? 'help'
           : 'insights';
       if (req.assistAccess?.cloud === false && capability !== 'help') {
@@ -5649,6 +5659,37 @@ class AskPosnicController {
             : data
         );
         return res.json({ type: 'success', message: 'Next step', data });
+      }
+      if (intent === 'low_stock_help') {
+        const canRead = require('../services/assist-directory').canNavigate(
+          req.user,
+          'lowstockitems'
+        );
+        const data = {
+          intent: 'help',
+          period,
+          conversation_id: conversationId,
+          mode: 'direct',
+          source: 'Low Stock',
+          verified: true,
+          metrics: [],
+          citations: [],
+          ...(canRead ? { link: '#/lowstockitems' } : {}),
+          answer: canRead
+            ? 'Open Low Stock for this branch to see items at or below their alert level.' +
+              (canPrepare(req, 'purchase_order')
+                ? '\nTo reorder, select Restock beside an item.'
+                : '')
+            : 'Ask your manager for permission to view items, then open Low Stock.',
+        };
+        await platform.saveMessage(req, conversationId, 'assistant', data);
+        await platform.audit(req, 'question', {
+          intent: data.intent,
+          mode: data.mode,
+          verified: data.verified,
+          citations: data.citations,
+        });
+        return res.json({ type: 'success', message: 'Answer', data });
       }
       if (
         followup.download &&

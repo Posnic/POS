@@ -33,7 +33,7 @@ async function main() {
     BaseModel.mongoClient = mongoose.connection.getClient();
     BaseModel.database = db;
     const license = new ObjectId(), branch = new ObjectId(), owner = new ObjectId(), cashier = new ObjectId();
-    await db.collection('branches').insertOne({ _id: branch, license, branch_name: 'Isolated smoke shop', currency: 'USD', ai_enabled: true });
+    await db.collection('branches').insertOne({ _id: branch, license, branch_name: 'Isolated smoke shop', currency: 'USD', ai_enabled: true, ask_posnic_enabled: true });
     await db.collection('users').insertMany([
       { _id: owner, license, username: 'smoke-owner', role: 'admin', isActive: true, status: 'active', branch_access: [{ branch_id: branch }] },
       { _id: cashier, license, username: 'smoke-cashier', role: 'cashier', isActive: true, status: 'active', branch_access: [{ branch_id: branch }] },
@@ -306,7 +306,7 @@ async function main() {
       const originalResolve = repo.resolveGroup, originalFetch = global.fetch;
       let embeddingCalls = 0;
       let retireOnCheck = false;
-      repo.resolveGroup = async (group) => ({ status: true, data: { values: group === 'secrets' ? { ai_api_key: 'own-key-smoke-synthetic' } : group === 'preferences' ? { ai_provider: 'openai', ai_model: 'gpt-4o-mini' } : { ai_enabled: true } } });
+      repo.resolveGroup = async (group) => ({ status: true, data: { values: group === 'secrets' ? { ai_api_key: 'own-key-smoke-synthetic' } : group === 'preferences' ? { ai_provider: 'openai', ai_model: 'gpt-4o-mini' } : { ai_enabled: true, ask_posnic_enabled: true } } });
       global.fetch = async (url, options) => {
         if (url === 'https://api.openai.com/v1/embeddings') {
           embeddingCalls++;
