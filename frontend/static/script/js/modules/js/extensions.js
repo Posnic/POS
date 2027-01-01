@@ -171,6 +171,9 @@
       );
     });
   }
+  function extensionText(key, fallback) {
+    return PosnicPro.i18n?.t?.(key, fallback) || fallback;
+  }
   function show(title) {
     close();
     PosnicPro.HideSideBarModal();
@@ -521,7 +524,7 @@
     body.className = "card-body";
     section.append(body);
     var heading = document.createElement("h5");
-    heading.textContent = recovery ? "Recovery" : marketplace ? "Explore extensions" : state.safeMode ? "Extension safe mode" : "Install or update an extension";
+    heading.textContent = recovery ? extensionText("lang_extension_recovery", "Recovery") : marketplace ? "Explore extensions" : state.safeMode ? "Extension safe mode" : "Install or update an extension";
     if (state.safeMode && !document.getElementById("extensions_safe_notice")) {
       var warning = document.createElement("p");
       warning.textContent = "Extensions and connectors are paused. Review any queued installation before restarting normally from the Posnic tray menu.";
@@ -670,16 +673,16 @@
     }
     var pinnedBranch = openingBranch;
     if (recovery) {
-      note.textContent = "Disable a tool without deleting data or review a previous version. Complete open sales first." + (state.safeMode ? "" : " If startup fails, choose Restart without extensions.");
+      note.textContent = extensionText("lang_extension_recovery_guidance", "Disable a tool without deleting data or review a previous version. Complete open sales first.") + (state.safeMode ? "" : " " + extensionText("lang_extension_recovery_restart", "If startup fails, choose Restart without extensions."));
       var stopOnly = !state.available || state.busy;
       if (stopOnly) note.textContent = state.busy
-        ? "An installation is pending. Finish open sales before disabling a tool. Check Install or update before restarting."
-        : "Installation is unavailable. You can still disable a tool and retain its data.";
-      if (issue) note.textContent = issue + " You can still disable a tool and retain its data.";
+        ? extensionText("lang_extension_recovery_busy", "An installation is pending. Finish open sales before disabling a tool. Check Install or update before restarting.")
+        : extensionText("lang_extension_recovery_unavailable", "Installation is unavailable. You can still disable a tool and retain its data.");
+      if (issue) note.textContent = issue + " " + extensionText("lang_extension_recovery_retention", "You can still disable a tool and retain its data.");
       var inventory = await request("/installation/recovery");
       current();
       if (!inventory.items.length) note.textContent = (issue ? issue + " " : "") +
-        "No installed extensions need recovery in this shop.";
+        extensionText("lang_extension_recovery_empty", "No installed extensions need recovery in this shop.");
       if (inventory.canReviewStock) {
         section.style.maxWidth = "none";
         const review = stockReview(body, current);
@@ -712,10 +715,10 @@
         var title = document.createElement("strong");
         title.textContent = item.id + (item.version ? " · " + item.version : "");
         panel.setAttribute("role", "group");
-        panel.setAttribute("aria-label", "Recovery for " + item.id);
+        panel.setAttribute("aria-label", extensionText("lang_extension_recovery_for", "Recovery for {id}").replace("{id}", () => item.id));
         var message = document.createElement("p");
         message.setAttribute("role","status");
-        message.textContent = item.enabled ? (state.safeMode ? "Paused · enabled on normal startup" : "Enabled") : "Disabled · data retained";
+        message.textContent = item.enabled ? (state.safeMode ? extensionText("lang_extension_recovery_paused", "Paused · enabled on normal startup") : extensionText("lang_enabled", "Enabled")) : extensionText("lang_extension_recovery_disabled", "Disabled · data retained");
         panel.append(title,message);
         body.append(panel);
         function recoveryAction(label,action) {
@@ -876,9 +879,9 @@
             panel.append(paymentRecovery(body, item, current, false));
           if (!item.enabled && inventory.canRecoverTerminal === true)
             panel.append(paymentRecovery(body, item, current, true));
-          if (item.enabled) recoveryAction("Disable and retain data","disable");
-          else if (!stopOnly && !state.safeMode) recoveryAction("Check for repair","repair");
-          if (!stopOnly) recoveryAction("Review previous version","previous");
+          if (item.enabled) recoveryAction(extensionText("lang_extension_recovery_disable", "Disable and retain data"),"disable");
+          else if (!stopOnly && !state.safeMode) recoveryAction(extensionText("lang_extension_recovery_repair", "Check for repair"),"repair");
+          if (!stopOnly) recoveryAction(extensionText("lang_extension_recovery_previous", "Review previous version"),"previous");
         }
         if (item.id === recoveryId) {
           panel.tabIndex = -1;
@@ -2447,7 +2450,7 @@
     },
     showDataTablePage: async function (selectedTab, assignmentNotice, recoveryId) {
       var focusView = document.activeElement?.matches('#extensions_content .nav-tabs button');
-      var run = show("Extensions");
+      var run = show(extensionText("lang_extensions", "Extensions"));
       var branch = String(PosnicPro.local.get("branch_id_set") || "");
       try {
         var data = await request("");
@@ -2463,7 +2466,7 @@
         var installing = (selectedTab === "installation" || selectedTab === "upload") && data.canManage;
         var tabs = document.createElement("div");
         tabs.className = "nav nav-tabs mb-3";
-        tabs.setAttribute("aria-label", "Extension views");
+        tabs.setAttribute("aria-label", extensionText("lang_extension_views", "Extension views"));
         function tab(label, name, active) {
           var button = document.createElement("button");
           button.type = "button";
@@ -2477,10 +2480,11 @@
         }
         var recovery = selectedTab === "recovery" && data.canManage;
         var marketplace = selectedTab === "marketplace" && data.canManage;
-        if (data.canManage) tab("Marketplace", "marketplace", marketplace);
-        tab(data.safeReason ? "Your extensions" : "Your extensions (" + data.extensions.length + ")", "installed", !installing && !marketplace && !recovery);
-        if (data.canManage) tab("Install or update", "installation", installing);
-        if (data.canManage) tab("Recovery", "recovery", recovery);
+        if (data.canManage) tab(extensionText("lang_extension_market", "Marketplace"), "marketplace", marketplace);
+        const owned = extensionText("lang_extension_owned", "Your extensions");
+        tab(data.safeReason ? owned : owned + " (" + data.extensions.length + ")", "installed", !installing && !marketplace && !recovery);
+        if (data.canManage) tab(extensionText("lang_extension_install", "Install or update"), "installation", installing);
+        if (data.canManage) tab(extensionText("lang_extension_recovery", "Recovery"), "recovery", recovery);
         content.append(tabs);
         if (focusView && document.activeElement === document.body)
           tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -2498,7 +2502,7 @@
           content.append(paused);
         }
         if (recovery) {
-          status("Recover installed extensions without removing shop records.");
+          status(extensionText("lang_extension_recovery_intro", "Recover installed extensions without removing shop records."));
           await installationControls(run, false, true, data.extensions, recoveryId);
           return;
         }

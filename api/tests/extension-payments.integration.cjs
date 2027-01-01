@@ -599,17 +599,26 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   assert.equal(await panel.evaluate(node => node === document.activeElement), true);
   for (const lang of ['de', 'nl', 'ar', 'zh-TW']) {
     const strings = JSON.parse(fs.readFileSync(require('node:path').resolve(__dirname, '../../languages', lang + '.json')));
-    const labels = Object.fromEntries(Object.entries(strings).filter(([name]) => name.startsWith('lang_extension_cash_')));
-    labels.lang_refresh = strings.lang_refresh;
+    const labels = Object.fromEntries(Object.entries(strings).filter(([name]) =>
+      name.startsWith('lang_extension') || name === 'lang_refresh'));
     await page.evaluate(async ({ lang, labels }) => {
       document.documentElement.lang = lang;
       document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
       globalThis.PosnicPro.i18n.t = (key, fallback) => labels[key] || fallback;
       await globalThis.PosnicPro.extensions.showDataTablePage('recovery');
     }, { lang, labels });
-    assert.ok((await panel.innerText()).includes(labels.lang_extension_cash_terminal_unknown));
-    assert.equal(await panel.locator('bdi').first().getAttribute('dir'), 'ltr');
-    assert.equal(await panel.getByRole('button').innerText(), labels.lang_refresh);
+    const localized = page.getByRole('group', { name: labels.lang_extension_recovery_for.replace('{id}', id) });
+    assert.equal(await page.locator('#extensions_title').innerText(), labels.lang_extensions);
+    assert.equal(await page.locator('#extensions_status').innerText(), labels.lang_extension_recovery_intro);
+    assert.equal(await page.locator('#extensions_content .nav-tabs .active').textContent(), labels.lang_extension_recovery);
+    await page.getByText(labels.lang_extension_stock_empty, { exact: true }).waitFor({ timeout: 3000 });
+    await page.getByText(labels.lang_extension_recovery_unavailable, { exact: true }).waitFor({ timeout: 3000 });
+    for (const name of [labels.lang_extension_install, labels.lang_extension_market, labels.lang_extension_stock_open])
+      assert.ok(await page.getByRole('button', { name, exact: true }).isVisible(), name);
+    assert.ok((await localized.innerText()).includes(labels.lang_extension_recovery_disabled));
+    assert.ok((await localized.innerText()).includes(labels.lang_extension_cash_terminal_unknown));
+    assert.equal(await localized.locator('bdi').first().getAttribute('dir'), 'ltr');
+    assert.equal(await localized.getByRole('button').innerText(), labels.lang_refresh);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (process.env.PRINT_EVIDENCE_DIR)
       await page.screenshot({ fullPage: true, path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR,
@@ -684,13 +693,14 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
     globalThis.PosnicPro.i18n.t = (key, fallback) => labels[key] || fallback;
     await globalThis.PosnicPro.extensions.showDataTablePage('recovery');
   }, ar);
-  const refs = panel.locator('[role=alert] bdi[dir=ltr]');
-  const next = panel.getByRole('button', { name: ar.lang_next_page });
-  const previous = panel.getByRole('button', { name: ar.lang_previous_page });
+  const arabicPanel = page.getByRole('group', { name: ar.lang_extension_recovery_for.replace('{id}', id) });
+  const refs = arabicPanel.locator('[role=alert] bdi[dir=ltr]');
+  const next = arabicPanel.getByRole('button', { name: ar.lang_next_page });
+  const previous = arabicPanel.getByRole('button', { name: ar.lang_previous_page });
   await next.press('Enter');
   await previous.waitFor();
   assert.deepEqual(await refs.allTextContents(), last.items.map(row => row.saleId));
-  assert.equal(await panel.evaluate(node => node === document.activeElement), true);
+  assert.equal(await arabicPanel.evaluate(node => node === document.activeElement), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   if (process.env.PRINT_EVIDENCE_DIR)
     await page.screenshot({ fullPage: true, path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR, 'pages-ar.png') });
@@ -705,7 +715,7 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
     };
   });
   await next.press('Enter');
-  await panel.waitFor({ state: 'detached' });
+  await arabicPanel.waitFor({ state: 'detached' });
   assert.equal(await page.locator('bdi').count(), 0);
   await page.getByRole('button', { name: ar.lang_refresh, exact: true }).press('Enter');
   await next.waitFor();
@@ -713,7 +723,7 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
     globalThis.PosnicPro.local.get = () => 'other';
     globalThis.dispatchEvent(new Event('storage'));
   });
-  await panel.waitFor({ state: 'detached' });
+  await arabicPanel.waitFor({ state: 'detached' });
   assert.equal(await page.locator('bdi').count(), 0);
   await payments.updateOne({ _id: payment._id }, { $set: { status: 'cancelled' } });
   await nextPage('manager', 409);
