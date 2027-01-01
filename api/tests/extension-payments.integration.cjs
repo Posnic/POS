@@ -1293,9 +1293,79 @@ test('price changes before Dojo freeze cause no charge and leave cancellation av
   );
 });
 
+async function checkoutKey(context, operationId) {
+  const { executeEffect } = require('../src/services/extension-effects');
+  const result = await executeEffect({ ...context, operationId }, { kind: 'payment.open' });
+  return result.checkoutKey;
+}
+
+test('extension command saves a local checkout before payment and can retry preparation', async () => {
+  const f = await fixture();
+  const { executeNamespace, readNamespace } = require('../src/services/extension-namespace');
+  const effects = require('../src/services/extension-effects');
+  const actor = { userId: f.context.actorId, permissions: ['read', 'write'] };
+  const descriptor = {
+    id: f.context.extensionId, version: '1.0.0', initialState: {},
+    commands: { open: ['write'], prepare: ['write'] },
+    plan: async ({ state, command }) => ({
+      state, result: { saved: true },
+      effects: [command.type === 'open' ? { kind: 'payment.open' }
+        : { kind: 'payment.prepare', ...f.input, checkoutKey: state.checkoutKey }],
+    }),
+    finalize: async (state, [result]) => ({ ...state, ...result }),
+  };
+  const submit = (type, expectedRevision) => executeNamespace(db, f.context.scope, descriptor,
+    actor, { requestKey: 'checkout-command-' + expectedRevision, expectedRevision, command: { type } }, effects);
+  const read = async () => (await readNamespace(db, f.context.scope, descriptor, actor)).state;
+  await submit('open', 0);
+  const opened = await read();
+  assert.equal(typeof opened.checkoutKey, 'string');
+  assert.equal(await f.stock(), 3);
+  await submit('prepare', 1);
+  const pending = await read();
+  assert.equal(pending.status, 'pending');
+  await submit('prepare', 2);
+  assert.equal((await read()).paymentId, pending.paymentId);
+  assert.equal(await f.stock(), 2);
+  assert.equal(await db.collection('extension_payments').countDocuments({ license: f.context.scope.license }), 1);
+});
+
+test('lost terminal reply cannot be retried from another installation without a synced sale', async () => {
+  assert.ok(require('../src/sync/collections.json').local_only.extension_checkout_origins);
+  const f = await fixture();
+  const other = client.db('unresolved_' + String(f.context.scope.branchId));
+  const remote = { ...f.context, db: other, operationId: 'second-till-retry-001' };
+  const key = await checkoutKey(f.context, 'open-shared-order-001');
+  assert.equal(await checkoutKey(f.context, 'open-shared-order-001'), key);
+  const input = { ...f.input, method: 'card', checkoutKey: key };
+  const pending = await preparePayment(f.context, input);
+  let intents = 0;
+  const options = { configurationId: 'merchant-one', terminalId: 'tm_test', provider: {
+    environment: 'sandbox',
+    async createIntent() { intents++; throw Error('lost terminal reply'); },
+  } };
+  await assert.rejects(processDojoPayment(f.context, pending, options), /lost terminal reply/);
+  await assert.rejects(processDojoPayment(f.context, pending, options), /reconciliation_required/);
+  const refusal = { rejected: true, failureCode: 'extension_payment_origin_required' };
+  assert.deepEqual(await preparePayment(remote, input), refusal);
+  assert.notEqual(await checkoutKey(remote, 'open-shared-order-001'), key);
+  assert.deepEqual(await preparePayment(remote, input), refusal);
+  assert.equal(await other.collection('extension_payments').countDocuments(), 0);
+  assert.equal(await other.collection('extension_stock_commands').countDocuments(), 0);
+  // A restored business backup may contain the payment but cannot move
+  // the right to start a terminal session.
+  const saved = await db.collection('extension_payments').findOne({ _id: pending.paymentId });
+  await other.collection('extension_payments').insertOne(saved);
+  await assert.rejects(processDojoPayment(remote, pending, options), { code: refusal.failureCode });
+  assert.equal(await other.collection('dojo_payment_operations').countDocuments(), 0);
+  assert.equal(await other.collection('sales').countDocuments(), 0);
+  assert.equal(await f.stock(), 2);
+  assert.equal(intents, 1);
+});
+
 test('checkout key retains one uncertain card payment across new requests without merging distinct sales', async () => {
   const f = await fixture();
-  const order = { ...f.input, method: 'card', checkoutKey: 'order-101-payment-001' };
+  const order = { ...f.input, method: 'card', checkoutKey: await checkoutKey(f.context, 'order-101-payment-001') };
   const next = { ...f.context, operationId: 'new-prepare-operation-002', sequence: 3 };
   let charges = 0;
   const options = {
@@ -1320,7 +1390,7 @@ test('checkout key retains one uncertain card payment across new requests withou
     [{ ...next, actorId: String(new ObjectId()) }, order],
   ]) await assert.rejects(preparePayment(ctx, changed), { code: 'extension_payment_conflict' });
   const second = await preparePayment({ ...next, operationId: 'other-prepare-operation-003', sequence: 4 },
-    { ...order, checkoutKey: 'order-102-payment-001' });
+    { ...order, checkoutKey: await checkoutKey(f.context, 'order-102-payment-001') });
   assert.notEqual(second.paymentId, prepared.paymentId);
   assert.notEqual(second.saleId, prepared.saleId);
   assert.equal(second.valueMinor, prepared.valueMinor);
@@ -1331,7 +1401,7 @@ test('checkout key retains one uncertain card payment across new requests withou
 
 test('checkout key survives lost stock acknowledgement, cancellation and replay', async () => {
   const f = await fixture();
-  const order = { ...f.input, checkoutKey: 'order-103-payment-001' };
+  const order = { ...f.input, checkoutKey: await checkoutKey(f.context, 'order-103-payment-001') };
   const interrupted = { collection(name, options) {
     const col = db.collection(name, options);
     if (name === 'extension_payments') {
@@ -1358,7 +1428,7 @@ test('checkout key survives lost stock acknowledgement, cancellation and replay'
 for (const adjusted of [false, true]) {
   test('concurrent checkout key replays one cash sale with adjusted=' + adjusted, async () => {
     const f = await fixture(adjusted);
-    const input = { ...f.input, checkoutKey: 'order-105-payment-001' };
+    const input = { ...f.input, checkoutKey: await checkoutKey(f.context, 'order-105-payment-001') };
     const contexts = Array.from({ length: 6 }, (_, index) => ({
       ...f.context, sequence: index + 2, operationId: 'concurrent-prepare-' + index,
     }));
@@ -1387,8 +1457,14 @@ for (const timing of ['before preparation', 'after reservation', 'before intent'
     assert.equal(policy.synced.sales, 'branch');
     assert.ok(policy.local_only.extension_payments && policy.local_only.dojo_payment_operations);
     const f = await fixture();
-    const input = { ...f.input, checkoutKey: 'offline-order-attempt-001', method: 'card' };
+    const input = { ...f.input, checkoutKey: await checkoutKey(f.context, 'offline-order-attempt-001'), method: 'card' };
     const other = client.db('second_till_' + String(f.context.scope.branchId));
+    // Stress the sale check independently by simulating a raw disk clone.
+    // Normal sync and business backups never copy the origin.
+    const origins = 'extension_checkout_origins';
+    await other.collection(origins).insertOne(await db.collection(origins).findOne({
+      origin: input.checkoutKey.split(':')[0],
+    }));
     for (const [name, _id] of [
       ['branches', f.context.scope.branchId], ['users', new ObjectId(f.context.actorId)], ['items', f.item._id],
     ]) await other.collection(name).insertOne(await db.collection(name).findOne({ _id }));

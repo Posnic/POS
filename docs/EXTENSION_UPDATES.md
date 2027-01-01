@@ -128,14 +128,15 @@ tests. Do not describe the client rollout as complete before testing those.
 
 ## Retrying an extension checkout
 
-On hosts that support it, a `payment.prepare` effect may include a
-`checkoutKey`. Generate a random UUID once per payment attempt and persist it
-before sending the first request. Keep the same key and identical payment
-details when recovering that attempt, even if the host command ID changes.
-Keep using the original command request key for transport retries.
+For extensions with `payments.collect` on a compatible host, start a new
+attempt by returning a single `payment.open` effect. Save its opaque
+`checkoutKey` from the effect result in the order state during finalization.
+Opening an attempt does not reserve stock or contact a terminal. In a
+subsequent command, pass the saved key unchanged to `payment.prepare`.
 
-- Use 16 to 160 ASCII letters, digits, hyphens, underscores or colons. Keep
-  customer data and credentials out of this identifier.
+- For transport retries keep the same command request key. For a new command
+  recovering the same attempt, preserve the original checkout key and all
+  payment details. Do not generate the key in the extension.
 - Keys are scoped to the shop, branch and extension. Another operator or a
   change of method, customer, stock movement or lines conflicts with the
   original preparation. Use the authorized recovery flow to resolve it.
@@ -158,6 +159,12 @@ reservation. A sale arriving later can stop a pending confirmation or a new
 terminal request. Keep the journal and reconcile any existing reservation
 before releasing stock. Do not treat a synced sale as proof that a different
 till's local payment was captured.
+
+Checkout ownership is local to one database, shop, branch and extension.
+A different installation must reject a copied key with
+`extension_payment_origin_required`. Business backups preserve payment
+evidence but exclude checkout ownership. Never run two raw copies of the
+same database as independent tills. A clone would share its ownership marker.
 
 Payment attempts and terminal journals stay local. If a terminal reply is
 lost, keep that checkout on the originating till. Do not retry on a different

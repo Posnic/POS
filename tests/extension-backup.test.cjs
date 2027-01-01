@@ -20,7 +20,7 @@ after(async () => {
   await mongo?.stop();
 });
 
-const localOnly = ['extension_desktop_grants', 'extension_transport_grants',
+const localOnly = ['extension_desktop_grants', 'extension_transport_grants', 'extension_checkout_origins',
   'extension_device_assignments', 'extension_till_inventory', 'extension_till_status',
   'extension_till_choices', 'extension_release_pins'];
 async function fixture(t) {

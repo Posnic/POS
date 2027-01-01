@@ -335,6 +335,7 @@ function routeRequirements(descriptor, req) {
   policy.fail('extension_access_operation_undeclared', 403);
 }
 const effectPermissions = {
+  'payment.open': ['payments.collect'],
   'payment.prepare': ['payments.collect'],
   'payment.split': ['payments.collect'],
   'payment.cash': ['payments.collect'],

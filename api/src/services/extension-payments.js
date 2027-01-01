@@ -63,6 +63,31 @@ const publicPayment = (row) => ({
     : {}),
 });
 
+// An order attempt belongs to the installation that opened it. Final
+// sales replicate, but an unknown terminal outcome cannot be inferred
+// from an empty sales collection on another till.
+function originScope(scope) {
+  return { _id: hash(`${scope.license}:${scope.branch_id}:${scope.extensionId}`) };
+}
+async function openCheckout(context) {
+  const scope = paymentScope(context);
+  const key = originScope(scope);
+  const origins = context.db.collection('extension_checkout_origins', { writeConcern: { j: true } });
+  try {
+    await origins.updateOne(key, { $setOnInsert: { origin: crypto.randomUUID() } }, { upsert: true });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+  }
+  const row = await origins.findOne(key);
+  if (typeof row?.origin !== 'string' || !/^[a-f0-9-]{36}$/.test(row.origin))
+    fail('extension_payment_origin_required');
+  return { checkoutKey: `${row.origin}:${hash(context.operationId)}` };
+}
+async function localOrigin(db, scope, origin) {
+  const row = await db.collection('extension_checkout_origins').findOne(originScope(scope));
+  return row?.origin === origin;
+}
+
 // Only the final sale replicates. Its presence cannot authorize a local
 // attempt or establish which till collected the money. Keep the original
 // submitting/paid path available to finish its own journal.
@@ -71,8 +96,14 @@ async function assertSaleAbsent(db, saleId) {
     fail('extension_payment_sale_unresolved');
 }
 async function checkReplicatedSale(db, row) {
-  if (row.preparationSequence !== undefined && ['preparing', 'pending'].includes(row.status))
-    await assertSaleAbsent(db, row.saleId);
+  if (row.preparationSequence === undefined || !['preparing', 'pending'].includes(row.status)) return;
+  await checkDispatch(db, row);
+}
+async function checkDispatch(db, row) {
+  if (row.preparationSequence !== undefined &&
+      (!row.checkoutOrigin || !(await localOrigin(db, row, row.checkoutOrigin))))
+    fail('extension_payment_origin_required');
+  await assertSaleAbsent(db, row.saleId);
 }
 
 /** Core-owned payment preparation. The quote is persisted before inventory is
@@ -121,11 +152,14 @@ async function preparePayment(context, input) {
   if (
     keyed &&
     (typeof input.checkoutKey !== 'string' ||
-      !/^[a-zA-Z0-9:_-]{16,160}$/.test(input.checkoutKey) ||
+      !/^[a-f0-9-]{36}:[a-f0-9]{64}$/.test(input.checkoutKey) ||
       !Number.isSafeInteger(context.sequence) ||
       context.sequence < 1)
   )
     fail('extension_payment_invalid');
+  const checkoutOrigin = keyed && input.checkoutKey.split(':')[0];
+  if (keyed && !(await localOrigin(db, scope, checkoutOrigin)))
+    return { rejected: true, failureCode: 'extension_payment_origin_required' };
   const owner = `${scope.license}:${scope.branch_id}:${scope.extensionId}`;
   const id = keyed
     ? hash(`checkout:v1:${owner}:${input.checkoutKey}`)
@@ -154,7 +188,7 @@ async function preparePayment(context, input) {
       status: 'preparing',
       ...(input.stockOperationId ? { stockOperationId: input.stockOperationId } : {}),
       adjusted: Boolean(input.stockOperationId),
-      ...(keyed && { preparationSequence: context.sequence }),
+      ...(keyed && { preparationSequence: context.sequence, checkoutOrigin }),
       allowCounterPriceOverride: context.allowCounterPriceOverride === true,
       roundGrossUnit: context.roundGrossUnit === true,
       createdAt: new Date(),
@@ -685,7 +719,7 @@ async function processDojoPayment(context, input, { provider, configurationId, t
     provider,
     // Even a restored submitting/paid row must never initiate a new
     // terminal operation if its local provider journal is incomplete.
-    () => assertSaleAbsent(context.db, row.saleId)
+    () => checkDispatch(context.db, row)
   );
   const result = await journal.pollPayment(
     context.db,
@@ -856,6 +890,7 @@ async function cancelPayment(context, input) {
   return { cancelled: true };
 }
 module.exports = {
+  openCheckout,
   preparePayment,
   confirmCash,
   confirmSplit,

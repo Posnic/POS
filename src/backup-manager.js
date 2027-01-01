@@ -30,7 +30,7 @@ const restoreStage = /^_posnic_restore_[a-f0-9]{32}$/;
 // authority belongs to the issuing installation. Verify the complete archive
 // (including skipped files) before importing any records from an older copy.
 const localAccess = new Set([
-  'extension_desktop_grants', 'extension_transport_grants',
+  'extension_desktop_grants', 'extension_transport_grants', 'extension_checkout_origins',
   'extension_device_assignments', 'extension_till_inventory', 'extension_till_status',
   'extension_till_choices', 'extension_release_pins',
   'sessions', 'user_sessions', 'shadow_login_tokens', 'branch_admin_grants',
