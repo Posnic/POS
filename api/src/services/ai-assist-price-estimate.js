@@ -11,6 +11,7 @@ const { allowed } = require('./ai-assist-operator');
 const {
   chatLines,
   isCountedQuote,
+  isCounterBasket,
   startsWithQuantity,
   checkoutLines,
   countedItem,
@@ -4323,6 +4324,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         !simulation &&
         (detail ||
           productPrice.possibleCount(text) ||
+          isCounterBasket(basket(text)) ||
           (priceSubject(text) !== text && basket(text))));
     if (
       selected ||

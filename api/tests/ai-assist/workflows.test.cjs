@@ -97687,6 +97687,18 @@ test('explicit discount and checkout after a quote still requires tender and rev
 });
 
 for(const state of ['community','unknown'])
+test('counter pairs get manual basket guidance without a live quote in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ for(const q of ['How much for Coke 2 and Tea 3?', 'How much for Coke 2, Tea 3?', 'How much for two Coke and three Tea?']){
+  const r=await ask(q);
+  assert.match(r.answer,/New Sale.*each quantity.*total with tax.\nRemove items/,q+' '+r.answer);
+  assert.equal(r.intent,'help');
+  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
+for(const state of ['community','unknown'])
 test('manual mixed basket guidance checks each quantity and never reports a sale in '+state,async()=>{
  cloud=false;subscriptionState=state;
  const first=await ask('How much for 2 Coke and 3 Pepsi including tax?');

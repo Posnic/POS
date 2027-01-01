@@ -469,6 +469,11 @@ module.exports = {
   checkoutLines,
   cartQuantity,
   chatLines,
+  isCounterBasket(text) {
+    if (!text) return false;
+    const parts = text.split(/,(?!\d)\s*(?:and\s+)?/i).flatMap((part) => part.split(conjunction));
+    return parts.length > 1 && parts.length <= 30 && parts.every(counterPair);
+  },
   isCountedQuote(text) {
     const first = counted.exec(text);
     return !!first && (quoteSeparator.test(text) || first[3].search(quoteBoundary) > 0);
