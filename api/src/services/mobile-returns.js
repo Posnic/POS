@@ -158,7 +158,17 @@ async function preview(req) {
       remaining
     )
   );
+  const original = entry.lines || entry.sale.cart.lines;
+  const keys = quickLine.receiptKeys(journal, original, remaining);
+  const weighed = new Set();
+  if (entry.sale.payment.method === 'cash') {
+    for (const [i, source] of original.entries()) {
+      if (source.itemId && source.quantityScale === 1000) weighed.add(keys[i]);
+    }
+  }
+  const { validReturnQuantity } = require('./mobile-amounts');
   const lines = selection.map((input) => {
+    const scale = weighed.has(input?.key) ? 1000 : 1;
     const line = byKey.get(input?.key);
     if (
       !line ||
@@ -167,13 +177,19 @@ async function preview(req) {
           input.damaged ||
           !quickKeys.has(line.line_id) ||
           input.key !== line.line_id)) ||
-      !Number.isInteger(line.item_quantity) ||
-      !Number.isSafeInteger(input.quantity) ||
-      input.quantity <= 0 ||
+      !validReturnQuantity(line.item_quantity, scale) ||
+      !validReturnQuantity(input.quantity, scale) ||
       input.quantity > line.item_quantity ||
       typeof input.damaged !== 'boolean'
     )
       fail('Invalid return quantity or item.', 400);
+    // The exchange path cannot retain fractional selection evidence yet.
+    // Decline before preparing a replacement or retiring an existing cash review.
+    if (
+      req.body.replacement !== undefined &&
+      (!Number.isSafeInteger(line.item_quantity) || !Number.isSafeInteger(input.quantity))
+    )
+      fail('Review weighed exchanges at the till.', 409);
     if (input.damaged && !mayMarkDamaged(req.user)) fail('Stock permission required.', 403);
     byKey.delete(input.key);
     return {
@@ -222,6 +238,7 @@ async function preview(req) {
     device: req.handsetDevice,
     journal,
     payload,
+    ...(weighed.size ? { weighedReceipt: true } : {}),
     transfer,
     ...(replacement ? { replacement } : {}),
     amount,
@@ -622,6 +639,18 @@ async function finalize(req, row, deps, outcome) {
     cash: outcome.amount,
     digital: 0,
   };
+  // Archived receipts without selection evidence only reconcile whole units.
+  // Retain just the selected line identities, disposition and exact quantities.
+  const proof = row.weighedReceipt && {
+    sales_id: row.payload.sales_id,
+    items_return: row.payload.items_return.map((line) =>
+      Object.fromEntries(
+        ['item_id', 'line_id', 'item_quantity', 'refund_condition']
+          .filter((key) => Object.hasOwn(line, key))
+          .map((key) => [key, line[key]])
+      )
+    ),
+  };
   const saved = await db.updateOne(
     {
       ...identity,
@@ -637,7 +666,9 @@ async function finalize(req, row, deps, outcome) {
       transfer: null,
       replacement: null,
     },
-    { $set: { state: 'complete', outcome }, $unset: { payload: 1, recovery: 1 } }
+    proof
+      ? { $set: { state: 'complete', outcome, payload: proof }, $unset: { recovery: 1 } }
+      : { $set: { state: 'complete', outcome }, $unset: { payload: 1, recovery: 1 } }
   );
   if (!saved.modifiedCount) {
     const stored = await db.findOne({
