@@ -13,7 +13,21 @@ async function acquireRuntimeLock(root) {
   fs.mkdirSync(root, { recursive: true });
   let canonical = fs.realpathSync(root);
   if (process.platform === 'win32') canonical = canonical.toLowerCase();
-  const digest = crypto.createHash('sha256').update(canonical).digest();
+  return acquireLock(canonical);
+}
+
+// The package directory itself is renamed during publication. Anchor its lock
+// to the stable parent so another installer cannot recreate it before locking.
+async function acquireStagingLock(root, packageDigest) {
+  if (!path.isAbsolute(root) || !/^[a-f0-9]{64}$/.test(packageDigest))
+    throw new Error('extension_install_root_invalid');
+  let canonical = fs.realpathSync(root);
+  if (process.platform === 'win32') canonical = canonical.toLowerCase();
+  return acquireLock(canonical + '\0staging:' + packageDigest);
+}
+
+async function acquireLock(identity) {
+  const digest = crypto.createHash('sha256').update(identity).digest();
   const port = 49152 + (digest.readUInt32BE(0) % 16383);
   const server = net.createServer((socket) => socket.destroy());
   await new Promise((resolve, reject) => {
@@ -44,4 +58,4 @@ async function acquireRuntimeLock(root) {
     },
   };
 }
-module.exports = { acquireRuntimeLock };
+module.exports = { acquireRuntimeLock, acquireStagingLock };

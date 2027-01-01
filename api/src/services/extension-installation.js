@@ -6,6 +6,8 @@ const { readExtensionArchive } = require('./extension-archive');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
 const { safePath } = require('../../../src/extension-package');
 const runtime = require('./extension-runtime');
+const { acquireStagingLock } = require('./extension-runtime-lock');
+const { readExtensionFile } = require('../../../src/extension-file');
 const fail = (code) => {
   throw Object.assign(new Error(code), { code, status: 409 });
 };
@@ -35,6 +37,40 @@ function durableFile(filename, bytes) {
   } finally {
     fs.closeSync(descriptor);
   }
+}
+
+// A fresh product must never expose half of the first-approval marker. Build
+// the directory under the archive's staging lock, then publish it in one rename.
+// Existing directories (including ones missing a pointer) never get a marker.
+function createFirstStage(directory, version, packageDigest, releaseId) {
+  if (fs.lstatSync(directory, { throwIfNoEntry: false })) {
+    ensureDirectory(directory);
+    return;
+  }
+  const staging = path.join(path.dirname(directory), '.first-stage-' + releaseId);
+  const name = '.first-stage.json';
+  const marker = JSON.stringify({ version, packageDigest, releaseId });
+  const files = new Map([[name, Buffer.from(marker)]]);
+  if (!ensureDirectory(staging)) reclaimInterruptedStage(staging, files);
+  let moved = false;
+  try {
+    durableFile(path.join(staging, name), marker);
+    try {
+      fs.renameSync(staging, directory);
+      moved = true;
+    } catch (error) {
+      // Another version may have created this product during verification.
+      if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) throw error;
+    }
+  } finally {
+    if (!moved) removeStage(staging, files);
+  }
+}
+
+function removeStage(staging, files) {
+  if (!fs.lstatSync(staging).isDirectory()) fail('extension_install_cleanup_invalid');
+  reclaimInterruptedStage(staging, files);
+  fs.rmdirSync(staging);
 }
 
 /** Stage an immutable signed version. This does not activate code, overwrite
@@ -69,12 +105,7 @@ async function stageExtensionArchive(
     // Only the creator of a new product directory can mark it uninstalled.
     // A later upload cannot hide a lost pointer on an existing installation.
     const directory = path.join(base, metadata.id);
-    if (ensureDirectory(directory)) {
-      durableFile(
-        path.join(directory, '.first-stage.json'),
-        JSON.stringify({ version: metadata.version, packageDigest, releaseId: sha256 })
-      );
-    }
+    createFirstStage(directory, metadata.version, packageDigest, sha256);
     ensureDirectory(versions);
     ensureDirectory(receipt);
     if (privateUpdate) ensureDirectory(path.join(receipt, 'update-' + sha256));
@@ -128,6 +159,40 @@ async function stageExtensionArchive(
   });
 }
 
+// Only reclaim a prior attempt at this exact manifest under its process lock.
+// Check the whole tree before removing anything. A crash can leave a prefix of
+// a member, but links, unrelated data and old random staging roots are not ours.
+function reclaimInterruptedStage(staging, files) {
+  const directories = new Set();
+  for (const name of files.keys()) {
+    if (!safePath(name)) fail('extension_install_cleanup_invalid');
+    for (let dir = path.posix.dirname(name); dir !== '.'; dir = path.posix.dirname(dir)) {
+      directories.add(dir);
+    }
+  }
+  const owned = [];
+  function visit(directory, prefix) {
+    for (const entry of fs.readdirSync(directory)) {
+      const name = prefix + entry;
+      const file = path.join(directory, entry);
+      const stat = fs.lstatSync(file);
+      if (stat.isDirectory() && directories.has(name)) {
+        visit(file, name + '/');
+        owned.push(() => fs.rmdirSync(file));
+        continue;
+      }
+      const bytes = files.get(name);
+      if (!stat.isFile() || stat.nlink !== 1 || !bytes || stat.size > bytes.length)
+        fail('extension_install_cleanup_invalid');
+      const saved = readExtensionFile(file, bytes.length);
+      if (!bytes.subarray(0, saved.length).equals(saved)) fail('extension_install_cleanup_invalid');
+      owned.push(() => fs.unlinkSync(file));
+    }
+  }
+  visit(staging, '');
+  for (const remove of owned) remove();
+}
+
 // Validation and durable writes are shared. Only normal staging creates
 // provenance receipts. Repair must already have a matching receipt.
 async function withVerifiedStaging(
@@ -137,16 +202,28 @@ async function withVerifiedStaging(
   capabilities,
   use
 ) {
-  const staging = path.join(base, `.staging-${crypto.randomUUID()}`);
-  fs.mkdirSync(staging, { mode: 0o700 });
+  const digest = crypto.createHash('sha256').update(manifestBytes).digest('hex');
+  const staging = path.join(base, `.staging-${digest}`);
+  const lock = await acquireStagingLock(base, digest);
+  try {
+    const created = ensureDirectory(staging);
+    const files = new Map(contents);
+    files.set('manifest.json', manifestBytes);
+    if (!created) reclaimInterruptedStage(staging, files);
+    return await writeStage(staging, files, publicKey, capabilities, use);
+  } finally {
+    await lock.release();
+  }
+}
+
+async function writeStage(staging, files, publicKey, capabilities, use) {
   let moved = false;
   try {
-    for (const [name, bytes] of contents) {
+    for (const [name, bytes] of files) {
       const destination = path.join(staging, ...name.split('/'));
       ensureDirectory(path.dirname(destination));
       durableFile(destination, bytes);
     }
-    durableFile(path.join(staging, 'manifest.json'), manifestBytes);
     // Validate the executable contract as well as the signature before this
     // version is eligible for activation. The loader creates no worker here.
     loadVerifiedDirectory(staging, publicKey, capabilities);
@@ -155,12 +232,7 @@ async function withVerifiedStaging(
       moved = true;
     });
   } finally {
-    if (!moved && fs.existsSync(staging)) {
-      // Only this invocation's random staging directory may be removed.
-      if (path.dirname(path.resolve(staging)) !== base || fs.lstatSync(staging).isSymbolicLink())
-        fail('extension_install_cleanup_invalid');
-      fs.rmSync(staging, { recursive: true, force: true });
-    }
+    if (!moved && fs.existsSync(staging)) removeStage(staging, files);
   }
 }
 module.exports = { stageExtensionArchive, withVerifiedStaging };
