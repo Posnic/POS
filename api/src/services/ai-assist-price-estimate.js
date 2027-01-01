@@ -4177,14 +4177,18 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     !(productPrice.possibleCount(originalText) && /\bprice for\b/i.test(originalText)) &&
     ((taxQuestion && shortProductRead(originalText)) || shortProductRead(text));
   const spokenPrice = readPrice && req.body.conversation_id && spokenPriceReference(text);
+  // A pending review can quote only the stored price, never the proposed price.
+  const reviewPriceQuestion =
+    /^(?:what(?:'s|s| is) )?(?:the|its) (?:current )?(?:selling )?price(?: now)?$/i.test(text);
   // A tax follow-up can also refer to a report. Only reuse a current product
   // or verified basket. The quote reader reloads prices and checks access.
   if (
-    !fragment &&
+    (!fragment || reviewPriceQuestion) &&
     readPrice &&
     req.assistAccess.cloud &&
     req.body.conversation_id &&
-    (spokenPrice ||
+    (reviewPriceQuestion ||
+      spokenPrice ||
       productPrice.taxFollowUp(text) ||
       productPrice.contextualTax(text) ||
       productPrice.payableFollowUp(text))
@@ -4202,7 +4206,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
       ['price', 'item_tax'].includes(review.catalog_kind)
     )
       fragment = { query: 'How much for it including tax', breakdown: true };
-    else if (products.productForRead(req, last) || basket)
+    else if (!reviewPriceQuestion && (products.productForRead(req, last) || basket))
       fragment = spokenPrice?.qty
         ? {
             query: 'How much for ' + spokenPrice.qty + ' of them including tax',

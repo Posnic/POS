@@ -99298,3 +99298,58 @@ test('Counter creation keeps a trailing catalog instruction out of the item name
  assert.equal(await items.countDocuments(scope),5);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('Rate before product reviews the named item even after another lookup and preserves the branch default',async()=>{
+ const {items,standard,read}=await taxCorrectionFixture();
+ await ask('add coke to the items price 40rs plus tax');
+ const other=await ask('add Lime Soda as an item at Rs 60 plus tax');
+ const before=await read();
+ const lime=await items.findOne({...scope,name:'Lime Soda'});
+ assert.equal(lime.tax,18);
+ const chat=question=>post('ask',{question,conversation_id:other.conversation_id});
+ const review=await chat('set tax to 5% for coke');
+ assert.equal(review.catalog_kind,'item_tax',review.answer);
+ assert.ok(review.proposal);
+ assert.match(review.answer,/coke.*18%.*5%/i);
+ assert.deepEqual(await read(),before);
+ await post('reviews/'+review.proposal+'/confirm');
+ assert.equal((await read()).tax,5);
+ assert.equal((await read()).selling_price,40);
+ assert.deepEqual(await items.findOne({_id:lime._id}),lime);
+ assert.equal(String((await db.collection('branches').findOne({_id:branch})).default_tax),String(standard));
+ assert.match((await ask('How much for Coke including tax?')).answer,/42\.00/);
+ for(const q of ['apply 5% GST to Lime Soda','change the GST rate to 5 percent on Lime Soda','use 5% tax for Lime Soda']){
+   const reply=await ask(q);
+   assert.equal(reply.catalog_kind,'item_tax',q+' '+reply.answer);
+   assert.ok(reply.proposal);
+   assert.match(reply.answer,/Lime Soda.*18%.*5%/i);
+ }
+ const parse=require('../../src/services/ai-assist-item-tax').parse;
+ for(const q of ['set tax to 5% for all items','apply 5% discount to Coke','use 5% tax for this branch','set tax to 5% for Coke?','apply 5% to Coke','set tax to 5% for Coke and 8% for Soda'])
+   assert.equal(parse(q),null,q);
+ assert.deepEqual(await items.findOne({_id:lime._id}),lime);
+});
+test('Current price questions quote the saved item during a pending price or tax change',async()=>{
+ const {read}=await taxCorrectionFixture();
+ const start=await ask('add coke to the items price 40rs plus tax');
+ const chat=question=>post('ask',{question,conversation_id:start.conversation_id});
+ const pending=await chat('make it 50 instead');
+ assert.ok(pending.proposal);
+ for(const q of ['what is the price now?','what is its price now?','what is the current price?','what is its price?',"what's its current price?"]){
+   const result=await chat(q);
+   assert.match(result.answer,/47\.20.*price change is awaiting confirmation/s,q+' '+result.answer);
+   assert.ok(!result.proposal);
+ }
+ assert.equal((await read()).selling_price,40);
+ await post('reviews/'+pending.proposal+'/confirm');
+ assert.equal((await read()).selling_price,50);
+ const tax=await chat('set tax to 5% for coke');
+ assert.ok(tax.proposal);
+ assert.match((await chat('what is the current price?')).answer,/59\.00.*tax change is awaiting confirmation/s);
+ assert.equal((await read()).tax,18);
+ await post('reviews/'+tax.proposal+'/confirm');
+ assert.match((await chat('what is the price now?')).answer,/52\.50/);
+ assert.equal((await read()).tax,5);
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('what is the price now?')).answer,/52\.50|coke/i);
+});

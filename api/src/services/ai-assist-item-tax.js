@@ -78,6 +78,25 @@ function parse(question) {
     return { kind: 'item_tax', useDefaultTax: true };
   // Parse the rate independently of the product. Never substitute tax
   // synonyms in product names or treat a bare percentage as an edit.
+  if (!question.includes('?')) {
+    const rateFirst =
+      /^(?:set|change|update|edit) (?:the )?(?:tax|gst)(?: rate)? (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent) (?:on|for) (.{1,160})$/.exec(
+        text
+      ) ||
+      /^(?:apply|use) (\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst) (?:to|on|for) (.{1,160})$/.exec(
+        text
+      );
+    if (rateFirst) {
+      const [, value, target] = rateFirst;
+      if (
+        /^(?:(?:this|that|the|current|my|our) )?(?:branch|store|shop|outlet|catalog|inventory|sale|order|cart|bill|invoice)\b/.test(
+          target
+        )
+      )
+        return null;
+      return rateInstruction(value, target);
+    }
+  }
   const shorthand = /^(\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst) instead$/.exec(text);
   if (shorthand) return { kind: 'item_tax', rate: shorthand[1], target: null };
   const rate = /^(.{1,160}?) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: (tax|gst))?(?: instead)?$/.exec(
@@ -106,6 +125,10 @@ function parse(question) {
   else if (suffix && /^(?:make .+|actually,?|use)$/.test(instruction)) {
     if (instruction.startsWith('make ')) ref = instruction.slice(5);
   } else return null;
+  return rateInstruction(value, ref);
+}
+
+function rateInstruction(value, ref) {
   if (
     ref &&
     (/^(?:default|outlet|shop|branch|sales|gst|tax|our|my|all|every|no|never|don['’]?t|do not|a new|an? item|a product|how|why|what|if)\b/.test(
