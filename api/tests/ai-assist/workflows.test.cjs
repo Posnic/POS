@@ -38745,6 +38745,16 @@ test('Community basket questions give concise checkout steps without claiming to
    assert.equal(r.answer.split('\n').length,2);
    assert.ok(!r.cash_review&&!r.action&&!r.proposal&&!r.cloud_offer);
  }
+ const start=await ask('Add Coke to my cart');
+ const follow=question=>post('ask',{question,conversation_id:start.conversation_id});
+ for(const question of ['Is tax included in this bill?','GST included or extra?','Does this bill include GST?']){
+   const r=await follow(question);
+   assert.match(r.answer,/New Sale.*Tax.*\n.*Inclusive.*Exclusive/,question+' '+r.answer);
+   assert.doesNotMatch(r.answer,/empty|remove|sign up/i);
+   assert.ok(!r.action&&!r.cash_review&&!r.proposal&&!r.cloud_offer);
+ }
+ await follow('how to find low stock ?');
+ assert.doesNotMatch((await follow('GST included or extra?')).answer,/Inclusive tax is included/);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
  assert.equal(await db.collection('assist_cash_reviews').countDocuments(),0);
 });

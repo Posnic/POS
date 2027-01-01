@@ -1949,7 +1949,7 @@ function pricedOrderLine(question) {
 
 // Without a displayed bill, explain the relevant New Sale controls. Never
 // infer a count, tax basis or successful add from the conversation alone.
-function manualBasket(question) {
+function manualBasket(question, previousBill) {
   const q = question
     .trim()
     .replace(/[.!?]+$/, '')
@@ -1957,9 +1957,7 @@ function manualBasket(question) {
     .replace(/\s+/g, ' ');
   if (/\b(?:cart|basket|bill)$/i.test(q) && basketQuestion(q) === 'items')
     return 'In New Sale, Items shows the total quantity and Lines counts the rows.\nCheck Qty beside each item for the breakdown.';
-  if (
-    /^is (?:the )?(?:tax|gst|vat) included (?:in|on) (?:the|this|my) (?:bill|cart|basket)$/i.test(q)
-  )
+  if (asksBillTax(q) && (previousBill || /\b(?:bill|cart|basket|total)\b/i.test(q)))
     return 'In New Sale, check Tax and the total before payment.\nInclusive tax is included in the price. Exclusive tax is added on top.';
   const add =
     /^(?:(?:please|can you|could you|would you) )*add (.{1,96}) (?:to|into) (?:the |my |this |our )?(?:cart|basket|bill)$/i.exec(
@@ -2001,14 +1999,15 @@ async function cartPresence(req, question) {
       (require('./ai-assist-catalog').parse(question)?.kind === 'create' && /\d/.test(question)));
   const ambiguousPrice = (cart || draft) && pricedAdd;
   const counted = community && chat && billLineReply(question);
-  const continuing =
+  const previousBill =
     community &&
     chat &&
-    (pricedAdd || counted) &&
+    (pricedAdd || counted || asksBillTax(question)) &&
     (await platform.previousAnswer(req, chat, { requireLastMessage: true }))?.manual_bill_line ===
       String(req.tenantContext.branchId);
+  const continuing = previousBill && (pricedAdd || counted);
   const manualLine = community && (continuing || pricedOrderLine(question));
-  const steps = community && !manualLine && manualBasket(question);
+  const steps = community && !manualLine && manualBasket(question, previousBill);
   if (!subject && !summary && !ambiguousPrice && !manualLine && !steps) return null;
   let context;
   let answer = manualLine
@@ -2170,7 +2169,7 @@ async function cartPresence(req, question) {
     ...(summary === 'tax_basis' && cart
       ? { bill_tax_review: { branch: String(req.tenantContext.branchId), review: cart } }
       : {}),
-    ...(manualLine ? { manual_bill_line: String(req.tenantContext.branchId) } : {}),
+    ...(manualLine || steps ? { manual_bill_line: String(req.tenantContext.branchId) } : {}),
     ...(ambiguousPrice
       ? { awaiting_bill_line: { branch: String(req.tenantContext.branchId), review: cart || null } }
       : {}),
