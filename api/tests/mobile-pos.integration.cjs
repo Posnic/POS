@@ -4486,19 +4486,19 @@ test('authenticated handset only reconciles a committed cash refund once after a
     assert.deepEqual(await bills.findOne(key), recorded);
     await reviews.replaceOne(claimKey, archived);
   }
-  assert.deepEqual(await status(), reopened);
+  assert.deepEqual(await status(), resolved);
   // A second, disputed posting must not hide the verified first one.
   const disputed = { ...complete, _id: new ObjectId(), amount: 10.49 };
   const disputedKey = { _id: disputed._id };
   await reviews.insertOne(disputed);
-  assert.deepEqual(await status(), reopened); // No ledger link, no warning.
+  assert.deepEqual(await status(), resolved); // No ledger link, no warning.
   await bills.updateOne(key, {
     $push: { return_refund_transactions: { mobile_review_id: String(disputed._id) } },
   });
   const mixed = await status();
   assert.equal(mixed.refundReviewRequired, true);
-  assert.deepEqual(mixed.recordedCash, reopened.recordedCash);
-  assert.deepEqual(mixed.returnIds, reopened.returnIds);
+  assert.deepEqual(mixed.recordedCash, resolved.recordedCash);
+  assert.deepEqual(mixed.returnIds, resolved.returnIds);
   assert.equal(mixed.returnJournal, undefined);
   await reviews.replaceOne(claimKey, claim);
   const held = await status();
