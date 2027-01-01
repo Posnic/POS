@@ -72885,7 +72885,8 @@ test('Low Stock cost follow-ups use live purchase costs, incoming quantities and
   const restricted=await post('ask',{question:'Show low stock'},{bearer:staffToken});
   await post('ask',{question:'how much will it cost?',conversation_id:restricted.conversation_id},{bearer:staffToken,status:403});
   const cost=await next('how much will it cost to restock everything?');
-  assert.equal(cost.intent,'purchase_budget',cost.answer);
+  assert.equal(cost.intent,'reorder_suggestions',cost.answer);
+  assert.equal(cost.period,'alert_cost');
   assert.match(cost.answer,/INR 151\.50 to reach the alert levels/);
   assert.deepEqual(cost.presentation.rows.find(r=>r[0]==='Tea'),['Tea',1,2,6,3,'INR 40.00','INR 120.00']);
   assert.equal(cost.presentation.rows.length,2);

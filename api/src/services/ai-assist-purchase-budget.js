@@ -1140,6 +1140,9 @@ async function alertEstimate(model, settings, currency, filter) {
       ? 'Check purchase costs before estimating the total.'
       : money(total) + (note ? ' for priced items only.' : ' to reach the alert levels.');
   return {
+    // A read-only reorder report has no spending limit or editable purchase plan.
+    intent: 'reorder_suggestions',
+    period: 'alert_cost',
     answer: [answer, lines.length && basis, note].filter(Boolean).join('\n'),
     source: 'Current outlet stock, reorder levels, open orders and purchase costs',
     scope: { branch_id: String(model.branchId), stockCost: filter },

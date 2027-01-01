@@ -1009,7 +1009,7 @@ function resolve(question, previous, { community = false } = {}) {
               '#/lowstockitems/filter/at': 'at',
               '#/lowstockitems/filter/positive': 'positive',
             }[previous.link]
-        : previous?.intent === 'purchase_budget' && previous.scope?.stockCost;
+        : previous?.intent === 'reorder_suggestions' && previous.scope?.stockCost;
     if (stockCost && previous.scope?.branch_id)
       return {
         intent: 'purchase_budget',
@@ -1034,7 +1034,7 @@ function resolve(question, previous, { community = false } = {}) {
   if (
     (lowGuide ||
       (previous?.intent === 'low_stock' && previous.scope?.restock_all) ||
-      (previous?.intent === 'purchase_budget' && previous.scope?.stockCost === 'all')) &&
+      (previous?.intent === 'reorder_suggestions' && previous.scope?.stockCost === 'all')) &&
     purchasing.spendingReply(question)
   )
     return { intent: 'purchase_budget' };
