@@ -114,6 +114,18 @@ async function review(db, scope, id) {
     accessRevision: installed?.accessRevision || 0,
   };
 }
+// Central mandates temporarily hide shop choices. Keep only the revision
+// and decision needed to reject a stale selection when the mandate ends.
+function ownerChoice(row) {
+  if (!row?.ownerRevision) return row?.lastOwnerChoice;
+  return {
+    ownerRevision: row.ownerRevision,
+    ownerAssigned: Boolean(row.ownerAssigned),
+    ...(row.ownerAssigned && { releaseId: row.releaseId }),
+    ...(row.ownerDeferred && { ownerDeferred: true, kitExpiresAt: row.kitExpiresAt }),
+  };
+}
+
 function validRevision(row, previous, paired = false) {
   const { mode, revision, releaseId, ownerRevision = 0, ownerAssigned = false } = row;
   if (
@@ -130,25 +142,30 @@ function validRevision(row, previous, paired = false) {
     (!revision && !ownerRevision)
   )
     return false;
-  if (!previous || previous.revision < revision) return true;
-  if (
-    previous.revision !== revision ||
-    previous.mode !== mode ||
-    (previous.ownerRevision || 0) > ownerRevision
-  )
+  if (!previous) return true;
+  const samePolicy = previous.revision === revision;
+  if (!Number.isSafeInteger(previous.revision) || previous.revision > revision) return false;
+  if (samePolicy && (previous.mode !== mode || (previous.ownerRevision || 0) > ownerRevision))
     return false;
-  // A signed branch kit cannot identify the selected tills. Only a live
-  // paired response can resolve that decision once at the same revision.
-  if (previous.ownerRevision === ownerRevision) {
-    if (previous.ownerDeferred === true && paired && previous.ownerAssigned === false &&
-        Number.isSafeInteger(previous.kitExpiresAt) && ownerRevision > 0 && ownerAssigned &&
-        typeof releaseId === 'string' && /^[a-f0-9]{64}$/.test(releaseId)) return true;
-    if (!paired && previous.ownerDeferred !== row.ownerDeferred) return false;
+
+  // The shop and central counters advance independently. A newer central
+  // revision cannot restore an old shop selection or change its package.
+  const choice = ownerChoice(previous);
+  if (choice && ownerRevision) {
+    if (ownerRevision < choice.ownerRevision) return false;
+    if (ownerRevision === choice.ownerRevision) {
+      // Only a live paired response can resolve the till list omitted by a kit.
+      if (!paired && choice.ownerDeferred !== row.ownerDeferred) return false;
+      if (ownerAssigned !== choice.ownerAssigned) {
+        return paired && choice.ownerDeferred === true && ownerAssigned &&
+          Number.isSafeInteger(choice.kitExpiresAt) &&
+          typeof releaseId === 'string' && /^[a-f0-9]{64}$/.test(releaseId);
+      }
+      if (ownerAssigned && releaseId !== choice.releaseId) return false;
+    }
   }
-  return (
-    (previous.ownerRevision || 0) < ownerRevision ||
-    (previous.releaseId === releaseId && Boolean(previous.ownerAssigned) === ownerAssigned)
-  );
+  return !samePolicy || (previous.ownerRevision || 0) < ownerRevision ||
+    previous.releaseId === releaseId;
 }
 // A signed catalogue may be refreshed repeatedly before a till restarts.
 // Reuse only the exact ZIP previously staged for this assignment. Recheck
@@ -274,8 +291,10 @@ async function reconcile(db, row, source, config) {
   const save = async (state, details = {}) => {
     await checkTransfer();
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
+    const previousChoice = ownerChoice(previous);
     if (row.ownerRevision)
       Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
+    else if (previousChoice) value.lastOwnerChoice = previousChoice;
     if (source.kitExpiresAt) value.kitExpiresAt = source.kitExpiresAt;
     if (row.ownerDeferred) value.ownerDeferred = true;
     // Downloads can finish out of order without a policy revision change.

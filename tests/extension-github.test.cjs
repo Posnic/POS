@@ -1076,6 +1076,26 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(active.accessConsent.assignment.ownerRevision, 4);
   assert.equal(active.accessConsent.archiveReview.sha256, releaseId);
   assert.equal(await assignment(5, false), 'optional');
+  // A central change can arrive with a delayed copy of the owner's selection.
+  const later = (revision, ownerRevision, ownerAssigned = true) => reconcile({
+    branchId: String(other), mode: 'optional', revision, ownerRevision, ownerAssigned,
+    releaseId: ownerAssigned ? releaseId : null,
+  });
+  const downloads = assignmentDownloads;
+  assert.equal(await later(4, 4), 'conflict');
+  assert.equal(await later(4, 5), 'conflict');
+  assert.equal(assignmentDownloads, downloads);
+  // The central mandate is independent. It must not erase the shop's stop
+  // when the mandate is lifted, even after another policy refresh.
+  const mandate = { branchId: String(other), revision: 4, mode: 'required', catalogue: null };
+  assert.equal(await reconcile(mandate), 'unavailable');
+  assert.equal(await policy.required(db, till, id), true);
+  assert.equal(await reconcile(mandate), 'unavailable');
+  assert.equal(await later(5, 4), 'conflict');
+  assert.equal(await later(5, 5), 'conflict');
+  assert.equal(await later(5, 5, false), 'optional');
+  assert.equal(await policy.required(db, till, id), false);
+  assert.equal(await later(6, 6, false), 'optional');
   assert.equal(
     (await db.collection('extension_installations').findOne({ _id: active._id })).enabled,
     true
@@ -1286,6 +1306,23 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
     .collection('extension_namespaces')
     .insertOne({ license, branch_id: branchId, extensionId: id, lifecycle: { enabled: false } });
   assert.deepEqual(await provision(db), [{ id, state: 'disabled' }]);
+  const stop = { ...row, mode: 'optional', revision: 4, releaseId: null,
+    ownerAssigned: false, ownerRevision: 7 };
+  write({ assignments: [stop] });
+  assert.deepEqual(await provision(db, scope), [{ id, state: 'optional' }]);
+  row.revision = 5;
+  write();
+  assert.deepEqual(await provision(db, scope), [{ id, state: 'disabled' }]);
+  const assignments = db.collection('extension_device_assignments');
+  const held = await assignments.findOne({ extensionId: id });
+  for (const ownerRevision of [6, 7]) {
+    write({ assignments: [{ ...stop, revision: 6, ownerRevision, ownerAssigned: true,
+      releaseId, catalogue: catalogue() }] });
+    await assert.rejects(provision(db, scope), /offline_kit_invalid/);
+    assert.deepEqual(await assignments.findOne({ extensionId: id }), held);
+  }
+  write({ assignments: [{ ...stop, revision: 6 }] });
+  assert.deepEqual(await provision(db, scope), [{ id, state: 'optional' }]);
 });
 test('withdrawal after ZIP queue leaves the previous verified worker active, reversible and unchanged', async (t) => {
   const queue = require('../api/src/services/extension-install-queue');

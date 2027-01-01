@@ -137,6 +137,16 @@ test('central and owner revisions cannot replace mandates or replay withdrawn ch
   assert.equal(policy.validRevision(selected, stopped), false);
   assert.equal(policy.validRevision({ ...selected, releaseId: 'different' }, selected), false);
   assert.equal(policy.validRevision(required, selected), true);
+  const newer = { ...selected, revision: 2, mode: 'recommended' };
+  assert.equal(policy.validRevision(newer, selected), true);
+  assert.equal(policy.validRevision({ ...newer, releaseId: 'changed' }, selected), false);
+  assert.equal(policy.validRevision(newer, stopped), false);
+  assert.equal(policy.validRevision({ ...newer, ownerRevision: 2 }, stopped), false);
+  assert.equal(policy.validRevision({ ...newer, ownerRevision: 3 }, stopped), true);
+  const mandated = { ...required, lastOwnerChoice: { ownerRevision: 2, ownerAssigned: false } };
+  assert.equal(policy.validRevision(newer, mandated, true), false);
+  assert.equal(policy.validRevision({ ...newer, ownerRevision: 3 }, mandated, true), true);
+  assert.equal(policy.validRevision({ ...required, revision: 2 }, mandated), true);
   assert.equal(policy.validRevision(stopped, required), false);
   assert.equal(policy.validRevision({ ...required, ownerAssigned: true, ownerRevision: 1 }), false);
 });

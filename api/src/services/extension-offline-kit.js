@@ -149,7 +149,7 @@ async function provision(db, scope) {
   const latest = await db.collection('extension_device_assignments').find(
     { ...target, extensionId: { $in: [...seen] } },
     { projection: { extensionId: 1, revision: 1, mode: 1, releaseId: 1, ownerRevision: 1,
-      ownerAssigned: 1, ownerDeferred: 1 } }
+      ownerAssigned: 1, ownerDeferred: 1, lastOwnerChoice: 1 } }
   ).limit(assignments.length + 1).toArray();
   const current = new Map(latest.map(row => [row.extensionId, row]));
   check(current.size === latest.length && assignments.every(row => policy.validRevision(row, current.get(row.extensionId))));
