@@ -154,7 +154,7 @@ before(async()=>{
   app.use('/api/quotes',require('../../src/routes/quotes.routes'));
   app.use('/api/invoices',require('../../src/routes/invoices.routes'));
   if(process.env.EXCEL_REVIEW_DIR)app.get('/script/lazy/assist-jszip.js',(_,res)=>res.sendFile(path.resolve(__dirname,'../../../frontend/node_modules/jszip/dist/jszip.min.js'),{dotfiles:'allow'}));
-  if(process.env.ASSIST_APPROVAL_WEB||process.env.ASSIST_PACK_WEB||process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB)app.get('/_till',(_,res)=>res.type('html').send(
+  if(process.env.ASSIST_APPROVAL_WEB||process.env.ASSIST_PACK_WEB||process.env.WITHDRAWAL_WEB||process.env.PRICE_SCOPE_DIR||process.env.CATALOG_SCOPE_DIR||process.env.PRODUCT_RATIO_WEB||process.env.MARGIN_CHART_WEB||process.env.ASSIST_REVISION_DIR||process.env.PROFIT_DAMAGE_UI||process.env.STALE_TILL_WEB||process.env.ASSIST_DAMAGE_EXPORT||process.env.ASSIST_SETTING_WEB||process.env.ASSIST_FEATURE_WEB||process.env.ASSIST_STOCK_WEB||process.env.ASSIST_PICKER_WEB||process.env.RECEIPT_BROWSER_DIR||process.env.ASSIST_SESSION_WEB||process.env.TAX_DESKTOP||process.env.BUSY_AUDIT_UI||process.env.BUNDLE_BROWSER||process.env.RESTORE_UI||process.env.DUPLICATE_UI_DIR||process.env.MERGE_GUARD_DIR||process.env.ASSIST_MANAGER_WEB||process.env.ASSIST_SHOP_PROOF||process.env.LINK_TAX_WEB||process.env.NET_MARGIN_WEB||process.env.VAL_DETAIL_DIR||process.env.ASSIST_RANK_DIR||process.env.ASSIST_LIMIT_DIR||process.env.COUPON_BROWSER||process.env.PROMO_SCREENS||process.env.ASSIST_SHEET_UX||process.env.EXCEL_REVIEW_DIR||process.env.CSV_REVIEW||process.env.EXPENSE_WEB||process.env.ACCOUNT_WEB||process.env.TAX_WEB||process.env.REGISTER_WEB||process.env.ASSIST_COUNT_WEB||process.env.SCHEDULE_LIMIT_WEB||process.env.SCHEDULE_PREVIEW_WEB||process.env.OPS_WEB||process.env.REC_WEB||process.env.PERSONAL_WEB||process.env.PRICE_WEB||process.env.PRODUCT_WEB||process.env.SETTLEMENT_WEB||process.env.FLOW_WEB||process.env.PROFIT_WEB||process.env.EARNINGS_WEB||process.env.HEALTH_WEB||process.env.OUTLOOK_WEB||process.env.BUSINESS_WEB||process.env.ASSIST_PROFILE_UI||process.env.ASSIST_TRENDS_UI||process.env.ASSIST_EDIT_FOCUS||process.env.ASSIST_WALLET_UI||process.env.ASSIST_MATCH_UI||process.env.ASSIST_INACTIVE_UI||process.env.ASSIST_VISIT_UI||process.env.VISIT_WEB||process.env.DAY_PDF_UI||process.env.RECEIPT_UI||process.env.DASH_BENCH||process.env.CART_TIMINGS||process.env.SHARE_UI||process.env.CUSTOMER_UI||process.env.ASSIST_TENDER_GUARD||process.env.TENDER_WEB||process.env.DEAL_WEB||process.env.HISTORY_LOSS_DIR||process.env.ASSIST_HISTORY_DIR||process.env.ASSIST_LIBRARY_WEB||process.env.ASSIST_POLICY_WEB||process.env.ASSIST_TILL_DIR||process.env.ASSIST_DESKTOP_DIR||process.env.ASSIST_FIELD_UI||process.env.ASSIST_RECHECK_DIR||process.env.ASSIST_PRINT_WEB||process.env.SUPPLIER_RETURN_WEB||process.env.ASSIST_SUPPLIER_RETRY_WEB||process.env.ASSIST_REPLY_WEB||process.env.ASSIST_VARIANCE_WEB||process.env.ASSIST_CONTEXT_WEB||process.env.ASSIST_ACTIVITY_WEB||process.env.STOCK_CARD_WEB||process.env.ASSIST_AVERAGE_WEB||process.env.ASSIST_CODES_DIR||process.env.STOCK_HISTORY_WEB||process.env.RECEIPT_FILTER_WEB||process.env.ASSIST_TRANSFER_LAYOUTS||process.env.ASSIST_LEDGER_UI||process.env.NEGATIVE_MARGIN_WEB||process.env.ZERO_TAX_WEB||process.env.ASSIST_COUNTER_BROWSER)app.get('/_till',(_,res)=>res.type('html').send(
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>'));
   if(process.env.INVOICE_BROWSER_DIR){
     const frontend=path.resolve(__dirname,'../../../frontend');
@@ -8942,6 +8942,74 @@ test('short stock directions preserve access and leave scoped questions for repo
  }
 });
 
+if(process.env.ASSIST_COUNTER_BROWSER)
+test('counter browser carries sales into default tax creation, reorder watch and short directions',async t=>{
+ const out=process.env.ASSIST_COUNTER_BROWSER;
+ const {standard,items,read}=await taxCorrectionFixture();
+ await db.collection('users').updateOne({_id:owner},{$set:{email:'counter@example.invalid','access.receiving.write':true,'access.report.read':true}});
+ await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+ await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+ const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
+ t.after(()=>browser.close());
+ const page=await browser.newPage();page.setDefaultTimeout(18000);
+ const errors=await require('./responsive-checkout.cjs').openTill(page,url,{width:1280,height:850},
+   {headers:{authorization:'Bearer '+token,'x-branch-id':String(branch),'content-type':'application/json'}});
+ const proof=[];
+ let conversation;
+ async function send(q,expected){
+   const response=page.waitForResponse(r=>r.url().endsWith('/ask-posnic/ask'));
+   await page.type('#ai-assist-chat form textarea',q);
+   await page.keyboard.press('Enter');
+   const r=await response;
+   assert.equal(r.status(),200,q);
+   const data=(await r.json()).data;
+   if(!conversation)conversation=data.conversation_id;
+   assert.ok(conversation&&conversation===data.conversation_id,q);
+   await page.waitForFunction(()=>!document.querySelector('#ai-assist-chat form[aria-busy=true]'));
+   await page.waitForFunction((question,pattern)=>{
+     const feed=document.querySelector('#ai-assist-chat .assist-feed');
+     return feed.innerText.includes(question)&&new RegExp(pattern,'i').test(feed.innerText.split(question).at(-1));
+   },{},q,expected.source);
+   const view=await page.evaluate(()=>{
+     const panel=document.querySelector('#ai-assist-chat'),feed=panel.querySelector('.assist-feed');
+     return {focus:document.activeElement===panel.querySelector('textarea'),fit:panel.scrollWidth<=panel.clientWidth+1&&feed.scrollWidth<=feed.clientWidth+1,text:feed.innerText};
+   });
+   const visible=view.text.split(q).at(-1);
+   proof.push({q,answer:data.answer,intent:data.intent,focus:view.focus,fit:view.fit,visible});
+   fs.writeFileSync(path.join(out,'counter.json'),JSON.stringify(proof,null,2));
+   await (await page.$('#ai-assist-chat')).screenshot({path:path.join(out,'counter-'+proof.length+'.png')});
+   assert.match(data.answer,expected,q);
+   assert.match(visible,expected,q);
+   assert.ok(view.focus&&view.fit,q);
+   assert.doesNotMatch(visible,/Relevant passages from|Which record should change/i);
+   return data;
+ }
+ await send('what is the sales today ?',/sale|today/i);
+ await send('add coke to the items price 40rs plus tax',/18% default tax/i);
+ const row=await read();
+ assert.equal(row.selling_price,40);assert.equal(row.tax,18);assert.equal(row.tax_type,'exclusive');
+ assert.equal(String(row.tax_id),String(standard));
+ for(const q of ['we have coke already ?','Coke is already added?','Coke added already?'])await send(q,/coke.*already exists/i);
+ const actions='#ai-assist-chat .assist-record-actions';
+ assert.equal(await page.$eval(actions+' a',el=>el.getAttribute('href')),'#/items/'+row._id);
+ await page.click(actions+' .assist-inline-action');
+ await page.waitForSelector('.assist-item-details',{visible:true});
+ assert.match(await page.$eval('.assist-item-details',el=>el.innerText),/coke.*40/is);
+ await page.click('#ai-assist-chat form textarea');
+ const watch=await send('Prepare purchase orders whenever stock runs low with a limit of INR 30',/new shortage/i);
+ assert.equal(watch.schedule_setup.frequency,'watch');
+ assert.match(proof.at(-1).visible,/INR 30[.]00/);
+ for(const q of ['how find low stcok','where i can see low stok','how to find low stock ?']){
+   const result=await send(q,/Open Low Stock/i);
+   assert.ok(result.answer.trim().split('\n').length<=3);
+   assert.equal(result.citations,undefined);
+ }
+ assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+ assert.equal(await db.collection('ask_posnic_schedules').countDocuments({}),0);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+ assert.deepEqual(errors,[]);
+});
 test('catalog questions after sales and creation distinguish an existing listing, tax quote and low stock help',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const sales=await ask('what is the sales today ?');
