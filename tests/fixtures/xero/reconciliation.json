@@ -1,0 +1,61 @@
+{
+  "synthetic": true,
+  "currency": "USD",
+  "unit": "cents",
+  "tax_labels": { "5": "DEMO-REDUCED", "10": "DEMO-STANDARD" },
+  "sales": [
+    {
+      "reference": "TEST-A",
+      "customer": { "id": "C-A", "name": "Demo Cafe" },
+      "items": [
+        { "sku": "TEA", "quantity": 2, "unit_price": 500, "tax_rate": 5 },
+        { "sku": "CUP", "quantity": 1, "unit_price": 250, "tax_rate": 10 }
+      ],
+      "expected": {
+        "contact": { "key": "C-A", "name": "Demo Cafe", "email": "" },
+        "lines": [
+          { "item": "TEA", "quantity": 2, "unit_amount": 500, "tax": "DEMO-REDUCED", "tax_amount": 50 },
+          { "item": "CUP", "quantity": 1, "unit_amount": 250, "tax": "DEMO-STANDARD", "tax_amount": 25 }
+        ],
+        "total": 1325
+      }
+    },
+    {
+      "reference": "TEST-B",
+      "customer": { "id": "C-B", "name": "Demo Bakery", "email": "bakery@example.invalid" },
+      "items": [{ "sku": "BREAD", "quantity": 1, "unit_price": 1000, "tax_rate": 5 }],
+      "expected": {
+        "contact": { "key": "C-B", "name": "Demo Bakery", "email": "bakery@example.invalid" },
+        "lines": [{ "item": "BREAD", "quantity": 1, "unit_amount": 1000, "tax": "DEMO-REDUCED", "tax_amount": 50 }],
+        "total": 1050
+      }
+    },
+    {
+      "reference": "TEST-NO-RATE",
+      "customer": { "id": "C-A", "name": "Demo Cafe" },
+      "items": [{ "sku": "MUG", "quantity": 1, "unit_price": 250, "tax_rate": 7 }],
+      "expected": { "error": "unmapped_tax" }
+    },
+    {
+      "reference": "TEST-NO-CONTACT",
+      "customer": { "id": "C-C", "name": "" },
+      "items": [{ "sku": "TEA", "quantity": 1, "unit_price": 500, "tax_rate": 5 }],
+      "expected": { "error": "missing_contact" }
+    }
+  ],
+  "exports": [
+    { "invoice": "EXT-A", "reference": "TEST-A", "amount": 1325, "currency": "USD" },
+    { "invoice": "EXT-B", "reference": "TEST-B", "amount": 1050, "currency": "USD" }
+  ],
+  "later_events": [
+    { "id": "P1", "invoice": "EXT-A", "reference": "TEST-A", "amount": 1324, "currency": "USD", "expected": "amount_mismatch" },
+    { "id": "P2", "invoice": "EXT-A", "reference": "TEST-B", "amount": 1325, "currency": "USD", "expected": "reference_mismatch" },
+    { "id": "P3", "invoice": "EXT-X", "reference": "TEST-B", "amount": 1050, "currency": "USD", "expected": "unknown_invoice" },
+    { "id": "P4", "invoice": "EXT-A", "reference": "TEST-A", "amount": 1325, "currency": "EUR", "expected": "currency_mismatch" },
+    { "id": "P5", "invoice": "EXT-A", "reference": "TEST-A", "amount": 1325, "currency": "USD", "expected": "matched" },
+    { "id": "P5", "invoice": "EXT-A", "reference": "TEST-A", "amount": 1325, "currency": "USD", "expected": "duplicate" },
+    { "id": "P6", "invoice": "EXT-A", "reference": "TEST-A", "amount": 1325, "currency": "USD", "expected": "already_paid" },
+    { "id": "P5", "invoice": "EXT-B", "reference": "TEST-B", "amount": 1050, "currency": "USD", "expected": "conflicting_event" },
+    { "id": "P7", "invoice": "EXT-B", "reference": "TEST-B", "amount": 1050, "currency": "USD", "expected": "matched" }
+  ]
+}
