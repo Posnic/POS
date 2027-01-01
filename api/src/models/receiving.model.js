@@ -65,6 +65,8 @@ const receivingItemSchema = new mongoose.Schema({
 const receivingSchema = new mongoose.Schema(
   {
     supplier_invoice_number: { type: String, trim: true, maxlength: 100 },
+    supplier_invoice_date: String,
+    supplier_no_cess: Boolean,
     wording_snapshot: { type: mongoose.Schema.Types.Mixed, immutable: true },
     // PHP model exposes both an internal Mongo _id and a human-friendly
     // receiving_id that uses the branch's receiving_prefix (RID) plus a
@@ -2323,7 +2325,16 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const license = BaseModel.license;
     const timezone = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
+    if (
+      data.supplier_invoice_date !== undefined &&
+      data.supplier_invoice_date !== '' &&
+      (typeof data.supplier_invoice_date !== 'string' ||
+        !require('moment-timezone').utc(data.supplier_invoice_date, 'YYYY-MM-DD', true).isValid())
+    ) {
+      return { status: false, data: null, message: 'Check the supplier invoice date.' };
+    }
     let kenyaPurchase = false;
+    let taxScope = {};
     if (
       data.supplier_invoice_number !== undefined &&
       (typeof data.supplier_invoice_number !== 'string' ||
@@ -2356,6 +2367,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
           license: new ObjectId(license),
         });
 
+        taxScope = require('../services/tax-reporting/snapshot').scopeSnapshot(branchDoc);
         kenyaPurchase = Boolean(
           data.source_po_id && branchDoc && require('../utils/branch-country')(branchDoc) === 'KE'
         );
@@ -2634,6 +2646,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         item_unit: item.item_unit || 'qty',
         item_id: item.item_id,
         total_amount: parseFloat(itemDiscountAmountTotalCalculation),
+        tax_amount: itemSubTaxTotalCalculation,
         barcode_id: itemDoc.itemid,
         tax: parseFloat(itemTax),
         tax_type: itemTaxType,
@@ -2642,6 +2655,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         cgst_tax: parseFloat(csgstValue),
         sgst_tax: parseFloat(csgstValue),
         tax_fields: taxFields,
+        ...(data.supplier_no_cess === true && indianGstSetting === 'gst_on' ? { cess_tax: 0 } : {}),
       });
     }
 
@@ -2703,6 +2717,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const insertData = {
       branch_id: new ObjectId(currentBranch),
       branch_name: currentBranchName,
+      ...taxScope,
       receiving_id: prefixId,
       receiving_number: prefixId,
       created_date: receivingDate,
@@ -2815,6 +2830,12 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     }
     if (data.supplier_invoice_number !== undefined) {
       updateData.supplier_invoice_number = data.supplier_invoice_number.trim();
+    }
+    if (data.supplier_invoice_date !== undefined) {
+      updateData.supplier_invoice_date = data.supplier_invoice_date;
+    }
+    if (data.supplier_no_cess !== undefined) {
+      updateData.supplier_no_cess = data.supplier_no_cess === true && indianGstSetting === 'gst_on';
     }
 
     if (data.invoice_total_declared !== undefined && String(data.invoice_total_declared) !== '') {

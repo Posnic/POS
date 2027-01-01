@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Faktura elektroniczna B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Nie zapisano waluty",
   "lang_register_currency_conflict": "Waluty tych zmian różnią się lub nie zostały zapisane. Wyświetl każdą zmianę osobno lub wybierz krótszy okres.",
   "lang_assist_return_funds": "Zarejestrowanie zwrotu towaru nie powoduje przelewu środków. Sprawdź zwrot pieniędzy osobno.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grupowanie według rodziny",
   "lang_group_name": "Nazwa grupy",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Ulga podatkowa naliczona - zakupy według stawki",
   "lang_gst_position": "GSTstanowisko w tym okresie",
   "lang_gst_position_hint": "Podatek pobierany od sprzedaży, pomniejszony o ulgę podatkową naliczoną już zapłaconą od zakupów. Nadwyżka kredytu nad produkcją przenosi się do przodu.",

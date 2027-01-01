@@ -1,0 +1,233 @@
+'use strict';
+const { prepare } = require('../../../src/services/tax-reporting/records');
+const { SOURCES } = require('../../../src/services/tax-reporting/ledger');
+const scope = { tenantId: 't', branchIds: ['b'], registrationId: 'r', currency: 'INR' };
+const period = { from: '2026-02-01', through: '2026-02-28', timezone: 'Asia/Kolkata' };
+const sources = Object.fromEntries(
+  SOURCES.map((k) => [k, { status: 'complete', watermark: 'local-test' }])
+);
+const item = {
+  quantity: '0.125',
+  total_amount: '118.01',
+  tax_amount: '18',
+  cgst_tax: '9',
+  sgst_tax: '9',
+  igst_tax: '0',
+  discount: '3',
+  hsncode: '0012',
+  name: '=1+1',
+};
+const row = {
+  license: 't',
+  branch_id: 'b',
+  registrationId: 'r',
+  currencyCode: 'INR',
+  _id: '1',
+  date: new Date('2026-01-31T18:30:00Z'),
+  updated_date: new Date('2026-03-02T00:00:00Z'),
+  sale_process: 'Add',
+  sales_total: '118.01',
+  items: [item],
+};
+const run = (records) =>
+  prepare({
+    scope,
+    period,
+    sources,
+    records: { sales: [], purchases: [], expenses: [], ...records },
+  });
+test('local boundaries, stored evidence, equal amounts and cancelled bills', () => {
+  const report = run({
+    sales: [
+      row,
+      { ...row, _id: '2' },
+      { ...row, _id: '3', date: new Date('2026-02-28T18:30:00Z') },
+      { ...row, _id: '4', payment_status: 'Cancelled' },
+    ],
+  });
+  expect(report.totals.sales).toEqual({ gross: '236.02', tax: '36', net: '200.02', documents: 2 });
+  expect(report.registers.sales[0].lines[0]).toMatchObject({
+    quantity: '0.125',
+    discount: '3',
+    hsn: '0012',
+    heads: { cgst: '9', sgst: '9' },
+  });
+  expect(report.excluded).toHaveLength(1);
+});
+test('separate credit events reverse only once on their local date', () => {
+  const event = { returnDate: row.date, returnValue: [item], itemsTotalAmount: '118.01' };
+  const sale = {
+    ...row,
+    sale_process: 'FullReturn',
+    items: [],
+    items_return: ['a', 'b'].map((returnId) => ({ returnArray: { ...event, returnId } })),
+  };
+  const report = run({ sales: [sale] });
+  expect(report.totals.sales.tax).toBeNull();
+  expect(report.observedTotals.sales.gross).toBe('-236.02');
+  expect(report.registers.sales[0].lines[0].heads.cgst).toBe('-9');
+  expect(report.exceptions).toContainEqual(
+    expect.objectContaining({ code: 'ORIGINAL_LINES_UNAVAILABLE' })
+  );
+  expect(
+    run({ sales: [{ ...sale, date: new Date('2025-01-01T00:00:00Z') }] }).totals.sales.tax
+  ).toBe('-36');
+});
+test('two equal purchase amounts do not collapse or grant credit', () => {
+  const purchase = { ...row, status: 'received', total_amount: '118.01' };
+  const report = run({ purchases: [purchase, { ...purchase, _id: '2' }] });
+  expect(report.recordedPurchaseTax).toBe('36');
+  expect(report.reviewedEligibleCredit).toBeNull();
+  expect(run({ purchases: null }).totals.purchases.tax).toBeNull();
+});
+test('legacy money out is reviewable, linked payments are not additional expenses', () => {
+  const debit = { ...row, items: undefined, type: 'debit', amount: '77' };
+  const report = run({
+    expenses: [
+      debit,
+      { ...debit, _id: '2', receiving_id: 'p' },
+      { ...debit, _id: '3', classification: 'capital' },
+    ],
+  });
+  expect(report.movements).toHaveLength(2);
+  expect(report.observedTotals.expenses).toMatchObject({ gross: '77', tax: null });
+});
+test.each([{ license: 'other' }, { branch_id: 'other' }])(
+  'rejects out of scope records',
+  (overrides) => {
+    expect(() => run({ sales: [{ ...row, ...overrides }] })).toThrow(/Unauthorised/);
+  }
+);
+test('missing values and currency conflicts block totals', () => {
+  for (const override of [
+    { currencyCode: 'USD' },
+    { items: [{}] },
+    { registrationId: 'other' },
+    { date: null },
+  ]) {
+    expect(run({ sales: [{ ...row, ...override }] }).totals.sales.tax).toBeNull();
+  }
+});
+const {
+  originalTaxSnapshot,
+  scopeSnapshot,
+} = require('../../../src/services/tax-reporting/snapshot');
+test('first return freezes original sales and purchase evidence for later credits', () => {
+  const snapshot = originalTaxSnapshot(row);
+  expect(snapshot.items[0].hsncode).toBe('0012');
+  const changed = {
+    ...row,
+    original_tax_snapshot: snapshot,
+    items: [],
+    sale_process: 'FullReturn',
+    items_return: [
+      {
+        returnArray: {
+          returnDate: row.date,
+          returnId: 'return1',
+          itemsTotalAmount: '118.01',
+          returnValue: [item],
+        },
+      },
+    ],
+  };
+  expect(originalTaxSnapshot(changed)).toBeNull();
+  const result = run({ sales: [changed] });
+  expect(result.observedTotals.sales).toEqual({ documents: 2, gross: '0', net: '0', tax: '0' });
+  expect(result.hsn[0]).toMatchObject({ quantity: '0', tax: '0', cgst: '0' });
+  const purchase = {
+    ...changed,
+    receiving_status: 'FullReturn',
+    original_tax_snapshot: { ...snapshot, total_amount: '118.01' },
+  };
+  expect(run({ purchases: [purchase] }).observedTotals.purchases.tax).toBe('0');
+  expect(
+    run({
+      purchases: [{ ...purchase, original_tax_snapshot: { ...snapshot, license: 'elsewhere' } }],
+    }).exceptions
+  ).toContainEqual(expect.objectContaining({ code: 'ORIGINAL_SCOPE_CONFLICT' }));
+});
+test('capture known tax identity only', () => {
+  expect(scopeSnapshot({})).toEqual({});
+  expect(
+    scopeSnapshot({
+      branch_gstin_number: ' R ',
+      currency_value: [{ currency_text: 'INR' }],
+      time_zone: 'Asia/Kolkata',
+    })
+  ).toEqual({ registrationId: 'R', tax_currency: 'INR', tax_timezone: 'Asia/Kolkata' });
+});
+test('dated debit and credit adjustments use the original document only as a link', () => {
+  const note = {
+    date: row.date,
+    number: 'C1',
+    kind: 'credit',
+    _id: 'adjust',
+    items: [item],
+    total: '118.01',
+    status: 'posted',
+  };
+  const original = { ...row, date: new Date('2025-02-01T12:00:00Z'), tax_adjustments: [note] };
+  const debit = { ...note, _id: 'debit', kind: 'debit', number: 'D1' };
+  const result = run({
+    sales: [original],
+    purchases: [{ ...original, status: 'received', tax_adjustments: [debit] }],
+  });
+  expect(result.totals.sales.gross).toBe('-118.01');
+  expect(result.totals.purchases.tax).toBe('18');
+  expect(result.registers.sales[0].originalSourceId).toBe('1');
+  expect(
+    run({ sales: [{ ...original, tax_adjustments: [note, note] }] }).totals.sales.tax
+  ).toBeNull();
+});
+
+test('day close and tax registers agree on discounted sales, exclusions and partial table payments', () => {
+  const { registerSaleContribution } = require('../../../src/services/business-register-metrics');
+  const branch = {
+    id: 'a'.repeat(24),
+    license: 'b'.repeat(24),
+    currency: 'INR',
+    currencyDigits: 2,
+    timezone: period.timezone,
+  };
+  const close = {
+    branchId: branch.id,
+    sessionId: 'c'.repeat(24),
+    openedAt: '2026-01-31T18:29:00Z',
+    closedAt: '2026-01-31T19:31:00Z',
+  };
+  const sales = [
+    {},
+    { sale_process: 'KOT', payment_status: 'Partialy Paid' },
+    { sale_process: 'Partial' },
+    { sale_process: 'KOT', payment_status: 'Unpaid' },
+    { sale_process: 'Cancel' },
+    { training: 'true' },
+    { is_training: true },
+    { is_deleted: true },
+    { deleted: true },
+  ].map((changes, i) => ({
+    ...row,
+    _id: String(i + 1).padStart(24, '0'),
+    branch_id: branch.id,
+    license: branch.license,
+    updated_date: row.date,
+    cashregister_id: close.sessionId,
+    items: [{ ...item, item_discount: '1' }],
+    ...changes,
+  }));
+  const billed = sales.reduce(
+    (total, sale) => total + registerSaleContribution(sale, branch, close).billedSalesMinor,
+    0
+  );
+  const result = prepare({
+    scope: { ...scope, tenantId: branch.license, branchIds: [branch.id] },
+    period,
+    sources,
+    records: { sales, purchases: [], expenses: [] },
+  });
+  expect(result.totals.sales.gross).toBe('354.03');
+  expect(billed).toBe(35403);
+  expect(result.breakdown[0].discount).toBe('9');
+  expect(result.excluded).toHaveLength(6);
+});

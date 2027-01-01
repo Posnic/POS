@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "E-invois B2B luar talian",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Mata wang tidak direkodkan",
   "lang_register_currency_conflict": "Mata wang syif ini berbeza atau tidak direkodkan. Lihat setiap syif secara berasingan atau pilih tempoh yang lebih singkat.",
   "lang_assist_return_funds": "Merekodkan pemulangan barang tidak memindahkan wang. Semak bayaran balik secara berasingan.",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "Kumpulan mengikut keluarga",
   "lang_group_name": "Nama kumpulan",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Kredit cukai input - pembelian mengikut kadar",
   "lang_gst_position": "GSTkedudukan untuk tempoh ini",
   "lang_gst_position_hint": "Cukai yang dikumpulkan ke atas jualan, tolak kredit cukai input yang telah dibayar atas pembelian. Lebihan kredit berbanding output dibawa ke hadapan.",

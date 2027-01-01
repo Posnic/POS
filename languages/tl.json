@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline na B2B e-invoice",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Hindi naitala ang salapi",
   "lang_register_currency_conflict": "Magkaiba o kulang ang impormasyon ng salapi sa mga shift na ito. Tingnan nang hiwalay ang bawat shift o pumili ng mas maikling panahon.",
   "lang_assist_return_funds": "Walang perang inililipat kapag itinala ang pagsasauli ng produkto. Suriin nang hiwalay ang pagsasauli ng pera.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Pangkat ayon sa pamilya",
   "lang_group_name": "Pangalan ng grupo",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Input tax credit - mga pagbili ayon sa rate",
   "lang_gst_position": "GSTposisyon para sa panahong ito",
   "lang_gst_position_hint": "Nakolekta ang buwis sa mga benta, binaba ang input tax credit na binayaran sa mga pagbili. Ang labis na kredito kaysa sa output ay nagpapatuloy.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Faktur elektronik B2B luring",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Mata uang tidak tercatat",
   "lang_register_currency_conflict": "Mata uang pada sif ini berbeda atau belum tercatat. Lihat setiap sif secara terpisah atau pilih rentang tanggal yang lebih pendek.",
   "lang_assist_return_funds": "Mencatat retur tidak mentransfer uang. Periksa pengembalian dana secara terpisah.",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "Kelompokkan per keluarga barang",
   "lang_group_name": "Nama grup",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Kredit pajak masukan - pembelian per tarif",
   "lang_gst_position": "Posisi GST untuk periode ini",
   "lang_gst_position_hint": "Pajak yang dipungut atas penjualan, dikurangi kredit pajak masukan yang sudah dibayar atas pembelian. Kelebihan kredit atas pajak keluaran dibawa ke periode berikutnya.",

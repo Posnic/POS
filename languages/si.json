@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "නොබැඳි B2B ඊ-ඉන්වොයිසිය",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "මුදල් ඒකකය සටහන් කර නැත",
   "lang_register_currency_conflict": "මෙම මුරවල මුදල් ඒකක වෙනස් හෝ ඒවායේ විස්තර නොමැත. එක් එක් මුරය වෙන වෙනම බලන්න හෝ කෙටි කාලයක් තෝරන්න.",
   "lang_assist_return_funds": "භාණ්ඩ ආපසු ලැබීම සටහන් කළ විට මුදල් මාරු නොවේ. මුදල් ආපසු ගෙවීම වෙනම පරීක්ෂා කරන්න.",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "පවුල අනුව කාණ්ඩගත කරන්න",
   "lang_group_name": "කණ්ඩායමේ නම",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "ආදාන බදු ණය - අනුපාතය අනුව මිලදී ගැනීම්",
   "lang_gst_position": "මෙම කාල සීමාව සඳහා GST තත්ත්වය",
   "lang_gst_position_hint": "විකුණුම් මත එකතු කළ බදු, මිලදී ගැනීම් මත දැනටමත් ගෙවා ඇති ආදාන බදු ණය අඩු කර. ප්‍රතිදානයට වඩා වැඩි ණය අතිරික්තය ඉදිරියට ගෙන යනු ලැබේ.",

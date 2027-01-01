@@ -1,4 +1,13 @@
 {
+  "Missing or changed seller registration. Check the original tax invoice.": [
+    "src/services/einvoice/offline.js"
+  ],
+  "No e-invoice needed for a walk-in or consumer bill.": [
+    "src/services/einvoice/offline.js"
+  ],
+  "Review ": [
+    "src/services/einvoice/export.js"
+  ],
   "A \"from\" date is required": [
     "src/controllers/categories.controller.js"
   ],
@@ -681,6 +690,9 @@
   ],
   "Checkout could not be verified. Check inventory and Sales History before retrying.": [
     "src/services/sale.service.js"
+  ],
+  "Check the supplier invoice date.": [
+    "src/models/receiving.model.js"
   ],
   "Choose a Buy quantity from 0 to ": [
     "src/services/ai-assist-purchase-budget.js"

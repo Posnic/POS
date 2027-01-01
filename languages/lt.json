@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B e. sąskaita faktūra neprisijungus",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valiuta neužregistruota",
   "lang_register_currency_conflict": "Šių pamainų valiutos skiriasi arba nenurodytos. Peržiūrėkite pamainas atskirai arba pasirinkite trumpesnį laikotarpį.",
   "lang_assist_return_funds": "Užregistravus prekių grąžinimą pinigai nepervedami. Pinigų grąžinimą patikrinkite atskirai.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grupė pagal šeimą",
   "lang_group_name": "Grupės pavadinimas",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Pirkimo mokesčio kreditas - pirkimai pagal tarifą",
   "lang_gst_position": "GSTpozicija šiam laikotarpiui",
   "lang_gst_position_hint": "Mokestis renkamas už pardavimus, atėmus pirkimo mokesčio kreditą, jau sumokėtą už pirkimus. Kredito perteklius, palyginti su produkcija, perkeliamas į priekį.",

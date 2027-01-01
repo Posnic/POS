@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline B2B e-invoice",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_01_01_2018_dd_mm_yyyy": "01/01/2018 - dd/mm/yyyy",
   "lang_01_01_2018_mm_dd_yyyy": "01/01/2018 - mm/dd/yyyy",
   "lang_01_january_18_d_mm_yy": "01 January 18 - d MM yy",
@@ -2249,6 +2252,9 @@
   "lang_group_by_family": "Group by family",
   "lang_group_name": "Group name",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Input tax credit - purchases by rate",
   "lang_gst_position": "GST position for this period",
   "lang_gst_position_hint": "Tax collected on sales, minus the input tax credit already paid on purchases. The excess of credit over output carries forward.",

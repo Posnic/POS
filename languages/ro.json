@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Factură electronică B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Moneda nu a fost înregistrată",
   "lang_register_currency_conflict": "Monedele acestor ture diferă sau lipsesc. Consultați fiecare tură separat sau alegeți o perioadă mai scurtă.",
   "lang_assist_return_funds": "Înregistrarea unui retur nu transferă bani. Verificați rambursarea separat.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grupa după familie",
   "lang_group_name": "Numele grupului",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Creditul taxei aferente intrărilor - achiziții în funcție de rată",
   "lang_gst_position": "GSTPoziția pentru această perioadă",
   "lang_gst_position_hint": "Impozitul colectat pe vânzări, minus creditul de impozit în amonte plătit deja la achiziții. Excesul creditului față de producție este reportat în continuare.",

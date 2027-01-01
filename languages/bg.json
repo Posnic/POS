@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Офлайн B2B електронна фактура",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Валутата не е записана",
   "lang_register_currency_conflict": "Валутите на тези смени се различават или липсват. Прегледайте смените поотделно или изберете по-кратък период.",
   "lang_assist_return_funds": "Записването на връщане не превежда пари. Проверете възстановяването на сумата отделно.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Група по семейство",
   "lang_group_name": "Име на групата",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Данъчен кредит за получени доставки - покупки по ставка",
   "lang_gst_position": "GSTДлъжност за този период",
   "lang_gst_position_hint": "Данък, събран върху продажбите, минус вече платения данъчен кредит за получени доставки при покупки. Превишението на кредита над продукцията се пренася напред.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Hóa đơn điện tử B2B ngoại tuyến",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Chưa ghi nhận loại tiền",
   "lang_register_currency_conflict": "Các ca này dùng loại tiền khác nhau hoặc thiếu thông tin tiền tệ. Xem riêng từng ca hoặc chọn khoảng thời gian ngắn hơn.",
   "lang_assist_return_funds": "Ghi nhận trả hàng không chuyển tiền. Hãy kiểm tra riêng việc hoàn tiền.",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "Nhóm theo gia đình",
   "lang_group_name": "Tên nhóm",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Tín dụng thuế đầu vào - mua theo tỷ lệ",
   "lang_gst_position": "GSTvị trí cho giai đoạn này",
   "lang_gst_position_hint": "Thuế thu trên doanh số bán hàng, trừ đi tín dụng thuế đầu vào đã thanh toán khi mua hàng. Sự dư thừa tín dụng so với sản lượng được chuyển tiếp.",

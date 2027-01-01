@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Fattura elettronika B2B offline",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Il-munita mhix irreġistrata",
   "lang_register_currency_conflict": "Il-muniti ta’ dawn ix-xiftijiet huma differenti jew mhumiex irreġistrati. Ara kull xift għalih jew agħżel perjodu iqsar.",
   "lang_assist_return_funds": "Ir-reġistrazzjoni ta’ ritorn ta’ oġġetti ma tittrasferixxix flus. Iċċekkja r-rifużjoni separatament.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grupp skont il-familja",
   "lang_group_name": "Isem tal-grupp",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Kreditu ta' taxxa tal-input - xiri skont ir-rata",
   "lang_gst_position": "GSTpożizzjoni għal dan il-perjodu",
   "lang_gst_position_hint": "Taxxa miġbura fuq il-bejgħ, nieqes il-kreditu tat-taxxa tal-input diġà mħallas fuq ix-xiri. L-eċċess ta' kreditu fuq il-produzzjoni jġib 'il quddiem.",

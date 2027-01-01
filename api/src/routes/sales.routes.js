@@ -635,7 +635,9 @@ router.get(
   preparePaginatedDateRangeQuery,
   bindController(salesController.itemSalesReportTable)
 );
+router.post('/offlineInvoice', bindController(salesController.offlineInvoice));
 // T3: the generic tax filing report - totals per rate class over a period.
+router.post('/gstPreparation', bindController(salesController.gstPreparation));
 router.get('/taxSummaryReportTable', bindController(salesController.taxSummaryReportTable));
 router.get(
   '/categorySalesReportTable',

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B e-račun brez povezave",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuta ni zabeležena",
   "lang_register_currency_conflict": "Valute teh izmen se razlikujejo ali manjkajo. Oglejte si vsako izmeno posebej ali izberite krajše obdobje.",
   "lang_assist_return_funds": "Evidentiranje vračila blaga ne prenese denarja. Vračilo denarja preverite posebej.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Skupina po družini",
   "lang_group_name": "Ime skupine",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Vstopni davčni dobropis - nakupi po stopnji",
   "lang_gst_position": "GSTpoložaj za to obdobje",
   "lang_gst_position_hint": "Davek, pobran na prodajo, minus vstopni davčni dobropis, ki je že plačan pri nakupih. Presežek kredita nad proizvodnjo se prenaša naprej.",

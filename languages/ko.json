@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "오프라인 B2B 전자 송장",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "통화 미기록",
   "lang_register_currency_conflict": "각 근무조의 통화가 다르거나 통화 정보가 없습니다. 근무조별로 확인하거나 더 짧은 기간을 선택하세요.",
   "lang_assist_return_funds": "반품을 기록해도 돈이 이체되지 않습니다. 환불 여부를 별도로 확인하세요.",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "가족별 그룹",
   "lang_group_name": "그룹 이름",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "입력 세액 공제 - 요율별 구매",
   "lang_gst_position": "GST이 기간의 포지션",
   "lang_gst_position_hint": "판매에 대해 징수된 세금에서 구매 시 이미 지불한 입력 세액 공제를 뺀 금액입니다.생산량에 대한 세액공제 초과분은 이월됩니다.",

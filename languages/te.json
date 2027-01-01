@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ఆఫ్‌లైన్ B2B ఇ-ఇన్‌వాయిస్",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "కరెన్సీ నమోదు కాలేదు",
   "lang_register_currency_conflict": "ఈ షిఫ్ట్‌లలో కరెన్సీలు వేర్వేరుగా ఉన్నాయి లేదా కరెన్సీ వివరాలు లేవు. ప్రతి షిఫ్ట్‌ను విడిగా చూడండి లేదా తక్కువ కాలవ్యవధిని ఎంచుకోండి.",
   "lang_assist_return_funds": "వస్తువు వాపసును నమోదు చేసినప్పుడు డబ్బు బదిలీ కాదు. డబ్బు తిరిగి చెల్లించారో లేదో విడిగా తనిఖీ చేయండి.",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "ఫ్యామిలీ వారీగా గ్రూప్ చేయి",
   "lang_group_name": "గ్రూప్ పేరు",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "ఇన్‌పుట్ ట్యాక్స్ క్రెడిట్ - రేటు వారీగా కొనుగోళ్లు",
   "lang_gst_position": "ఈ కాలానికి GST స్థితి",
   "lang_gst_position_hint": "అమ్మకాలపై వసూలు చేసిన పన్ను నుండి, కొనుగోళ్లపై ఇప్పటికే చెల్లించిన ఇన్‌పుట్ ట్యాక్స్ క్రెడిట్ తీసివేయగా వచ్చేది. అవుట్‌పుట్ కంటే ఎక్కువగా ఉన్న క్రెడిట్ తదుపరి కాలానికి బదిలీ అవుతుంది.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline B2B-e-faktura",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuta ikke registreret",
   "lang_register_currency_conflict": "Disse vagter har forskellige eller manglende valutaoplysninger. Se hver vagt for sig, eller vælg en kortere periode.",
   "lang_assist_return_funds": "Registrering af en returvare overfører ikke penge. Kontrollér tilbagebetalingen særskilt.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Gruppe efter familie",
   "lang_group_name": "Gruppenavn",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Indgående momsfradrag - køb efter sats",
   "lang_gst_position": "GSTStilling for denne periode",
   "lang_gst_position_hint": "Skat opkrævet på salg minus den indgående momsfradrag, der allerede er betalt ved køb. Overskuddet af kredit i forhold til produktionen overføres videre.",

@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "অফলাইন B2B ই-ইনভয়েস",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "মুদ্রা নথিভুক্ত হয়নি",
   "lang_register_currency_conflict": "এই শিফটগুলোর মুদ্রা আলাদা অথবা মুদ্রার তথ্য নেই। প্রতিটি শিফট আলাদাভাবে দেখুন বা আরও কম সময় বেছে নিন।",
   "lang_assist_return_funds": "ফেরত নথিভুক্ত করলে টাকা পাঠানো হয় না। টাকা ফেরত দেওয়া হয়েছে কি না আলাদাভাবে যাচাই করুন।",
@@ -1938,6 +1941,9 @@
   "lang_group_by_family": "পরিবার দ্বারা গ্রুপ",
   "lang_group_name": "গ্রুপের নাম",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "ইনপুট ট্যাক্স ক্রেডিট - হার দ্বারা ক্রয়",
   "lang_gst_position": "GSTএই সময়ের জন্য অবস্থান",
   "lang_gst_position_hint": "বিক্রয়ের উপর কর সংগ্রহ করা হয়, কেনাকাটায় ইতিমধ্যে প্রদত্ত ইনপুট ট্যাক্স ক্রেডিটটি আউটপুটের চেয়ে ক্রেডিটের অতিরিক্ত পরিমাণ এগিয়ে যায়",

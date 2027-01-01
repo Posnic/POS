@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "ใบแจ้งหนี้อิเล็กทรอนิกส์ B2B แบบออฟไลน์",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "ไม่ได้บันทึกสกุลเงิน",
   "lang_register_currency_conflict": "กะเหล่านี้ใช้สกุลเงินต่างกันหรือไม่มีข้อมูลสกุลเงิน ดูแต่ละกะแยกกันหรือเลือกช่วงวันที่สั้นลง",
   "lang_assist_return_funds": "การบันทึกการคืนสินค้าไม่ได้โอนเงิน โปรดตรวจสอบการคืนเงินแยกต่างหาก",
@@ -1333,6 +1336,9 @@
   "lang_group_by_family": "จัดกลุ่มตามตระกูลสินค้า",
   "lang_group_name": "ชื่อกลุ่ม",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "เครดิตภาษีซื้อ - การซื้อตามอัตรา",
   "lang_gst_position": "สถานะ GST สำหรับงวดนี้",
   "lang_gst_position_hint": "ภาษีที่เก็บจากการขาย หักด้วยเครดิตภาษีซื้อที่จ่ายไปแล้วในการซื้อ ส่วนที่เครดิตเกินกว่าภาษีขายจะยกไปงวดถัดไป",

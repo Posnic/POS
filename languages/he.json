@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "חשבונית אלקטרונית B2B במצב לא מקוון",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "המטבע לא נרשם",
   "lang_register_currency_conflict": "המטבעות במשמרות אלו שונים או חסרים. יש לעיין בכל משמרת בנפרד או לבחור טווח תאריכים קצר יותר.",
   "lang_assist_return_funds": "רישום החזרה אינו מעביר כסף. יש לבדוק את ההחזר הכספי בנפרד.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "קבוצה לפי משפחה",
   "lang_group_name": "שם הקבוצה",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "זיכוי מס קלט - רכישות לפי תעריף",
   "lang_gst_position": "GSTעמדה לתקופה זו",
   "lang_gst_position_hint": "מס שנגבה על מכירות, בניכוי זיכוי מס הקלט שכבר שולם ברכישות. עודף האשראי על התפוקה ממשיך הלאה.",

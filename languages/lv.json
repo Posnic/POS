@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "B2B e-rēķins bezsaistē",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valūta nav reģistrēta",
   "lang_register_currency_conflict": "Šo maiņu valūtas atšķiras vai nav norādītas. Apskatiet katru maiņu atsevišķi vai izvēlieties īsāku periodu.",
   "lang_assist_return_funds": "Reģistrējot preču atgriešanu, nauda netiek pārskaitīta. Atsevišķi pārbaudiet naudas atmaksu.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grupējiet pēc ģimenes",
   "lang_group_name": "Grupas nosaukums",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Priekšnodokļa atlaide - pirkumi pēc likmes",
   "lang_gst_position": "GSTpozīcija šajā periodā",
   "lang_gst_position_hint": "Nodoklis, kas iekasēts par pārdošanu, atskaitot priekšnodokļa atlaidi, kas jau samaksāts par pirkumiem. Kredīta pārsniegums salīdzinājumā ar produkciju tiek pārnests uz priekšu.",

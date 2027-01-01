@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Offline B2B-e-factuur",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Valuta niet vastgelegd",
   "lang_register_currency_conflict": "De valuta van deze diensten verschillen of ontbreken. Bekijk elke dienst apart of kies een kortere periode.",
   "lang_assist_return_funds": "Bij het registreren van een retour wordt geen geld overgemaakt. Controleer de terugbetaling apart.",
@@ -2091,6 +2094,9 @@
   "lang_group_by_family": "Groeperen op familie",
   "lang_group_name": "Groepsnaam",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Voorbelasting - inkopen per tarief",
   "lang_gst_position": "GST-stand voor deze periode",
   "lang_gst_position_hint": "Belasting geheven op verkopen, minus de voorbelasting die al op inkopen is betaald. Een overschot aan voorbelasting wordt doorgeschoven.",

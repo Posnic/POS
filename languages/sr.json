@@ -1,4 +1,7 @@
 {
+  "lang_gst_offline_b2b": "Офлајн B2B е-фактура",
+  "lang_gst_reporting_threshold": "(AATO ≥ ₹10,00,00,000)",
+  "lang_gst_json": "JSON",
   "lang_currency_not_recorded": "Валута није забележена",
   "lang_register_currency_conflict": "Валуте ових смена се разликују или недостају. Прегледајте смене појединачно или изаберите краћи период.",
   "lang_assist_return_funds": "Евидентирањем поврата робе не преноси се новац. Засебно проверите повраћај новца.",
@@ -1927,6 +1930,9 @@
   "lang_group_by_family": "Grupa po porodici",
   "lang_group_name": "Naziv grupe",
   "lang_gst": "GST",
+  "lang_gst_paper_names": "GSTR-1 / GSTR-2B / GSTR-3B",
+  "lang_gst_statement_name": "GSTR-2B",
+  "lang_gst_cess_zero": "GST Cess = ₹0",
   "lang_gst_itc_title": "Ulazni poreski kredit - kupovine po stopi",
   "lang_gst_position": "GSTpozicija za ovaj period",
   "lang_gst_position_hint": "Porez naplaćen na prodaju, umanjen za ulazni poreski kredit koji je već plaćen za kupovinu. Višak kredita u odnosu na proizvodnju prenosi se dalje.",
