@@ -197,7 +197,7 @@ function cachedPackage(config, previous, entry) {
 async function assertDeviceBranches(db, branches) {
   if (!process.env.POSNIC_MANAGED_PROFILE) return;
   const device = await require('../utils/managed-profile').assignmentFor(db);
-  if (device && branches.every((id) => device.branches.includes(String(id)))) return;
+  if (device && branches.every((id) => device.branches.includes(String(id)))) return device;
   const code = device ? 'extension_assignment_changed' : 'extension_assignment_setup_pending';
   throw Object.assign(new Error(code), { code, status: 409 });
 }
@@ -628,16 +628,35 @@ async function readAssignments(request, db, source) {
 async function verifyStartup(db, target, grants, mode) {
   if (!grants.length) return;
   const branches = grants.map(({ row }) => row.branch_id);
-  await assertDeviceBranches(db, branches);
+  const device = await assertDeviceBranches(db, branches);
   const fail = (code) => {
     throw Object.assign(new Error(code), { code, status: 409 });
   };
-  let assignments, source, recheckKit;
+  function checkDevice(live) {
+    if (live?.deviceId !== device?.deviceId || live?.tenantDb !== device?.tenantDb ||
+        live?.revision !== device?.revision || live?.deviceType !== device?.deviceType)
+      fail('extension_assignment_changed');
+  }
+  let assignments, source, recheckSource;
   const paired = mode === 'paired';
   if (paired) {
     try {
       source = feed.configuration();
       if (!source.authorization) throw Error('missing_pairing');
+      const { url, token } = source.authorization;
+      const { publicKey } = source;
+      recheckSource = async () => {
+        checkDevice(await assertDeviceBranches(db, branches));
+        let current;
+        try {
+          current = feed.configuration();
+        } catch {
+          fail('extension_assignment_offline');
+        }
+        if (!current.authorization) fail('extension_assignment_offline');
+        if (current.authorization.url !== url || current.authorization.token !== token ||
+            current.publicKey !== publicKey) fail('extension_assignment_changed');
+      };
       ({ assignments } = await readAssignments(gatewayRequest(source, fetch, 3000), db, source));
     } catch {
       fail('extension_assignment_offline');
@@ -653,9 +672,9 @@ async function verifyStartup(db, target, grants, mode) {
         (item) => item.license === policy.license && item.branchId === policy.branchId
       );
       source = policy.config;
-      recheckKit = async () => {
+      recheckSource = async () => {
         try {
-          await policy.assertKitCurrent();
+          checkDevice(await policy.assertKitCurrent());
         } catch (error) {
           if (error.code === 'extension_assignment_changed' ||
               error.code === 'extension_assignment_setup_pending') throw error;
@@ -707,11 +726,8 @@ async function verifyStartup(db, target, grants, mode) {
     )
       fail('extension_assignment_changed');
   }
-  if (recheckKit) {
-    await recheckKit();
-    return recheckKit;
-  }
-  await assertDeviceBranches(db, branches);
+  await recheckSource();
+  return recheckSource;
 }
 async function sync(db, fetcher = fetch, observe, scope) {
   if (

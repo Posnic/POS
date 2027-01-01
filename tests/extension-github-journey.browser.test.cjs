@@ -1612,6 +1612,60 @@ async function runJourney(t, paired = false) {
         }
         t.diagnostic('A different signed kit after startup verification left the queue and installed worker intact.');
       }
+      if (partial) {
+        // Keep the branch and package unchanged while replacing the pairing
+        // after the response was checked but before the activation journal.
+        const device = require('./helpers/extension-managed-fixture.cjs')(root, db, [branchId]);
+        const profile = process.env.POSNIC_MANAGED_PROFILE;
+        const binding = JSON.parse(fs.readFileSync(profile, 'utf8'));
+        const verify = policy.verifyStartup;
+        const active = runtime.get(id).packageDigest;
+        const installed = () => db.collection('extension_installations').find({}).sort({ _id: 1 }).toArray();
+        const before = await installed();
+        try {
+          for (const scenario of ['device', 'revision', 'pairing', 'gateway', 'publisher', 'disconnected']) {
+            await device.ready([branchId]);
+            const change = t.mock.method(policy, 'verifyStartup', async (...args) => {
+              const guard = await verify(...args);
+              if (scenario === 'device') {
+                const deviceId = 'replacement-till';
+                fs.writeFileSync(profile, JSON.stringify({ ...binding, deviceId }));
+                await db.collection('_posnic_sync').updateOne({ _id: '__status' },
+                  { $set: { 'replicaReady.deviceId': deviceId } });
+              } else if (scenario === 'revision') {
+                fs.writeFileSync(profile, JSON.stringify({
+                  ...binding, devicePolicy: { ...binding.devicePolicy, revision: 2 },
+                }));
+                await db.collection('_posnic_sync').updateOne({ _id: '__status' },
+                  { $set: { 'replicaReady.revision': 2 } });
+              } else {
+                const replacement = { ...source, authorization: { ...source.authorization } };
+                if (scenario === 'disconnected') delete replacement.authorization;
+                if (scenario === 'pairing') replacement.authorization.token = 'replacement';
+                if (scenario === 'gateway') replacement.authorization.url = 'https://another.example.test/v1/extension-releases/catalogue';
+                if (scenario === 'publisher') replacement.publicKey = crypto.generateKeyPairSync('ed25519').publicKey;
+                feed.configuration.mock.mockImplementation(() => replacement);
+              }
+              return guard;
+            });
+            try {
+              await boot([id], scenario === 'disconnected' ? 'extension_assignment_offline' : 'extension_assignment_changed');
+              assert.equal(change.mock.callCount(), 1);
+              assert.equal(runtime.get(id).packageDigest, active);
+              assert.equal(runtime.get(otherId), null);
+              assert.deepEqual(await installed(), before);
+              assert.equal(fs.existsSync(path.join(root, otherId, 'activation.pending.json')), false);
+            } finally {
+              change.mock.restore();
+              fs.writeFileSync(profile, JSON.stringify(binding));
+              feed.configuration.mock.mockImplementation(() => source);
+            }
+          }
+          t.diagnostic('Late reassignment, new pairing and disconnection left the queue and both consent records unchanged.');
+        } finally {
+          device.restore();
+        }
+      }
       // The local replica can move a branch while the till is checking the
       // signed source. The response was valid when requested, but is stale now.
       if (offline || partial) {

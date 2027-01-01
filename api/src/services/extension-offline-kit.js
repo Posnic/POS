@@ -66,7 +66,7 @@ async function readPolicy(db, scope) {
   // The media, branch or signing configuration can change during a slow
   // archive read. Compare the exact verified bytes before committing effects.
   async function assertKitCurrent() {
-    await policy.assertDeviceBranches(db, [branchId]);
+    const device = await policy.assertDeviceBranches(db, [branchId]);
     check(await db.collection('branches').findOne(
       { _id: target.branch_id, license: target.license }, { projection: { _id: 1 } }
     ));
@@ -80,6 +80,7 @@ async function readPolicy(db, scope) {
     check((await read(manifest, 1024 * 1024)).equals(signedBytes));
     const verifiedAt = Date.now();
     check(issuedAt <= verifiedAt && verifiedAt < expiresAt);
+    return device;
   }
   return { assignments, config, directory, target, license, branchId, expiresAt, approval, assertKitCurrent };
 }
