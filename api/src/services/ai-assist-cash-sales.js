@@ -1239,7 +1239,7 @@ async function prepareReview(
     };
   }
   if (
-    edit?.split_payments &&
+    (edit?.split_payments || edit?.replace_split || edit?.correctingSplit) &&
     (bill.currency !== original.bill.currency ||
       bill.total !== original.bill.total ||
       bill.currencyDigits !== original.bill.currencyDigits)
@@ -2901,6 +2901,7 @@ async function reviseFromChat(req, question) {
       {
         revision,
         quotedItem,
+        ...(correction ? { correctingSplit: true } : {}),
         ...(switchMethod
           ? { payment_method: require('./payment-methods').canonical(switchMethod[1]) }
           : {}),

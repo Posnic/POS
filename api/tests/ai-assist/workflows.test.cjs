@@ -27128,6 +27128,30 @@ test('Community split corrections stay with payment guidance and leave sales unc
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('split corrections reject a changed total before reducing to a single payment',async()=>{
+  const customer=new ObjectId();
+  await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,country:'India',currency:'INR',roundOff:false,register:[]}});
+  const sku=await item('TEA',{selling_price:45});
+  const first=await ask('Sell 2 TEA split 40 cash and 50 card');
+  const request=question=>({question,conversation_id:first.conversation_id,cart_review:first.cash_review+':0'});
+  const snapshot=()=>db.collection('assist_cash_reviews').findOne({_id:new ObjectId(first.cash_review)});
+  const before=await snapshot();
+  const items=db.collection('items');
+  await items.updateOne({_id:sku},{$set:{selling_price:60}});
+  for(const question of ['Switch the card portion to cash','Move 50 from card to cash','Actually 40 cash and 80 card']){
+    await post('ask',request(question),{status:409});
+    assert.deepEqual(await snapshot(),before);
+  }
+  await items.updateOne({_id:sku},{$set:{selling_price:45}});
+  const next=await post('ask',request('Switch the card portion to cash'));
+  assert.equal(next.cash_review,first.cash_review);
+  assert.equal(next.receipt_summary.total,90);
+  assert.equal(next.receipt_summary.allocation,undefined);
+  assert.equal((await items.findOne({_id:sku})).available_quantity,10);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('split corrections move only displayed amounts and save the revised sale once',async()=>{
   const customer=new ObjectId();
   await db.collection('customers').insertOne({...scope,_id:customer,name:'Walk-in'});
