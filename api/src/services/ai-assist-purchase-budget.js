@@ -235,14 +235,40 @@ function revisedLimit(change, previous, currency) {
 // A budget reply must name money or spending. A bare number after
 // inventory could just as easily be an item count or reorder point.
 const spending =
-  /^(?:(?:i|we) (?:have|can spend|have got)|(?:my|our) budget is|budget(?: of)?)\s+/i;
+  /^(?:(?:i|we) (?:only )?(?:have|can spend|have got)|(?:my|our) budget is|budget(?: of)?)\s+/i;
 // These questions refer to a previous plan, never to a new spending limit.
-function budgetMeasure(text) {
-  const value = sentence(text)
+function costQuestion(text) {
+  const value = measureText(text);
+  if (
+    /^(?:how much (?:will|would|does) (?:that|it|this|the plan) cost|what (?:will|would|does) (?:it|that|this|the plan) cost|what(?:'s|’s| is) the (?:total )?cost)$/.test(
+      value
+    )
+  )
+    return 'planned';
+  if (
+    /^(?:how much (?:to (?:buy|order|restock|refill) |for )(?:all of (?:it|them)|everything|them)|how much (?:do (?:i|we) need to spend|money (?:do (?:i|we) need)) to restock|what(?:'s|’s| is) (?:the )?(?:full|total) (?:restocking|reorder|replenishment) cost|how much (?:will|would|does) (?:it|that) cost to (?:cover|buy|order|restock|fund) (?:everything|it all|all of (?:it|them)))$/.test(
+      value
+    )
+  )
+    return 'total';
+}
+function measureText(text) {
+  return sentence(text)
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/^(?:and|so) /, '')
     .replace(/ please$/, '');
+}
+function budgetMeasure(text) {
+  const value = measureText(text);
+  const cost = costQuestion(text);
+  if (cost) return cost;
+  if (
+    /^(?:is (?:it|that|this|the budget) enough for (?:everything|all of (?:it|them))|can (?:i|we) afford (?:everything|all of (?:it|them)))$/.test(
+      value
+    )
+  )
+    return 'total';
   if (
     /^(?:how much(?: money| cash| of (?:my|our|the) budget)? (?:is|(?:do|will|would) (?:i|we) have) (?:still )?(?:left|unspent|unused|remaining)(?: in (?:my|our|the) budget)?|what(?:'s|’s| is) (?:my|our|the) remaining budget)$/.test(
       value
@@ -263,12 +289,6 @@ function budgetMeasure(text) {
     )
   )
     return 'extra';
-  if (
-    /^(?:how much (?:will|would|does) (?:it|that) cost to (?:cover|buy|order|restock|fund) (?:everything|it all|all of (?:it|them))|what(?:'s|’s| is) (?:the )?(?:full|total) (?:restocking|reorder|replenishment) cost)$/.test(
-      value
-    )
-  )
-    return 'total';
   // Quantities in an explanation request must never replace the budget.
   if (
     /^(?:how did you calculate (?:this|that|it|the quantity)|explain (?:this|that|the (?:plan|quantity|calculation))|why (?:that quantity|only \d+))$/.test(
@@ -413,7 +433,12 @@ function fundingAnswer(measure, lines, limit, left, code, money, excluded) {
     return 'No usable purchase costs. Check the costs before estimating the budget.';
   const total = amount(known) + (missing || excluded ? ' for priced items' : ' to cover the plan');
   const extra = amount(Math.max(0, known - limit)) + ' more than budget';
-  const gap = known > limit ? extra : 'Within budget';
+  const gap =
+    known > limit
+      ? extra
+      : missing || excluded
+        ? 'Cannot confirm the full budget'
+        : 'Within budget';
   return (
     (measure === 'total' ? total + ' · ' + gap : gap + ' · ' + total) +
     '.\nBefore tax and shipping.' +
@@ -527,6 +552,7 @@ function parse(text, currency, previous) {
   const code = currency.currencyCode;
   if (!code) return { error: 'Set the outlet currency before planning purchases.' };
   const clean = separateCurrency(spokenCap(text) || text)
+    .replace(/^(i|we) only have /i, '$1 have ')
     .replace(/(\d)\s*rs\b/gi, '$1 rupees')
     .replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i, 'prepare ')
     .replace(velocity, 'all products')
@@ -1068,6 +1094,88 @@ function editBuy(lines, edit, left, lot) {
   return { left: balance, summary: r.item_name + ' · Buy ' + amount };
 }
 
+// Price the current alert gaps only. The normal purchasing plan can also
+// include demand above alert levels and is not a quote for the watchlist.
+async function alertEstimate(model, settings, currency, filter) {
+  const code = currency.currencyCode;
+  const clarify = (answer) => ({ intent: 'clarification', answer, source: 'Low Stock' });
+  if (!code) return clarify('Set the outlet currency before estimating purchase costs.');
+  const result = await require('./ask-posnic-reorder.service').read(model, settings);
+  if (result.count !== result.rows.length)
+    return clarify(
+      'The reorder report is too large for a reliable total. Review the full list in Low Stock.'
+    );
+  const { orderQuantity } = require('./ai-assist-order-quantities');
+  const gaps = [];
+  for (const row of result.rows) {
+    if (
+      filter === 'at' ||
+      row.current_quantity >= row.reorder_point ||
+      (filter === 'positive' && row.current_quantity <= 0)
+    )
+      continue;
+    const need = orderQuantity(row.reorder_point - row.current_quantity - row.incoming);
+    if (need > 0) gaps.push({ ...row, qty_ordered: need });
+  }
+  const { lines } = allocate(gaps, 0, currency);
+  const missing = lines.filter((l) => !l.unit).length;
+  const total = lines.reduce((sum, l) => sum + (l.unit ? l.full : 0), 0);
+  if (!Number.isSafeInteger(total))
+    return clarify(
+      'Check the individual purchase costs. The total is too large to quote reliably.'
+    );
+  const money = (n) => code + ' ' + fromMinor(n, currency).toFixed(currency.currencyDigits);
+  const note = [
+    missing && missing + ' missing or invalid purchase cost' + (missing === 1 ? '' : 's') + '.',
+    result.excluded && result.excluded + ' invalid records excluded.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const basis = 'Whole units after incoming orders, before tax and shipping.';
+  const answer = !lines.length
+    ? note
+      ? 'No priced shortage found.'
+      : 'No additional units needed to reach the alert levels.'
+    : missing === lines.length
+      ? 'Check purchase costs before estimating the total.'
+      : money(total) + (note ? ' for priced items only.' : ' to reach the alert levels.');
+  return {
+    answer: [answer, lines.length && basis, note].filter(Boolean).join('\n'),
+    source: 'Current outlet stock, reorder levels, open orders and purchase costs',
+    scope: { branch_id: String(model.branchId), stockCost: filter },
+    link: '#/lowstockitems',
+    ...(lines.length
+      ? {
+          presentation: {
+            version: 1,
+            layout: 'stockPlanning',
+            title: 'Cost to reach alert levels',
+            paginate: true,
+            columns: [
+              'Item',
+              'On hand',
+              'Incoming',
+              'Alert level',
+              'Units needed',
+              'Unit cost',
+              'Estimate',
+            ],
+            rows: lines.map(({ r, qty, unit, full }) => [
+              r.item_name,
+              r.current_quantity,
+              r.incoming,
+              r.reorder_point,
+              qty,
+              unit ? money(unit) : 'Check cost',
+              unit ? money(full) : '—',
+            ]),
+            warning: [basis, note].filter(Boolean).join(' '),
+          },
+        }
+      : {}),
+  };
+}
+
 async function plan(req, model, settings, question, prior, saved) {
   const { branchId, licenseId } = req.tenantContext;
   const branch = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
@@ -1075,6 +1183,8 @@ async function plan(req, model, settings, question, prior, saved) {
     throw Object.assign(new Error('Reopen the plan in its original outlet.'), { statusCode: 403 });
   const currency = policy(branch),
     code = currency.currencyCode;
+  if (prior?.stockCost && question && costQuestion(question))
+    return alertEstimate(model, settings, currency, prior.stockCost);
   const previous = prior?.budget || prior?.pendingBudget;
   const choice = prior?.budget && explanationChoice(question, saved);
   const measure = prior?.budget && (choice || budgetMeasure(question));
@@ -1441,6 +1551,7 @@ module.exports = {
   budgetQuestion,
   shortfallRequest,
   budgetMeasure,
+  costQuestion,
   allocationTopic,
   matches,
   followAmount,

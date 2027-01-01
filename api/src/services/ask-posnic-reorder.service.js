@@ -193,6 +193,8 @@ function coverProduct(question) {
 
 function productRequest(question) {
   if (outletForecast(question)) return;
+  if (/^how much (?:money )?do (?:i|we) need to spend to restock[?.!]*$/i.test(question.trim()))
+    return;
   const text = question
     .trim()
     .replace(/[?.!]+$/, '')

@@ -72870,6 +72870,67 @@ test('purchase budget guidance explains corrections without inventing balances',
   }
 });
 
+test('Low Stock cost follow-ups use live purchase costs, incoming quantities and the current outlet',async()=>{
+  await setMode('read');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
+  const tea=await item('T1',{name:'Tea',available_quantity:1,reorder_point:6,company_price:40,selling_price:99});
+  await item('B1',{name:'Bread',available_quantity:0,reorder_point:3,company_price:10.50});
+  await item('C1',{name:'Coffee',available_quantity:4,reorder_point:4,company_price:180});
+  await item('X1',{name:'Remote',available_quantity:0,reorder_point:9,company_price:100,branch_access:[{branch_id:otherBranch}]});
+  const orders=db.collection('purchase_orders');
+  await orders.insertOne({...scope,po_id:'PO-BALANCE',status:'partial',items:[{item_id:tea,item_name:'Tea',qty_ordered:3,qty_received:1}]});
+  const before=await orders.find(scope).toArray();
+  const list=await ask('show low stock');
+  const next=question=>post('ask',{question,conversation_id:list.conversation_id});
+  const restricted=await post('ask',{question:'Show low stock'},{bearer:staffToken});
+  await post('ask',{question:'how much will it cost?',conversation_id:restricted.conversation_id},{bearer:staffToken,status:403});
+  const cost=await next('how much will it cost to restock everything?');
+  assert.equal(cost.intent,'purchase_budget',cost.answer);
+  assert.match(cost.answer,/INR 151\.50 to reach the alert levels/);
+  assert.deepEqual(cost.presentation.rows.find(r=>r[0]==='Tea'),['Tea',1,2,6,3,'INR 40.00','INR 120.00']);
+  assert.equal(cost.presentation.rows.length,2);
+  assert.ok(!cost.budget_review&&!cost.action&&!cost.proposal);
+  assert.doesNotMatch(JSON.stringify(cost),/Remote|Coffee/);
+  await db.collection('items').updateOne({_id:tea},{$set:{company_price:42,available_quantity:2.5}});
+  for(const q of ['how much do i need to spend to restock?','how much to refill them?','what will that cost?']){
+    const fresh=await next(q);
+    assert.match(fresh.answer,/INR 115\.50/,q+' '+fresh.answer);
+    assert.ok(!fresh.budget_review&&!fresh.action&&!fresh.proposal);
+  }
+  const budget=await next('i only have 100rs');
+  assert.equal(budget.scope?.budget?.limit,10000,budget.answer);
+  const exact=await ask('which items are exactly at their reorder point?');
+  const noGap=await post('ask',{conversation_id:exact.conversation_id,question:'how much will it cost?'});
+  assert.match(noGap.answer,/No additional units needed/,noGap.answer);
+  const other=await ask('show sales today');
+  assert.notEqual((await post('ask',{conversation_id:other.conversation_id,question:'what will that cost?'})).intent,'purchase_budget');
+  assert.deepEqual(await orders.find(scope).toArray(),before);
+});
+test('purchase estimates distinguish funded spend, full cost and missing prices',async t=>{
+  const {products}=await budgetFixture(t);
+  const start=await ask('what can i buy for 150rs from Tea Supply in packs of three');
+  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+  for(const q of ['how much will it cost?','what will that cost?','what is the total cost?']){
+    const r=await next(q);
+    assert.match(r.answer,/INR 120.00 planned.*\nINR 30.00 left/,q+' '+r.answer);
+  }
+  for(const q of ['how much for all of it?','can I afford all of it?','is that enough for everything?']){
+    const r=await next(q);
+    assert.match(r.answer,/INR 240.00 to cover the plan.*INR 90.00 more/,q+' '+r.answer);
+    assert.equal(r.scope.budget.supplier,'Tea Supply');
+    assert.equal(r.scope.budget.lot.multiple,3);
+    assert.ok(!r.budget_review&&!r.action&&!r.proposal);
+  }
+  await db.collection('items').updateOne({_id:products[0]},{$set:{company_price:null}});
+  const list=await ask('Show low stock');
+  const incomplete=await post('ask',{conversation_id:list.conversation_id,question:'how much to order all of them?'});
+  assert.match(incomplete.answer,/INR 700.00 for priced items only.*\n.*\n1 missing/);
+  const rich=await ask('What can I restock with INR 5000?');
+  const check=await post('ask',{conversation_id:rich.conversation_id,question:'can we afford everything?'});
+  assert.doesNotMatch(check.answer,/Within budget/);
+  assert.match(check.answer,/cannot confirm.*budget/i);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('purchase funding questions reconcile the full cost against the limit, not the proposed spend',async()=>{
   await setMode('ask');
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
