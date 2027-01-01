@@ -3613,6 +3613,25 @@ class SalesController extends BaseController {
     }
   }
 
+  async gstPreparation(req, res) {
+    if (
+      !this.checkPermission('report', 'read', req.user) ||
+      !req.tenantContext?.validated ||
+      !req.user?._id ||
+      (req.body?.review && !this.checkPermission('report', 'write', req.user))
+    )
+      return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const { prepareGst } = require('../services/tax-reporting/preparation');
+      return this.success(res, await prepareGst(req), 'GST working papers');
+    } catch (error) {
+      const { BranchAccessError } = require('../utils/branch-access');
+      if (error instanceof BranchAccessError) return this.error(res, error.message, error.status);
+      return this.error(res, 'Unable to prepare GST working papers.', 500);
+    }
+  }
+
   /*
    * Tax summary by rate (T3): the generic filing report - totals per rate
    * class over a period. Same date/branch discipline as the item report;

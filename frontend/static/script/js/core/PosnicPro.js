@@ -7383,6 +7383,84 @@ PosnicPro.taxpayable = {
  * a period, straight off the generic endpoint. The route table dispatches
  * {module} -> PosnicPro.taxsummaryreport. */
 PosnicPro.taxsummaryreport = {
+    gstPapers: function () {
+        var self = this, root = $('#gst-papers'), month = $('#gst-period'), file = $('#gst-statement');
+        var ready = ['india','in','ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase());
+        root.prop('hidden', !ready);
+        var output = $('#gst-tables'), message = $('#gst-messages'), save = $('#gst-download');
+        var outlets = $('#gst-registration-wide');
+        $('#gst-outlets').prop('hidden', !$('#header_branch_switcher').length || $('#header_branch_switcher').prop('hidden'));
+        outlets.prop('checked',false);
+        function clear() {
+            self.gstToken = (self.gstToken || 0) + 1;
+            output.empty(); message.empty(); save.prop('hidden',true).off('click.gst');
+        }
+        var formatMonth = new Intl.DateTimeFormat(document.documentElement.lang || undefined,{month:'short'});
+        var fiscalLabel = [3,2].map(function (i) { return formatMonth.format(new Date(2026,i,1)); }).join('–');
+        $('#gst-fiscal-label').text(fiscalLabel);
+        file.val(''); clear();
+        if (!ready) return;
+        function section(name, data) {
+            var block = $('<details class="border-bottom py-2">').appendTo(output);
+            $('<summary>').text(name).appendTo(block);
+            block.one('toggle', function () {
+                $('<pre class="mt-2" style="max-height:24rem;overflow:auto">').text(JSON.stringify(data,null,2)).appendTo(block);
+            });
+        }
+        async function load(yearly, review) {
+            clear();
+            var request = self.gstToken, branch = PosnicPro.local.get('branch_id_set');
+            function current() { return request === self.gstToken && branch === PosnicPro.local.get('branch_id_set'); }
+            function failed() { if (current()) message.text(PosnicPro.i18n.t('lang_desktop_retry','Try again')); }
+            var body = {month:month.val(), yearly:yearly, review:review};
+            if (!body.month) return failed();
+            var selected = file[0].files[0];
+            message.text(PosnicPro.i18n.t('lang_loading','Loading…'));
+            if (selected && !yearly) {
+                if (selected.size > 5242880) return failed();
+                try { body.statement = await selected.text(); } catch (_) { return failed(); }
+            }
+            if (!current()) return;
+            var all = outlets.prop('checked') && $('#header_branch_switcher').length && !$('#header_branch_switcher').prop('hidden');
+            PosnicPro.post({url:'sales/gstPreparation' + (all ? '?outlets=registration' : ''), data:JSON.stringify(body)},function (res) {
+                if (!current()) return;
+                var result = res.data;
+                if (!result || result.filingReady !== false) return failed();
+                message.text([result.scope.registrationId, result.sourceWarning, result.scopeWarning, result.disclaimer].join(' · '));
+                section('GSTR-1',result.gstr1); section('GSTR-3B',result.gstr3b);
+                section(PosnicPro.i18n.t('lang_review_title','Review'),{issues:result.issues,gaps:result.gaps,excluded:result.excluded});
+                if (result.annual) section(fiscalLabel,result.annual);
+                var rec = result.gstr2b;
+                if (rec) {
+                    section('GSTR-2B',rec);
+                    if (PosnicPro.userACL?.report?.write && rec.rows.length) {
+                        var row = $('<select class="form-control my-2">').appendTo(output);
+                        rec.rows.forEach(function (entry) {
+                            $('<option>').val(entry.key).text(entry.status + ' · ' + entry.key).appendTo(row);
+                        });
+                        var choice = $('<select class="form-control mb-2">').appendTo(output);
+                        $('<option>').val('').text(PosnicPro.i18n.t('lang_select','Select')).appendTo(choice);
+                        result.choices.forEach(function (key) { $('<option>').val(key).text(key).appendTo(choice); });
+                        var reason = $('<input class="form-control mb-2" maxlength="500">').attr('placeholder',PosnicPro.i18n.t('lang_stock_adjust_reason','Reason')).appendTo(output);
+                        row.on('change',function () { choice.val(''); reason.val(''); });
+                        $('<button class="btn btn-primary" type="button">').text(PosnicPro.i18n.t('lang_save_title','Save')).appendTo(output).on('click',function () {
+                            if (current() && choice.val() && reason.val().trim()) load(false,{key:row.val(),choice:choice.val(),reason:reason.val(),batch:rec.batch});
+                        });
+                    }
+                }
+                save.prop('hidden',false).on('click.gst',function () {
+                    if (!current()) return;
+                    var url = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+                    var link = document.createElement('a');
+                    link.href = url; link.download = 'GST-review-' + body.month + '.json'; link.click();
+                    setTimeout(function () { URL.revokeObjectURL(url); },1000);
+                });
+            },failed);
+        }
+        month.add(file).add(outlets).off('change.gst').on('change.gst',clear);
+        $('#gst-prepare').off('click.gst').on('click.gst',function () { load(false); });
+        $('#gst-year').off('click.gst').on('click.gst',function () { load(true); });
+    },
     _last: null,
     showDataTablePage: function () {
         PosnicPro.HideSideBarModal();
@@ -7391,6 +7469,7 @@ PosnicPro.taxsummaryreport = {
         $(".vertical-menu li a").removeClass("active");
         $('.page_loader,#osk-container').hide();
         $('.page-title-box,#taxsummaryreport_new').show();
+        PosnicPro.taxsummaryreport.gstPapers();
         $('#v-pills-report-tab').addClass('active');
         $('#v-pills-report').addClass('show active');
         var to = new Date();
