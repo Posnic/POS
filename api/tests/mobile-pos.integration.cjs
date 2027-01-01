@@ -5288,3 +5288,110 @@ test(
     );
   }
 );
+
+for (const field of ['drawer', 'cashDecision']) {
+  test('handset retry preserves a pending payment bound to ' + field, async () => {
+    const journal = db.collection('mobile_sales');
+    const paid = sale({ receipt: 'BOUND-' + field });
+    const body = { idempotencyKey: paid.id, sale: paid };
+    const counts = async () => ({
+      invoices: await db.collection('sales').countDocuments(),
+      stock: (await db.collection('items').findOne({ _id: item._id })).available_quantity,
+      movements: await db.collection('stocklogs').countDocuments(),
+      customers: await db.collection('customers').countDocuments(),
+    });
+    const before = await counts();
+    await assert.rejects(
+      mobile.ingest({ ...req, body }, {
+        Sale: {
+          findById() {
+            throw Error('interrupted before invoice');
+          },
+        },
+      }),
+      /interrupted before invoice/
+    );
+    const stale = await journal.findOne({ 'sale.id': paid.id });
+    const filter = { _id: stale._id };
+    const binding = field === 'drawer'
+      ? { sessionId: String(new ObjectId()) }
+      : { _id: crypto.randomUUID() };
+    await journal.updateOne(filter, { $set: { [field]: binding } });
+    const pending = await journal.findOne(filter);
+    const recovery = await call('/mobile/v1/recover', { journals: [stale._id] });
+    assert.equal(recovery.data.recovered, 0);
+    const retry = await call('/mobile/v1/sales', body);
+    const after = await counts();
+    assert.deepEqual({ status: retry.status, ...after }, { status: 409, ...before });
+    await assert.rejects(
+      mobile.finish(db, stale, await mobile.context(req)),
+      (error) => error.status === 409
+    );
+    assert.deepEqual(await journal.findOne(filter), pending);
+    assert.deepEqual(await counts(), before);
+  });
+}
+
+test('cash approval from another server version cannot be silently discarded', async () => {
+  const paid = sale({ receipt: 'APPROVED-OFFLINE' });
+  const body = { idempotencyKey: paid.id, sale: paid, cashDecision: crypto.randomUUID() };
+  assert.equal((await call('/mobile/v1/sales', body)).status, 409);
+  assert.equal(await db.collection('mobile_sales').findOne({ 'sale.id': paid.id }), null);
+});
+
+test('a cash approval added during completion keeps the original effects pending', async () => {
+  const journal = db.collection('mobile_sales');
+  const paid = sale({ receipt: 'LATE-BINDING' });
+  const body = { idempotencyKey: paid.id, sale: paid };
+  const filter = { 'sale.id': paid.id };
+  const decision = crypto.randomUUID();
+  const quantity = async () =>
+    (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+  const before = await quantity();
+  const logs = await db.collection('stocklogs').countDocuments();
+  await assert.rejects(
+    mobile.ingest({ ...req, body }, {
+      afterEffects: async () => {
+        const result = await journal.updateOne(filter, { $set: { cashDecision: { _id: decision } } });
+        assert.equal(result.matchedCount, 1);
+      },
+    }),
+    (error) => error.status === 409
+  );
+  const pending = await journal.findOne(filter);
+  assert.equal(pending.state, 'pending');
+  const approved = { ...body, cashDecision: decision };
+  assert.equal((await call('/mobile/v1/sales', approved)).status, 409);
+  assert.equal((await call('/mobile/v1/sales', body)).status, 409);
+  assert.deepEqual(await journal.findOne(filter), pending);
+  // Model the original server completing its own decision before a lost-reply replay.
+  await journal.updateOne(filter, { $set: { state: 'complete' } });
+  const again = await call('/mobile/v1/sales', approved);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.data, pending.ack);
+  const changed = { ...body, cashDecision: crypto.randomUUID() };
+  assert.equal((await call('/mobile/v1/sales', changed)).status, 409);
+  assert.equal(await quantity(), before - 2);
+  assert.equal(await db.collection('stocklogs').countDocuments(), logs + 1);
+  assert.equal(
+    await db.collection('sales').countDocuments({ billing_transaction_id: 'mobile:' + pending._id }),
+    1
+  );
+});
+
+test('a cash approval requirement on the catalogue survives a server rollback', async () => {
+  const grants = db.collection('mobile_grants');
+  const paid = sale({ receipt: 'BOUND-GRANT' });
+  const filter = { _id: paid.snapshotVersion };
+  const original = await grants.findOne(filter);
+  try {
+    for (const mode of ['online', 'till']) {
+      await grants.updateOne(filter, { $set: { 'shop.capabilities.cashAuthorization': mode } });
+      const reply = await call('/mobile/v1/sales', { idempotencyKey: paid.id, sale: paid });
+      assert.equal(reply.status, 409);
+      assert.equal(await db.collection('mobile_sales').findOne({ 'sale.id': paid.id }), null);
+    }
+  } finally {
+    await grants.replaceOne(filter, original);
+  }
+});
