@@ -1389,6 +1389,16 @@ function scheduledReviewScope(question) {
       clarification:
         'Scheduled branch comparisons cover all your assigned outlets. Remove the outlet filter to review a schedule.',
     };
+  // A recurring quantity lookup is not a product name or a threshold alert.
+  if (
+    /\b(?:check|show(?: me)?|send(?: me)?|report|monitor|track) (?:the )?(?:stock|inventory|quantity)(?: level)? (?:of|for) \S/i.test(
+      text
+    )
+  )
+    return {
+      clarification:
+        'Scheduled stock reports cannot cover just one item. For a daily alert, try “Alert me when Tea falls below 5.”',
+    };
   const inventory = ['dormant_stock', 'clearance_review', 'slow_items'].filter((key) =>
     monitors.get(key).matches(text)
   );
