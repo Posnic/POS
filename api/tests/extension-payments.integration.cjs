@@ -626,6 +626,59 @@ test('restored uncertain terminal sale is read-only for the authorized branch ma
   const bounded = (await request(id)).items[0].paymentReview;
   assert.ok(bounded.items.length <= 10 && bounded.items.some(row => row.cash));
   assert.equal(bounded.more, true);
+  assert.match(bounded.next, /^10[.][a-f0-9]{64}$/);
+  const nextPage = async (role, expected) => {
+    const res = await fetch(url + '?review=' + id + '&after=' + bounded.next, { headers: { Authorization: role } });
+    assert.equal(res.status, expected);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    return res.json();
+  };
+  const last = (await nextPage('manager', 200)).items[0].paymentReview;
+  assert.equal(last.next, undefined);
+  assert.equal(last.more, false);
+  assert.equal(new Set([...bounded.items, ...last.items].map(row => row.saleId)).size, 13);
+  await nextPage('no-sales', 403);
+  await nextPage('revoked', 403);
+  const ar = JSON.parse(fs.readFileSync(require('node:path').resolve(__dirname, '../../languages/ar.json')));
+  await page.evaluate(async labels => {
+    document.documentElement.lang = 'ar';
+    document.documentElement.dir = 'rtl';
+    globalThis.PosnicPro.i18n.t = (key, fallback) => labels[key] || fallback;
+    await globalThis.PosnicPro.extensions.showDataTablePage('recovery');
+  }, ar);
+  const refs = panel.locator('[role=alert] bdi[dir=ltr]');
+  const next = panel.getByRole('button', { name: ar.lang_next_page });
+  const previous = panel.getByRole('button', { name: ar.lang_previous_page });
+  await next.press('Enter');
+  await previous.waitFor();
+  assert.deepEqual(await refs.allTextContents(), last.items.map(row => row.saleId));
+  assert.equal(await panel.evaluate(node => node === document.activeElement), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.PRINT_EVIDENCE_DIR)
+    await page.screenshot({ fullPage: true, path: require('node:path').join(process.env.PRINT_EVIDENCE_DIR, 'pages-ar.png') });
+  await previous.press('Enter');
+  await next.waitFor();
+  assert.deepEqual(await refs.allTextContents(), bounded.items.map(row => row.saleId));
+  await page.evaluate(() => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (path, options) => {
+      if (path.includes('?review=')) options.headers.Authorization = 'revoked';
+      return original(path, options);
+    };
+  });
+  await next.press('Enter');
+  await panel.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('bdi').count(), 0);
+  await page.getByRole('button', { name: ar.lang_refresh, exact: true }).press('Enter');
+  await next.waitFor();
+  await page.evaluate(() => {
+    globalThis.PosnicPro.local.get = () => 'other';
+    globalThis.dispatchEvent(new Event('storage'));
+  });
+  await panel.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('bdi').count(), 0);
+  await payments.updateOne({ _id: payment._id }, { $set: { status: 'cancelled' } });
+  await nextPage('manager', 409);
   await payments.updateMany(key, { $set: { status: 'cancelled' } });
   assert.deepEqual((await request(id)).items, []);
   assert.equal(await target.collection('sales').countDocuments(), 0);

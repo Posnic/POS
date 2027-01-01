@@ -41,6 +41,7 @@
   var generation = 0,
     menuGeneration = 0,
     githubExpiry,
+    recoveryEvents,
     mounted = null;
   // Only host sale lines may supply identity and price. Never use extension HTML
   // or the receipt queue for a product ticket.
@@ -131,6 +132,8 @@
   }
   function close() {
     generation++;
+    recoveryEvents?.abort();
+    recoveryEvents = null;
     clearTimeout(githubExpiry);
     if (mounted) mounted.destroy();
     mounted = null;
@@ -746,36 +749,81 @@
           const required = item.requiredPackage;
           const label = (key, fallback) => PosnicPro.i18n?.t?.(key, fallback) || fallback;
           if (item.paymentReview && inventory.canRecoverCash === true) {
-            const review = item.paymentReview;
             const warning = document.createElement("div");
             warning.className = "alert alert-warning";
             warning.setAttribute("role", "alert");
             warning.style.overflowWrap = "anywhere";
-            warning.textContent = !review.more && review.items.every(entry => entry.cash)
-              ? label("lang_extension_cash_unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again.")
-              : label("lang_extension_cash_terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.");
-            const locale = document.documentElement.lang || undefined;
-            for (const entry of review.items) {
-              const line = document.createElement("div");
-              line.className = "mt-3 pt-2 border-top";
-              const ref = document.createElement("bdi");
-              ref.className = "d-block text-monospace mb-1";
-              ref.style.fontSize = "0.8125rem";
-              ref.dir = "ltr";
-              ref.textContent = entry.saleId;
-              const total = document.createElement("bdi");
-              total.textContent = recoveryAmount(entry, entry.valueMinor, locale);
-              total.className = "font-weight-bold";
-              line.append(label("lang_extension_cash_sale", "Sale reference"), ref,
-                label("lang_extension_cash_due", "Sale total"), " ", total);
-              warning.append(line);
-            }
-            if (review.more) {
-              const more = document.createElement("div");
-              more.textContent = label("lang_extension_cash_more", "Some records need separate review. Check the till journal.");
-              warning.append(more);
-            }
             panel.append(warning);
+            const history = [null];
+            function renderPage(review) {
+              const incomplete = review.more && (!review.next || review.items.length < 10);
+              warning.textContent = !incomplete && review.items.every(entry => entry.cash)
+                ? label("lang_extension_cash_unknown", "Payment status is uncertain. Check the sale and till records before continuing. Do not collect cash again.")
+                : label("lang_extension_cash_terminal_unknown", "Check the sales journal and terminal receipt. Do not take another payment.");
+              const locale = document.documentElement.lang || undefined;
+              for (const entry of review.items) {
+                const line = document.createElement("div");
+                line.className = "mt-3 pt-2 border-top";
+                const ref = document.createElement("bdi");
+                ref.className = "d-block text-monospace mb-1";
+                ref.style.fontSize = "0.8125rem";
+                ref.dir = "ltr";
+                ref.textContent = entry.saleId;
+                const total = document.createElement("bdi");
+                total.textContent = recoveryAmount(entry, entry.valueMinor, locale);
+                total.className = "font-weight-bold";
+                line.append(label("lang_extension_cash_sale", "Sale reference"), ref,
+                  label("lang_extension_cash_due", "Sale total"), " ", total);
+                warning.append(line);
+              }
+              if (incomplete) {
+                const more = document.createElement("div");
+                more.textContent = label("lang_extension_cash_more", "Some records need separate review. Check the till journal.");
+                warning.append(more);
+              }
+              function navigate(text, cursor, forward) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "btn btn-light mt-2";
+                button.style.minHeight = "44px";
+                button.textContent = text;
+                button.onclick = async () => {
+                  try {
+                    current();
+                    warning.replaceChildren();
+                    warning.setAttribute("aria-busy", "true");
+                    const data = await request("/installation/recovery?review=" + encodeURIComponent(item.id) +
+                      (cursor ? "&after=" + encodeURIComponent(cursor) : ""));
+                    current();
+                    if (!panel.isConnected) return;
+                    const page = data.items.find(row => row.id === item.id)?.paymentReview;
+                    if (!data.canRecoverCash || !page) return clearReview();
+                    if (forward) history.push(cursor);
+                    else history.pop();
+                    renderPage(page);
+                    panel.tabIndex = -1;
+                    panel.focus();
+                  } catch {
+                    clearReview();
+                  } finally {
+                    warning.removeAttribute("aria-busy");
+                  }
+                };
+                warning.append(button);
+              }
+              if (history.length > 1)
+                navigate(label("lang_previous_page", "Previous page"), history[history.length - 2], false);
+              if (review.next) navigate(label("lang_next_page", "Next page"), review.next, true);
+            }
+            renderPage(item.paymentReview);
+            if (!recoveryEvents) {
+              recoveryEvents = new AbortController();
+              const checkBranch = () => {
+                try { current(); } catch { clearReview(); }
+              };
+              for (const event of ["storage", "focus", "pageshow"])
+                window.addEventListener(event, checkBranch, { signal: recoveryEvents.signal });
+            }
           } else message.textContent += " · " + (required?.mismatch
             ? label("lang_extension_recovery_hold", "Unfinished operation. Do not repeat the transaction.")
             : label("lang_extension_recovery_unfinished", "Unfinished operation. Check the original transaction before retrying."));
@@ -807,12 +855,19 @@
             detail.append(identity);
             panel.append(detail);
           }
+          function clearReview() {
+            if (run !== generation || !panel.isConnected) return;
+            note.textContent = label("lang_extension_cash_more", "Some records need separate review. Check the till journal.");
+            body.replaceChildren(heading, note, refresh);
+            refresh.onclick = () => PosnicPro.extensions.showDataTablePage("recovery");
+            refresh.focus();
+          }
           var refresh = document.createElement("button");
           refresh.className = "btn btn-light mr-2 mb-2";
           refresh.textContent = item.paymentReview ? label("lang_refresh", "Refresh") :
             label("lang_extension_recovery_refresh", "Refresh status");
           refresh.onclick = function () {
-            current();
+            try { current(); } catch { return clearReview(); }
             return PosnicPro.extensions.showDataTablePage("recovery", null, item.id);
           };
           panel.append(refresh);

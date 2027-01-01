@@ -453,15 +453,20 @@ function createRouter({
     stockReview
   );
   installer.get('/recovery', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
       const canRecoverCash = activeManager(req.user) && access.allowed(req.user, 'sales', 'write');
+      const { review, after } = req.query;
+      if ((review !== undefined || after !== undefined) && !canRecoverCash)
+        return res.status(403).json({ error: 'Payment review unavailable.' });
       const items = await require('../services/extension-recovery').list(
         req.db,
         req.installScope,
         undefined,
-        canRecoverCash ? managerGuard(req, req.installScope, true) : undefined
+        canRecoverCash ? managerGuard(req, req.installScope, true) : undefined,
+        { review, after }
       );
-      res.set('Cache-Control', 'no-store').json({
+      res.json({
         items,
         canRecoverCash,
         canRecoverTerminal: canRecoverCash,

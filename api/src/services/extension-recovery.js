@@ -59,7 +59,12 @@ function requiredPackage(state, row) {
 // A restore disables the installation and removes its consent. The manager
 // can compare references with the till journal, but cannot authorize a payout
 // or resume a capture from these fields.
-async function paymentReview(db, scope, extensionId) {
+async function paymentReview(db, scope, extensionId, after) {
+  // Bind each page boundary to the previous record without exposing payment IDs.
+  const cursor = (offset, row) => offset + '.' + require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([scope.license, scope.branchId, extensionId, offset, row._id]))
+    .digest('hex');
+  const offset = after ? Number(after.split('.')[0]) : 0;
   const rows = await db
     .collection('extension_payments')
     .find({
@@ -69,7 +74,7 @@ async function paymentReview(db, scope, extensionId) {
       status: { $nin: ['paid', 'cancelled', 'rejected'] },
     })
     .project({
-      _id: 0,
+      _id: 1,
       saleId: 1,
       valueMinor: 1,
       method: 1,
@@ -77,8 +82,11 @@ async function paymentReview(db, scope, extensionId) {
       'currency.currencyDigits': 1,
     })
     .sort({ createdAt: 1, _id: 1 })
-    .limit(11)
+    .skip(offset ? offset - 1 : 0)
+    .limit(offset ? 12 : 11)
     .toArray();
+  if (offset && (!rows.length || cursor(offset, rows.shift()) !== after))
+    fail('Payment list changed. Refresh Recovery.');
   if (!rows.length) return;
   const items = [];
   for (const row of rows.slice(0, 10)) {
@@ -99,14 +107,22 @@ async function paymentReview(db, scope, extensionId) {
       cash: row.method === 'cash',
     });
   }
-  return { items, more: rows.length > items.length };
+  return {
+    items,
+    more: rows.length > items.length,
+    ...(rows.length > 10 && { next: cursor(offset + 10, rows[9]) }),
+  };
 }
 
-async function list(db, scope, actor, paymentGuard) {
+async function list(db, scope, actor, paymentGuard, { review, after } = {}) {
+  if (review !== undefined && (typeof review !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(review)))
+    fail('Invalid extension.');
+  if (after !== undefined && (!review || typeof after !== 'string' || !/^[1-9][0-9]{0,7}0[.][a-f0-9]{64}$/.test(after)))
+    fail('Invalid payment page.');
   const rows = await db
     .collection('extension_installations')
     .find(
-      { license: scope.license, branch_id: scope.branchId, enabled: { $in: [true, false] } },
+      { license: scope.license, branch_id: scope.branchId, ...(review && { extensionId: review }), enabled: { $in: [true, false] } },
       { projection: { extensionId: 1, version: 1, packageDigest: 1, enabled: 1 } }
     )
     .toArray();
@@ -148,7 +164,7 @@ async function list(db, scope, actor, paymentGuard) {
           });
       for (const row of candidates) {
         if (!active.includes(row.extensionId)) continue;
-        const review = await paymentReview(db, scope, row.extensionId);
+        const review = await paymentReview(db, scope, row.extensionId, after);
         if (review) reviews.set(row.extensionId, review);
       }
       if (reviews.size) await paymentGuard();
