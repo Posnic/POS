@@ -38724,6 +38724,25 @@ test('checkout preview resolves known package aliases without selecting another 
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Community basket questions give concise checkout steps without claiming to see a bill',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const [question,expected] of [
+   ['How many items are in my basket?',/New Sale.*Items.*quantity.*Lines.*\n.*Qty/i],
+   ['what is in my cart ?',/New Sale.*Items.*Lines/],
+   ['Add Coke to my cart',/New Sale.*Coke.*\n.*Nothing was added/],
+   ['please add 2 Green Tea to the bill',/New Sale.*Green Tea.*\n.*2.*Nothing was added/],
+   ['Is tax included in this bill?',/New Sale.*Tax.*\n.*included.*added/i],
+   ['Is GST included on my bill ?',/New Sale.*Tax/],
+ ]){
+   const r=await ask(question);
+   assert.match(r.answer,expected,question+' '+r.answer);
+   assert.equal(r.answer.split('\n').length,2);
+   assert.ok(!r.cash_review&&!r.action&&!r.proposal&&!r.cloud_offer);
+ }
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+ assert.equal(await db.collection('assist_cash_reviews').countDocuments(),0);
+});
+
 test('cart presence leaves price, tax, generic counts and store stock to their own handlers',async()=>{
  const {cartPresence}=require('../../src/services/ai-assist-cash-sales');
  for(const q of ['Is tax included in this bill?','How much discount is on this bill?',

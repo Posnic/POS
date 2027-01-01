@@ -1917,6 +1917,43 @@ function pricedOrderLine(question) {
   );
 }
 
+// Without a displayed bill, explain the relevant New Sale controls. Never
+// infer a count, tax basis or successful add from the conversation alone.
+function manualBasket(question) {
+  const q = question
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .trimEnd()
+    .replace(/\s+/g, ' ');
+  if (/\b(?:cart|basket|bill)$/i.test(q) && basketQuestion(q) === 'items')
+    return 'In New Sale, Items shows the total quantity and Lines counts the rows.\nCheck Qty beside each item for the breakdown.';
+  if (
+    /^is (?:the )?(?:tax|gst|vat) included (?:in|on) (?:the|this|my) (?:bill|cart|basket)$/i.test(q)
+  )
+    return 'In New Sale, check Tax and the total before payment.\nInclusive tax is included in the price. Exclusive tax is added on top.';
+  const add =
+    /^(?:(?:please|can you|could you|would you) )*add (.{1,96}) (?:to|into) (?:the |my |this |our )?(?:cart|basket|bill)$/i.exec(
+      q
+    );
+  if (
+    !add ||
+    !/^[\p{L}\p{M}\d .’'_-]+$/u.test(add[1]) ||
+    /\b(?:and|plus|tax|gst|vat|price|discount|payment|cash|customer|stock|coupon|rs|inr)\b/i.test(
+      add[1]
+    )
+  )
+    return;
+  const line = billLineReply(add[1]);
+  if (!line && startsWithQuantity(add[1])) return;
+  return (
+    'In New Sale, search for “' +
+    (line?.name || add[1]) +
+    '” and select it.\n' +
+    (line ? 'Set Qty to ' + line.quantity + '.' : 'Check Qty and the price.') +
+    ' Nothing was added.'
+  );
+}
+
 async function cartPresence(req, question) {
   const subject = cartSubject(question);
   const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body || {};
@@ -1941,7 +1978,8 @@ async function cartPresence(req, question) {
     (await platform.previousAnswer(req, chat, { requireLastMessage: true }))?.manual_bill_line ===
       String(req.tenantContext.branchId);
   const manualLine = community && (continuing || pricedOrderLine(question));
-  if (!subject && !summary && !ambiguousPrice && !manualLine) return null;
+  const steps = community && !manualLine && manualBasket(question);
+  if (!subject && !summary && !ambiguousPrice && !manualLine && !steps) return null;
   let context;
   let answer = manualLine
     ? (continuing && counted
@@ -1952,7 +1990,7 @@ async function cartPresence(req, question) {
           '.'
         : 'Open New Sale, select the item and enter the quantity.') +
       '\nCheck the price and tax before payment. No sale was saved.'
-    : 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
+    : steps || 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
   if (cart || draft) {
     if (cart && draft) fail('Choose one current bill.', 409);
     await authorize(req, !!cart || !!summary);
