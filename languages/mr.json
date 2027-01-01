@@ -6526,5 +6526,17 @@
   "lang_modern_record_unpaid": "उधारीवरची विक्री नोंदवा",
   "lang_modern_credit_changed": "ग्राहकाच्या उधारीत बदल झाला आहे. भरणा पुन्हा तपासा.",
   "lang_register_previously_billed": "आधीच्या शिफ्टमध्ये तयार केलेले बिल",
-  "lang_quote_currency_review": "या शाखेसाठी कोटेशनच्या चलनाची खात्री करता आली नाही. सध्याच्या किमतींनुसार नवीन कोटेशन तयार करा."
+  "lang_quote_currency_review": "या शाखेसाठी कोटेशनच्या चलनाची खात्री करता आली नाही. सध्याच्या किमतींनुसार नवीन कोटेशन तयार करा.",
+  "lang_receipt_original": "मूळ पावती",
+  "lang_receipt_replacement": "बदलीची पावती",
+  "lang_exchange_confirm": "अदलाबदलीची पुष्टी करा",
+  "lang_exchange_done": "अदलाबदल नोंदवली",
+  "lang_exchange_due_from": "मिळालेली निव्वळ रोकड",
+  "lang_exchange_due_to": "परत दिलेली निव्वळ रोकड",
+  "lang_exchange_even": "समान किमतीची अदलाबदल",
+  "lang_exchange_collect": "रोख रक्कम घ्या",
+  "lang_exchange_refund": "रोख रक्कम परत द्या",
+  "lang_exchange_review": "अदलाबदल तपासा",
+  "lang_exchange_credit": "परत केलेल्या वस्तूंची किंमत",
+  "lang_exchange_new": "बदलीच्या वस्तू"
 }

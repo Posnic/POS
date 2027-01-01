@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Uložiť neuhradený predaj",
   "lang_modern_credit_changed": "Kredit zákazníka sa zmenil. Znova skontrolujte platbu.",
   "lang_register_previously_billed": "Vyúčtované počas skoršej zmeny",
-  "lang_quote_currency_review": "Menu ponuky nemožno pre túto pobočku overiť. Vytvorte novú ponuku s aktuálnymi cenami."
+  "lang_quote_currency_review": "Menu ponuky nemožno pre túto pobočku overiť. Vytvorte novú ponuku s aktuálnymi cenami.",
+  "lang_receipt_original": "Pôvodný doklad",
+  "lang_receipt_replacement": "Doklad o výmene",
+  "lang_exchange_confirm": "Potvrdiť výmenu",
+  "lang_exchange_done": "Výmena zaznamenaná",
+  "lang_exchange_due_from": "Rozdiel prijatý v hotovosti",
+  "lang_exchange_due_to": "Rozdiel vrátený v hotovosti",
+  "lang_exchange_even": "Výmena bez rozdielu v cene",
+  "lang_exchange_collect": "Prijať hotovosť",
+  "lang_exchange_refund": "Vrátiť hotovosť",
+  "lang_exchange_review": "Skontrolovať výmenu",
+  "lang_exchange_credit": "Hodnota vráteného tovaru",
+  "lang_exchange_new": "Náhradný tovar"
 }

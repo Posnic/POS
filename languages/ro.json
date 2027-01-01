@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Înregistrează vânzarea neachitată",
   "lang_modern_credit_changed": "Creditul clientului s-a modificat. Verifică din nou plata.",
   "lang_register_previously_billed": "Facturat într-o tură anterioară",
-  "lang_quote_currency_review": "Moneda ofertei nu poate fi verificată pentru acest punct de vânzare. Creați o ofertă nouă cu prețurile actuale."
+  "lang_quote_currency_review": "Moneda ofertei nu poate fi verificată pentru acest punct de vânzare. Creați o ofertă nouă cu prețurile actuale.",
+  "lang_receipt_original": "Bon inițial",
+  "lang_receipt_replacement": "Bon de schimb",
+  "lang_exchange_confirm": "Confirmă schimbul",
+  "lang_exchange_done": "Schimb înregistrat",
+  "lang_exchange_due_from": "Diferență încasată în numerar",
+  "lang_exchange_due_to": "Diferență restituită în numerar",
+  "lang_exchange_even": "Schimb la aceeași valoare",
+  "lang_exchange_collect": "Încasează numerar",
+  "lang_exchange_refund": "Restituie numerar",
+  "lang_exchange_review": "Verifică schimbul",
+  "lang_exchange_credit": "Valoarea returului",
+  "lang_exchange_new": "Produse de înlocuire"
 }

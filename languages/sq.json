@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Regjistro shitjen e papaguar",
   "lang_modern_credit_changed": "Kredia e klientit ka ndryshuar. Kontrolloni sërish pagesën.",
   "lang_register_previously_billed": "Faturuar në një turn të mëparshëm",
-  "lang_quote_currency_review": "Monedha e ofertës nuk mund të verifikohet për këtë pikë shitjeje. Krijoni një ofertë të re me çmimet aktuale."
+  "lang_quote_currency_review": "Monedha e ofertës nuk mund të verifikohet për këtë pikë shitjeje. Krijoni një ofertë të re me çmimet aktuale.",
+  "lang_receipt_original": "Fatura fillestare",
+  "lang_receipt_replacement": "Fatura e ndërrimit",
+  "lang_exchange_confirm": "Konfirmo ndërrimin",
+  "lang_exchange_done": "Ndërrimi u regjistrua",
+  "lang_exchange_due_from": "Diferenca e marrë në para në dorë",
+  "lang_exchange_due_to": "Diferenca e kthyer në para në dorë",
+  "lang_exchange_even": "Ndërrim me vlerë të barabartë",
+  "lang_exchange_collect": "Merr para në dorë",
+  "lang_exchange_refund": "Kthe para në dorë",
+  "lang_exchange_review": "Kontrollo ndërrimin",
+  "lang_exchange_credit": "Vlera e artikujve të kthyer",
+  "lang_exchange_new": "Artikujt zëvendësues"
 }

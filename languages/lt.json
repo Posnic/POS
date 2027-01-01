@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Įrašyti neapmokėtą pardavimą",
   "lang_modern_credit_changed": "Kliento kreditas pasikeitė. Dar kartą patikrinkite mokėjimą.",
   "lang_register_previously_billed": "Sąskaita iš ankstesnės pamainos",
-  "lang_quote_currency_review": "Šioje prekybos vietoje negalima patvirtinti pasiūlymo valiutos. Sukurkite naują pasiūlymą dabartinėmis kainomis."
+  "lang_quote_currency_review": "Šioje prekybos vietoje negalima patvirtinti pasiūlymo valiutos. Sukurkite naują pasiūlymą dabartinėmis kainomis.",
+  "lang_receipt_original": "Pradinis kvitas",
+  "lang_receipt_replacement": "Keitimo kvitas",
+  "lang_exchange_confirm": "Patvirtinti keitimą",
+  "lang_exchange_done": "Keitimas užregistruotas",
+  "lang_exchange_due_from": "Grynaisiais gautas skirtumas",
+  "lang_exchange_due_to": "Grynaisiais grąžintas skirtumas",
+  "lang_exchange_even": "Lygiavertis keitimas",
+  "lang_exchange_collect": "Priimti grynuosius",
+  "lang_exchange_refund": "Grąžinti grynuosius",
+  "lang_exchange_review": "Peržiūrėti keitimą",
+  "lang_exchange_credit": "Grąžintų prekių vertė",
+  "lang_exchange_new": "Pakaitinės prekės"
 }

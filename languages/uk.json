@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Записати продаж без оплати",
   "lang_modern_credit_changed": "Кредит клієнта змінився. Ще раз перевірте оплату.",
   "lang_register_previously_billed": "Рахунок виставлено в попередню зміну",
-  "lang_quote_currency_review": "Не вдалося підтвердити валюту пропозиції для цієї торгової точки. Створіть нову пропозицію за поточними цінами."
+  "lang_quote_currency_review": "Не вдалося підтвердити валюту пропозиції для цієї торгової точки. Створіть нову пропозицію за поточними цінами.",
+  "lang_receipt_original": "Початковий чек",
+  "lang_receipt_replacement": "Чек обміну",
+  "lang_exchange_confirm": "Підтвердити обмін",
+  "lang_exchange_done": "Обмін зареєстровано",
+  "lang_exchange_due_from": "Різниця, отримана готівкою",
+  "lang_exchange_due_to": "Різниця, повернена готівкою",
+  "lang_exchange_even": "Рівноцінний обмін",
+  "lang_exchange_collect": "Прийняти готівку",
+  "lang_exchange_refund": "Повернути готівку",
+  "lang_exchange_review": "Перевірити обмін",
+  "lang_exchange_credit": "Вартість повернення",
+  "lang_exchange_new": "Товари на заміну"
 }

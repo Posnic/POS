@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "רישום מכירה ללא תשלום",
   "lang_modern_credit_changed": "האשראי של הלקוח השתנה. יש לבדוק שוב את התשלום.",
   "lang_register_previously_billed": "חשבון ממשמרת קודמת",
-  "lang_quote_currency_review": "לא ניתן לאמת את מטבע הצעת המחיר עבור סניף זה. יש ליצור הצעת מחיר חדשה לפי המחירים העדכניים."
+  "lang_quote_currency_review": "לא ניתן לאמת את מטבע הצעת המחיר עבור סניף זה. יש ליצור הצעת מחיר חדשה לפי המחירים העדכניים.",
+  "lang_receipt_original": "קבלה מקורית",
+  "lang_receipt_replacement": "קבלה על החלפה",
+  "lang_exchange_confirm": "אישור החלפה",
+  "lang_exchange_done": "ההחלפה נרשמה",
+  "lang_exchange_due_from": "הפרש שהתקבל במזומן",
+  "lang_exchange_due_to": "הפרש שהוחזר במזומן",
+  "lang_exchange_even": "החלפה ללא הפרש",
+  "lang_exchange_collect": "קבלת מזומן",
+  "lang_exchange_refund": "החזרת מזומן",
+  "lang_exchange_review": "בדיקת ההחלפה",
+  "lang_exchange_credit": "זיכוי בגין החזרה",
+  "lang_exchange_new": "פריטים חלופיים"
 }

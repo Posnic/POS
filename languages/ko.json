@@ -6526,5 +6526,17 @@
   "lang_modern_record_unpaid": "미결제 판매 기록",
   "lang_modern_credit_changed": "고객의 외상 한도가 변경되었습니다. 결제 내용을 다시 확인하세요.",
   "lang_register_previously_billed": "이전 근무조에서 청구됨",
-  "lang_quote_currency_review": "이 매장에서는 견적서의 통화를 확인할 수 없습니다. 현재 가격으로 새 견적서를 작성하세요."
+  "lang_quote_currency_review": "이 매장에서는 견적서의 통화를 확인할 수 없습니다. 현재 가격으로 새 견적서를 작성하세요.",
+  "lang_receipt_original": "원본 영수증",
+  "lang_receipt_replacement": "교환 영수증",
+  "lang_exchange_confirm": "교환 확정",
+  "lang_exchange_done": "교환이 기록되었습니다",
+  "lang_exchange_due_from": "현금으로 받은 차액",
+  "lang_exchange_due_to": "현금으로 돌려준 차액",
+  "lang_exchange_even": "동일 금액 교환",
+  "lang_exchange_collect": "현금 받기",
+  "lang_exchange_refund": "현금 돌려주기",
+  "lang_exchange_review": "교환 내역 확인",
+  "lang_exchange_credit": "반품 금액",
+  "lang_exchange_new": "교환 상품"
 }

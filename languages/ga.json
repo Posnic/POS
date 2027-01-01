@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Taifead díolachán gan íoc",
   "lang_modern_credit_changed": "D’athraigh creidmheas an chustaiméara. Seiceáil an íocaíocht arís.",
   "lang_register_previously_billed": "Bille eisithe le linn sealoibre roimhe seo",
-  "lang_quote_currency_review": "Ní féidir airgeadra an luachana a dheimhniú don bhrainse seo. Cruthaigh luachan nua leis na praghsanna reatha."
+  "lang_quote_currency_review": "Ní féidir airgeadra an luachana a dheimhniú don bhrainse seo. Cruthaigh luachan nua leis na praghsanna reatha.",
+  "lang_receipt_original": "Admháil bhunaidh",
+  "lang_receipt_replacement": "Admháil malartaithe",
+  "lang_exchange_confirm": "Deimhnigh an malartú",
+  "lang_exchange_done": "Malartú taifeadta",
+  "lang_exchange_due_from": "Glan-airgead tirim faighte",
+  "lang_exchange_due_to": "Glan-airgead tirim tugtha ar ais",
+  "lang_exchange_even": "Malartú ar comhluach",
+  "lang_exchange_collect": "Glac airgead tirim",
+  "lang_exchange_refund": "Tabhair airgead tirim ar ais",
+  "lang_exchange_review": "Athbhreithnigh an malartú",
+  "lang_exchange_credit": "Luach na n-earraí a tugadh ar ais",
+  "lang_exchange_new": "Earraí ionaid"
 }

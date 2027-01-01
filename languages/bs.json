@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Zabilježi neplaćenu prodaju",
   "lang_modern_credit_changed": "Kredit kupca se promijenio. Ponovo provjerite plaćanje.",
   "lang_register_previously_billed": "Račun iz ranije smjene",
-  "lang_quote_currency_review": "Nije moguće potvrditi valutu ponude za ovu poslovnicu. Kreirajte novu ponudu s trenutnim cijenama."
+  "lang_quote_currency_review": "Nije moguće potvrditi valutu ponude za ovu poslovnicu. Kreirajte novu ponudu s trenutnim cijenama.",
+  "lang_receipt_original": "Prvobitni račun",
+  "lang_receipt_replacement": "Račun za zamjenu",
+  "lang_exchange_confirm": "Potvrdi zamjenu",
+  "lang_exchange_done": "Zamjena evidentirana",
+  "lang_exchange_due_from": "Razlika primljena u gotovini",
+  "lang_exchange_due_to": "Razlika vraćena u gotovini",
+  "lang_exchange_even": "Zamjena jednake vrijednosti",
+  "lang_exchange_collect": "Primi gotovinu",
+  "lang_exchange_refund": "Vrati gotovinu",
+  "lang_exchange_review": "Pregled zamjene",
+  "lang_exchange_credit": "Vrijednost povrata",
+  "lang_exchange_new": "Zamjenski artikli"
 }

@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Irreġistra bejgħ mhux imħallas",
   "lang_modern_credit_changed": "Il-kreditu tal-klijent inbidel. Erġa’ ċċekkja l-ħlas.",
   "lang_register_previously_billed": "Kont minn xift preċedenti",
-  "lang_quote_currency_review": "Il-munita tal-kwotazzjoni ma tistax tiġi vverifikata għal dan il-ħanut. Oħloq kwotazzjoni ġdida bil-prezzijiet attwali."
+  "lang_quote_currency_review": "Il-munita tal-kwotazzjoni ma tistax tiġi vverifikata għal dan il-ħanut. Oħloq kwotazzjoni ġdida bil-prezzijiet attwali.",
+  "lang_receipt_original": "Irċevuta oriġinali",
+  "lang_receipt_replacement": "Irċevuta tal-bdil",
+  "lang_exchange_confirm": "Ikkonferma l-bdil",
+  "lang_exchange_done": "Il-bdil ġie rreġistrat",
+  "lang_exchange_due_from": "Differenza riċevuta fi flus kontanti",
+  "lang_exchange_due_to": "Differenza mogħtija lura fi flus kontanti",
+  "lang_exchange_even": "Bdil bl-istess valur",
+  "lang_exchange_collect": "Irċievi flus kontanti",
+  "lang_exchange_refund": "Agħti l-flus lura fi flus kontanti",
+  "lang_exchange_review": "Iċċekkja l-bdil",
+  "lang_exchange_credit": "Valur tal-oġġetti rritornati",
+  "lang_exchange_new": "Oġġetti ta’ sostituzzjoni"
 }

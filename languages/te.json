@@ -6603,5 +6603,17 @@
   "lang_modern_record_unpaid": "అరువు అమ్మకాన్ని నమోదు చేయండి",
   "lang_modern_credit_changed": "కస్టమర్ అరువు మారింది. చెల్లింపును మళ్లీ తనిఖీ చేయండి.",
   "lang_register_previously_billed": "గత షిఫ్ట్‌లో తయారు చేసిన బిల్లు",
-  "lang_quote_currency_review": "ఈ శాఖ కోసం కొటేషన్‌లోని కరెన్సీని నిర్ధారించలేకపోయాము. ప్రస్తుత ధరలతో కొత్త కొటేషన్‌ను సృష్టించండి."
+  "lang_quote_currency_review": "ఈ శాఖ కోసం కొటేషన్‌లోని కరెన్సీని నిర్ధారించలేకపోయాము. ప్రస్తుత ధరలతో కొత్త కొటేషన్‌ను సృష్టించండి.",
+  "lang_receipt_original": "అసలు రసీదు",
+  "lang_receipt_replacement": "బదులుగా ఇచ్చిన వస్తువుల రసీదు",
+  "lang_exchange_confirm": "మార్పిడిని నిర్ధారించండి",
+  "lang_exchange_done": "మార్పిడి నమోదైంది",
+  "lang_exchange_due_from": "అందిన నికర నగదు",
+  "lang_exchange_due_to": "చెల్లించిన నికర నగదు",
+  "lang_exchange_even": "సమాన విలువ గల మార్పిడి",
+  "lang_exchange_collect": "నగదు తీసుకోండి",
+  "lang_exchange_refund": "నగదు తిరిగి ఇవ్వండి",
+  "lang_exchange_review": "మార్పిడిని సమీక్షించండి",
+  "lang_exchange_credit": "తిరిగి ఇచ్చిన వస్తువుల విలువ",
+  "lang_exchange_new": "బదులుగా ఇచ్చే వస్తువులు"
 }

@@ -6639,5 +6639,17 @@
   "lang_modern_record_unpaid": "Registrar venta sin pagar",
   "lang_modern_credit_changed": "El crédito del cliente ha cambiado. Revisa el pago de nuevo.",
   "lang_register_previously_billed": "Facturado en un turno anterior",
-  "lang_quote_currency_review": "No se puede verificar la moneda de la cotización para esta sucursal. Cree una nueva cotización con los precios actuales."
+  "lang_quote_currency_review": "No se puede verificar la moneda de la cotización para esta sucursal. Cree una nueva cotización con los precios actuales.",
+  "lang_receipt_original": "Recibo original",
+  "lang_receipt_replacement": "Recibo del cambio",
+  "lang_exchange_confirm": "Confirmar cambio",
+  "lang_exchange_done": "Cambio registrado",
+  "lang_exchange_due_from": "Efectivo neto recibido",
+  "lang_exchange_due_to": "Efectivo neto devuelto",
+  "lang_exchange_even": "Cambio sin diferencia",
+  "lang_exchange_collect": "Cobrar en efectivo",
+  "lang_exchange_refund": "Devolver efectivo",
+  "lang_exchange_review": "Revisar cambio",
+  "lang_exchange_credit": "Importe de la devolución",
+  "lang_exchange_new": "Artículos de sustitución"
 }

@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Zapisz nieopłaconą sprzedaż",
   "lang_modern_credit_changed": "Kredyt klienta uległ zmianie. Sprawdź płatność ponownie.",
   "lang_register_previously_billed": "Rachunek z wcześniejszej zmiany",
-  "lang_quote_currency_review": "Nie można zweryfikować waluty oferty dla tego punktu sprzedaży. Utwórz nową ofertę z aktualnymi cenami."
+  "lang_quote_currency_review": "Nie można zweryfikować waluty oferty dla tego punktu sprzedaży. Utwórz nową ofertę z aktualnymi cenami.",
+  "lang_receipt_original": "Pierwotny paragon",
+  "lang_receipt_replacement": "Paragon za wymianę",
+  "lang_exchange_confirm": "Potwierdź wymianę",
+  "lang_exchange_done": "Wymiana zarejestrowana",
+  "lang_exchange_due_from": "Różnica przyjęta w gotówce",
+  "lang_exchange_due_to": "Różnica zwrócona w gotówce",
+  "lang_exchange_even": "Wymiana bez różnicy w cenie",
+  "lang_exchange_collect": "Przyjmij gotówkę",
+  "lang_exchange_refund": "Zwróć gotówkę",
+  "lang_exchange_review": "Sprawdź wymianę",
+  "lang_exchange_credit": "Wartość zwrotu",
+  "lang_exchange_new": "Towary zamienne"
 }

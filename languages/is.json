@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Skrá ógreidda sölu",
   "lang_modern_credit_changed": "Úttektarheimild viðskiptavinar hefur breyst. Athugaðu greiðsluna aftur.",
   "lang_register_previously_billed": "Reikningur frá fyrri vakt",
-  "lang_quote_currency_review": "Ekki er hægt að staðfesta gjaldmiðil tilboðsins fyrir þessa verslun. Búðu til nýtt tilboð með núverandi verði."
+  "lang_quote_currency_review": "Ekki er hægt að staðfesta gjaldmiðil tilboðsins fyrir þessa verslun. Búðu til nýtt tilboð með núverandi verði.",
+  "lang_receipt_original": "Upprunaleg kvittun",
+  "lang_receipt_replacement": "Kvittun fyrir vöruskipti",
+  "lang_exchange_confirm": "Staðfesta vöruskipti",
+  "lang_exchange_done": "Vöruskipti skráð",
+  "lang_exchange_due_from": "Mismunur móttekinn í reiðufé",
+  "lang_exchange_due_to": "Mismunur endurgreiddur í reiðufé",
+  "lang_exchange_even": "Jöfn vöruskipti",
+  "lang_exchange_collect": "Taka við reiðufé",
+  "lang_exchange_refund": "Skila reiðufé",
+  "lang_exchange_review": "Yfirfara vöruskipti",
+  "lang_exchange_credit": "Verðmæti skilavöru",
+  "lang_exchange_new": "Vörur í staðinn"
 }

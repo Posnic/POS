@@ -6603,5 +6603,17 @@
   "lang_modern_record_unpaid": "Rekodi mauzo yasiyolipwa",
   "lang_modern_credit_changed": "Mkopo wa mteja umebadilika. Kagua malipo tena.",
   "lang_register_previously_billed": "Bili ya zamu iliyopita",
-  "lang_quote_currency_review": "Sarafu ya nukuu ya bei haiwezi kuthibitishwa kwa tawi hili. Unda nukuu mpya kwa bei za sasa."
+  "lang_quote_currency_review": "Sarafu ya nukuu ya bei haiwezi kuthibitishwa kwa tawi hili. Unda nukuu mpya kwa bei za sasa.",
+  "lang_receipt_original": "Risiti ya awali",
+  "lang_receipt_replacement": "Risiti ya kubadilisha bidhaa",
+  "lang_exchange_confirm": "Thibitisha ubadilishaji",
+  "lang_exchange_done": "Ubadilishaji umerekodiwa",
+  "lang_exchange_due_from": "Fedha taslimu halisi zilizopokelewa",
+  "lang_exchange_due_to": "Fedha taslimu halisi zilizorejeshwa",
+  "lang_exchange_even": "Ubadilishaji wa thamani sawa",
+  "lang_exchange_collect": "Pokea fedha taslimu",
+  "lang_exchange_refund": "Rudisha fedha taslimu",
+  "lang_exchange_review": "Kagua ubadilishaji",
+  "lang_exchange_credit": "Thamani ya bidhaa zilizorudishwa",
+  "lang_exchange_new": "Bidhaa mbadala"
 }

@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "Запис на неплатена продажба",
   "lang_modern_credit_changed": "Кредитът на клиента е променен. Проверете плащането отново.",
   "lang_register_previously_billed": "Фактурирано в предишна смяна",
-  "lang_quote_currency_review": "Валутата на офертата не може да бъде потвърдена за този обект. Създайте нова оферта с текущите цени."
+  "lang_quote_currency_review": "Валутата на офертата не може да бъде потвърдена за този обект. Създайте нова оферта с текущите цени.",
+  "lang_receipt_original": "Оригинална касова бележка",
+  "lang_receipt_replacement": "Касова бележка за замяната",
+  "lang_exchange_confirm": "Потвърдете замяната",
+  "lang_exchange_done": "Замяната е записана",
+  "lang_exchange_due_from": "Нетно получено в брой",
+  "lang_exchange_due_to": "Нетно върнато в брой",
+  "lang_exchange_even": "Равностойна замяна",
+  "lang_exchange_collect": "Приемете пари в брой",
+  "lang_exchange_refund": "Върнете пари в брой",
+  "lang_exchange_review": "Преглед на замяната",
+  "lang_exchange_credit": "Стойност на върнатите стоки",
+  "lang_exchange_new": "Стоки за замяна"
 }

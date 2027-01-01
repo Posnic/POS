@@ -6526,5 +6526,17 @@
   "lang_modern_record_unpaid": "Ödenmemiş satışı kaydet",
   "lang_modern_credit_changed": "Müşterinin kredisi değişti. Ödemeyi yeniden kontrol edin.",
   "lang_register_previously_billed": "Önceki bir vardiyada faturalandırıldı",
-  "lang_quote_currency_review": "Bu şube için teklifin para birimi doğrulanamıyor. Güncel fiyatlarla yeni bir teklif oluşturun."
+  "lang_quote_currency_review": "Bu şube için teklifin para birimi doğrulanamıyor. Güncel fiyatlarla yeni bir teklif oluşturun.",
+  "lang_receipt_original": "İlk fiş",
+  "lang_receipt_replacement": "Değişim fişi",
+  "lang_exchange_confirm": "Değişimi onayla",
+  "lang_exchange_done": "Değişim kaydedildi",
+  "lang_exchange_due_from": "Nakit alınan fark",
+  "lang_exchange_due_to": "Nakit iade edilen fark",
+  "lang_exchange_even": "Eşit değerli değişim",
+  "lang_exchange_collect": "Nakit al",
+  "lang_exchange_refund": "Nakit iade et",
+  "lang_exchange_review": "Değişimi gözden geçir",
+  "lang_exchange_credit": "İade tutarı",
+  "lang_exchange_new": "Yerine verilen ürünler"
 }

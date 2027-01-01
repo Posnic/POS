@@ -6605,5 +6605,17 @@
   "lang_modern_record_unpaid": "बिना भुगतान की बिक्री दर्ज करें",
   "lang_modern_credit_changed": "ग्राहक का उधार बदल गया है। भुगतान दोबारा जाँचें।",
   "lang_register_previously_billed": "पिछली शिफ़्ट में बना बिल",
-  "lang_quote_currency_review": "इस शाखा के लिए कोटेशन की मुद्रा की पुष्टि नहीं हो सकी। मौजूदा कीमतों पर नया कोटेशन बनाएँ।"
+  "lang_quote_currency_review": "इस शाखा के लिए कोटेशन की मुद्रा की पुष्टि नहीं हो सकी। मौजूदा कीमतों पर नया कोटेशन बनाएँ।",
+  "lang_receipt_original": "मूल रसीद",
+  "lang_receipt_replacement": "बदले गए सामान की रसीद",
+  "lang_exchange_confirm": "एक्सचेंज की पुष्टि करें",
+  "lang_exchange_done": "एक्सचेंज दर्ज हुआ",
+  "lang_exchange_due_from": "शुद्ध नकद प्राप्ति",
+  "lang_exchange_due_to": "शुद्ध नकद भुगतान",
+  "lang_exchange_even": "बराबर मूल्य का एक्सचेंज",
+  "lang_exchange_collect": "नकद लें",
+  "lang_exchange_refund": "नकद लौटाएँ",
+  "lang_exchange_review": "एक्सचेंज जाँचें",
+  "lang_exchange_credit": "वापस किए सामान का मूल्य",
+  "lang_exchange_new": "बदले में दिया सामान"
 }

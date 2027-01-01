@@ -6603,5 +6603,17 @@
   "lang_modern_record_unpaid": "ණයට කළ විකිණීම සටහන් කරන්න",
   "lang_modern_credit_changed": "පාරිභෝගිකයාගේ ණය තත්ත්වය වෙනස් වී ඇත. ගෙවීම නැවත පරීක්ෂා කරන්න.",
   "lang_register_previously_billed": "පෙර මුරයක නිකුත් කළ බිල්පත",
-  "lang_quote_currency_review": "මෙම ශාඛාව සඳහා මිල ගණන් පත්‍රයේ මුදල් ඒකකය තහවුරු කළ නොහැක. වත්මන් මිල ගණන් අනුව නව මිල ගණන් පත්‍රයක් සාදන්න."
+  "lang_quote_currency_review": "මෙම ශාඛාව සඳහා මිල ගණන් පත්‍රයේ මුදල් ඒකකය තහවුරු කළ නොහැක. වත්මන් මිල ගණන් අනුව නව මිල ගණන් පත්‍රයක් සාදන්න.",
+  "lang_receipt_original": "මුල් රිසිට්පත",
+  "lang_receipt_replacement": "හුවමාරු රිසිට්පත",
+  "lang_exchange_confirm": "හුවමාරුව තහවුරු කරන්න",
+  "lang_exchange_done": "හුවමාරුව සටහන් විය",
+  "lang_exchange_due_from": "ලැබුණු ශුද්ධ මුදල",
+  "lang_exchange_due_to": "ගෙවූ ශුද්ධ මුදල",
+  "lang_exchange_even": "සමාන වටිනාකමක හුවමාරුව",
+  "lang_exchange_collect": "මුදල් ලබා ගන්න",
+  "lang_exchange_refund": "මුදල් ආපසු දෙන්න",
+  "lang_exchange_review": "හුවමාරුව පරීක්ෂා කරන්න",
+  "lang_exchange_credit": "ආපසු දුන් භාණ්ඩවල වටිනාකම",
+  "lang_exchange_new": "ඒ වෙනුවට දෙන භාණ්ඩ"
 }

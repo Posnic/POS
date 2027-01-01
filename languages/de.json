@@ -6624,5 +6624,17 @@
   "lang_modern_quote_range": "Wählen Sie ein Enddatum am oder nach dem Startdatum.",
   "lang_quote_print_notes": "Notizen (werden auf dem Angebot gedruckt)",
   "lang_receipt_back": "Zurück zur Quittung",
-  "lang_quote_currency_review": "Die Angebotswährung lässt sich für diese Filiale nicht bestätigen. Erstellen Sie ein neues Angebot mit den aktuellen Preisen."
+  "lang_quote_currency_review": "Die Angebotswährung lässt sich für diese Filiale nicht bestätigen. Erstellen Sie ein neues Angebot mit den aktuellen Preisen.",
+  "lang_receipt_original": "Originalbeleg",
+  "lang_receipt_replacement": "Umtauschbeleg",
+  "lang_exchange_confirm": "Umtausch bestätigen",
+  "lang_exchange_done": "Umtausch erfasst",
+  "lang_exchange_due_from": "Bar erhaltene Differenz",
+  "lang_exchange_due_to": "Bar erstattete Differenz",
+  "lang_exchange_even": "Wertgleicher Umtausch",
+  "lang_exchange_collect": "Bargeld annehmen",
+  "lang_exchange_refund": "Bargeld zurückgeben",
+  "lang_exchange_review": "Umtausch prüfen",
+  "lang_exchange_credit": "Gutschrift für Rückgabe",
+  "lang_exchange_new": "Ersatzartikel"
 }

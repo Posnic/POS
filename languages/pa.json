@@ -6523,5 +6523,17 @@
   "lang_modern_record_unpaid": "ਉਧਾਰ ਵਿਕਰੀ ਦਰਜ ਕਰੋ",
   "lang_modern_credit_changed": "ਗਾਹਕ ਦੇ ਉਧਾਰ ਵਿੱਚ ਤਬਦੀਲੀ ਹੋਈ ਹੈ। ਭੁਗਤਾਨ ਦੁਬਾਰਾ ਜਾਂਚੋ।",
   "lang_register_previously_billed": "ਪਿਛਲੀ ਸ਼ਿਫਟ ਵਿੱਚ ਬਣਿਆ ਬਿੱਲ",
-  "lang_quote_currency_review": "ਇਸ ਸ਼ਾਖਾ ਲਈ ਕੋਟੇਸ਼ਨ ਦੀ ਮੁਦਰਾ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ। ਮੌਜੂਦਾ ਕੀਮਤਾਂ ਨਾਲ ਨਵੀਂ ਕੋਟੇਸ਼ਨ ਬਣਾਓ।"
+  "lang_quote_currency_review": "ਇਸ ਸ਼ਾਖਾ ਲਈ ਕੋਟੇਸ਼ਨ ਦੀ ਮੁਦਰਾ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ। ਮੌਜੂਦਾ ਕੀਮਤਾਂ ਨਾਲ ਨਵੀਂ ਕੋਟੇਸ਼ਨ ਬਣਾਓ।",
+  "lang_receipt_original": "ਅਸਲ ਰਸੀਦ",
+  "lang_receipt_replacement": "ਬਦਲੀ ਦੀ ਰਸੀਦ",
+  "lang_exchange_confirm": "ਬਦਲੀ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ",
+  "lang_exchange_done": "ਬਦਲੀ ਦਰਜ ਹੋ ਗਈ",
+  "lang_exchange_due_from": "ਪ੍ਰਾਪਤ ਹੋਈ ਸ਼ੁੱਧ ਨਕਦੀ",
+  "lang_exchange_due_to": "ਵਾਪਸ ਕੀਤੀ ਸ਼ੁੱਧ ਨਕਦੀ",
+  "lang_exchange_even": "ਬਰਾਬਰ ਮੁੱਲ ਦੀ ਬਦਲੀ",
+  "lang_exchange_collect": "ਨਕਦੀ ਲਵੋ",
+  "lang_exchange_refund": "ਨਕਦੀ ਵਾਪਸ ਕਰੋ",
+  "lang_exchange_review": "ਬਦਲੀ ਦੀ ਸਮੀਖਿਆ ਕਰੋ",
+  "lang_exchange_credit": "ਵਾਪਸ ਕੀਤੇ ਸਾਮਾਨ ਦਾ ਮੁੱਲ",
+  "lang_exchange_new": "ਬਦਲੇ ਵਿੱਚ ਦਿੱਤਾ ਸਾਮਾਨ"
 }

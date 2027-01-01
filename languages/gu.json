@@ -6526,5 +6526,17 @@
   "lang_modern_record_unpaid": "ઉધાર વેચાણ નોંધો",
   "lang_modern_credit_changed": "ગ્રાહકના ઉધારમાં ફેરફાર થયો છે. ચુકવણી ફરી તપાસો.",
   "lang_register_previously_billed": "અગાઉની શિફ્ટમાં બિલ બનાવ્યું હતું",
-  "lang_quote_currency_review": "આ શાખા માટે ક્વોટેશનનું ચલણ ચકાસી શકાતું નથી. હાલના ભાવે નવું ક્વોટેશન બનાવો."
+  "lang_quote_currency_review": "આ શાખા માટે ક્વોટેશનનું ચલણ ચકાસી શકાતું નથી. હાલના ભાવે નવું ક્વોટેશન બનાવો.",
+  "lang_receipt_original": "મૂળ રસીદ",
+  "lang_receipt_replacement": "બદલીની રસીદ",
+  "lang_exchange_confirm": "બદલીની પુષ્ટિ કરો",
+  "lang_exchange_done": "બદલી નોંધાઈ",
+  "lang_exchange_due_from": "મળેલી ચોખ્ખી રોકડ",
+  "lang_exchange_due_to": "પરત આપેલી ચોખ્ખી રોકડ",
+  "lang_exchange_even": "સમાન કિંમતની બદલી",
+  "lang_exchange_collect": "રોકડ લો",
+  "lang_exchange_refund": "રોકડ પરત આપો",
+  "lang_exchange_review": "બદલી તપાસો",
+  "lang_exchange_credit": "પરત કરેલી વસ્તુઓનું મૂલ્ય",
+  "lang_exchange_new": "બદલામાં આપેલી વસ્તુઓ"
 }

@@ -6526,5 +6526,17 @@
   "lang_modern_record_unpaid": "Ghi nhận đơn chưa thanh toán",
   "lang_modern_credit_changed": "Tín dụng của khách hàng đã thay đổi. Kiểm tra lại khoản thanh toán.",
   "lang_register_previously_billed": "Hóa đơn từ ca trước",
-  "lang_quote_currency_review": "Không thể xác minh loại tiền của báo giá tại chi nhánh này. Hãy tạo báo giá mới theo giá hiện tại."
+  "lang_quote_currency_review": "Không thể xác minh loại tiền của báo giá tại chi nhánh này. Hãy tạo báo giá mới theo giá hiện tại.",
+  "lang_receipt_original": "Biên lai gốc",
+  "lang_receipt_replacement": "Biên lai đổi hàng",
+  "lang_exchange_confirm": "Xác nhận đổi hàng",
+  "lang_exchange_done": "Đã ghi nhận đổi hàng",
+  "lang_exchange_due_from": "Chênh lệch thu bằng tiền mặt",
+  "lang_exchange_due_to": "Chênh lệch trả bằng tiền mặt",
+  "lang_exchange_even": "Đổi hàng ngang giá",
+  "lang_exchange_collect": "Thu tiền mặt",
+  "lang_exchange_refund": "Trả lại tiền mặt",
+  "lang_exchange_review": "Kiểm tra giao dịch đổi hàng",
+  "lang_exchange_credit": "Giá trị hàng trả lại",
+  "lang_exchange_new": "Hàng thay thế"
 }

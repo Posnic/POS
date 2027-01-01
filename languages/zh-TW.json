@@ -6544,5 +6544,17 @@
   "lang_modern_record_unpaid": "記錄未付款銷售",
   "lang_modern_credit_changed": "客戶信用額度已變更。請重新核對付款資訊。",
   "lang_register_previously_billed": "先前班次開立的帳單",
-  "lang_quote_currency_review": "無法確認此門市報價單的幣別。請依目前價格建立新報價單。"
+  "lang_quote_currency_review": "無法確認此門市報價單的幣別。請依目前價格建立新報價單。",
+  "lang_receipt_original": "原收據",
+  "lang_receipt_replacement": "換貨收據",
+  "lang_exchange_confirm": "確認換貨",
+  "lang_exchange_done": "已記錄換貨",
+  "lang_exchange_due_from": "實收現金差額",
+  "lang_exchange_due_to": "實退現金差額",
+  "lang_exchange_even": "等價換貨",
+  "lang_exchange_collect": "收取現金",
+  "lang_exchange_refund": "退還現金",
+  "lang_exchange_review": "核對換貨資訊",
+  "lang_exchange_credit": "退貨折抵金額",
+  "lang_exchange_new": "換入商品"
 }

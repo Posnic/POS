@@ -6526,5 +6526,17 @@
   "lang_modern_record_unpaid": "未払いの売上を記録",
   "lang_modern_credit_changed": "顧客の与信状況が変わりました。支払い内容を再確認してください。",
   "lang_register_previously_billed": "以前のシフトで請求済み",
-  "lang_quote_currency_review": "この店舗では見積書の通貨を確認できません。現在の価格で新しい見積書を作成してください。"
+  "lang_quote_currency_review": "この店舗では見積書の通貨を確認できません。現在の価格で新しい見積書を作成してください。",
+  "lang_receipt_original": "元のレシート",
+  "lang_receipt_replacement": "交換後のレシート",
+  "lang_exchange_confirm": "交換を確定",
+  "lang_exchange_done": "交換を記録しました",
+  "lang_exchange_due_from": "現金で受け取った差額",
+  "lang_exchange_due_to": "現金で返金した差額",
+  "lang_exchange_even": "同額交換",
+  "lang_exchange_collect": "現金を受け取る",
+  "lang_exchange_refund": "現金を返す",
+  "lang_exchange_review": "交換内容を確認",
+  "lang_exchange_credit": "返品分の充当額",
+  "lang_exchange_new": "交換後の商品"
 }
