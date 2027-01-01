@@ -277,6 +277,8 @@ async function widget(browser,target,options,body,event) {
       document.body.insertAdjacentHTML('afterbegin','<div id="sales_split"><div id="sales_detail_card" class="card m-b-30 md-detail" style="display:none"><div id="sales_doc"></div></div></div>');
       const get=PosnicPro.local.get;
       PosnicPro.local.get=k=>({currencySign:'₹',branchname:'Test outlet',usertype:'admin'}[k]||get(k));
+      // The test outlet admin is not the installation owner.
+      PosnicPro.authority??={installationOwner:()=>false};
       PosnicPro.ACLForModule=()=>{};
       window.hasher={setHash:route=>location.hash='#/'+route};
       PosnicPro.sales.openDoc(location.hash.split('/')[2]);
