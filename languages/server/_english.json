@@ -861,6 +861,9 @@
   "Enter a code": [
     "src/controllers/online-ordering.controller.js"
   ],
+  "Enter a discount between zero and the order total.": [
+    "src/repositories/sale.repository.js"
+  ],
   "Enter a phone number to test": [
     "src/services/messaging.service.js"
   ],
@@ -2195,6 +2198,9 @@
   ],
   "Sales marked as printed successfully.": [
     "src/repositories/sale.repository.js"
+  ],
+  "Sales permission is required.": [
+    "src/routes/sales.routes.js"
   ],
   "Sales settled successfully": [
     "src/repositories/sale.repository.js"
