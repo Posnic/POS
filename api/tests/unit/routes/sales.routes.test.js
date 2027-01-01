@@ -175,3 +175,36 @@ describe('sales.routes', () => {
     expect(layer.route.stack.map((h) => h.handle)).toContain(protectOrKioskKey);
   });
 });
+
+describe('order entry permissions', () => {
+  const { DEFAULT_ROLES, ROLE_KEYS } = require('../../../src/constants/roles.constants');
+  const { protectOrKioskKey } = require('../../../src/middleware/sales.validation');
+  const staff = (key) => ({
+    usertype: 'staff',
+    access: DEFAULT_ROLES.find((r) => r.key === key).access,
+  });
+  const handlers = router.stack
+    .find((layer) => layer.route?.path === '/qrOrder')
+    .route.stack.map((h) => h.handle);
+  const authorize = handlers[handlers.indexOf(protectOrKioskKey) + 1];
+
+  test.each([staff(ROLE_KEYS.ACCOUNTANT), { usertype: 'staff' }])(
+    'requires sales write access for staff',
+    (user) => {
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+      const next = jest.fn();
+      authorize({ user }, res, next);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([staff(ROLE_KEYS.CASHIER), undefined])(
+    'allows writers and already authenticated equipment',
+    (user) => {
+      const next = jest.fn();
+      authorize({ user }, {}, next);
+      expect(next).toHaveBeenCalledTimes(1);
+    }
+  );
+});
