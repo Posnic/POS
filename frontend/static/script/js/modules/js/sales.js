@@ -1558,7 +1558,7 @@ PosnicPro.sales = {
             cb(PosnicPro.sales._modifierDefs);
         }, function () { cb([]); });
     },
-    openModifierPicker: function (params, stillCurrent) {
+    openModifierPicker: function (params, stillCurrent, selection) {
         var esc = function (s) {
             return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
                 return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
@@ -1567,7 +1567,14 @@ PosnicPro.sales = {
         var wanted = (params.modifier_group_ids || []).map(String);
         PosnicPro.sales._loadModifierDefs(function (defs) {
             if (stillCurrent && !stillCurrent()) return;
+            if (selection && !selection.current()) return;
             var groups = defs.filter(function (g) { return wanted.indexOf(String(g.id)) >= 0; });
+            if (selection && (!groups.length || wanted.some(function (id) {
+                return !groups.some(function (g) { return String(g.id) === id; });
+            }))) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_this_item_try_again', 'Could not load this item. Try again.'));
+                return;
+            }
             if (!groups.length) {
                 params._modifiersResolved = true;
                 PosnicPro.sales.addSalesLineItems(params, stillCurrent);
@@ -1606,6 +1613,10 @@ PosnicPro.sales = {
             var proceed = function (picked) {
                 $('#sale_modifier_modal').modal('hide');
                 if (stillCurrent && !stillCurrent()) return;
+                if (selection) {
+                    if (selection.current()) selection.add(picked);
+                    return;
+                }
                 var sum = picked.reduce(function (a, m) { return a + (Number(m.price_delta) || 0); }, 0);
                 var p2 = JSON.parse(JSON.stringify(params));
                 p2._modifiersResolved = true;

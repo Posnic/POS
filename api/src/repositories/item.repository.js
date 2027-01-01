@@ -3454,6 +3454,7 @@ class ItemRepository extends BaseModel {
               parcel_charge: 1,
               selling_price: 1,
               open_price: 1,
+              modifier_group_ids: 1,
               mrp_price: 1,
               itemid: 1,
               unit: 1,
@@ -3495,6 +3496,9 @@ class ItemRepository extends BaseModel {
         parcel_charge: Number(item.parcel_charge) || 0,
         selling_price: item.selling_price || 0,
         open_price: item.open_price === true,
+        modifier_group_ids: Array.isArray(item.modifier_group_ids)
+          ? item.modifier_group_ids.map(String)
+          : [],
         mrp_price: item.mrp_price || 0,
         itemid: item.itemid || '',
         unit: item.unit || '',
