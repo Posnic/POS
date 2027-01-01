@@ -2092,6 +2092,17 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   const billKey = { _id: new ObjectId(ack.serverId) };
   const original = await bills.findOne(billKey);
   const reviews = db.collection('mobile_return_reviews');
+  for (const quantity of [1, 3, '2', 1.5]) {
+    await bills.updateOne(billKey, { $set: { 'items.0.item_quantity': quantity } });
+    const conflicting = await bills.findOne(billKey);
+    await assert.rejects(returns.preview({ ...actor, body }), { status: 409 });
+    const [held] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
+    assert.equal(held.returnJournal, undefined);
+    assert.equal(held.lines[0].returnKey, undefined);
+    assert.equal(await reviews.countDocuments({ journal: receipt.returnJournal }), 0);
+    assert.deepEqual(await bills.findOne(billKey), conflicting);
+    await bills.replaceOne(billKey, original);
+  }
   await bills.updateOne(billKey, { $set: { paid_amount: 20.99 } });
   const [disputed] = (await mobile.receipts({ ...actor, query: { q: paid.receipt } })).receipts;
   assert.equal(disputed.returnJournal, undefined);
@@ -2172,6 +2183,23 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   // would exceed the newly remaining 10.49. Refuse before the claim.
   const nextKey = { _id: new ObjectId(damaged.review) };
   const priorReview = await reviews.findOne(nextKey);
+  // A damaged final unit still requires an exact prior stock history.
+  for (const delta of [
+    { 'items.0.item_quantity': 2 },
+    { 'items_return.0.returnArray.returnValue.0.item_quantity': 2 },
+    { 'items_return.0.returnArray.returnValue.0.item_id': String(new ObjectId()) },
+  ]) {
+    await bills.updateOne(billKey, { $set: delta });
+    const conflict = await bills.findOne(billKey);
+    const logs = await db.collection('stocklogs').countDocuments();
+    await assert.rejects(returns.confirm({ ...actor, body: { review: damaged.review } }), { status: 409 });
+    await assert.rejects(returns.preview(remainingRequest), { status: 409 });
+    assert.deepEqual(await reviews.findOne(nextKey), priorReview);
+    assert.deepEqual(await bills.findOne(billKey), conflict);
+    assert.equal(await stock(), before + 1);
+    assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+    await bills.replaceOne(billKey, partial);
+  }
   await bills.updateOne(billKey, { $set: {
     'return_refund_transactions.0.amount': 10.51,
     'items_return.0.returnArray.itemsTotalAmount': 10.51,
