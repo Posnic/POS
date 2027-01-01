@@ -6,6 +6,7 @@ const { ObjectId } = require('mongodb');
 const { acquireRuntimeLock } = require('./extension-runtime-lock');
 const { loadVerifiedDirectory } = require('./extension-package-loader');
 const runtime = require('./extension-runtime');
+const { assertStateVersion } = require('./extension-namespace');
 const { readExtensionFile } = require('../../../src/extension-file');
 const fail = (code) => {
   throw Object.assign(new Error(code), { code, status: 409 });
@@ -65,13 +66,7 @@ function pointer(directory, name) {
 // A shared package pointer changes the code that reads every retained
 // branch namespace. Review and locked activation must agree on its format.
 function assertStateCompatibility(namespaces, descriptor) {
-  if (
-    namespaces.some(
-      (row) =>
-        row.data?.version !== undefined && row.data.version !== descriptor.initialState.version
-    )
-  )
-    fail('extension_state_version_incompatible');
+  for (const row of namespaces) assertStateVersion(row.data, descriptor);
 }
 // The worker pointer is shared by all branches. A completed namespace
 // command can still leave a payment waiting for a terminal or sale commit.

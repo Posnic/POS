@@ -58,10 +58,27 @@ function authorize(descriptor, command, actor) {
   )
     fail('extension_command_forbidden', 403);
 }
+// A restore can change the schema without advancing the command revision.
+// Keep legacy unversioned data readable, but never strip an existing version.
+function assertStateVersion(state, descriptor, previousVersion) {
+  if (
+    (state?.version !== undefined && state.version !== descriptor.initialState?.version) ||
+    (previousVersion !== undefined && state?.version === undefined)
+  )
+    fail('extension_state_version_incompatible');
+}
+
+function versionFilter(version) {
+  return version === undefined
+    ? { 'data.version': { $exists: false } }
+    : { $expr: { $eq: ['$data.version', { $literal: version }] } };
+}
+
 async function readNamespace(db, scope, descriptor, actor) {
   if (!actor.permissions?.includes('read')) fail('extension_read_forbidden', 403);
   const key = identity(scope, descriptor.id);
   const row = await db.collection('extension_namespaces').findOne(key);
+  assertStateVersion(row?.data, descriptor);
   return {
     revision: row?.revision || 0,
     state: row?.data || json(descriptor.initialState),
@@ -116,6 +133,8 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   }
   let row = await namespaces.findOne(key);
   if (row.lifecycle?.enabled === false) fail('extension_disabled', 403);
+  assertStateVersion(row.data, descriptor);
+  const originalVersion = row.data?.version;
   if (row.pending && row.pending.operationId !== operationId)
     fail('extension_operation_in_progress');
   if (row.pending?.digest && row.pending.digest !== digest) fail('extension_request_conflict');
@@ -173,6 +192,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       Array.isArray(plan.state)
     )
       fail('extension_plan_invalid', 422);
+    assertStateVersion(plan.state, descriptor, originalVersion);
     // Results deliberately contain references and booleans only. Basket and
     // receipt payloads must be read from current state, so deletion cannot be
     // undone by replaying an old successful command's result cache.
@@ -221,6 +241,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       {
         ...key,
         revision: row.revision,
+        ...versionFilter(originalVersion),
         pending: { $exists: false },
         'lifecycle.enabled': { $ne: false },
         'lifecycle.generation':
@@ -252,6 +273,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       }
     );
     row = await namespaces.findOne(key);
+    assertStateVersion(row.data, descriptor, originalVersion);
     if (locked.modifiedCount !== 1 && row.pending?.operationId !== operationId)
       fail('extension_operation_in_progress');
     if (row.pending?.digest !== digest) fail('extension_request_conflict');
@@ -267,6 +289,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   )
     fail('extension_recovery_version_mismatch');
   if (row.pending.phase === 'planned') {
+    assertStateVersion(row.pending.plan.state, descriptor, row.data?.version);
     const effectResults = [];
     for (const effect of row.pending.plan.effects) {
       effectResults.push(
@@ -305,8 +328,15 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       const nextState = descriptor.finalize
         ? json(await descriptor.finalize(row.pending.plan.state, effectResults))
         : row.pending.plan.state;
+      assertStateVersion(nextState, descriptor, row.data?.version);
       await namespaces.updateOne(
-        { ...key, 'pending.operationId': operationId, 'pending.phase': 'planned' },
+        {
+          ...key,
+          ...versionFilter(row.data?.version),
+          revision: input.expectedRevision,
+          'pending.operationId': operationId,
+          'pending.phase': 'planned',
+        },
         {
           $set: {
             data: nextState,
@@ -323,6 +353,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       );
     }
     row = await namespaces.findOne(key);
+    assertStateVersion(row.data, descriptor, originalVersion);
   }
   if (row.pending?.operationId === operationId && row.pending.phase === 'rejected') {
     await receipts.updateOne(
@@ -472,6 +503,7 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     }
   }
   if (row.pending) fail('extension_operation_in_progress');
+  if (action === 'enabled' || action === 'restored') assertStateVersion(row.data, descriptor);
   if (
     actor.expectedGeneration !== undefined &&
     actor.expectedGeneration !== (row.lifecycle?.generation || 0)
@@ -542,6 +574,7 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
         ...key,
         pending: { $exists: false },
         lifecycleAuditPending: { $exists: false },
+        ...(enabled || action === 'restored' ? versionFilter(row.data?.version) : {}),
         ...(enabled && row.data === undefined ? { data: { $exists: false } } : {}),
         'lifecycle.generation':
           row.lifecycle?.generation === undefined ? { $exists: false } : row.lifecycle.generation,
@@ -563,6 +596,7 @@ async function setInstalled(db, scope, descriptor, actor, installed) {
   return changeLifecycle(db, scope, descriptor, actor, installed ? 'restored' : 'removed');
 }
 module.exports = {
+  assertStateVersion,
   readNamespace,
   executeNamespace,
   recoverNamespace,

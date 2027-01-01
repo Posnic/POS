@@ -51,6 +51,108 @@ function fixture() {
 }
 const noEffect = { executeEffect: async () => ({ applied: true }) };
 
+async function versionedBranch() {
+  const { scope, descriptor, actor, input } = fixture();
+  descriptor.initialState.version = 1;
+  const plan = descriptor.plan;
+  descriptor.plan = async (args) => {
+    const result = await plan(args);
+    result.state.version = 1;
+    return result;
+  };
+  await setEnabled(db, scope, descriptor, actor, true);
+  const collection = db.collection('extension_namespaces');
+  const key = { license: scope.license, branch_id: scope.branchId, extensionId: descriptor.id };
+  return {
+    descriptor,
+    get: () => collection.findOne(key),
+    migrate: (version) => collection.updateOne(key, { $set: { 'data.version': version } }),
+    read: () => readNamespace(db, scope, descriptor, actor),
+    run: (executeEffect) => executeNamespace(db, scope, descriptor, actor, input, { executeEffect }),
+    recover: (executeEffect) => recoverNamespace(db, scope, descriptor, actor, { executeEffect }),
+    enable: (enabled) => setEnabled(db, scope, descriptor, actor, enabled),
+    scope,
+  };
+}
+
+const incompatible = { code: 'extension_state_version_incompatible', status: 409 };
+
+test('restored schema blocks reads, commands and enabling but permits emergency disable', async () => {
+  const f = await versionedBranch();
+  await f.migrate(2);
+  const before = await f.get();
+  f.descriptor.plan = () => assert.fail('incompatible state reached extension');
+  await assert.rejects(f.read(), incompatible);
+  await assert.rejects(f.run(assert.fail), incompatible);
+  assert.deepEqual(await f.get(), before);
+  assert.equal((await f.enable(false)).enabled, false);
+  await assert.rejects(f.enable(true), incompatible);
+  assert.equal((await f.get()).lifecycle.enabled, false);
+  await f.migrate(1);
+  assert.equal((await f.enable(true)).enabled, true);
+});
+
+test('schema cannot be stripped by a plan or replaced by its finalizer', async () => {
+  const f = await versionedBranch();
+  const plan = f.descriptor.plan;
+  f.descriptor.plan = async () => ({ state: { records: [] }, effects: [], result: {} });
+  await assert.rejects(f.run(assert.fail), incompatible);
+  assert.equal((await f.get()).pending, undefined);
+  f.descriptor.plan = async (args) => ({ ...(await plan(args)), effects: [] });
+  f.descriptor.finalize = (state) => ({ ...state, version: 2 });
+  await assert.rejects(f.run(assert.fail), incompatible);
+  const interrupted = await f.get();
+  assert.deepEqual(interrupted.data, f.descriptor.initialState);
+  assert.equal(interrupted.pending.phase, 'planned');
+  delete f.descriptor.finalize;
+  await f.recover(assert.fail);
+  assert.equal((await f.get()).data.records.length, 1);
+});
+
+test('schema change during planning prevents the claim and stock debit', async () => {
+  const f = await versionedBranch();
+  const plan = f.descriptor.plan;
+  f.descriptor.plan = async (args) => {
+    await f.migrate(2);
+    return plan(args);
+  };
+  await assert.rejects(f.run(assert.fail), incompatible);
+  const row = await f.get();
+  assert.equal(row.pending, undefined);
+  assert.equal(row.data.version, 2);
+  assert.equal(row.revision, 0);
+});
+
+test('schema change after stock debit preserves the journal until compatible recovery', async () => {
+  const f = await versionedBranch();
+  const item = { _id: new ObjectId(), license: f.scope.license, branch_id: f.scope.branchId,
+    track_inventory: true, item_status: 'regular', available_quantity: 5 };
+  const items = db.collection('items');
+  await items.insertOne(item);
+  const debit = ({ operationId, sequence }) =>
+    require('../src/services/extension-stock-effects').applyStockEffect(db, f.scope, {
+      itemId: String(item._id), operationId, deltaMilli: -1000,
+      stream: { id: f.descriptor.id, sequence },
+    });
+  await assert.rejects(f.run(async (ctx) => {
+    const result = await debit(ctx);
+    await f.migrate(2);
+    return result;
+  }), incompatible);
+  const pending = await f.get();
+  assert.equal(pending.pending.phase, 'planned');
+  assert.equal(pending.data.version, 2);
+  assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
+  await assert.rejects(f.recover(assert.fail), incompatible);
+  assert.deepEqual(await f.get(), pending);
+  await f.migrate(1);
+  await f.recover(debit);
+  const saved = await f.get();
+  assert.equal(saved.pending, undefined);
+  assert.equal(saved.data.records.length, 1);
+  assert.equal((await items.findOne({ _id: item._id })).available_quantity, 4);
+});
+
 test('upgrade advances above imported fences without deleting items or replaying stock', async () => {
   const f = fixture();
   const token = require('node:crypto').createHash('sha256')
