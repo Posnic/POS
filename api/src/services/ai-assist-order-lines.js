@@ -334,11 +334,7 @@ async function chatLines(
     parts = expanded;
     // Only repeated name-count pairs indicate counter shorthand. A lone
     // trailing number stays in the name. Exact numbered products still win.
-    const paired =
-      forSale &&
-      channel === 'pos' &&
-      parts.length > 1 &&
-      parts.every(counterPair);
+    const paired = forSale && channel === 'pos' && parts.length > 1 && parts.every(counterPair);
     if (lines.length + parts.length > 30)
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     for (const part of parts) {

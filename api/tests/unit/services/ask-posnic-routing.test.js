@@ -2048,12 +2048,15 @@ test.each([
   ['Tea 2 and Cocoa 99', '1 x Tea 2\n99 x Cocoa', { 'Tea 2': { _id: 'numbered' } }],
   ['Milk 500 - ml and Tea', '1 x milk\n1 x Tea', { 'Milk 500 - ml': { _id: 'milk' } }],
   ['Salt and Pepper', '1 x Salt and Pepper', { 'Salt and Pepper': { _id: 'mix' } }],
-])('keeps counter quantities distinct from item names in %s', async (line, expected, catalog = {}) => {
-  const { chatLines } = require('../../../src/services/ai-assist-order-lines');
-  const result = await chatLines({}, line, {
-    forSale: true,
-    channel: 'pos',
-    lookupItem: async (name) => catalog[name],
-  });
-  expect(result).toBe(expected);
-});
+])(
+  'keeps counter quantities distinct from item names in %s',
+  async (line, expected, catalog = {}) => {
+    const { chatLines } = require('../../../src/services/ai-assist-order-lines');
+    const result = await chatLines({}, line, {
+      forSale: true,
+      channel: 'pos',
+      lookupItem: async (name) => catalog[name],
+    });
+    expect(result).toBe(expected);
+  }
+);
