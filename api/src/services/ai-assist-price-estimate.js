@@ -2355,6 +2355,10 @@ async function catalogPresence(req, name, prefs, question, counted) {
       if (draft?.branch === String(req.tenantContext.branchId) && draft.name)
         term = '“' + draft.name + '”';
     }
+    const shorter =
+      / (?:item|product) (?:available|in stock)[?.!]*$/i.test(question.trim()) &&
+      /^(.+) (?:item|product)$/i.exec(name);
+    if (shorter && !counted) term += '. If there’s no match, try “' + shorter[1] + '”';
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
     });

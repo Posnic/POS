@@ -7156,6 +7156,14 @@ test('customer payable follows the last item or quote and keeps explicit tax cha
   assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Spoken listing checks in Community preserve the full search term and offer a shorter fallback',async()=>{
+ cloud=false;subscriptionState='community';
+ const r=await ask('Peach Soda item available?');
+ assert.equal(r.intent,'help');
+ assert.match(r.answer,/“Peach Soda item”.*try “Peach Soda”/i);
+ assert.doesNotMatch(r.answer,/already exists|on hand|was saved/i);
+ assert.doesNotMatch((await ask('did Peach Soda Item get saved?')).answer,/try “Peach Soda”/i);
+});
 test('Spoken listing checks and final GST prices after a counter creation use one saved item',async()=>{
  const {read,items}=await taxCorrectionFixture();
  const {conversation_id}=await ask('what is the sales today ?');
