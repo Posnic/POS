@@ -222,6 +222,7 @@ async function reconcile(db, row, source, config) {
   if (row.ownerDeferred && !source.kitExpiresAt) throw Error('invalid_assignment');
   if (!validRevision(row, previous, paired)) return 'conflict';
   const save = async (state, details = {}) => {
+    if (source.assertKitCurrent) await source.assertKitCurrent();
     const value = { _id, ...key, mode, revision, state, releaseId, ...details };
     if (row.ownerRevision)
       Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
@@ -361,6 +362,7 @@ async function reconcile(db, row, source, config) {
     // A staging digest is never an installation pin or permission grant.
     if (!source.offlineBytes)
       await save('unavailable', { version, stagingDigest: verified.packageDigest });
+    if (source.assertKitCurrent) await source.assertKitCurrent();
     let staged;
     try {
       staged = await installation.stageExtensionArchive(bytes, config);
@@ -457,6 +459,7 @@ async function reconcile(db, row, source, config) {
       if (candidate.packageDigest !== packageDigest) throw Error('assignment_changed');
       const reviewedSource = await queue.checkSource(db, scope, id, packageDigest);
       await assertDeviceBranches(db, [branchId]);
+      if (source.assertKitCurrent) await source.assertKitCurrent();
       require('./extension-release-review').assertApprovedPackage(config.root, candidate);
       return { reviewedSource };
     },

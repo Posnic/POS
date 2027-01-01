@@ -1315,6 +1315,36 @@ async function runJourney(t, paired = false) {
         if (previousFile === undefined) delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
         else process.env.POSNIC_EXTENSION_REVIEWS_FILE = previousFile;
       }
+      // Disconnect the kit between two real reconciliations. Do not discard
+      // the first verified result or stage the second on stale instructions.
+      const kitFile = path.join(process.env.POSNIC_EXTENSION_KIT_DIR, 'kit.json');
+      const originalKit = fs.readFileSync(kitFile);
+      const reconcile = policy.reconcile;
+      let completed = 0;
+      const interrupt = t.mock.method(policy, 'reconcile', async (...args) => {
+        const result = await reconcile(...args);
+        if (++completed === 1) fs.writeFileSync(kitFile, 'offline');
+        return result;
+      });
+      try {
+        const response = page.waitForResponse(res => res.url().endsWith('/installation/offline-kit'));
+        await retry.click();
+        assert.equal((await response).status(), 409);
+        await page.getByText(/Review existing assignments before retrying/).waitFor();
+        assert.equal(completed, 1);
+        const saved = await db.collection('extension_device_assignments').find({}).toArray();
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].extensionId, id);
+        assert.equal(saved[0].state, 'needs-approval');
+        assert.equal(fs.existsSync(path.join(root, otherId)), false);
+        assert.equal(queue.read(root), null);
+        assert.equal(outbound, 0);
+        assert.ok(await retry.isEnabled());
+        t.diagnostic('Interrupted kit retained one pending approval, staged no second package and allowed retry.');
+      } finally {
+        interrupt.mock.restore();
+        fs.writeFileSync(kitFile, originalKit);
+      }
     }
     if (!managed) await retry.click();
     await consent.waitFor();

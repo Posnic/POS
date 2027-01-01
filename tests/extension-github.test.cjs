@@ -1102,6 +1102,27 @@ test('offline kit verifies branch, entitlement metadata, independent policy sign
   assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
   assert.equal(fs.existsSync(env.POSNIC_EXTENSIONS_ROOT), false);
   fs.writeFileSync(archive, bytes);
+  // A valid branch kit can be replaced while an earlier ZIP is being read.
+  // A late stop must be observed before recording or staging that package.
+  const openFile = fs.promises.open;
+  let swapped = false;
+  const replaceKit = t.mock.method(fs.promises, 'open', async (filename, ...args) => {
+    if (filename === archive && !swapped) {
+      swapped = true;
+      write({ assignments: [{ ...row, revision: 4, mode: 'optional' }] });
+    }
+    return openFile(filename, ...args);
+  });
+  try {
+    await assert.rejects(provision(db, scope), /offline_kit_invalid/);
+    assert.equal(swapped, true);
+    assert.equal(await db.collection('extension_device_assignments').countDocuments(), 0);
+    assert.equal(fs.existsSync(env.POSNIC_EXTENSIONS_ROOT), false);
+  } finally {
+    replaceKit.mock.restore();
+  }
+  write();
+  t.diagnostic('A signed stop replacing the kit during archive validation prevented staging and policy writes.');
   const staging = t.mock.method(
     require('../api/src/services/extension-installation'),
     'stageExtensionArchive'
