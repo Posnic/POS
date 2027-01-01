@@ -381,9 +381,13 @@ test('stock review keeps branch edits local and only requests a retry of existin
   const markers = db.collection('sync_outbox');
   const key = { documentId: item._id, collection: 'items' };
   assert.equal(await markers.countDocuments(key), 0);
-  await page.getByRole('button', { name: 'Request sync' }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByText(/Sync requested/).waitFor();
+  const recovery = require('../src/services/extension-stock-recovery');
+  // A second manager started from the same empty queue. The browser wins.
+  await assert.rejects(recovery.retry(db, scope, retry, async () => {
+    await page.getByRole('button', { name: 'Request sync' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByText(/Sync requested/).waitFor();
+  }), { status: 409 });
   assert.equal(await markers.countDocuments(key), 1);
   await request(retry, 'manager', 409);
   assert.equal((await markers.findOne(key)).revision, 1);
@@ -397,12 +401,27 @@ test('stock review keeps branch edits local and only requests a retry of existin
   assert.doesNotMatch(await page.locator('body').innerText(), /private fixture error/);
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
   await capture('stock-narrow');
-  await markers.updateOne(key, { $set: { lastError: 'gateway /v1/sync/push -> 409' } });
+  const previousMarker = await markers.findOne(key);
+  assert.equal((await request('')).items[0].state, 'retry');
+  await page.getByRole('button', { name: 'Request sync' }).click();
+  await page.getByText(/Sync requested/).waitFor();
+  assert.equal((await request('')).items[0].state, 'queued');
+  await request(retry, 'manager', 409);
+  const queued = await markers.findOne(key);
+  assert.equal(queued.revision, 2);
+  assert.deepEqual(queued.createdAt, previousMarker.createdAt);
+  assert.equal(queued.lastError, undefined);
+  assert.deepEqual(await items.findOne({ _id: item._id }), row);
+  // A review hold can arrive while the manager's permission is rechecked.
+  await markers.updateOne(key, { $set: { attempts: 1, lastError: 'offline' } });
+  await assert.rejects(recovery.retry(db, scope, retry, async () => {
+    await markers.updateOne(key, { $set: { lastError: 'gateway /v1/sync/push -> 409' } });
+  }), { status: 409 });
   await request(retry, 'manager', 409);
   await page.getByRole('button', { name: 'Refresh stock' }).click();
   await page.getByText(/Stock needs review/).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Request sync' }).count(), 0);
-  assert.equal((await markers.findOne(key)).revision, 1);
+  assert.equal((await markers.findOne(key)).revision, 2);
   await items.updateOne({ _id: item._id }, { $unset: { '_syncMeta.stock.pending': '' } });
   await request(retry, 'manager', 409);
   await page.getByRole('button', { name: 'Refresh stock' }).click();

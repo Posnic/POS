@@ -121,15 +121,17 @@ async function retry(db, scope, input, guard) {
     .collection(outbox.COLLECTION)
     .findOne(
       { collection: 'items', documentId: row._id, dedupe: true },
-      { projection: { attempts: 1, lastError: 1 } }
+      { projection: { attempts: 1, lastError: 1, revision: 1, updatedAt: 1 } }
     );
   if (!['pending', 'retry'].includes(state(row, marker)))
     access.fail('Check the current stock sync status.', 409);
   await guard();
   // Only schedule the existing record. No quantity, payment, checkpoint or
   // receipt is modified. The agent reads the live item and verifies its history.
-  if (!(await outbox.enqueueInventory(row._id, outbox.REASONS.ADJUSTMENT, db)))
+  if (!outbox.isEnabled())
     access.fail('Priority sync is unavailable. Check the connection and refresh stock.', 503);
+  if (!(await outbox.requestInventorySync(db, row._id, marker)))
+    access.fail('Check the current stock sync status.', 409);
   return { queued: true };
 }
 // A private sync agent proposes these only when the sole local change is

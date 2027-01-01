@@ -179,6 +179,43 @@ async function enqueue({ collection, documentId, reason, priority = 'critical' }
   }
 }
 
+// An operator requests a retry of the marker they reviewed. Unlike a new
+// stock movement this must never supersede a later failure or review hold.
+async function requestInventorySync(database, documentId, previous) {
+  if (!isEnabled() || !database || !documentId) return false;
+  await ensureIndexes(database);
+  const key = { collection: 'items', documentId, dedupe: true };
+  const now = new Date();
+  const queued = { attempts: 0, priority: 'critical', reason: REASONS.ADJUSTMENT, updatedAt: now };
+  const markers = database.collection(COLLECTION);
+  if (!previous) {
+    const result = await markers.updateOne(
+      key,
+      { $setOnInsert: { ...key, ...queued, createdAt: now, revision: 1 } },
+      { upsert: true, writeConcern: { j: true } }
+    );
+    return result.upsertedCount === 1;
+  }
+  const result = await markers.updateOne(
+    {
+      ...key,
+      _id: previous._id,
+      revision: { $eq: previous.revision ?? null },
+      attempts: { $eq: previous.attempts },
+      lastError: { $eq: previous.lastError ?? null },
+      updatedAt: { $eq: previous.updatedAt ?? null },
+    },
+    {
+      $inc: { revision: 1 },
+      $set: queued,
+      // Preserve the agent's isolation window for previously held items.
+      $unset: { lastError: '' },
+    },
+    { writeConcern: { j: true } }
+  );
+  return result.matchedCount === 1;
+}
+
 /** Convenience for the stock paths, which are the reason this exists. */
 async function enqueueInventory(itemId, reason = REASONS.SALE, targetDb) {
   return enqueue(
@@ -266,6 +303,7 @@ module.exports = {
   isEnabled,
   enqueue,
   enqueueInventory,
+  requestInventorySync,
   pending,
   resolve,
   /* Exported for tests, which need a clean slate per case. */
