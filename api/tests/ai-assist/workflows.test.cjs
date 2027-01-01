@@ -51108,8 +51108,29 @@ test('purchase delivery follow-ups filter expected calendar dates and preserve t
   const exported = await post('reports/purchase-orders',{report_branch:String(branch),delivery_window:filter});
   assert.deepEqual(exported.rows,result.presentation.rows);
   await post('reports/purchase-orders',{report_branch:String(branch),delivery_window:{from:'2026-02-30',until:'2026-03-04'}},{status:400});
-  const direct = await ask('List open purchase orders due this week');
-  assert.deepEqual(direct.presentation.rows,exported.rows);
+  for (const prompt of [
+    'List open purchase orders due this week',
+    'Could you list open supplier orders due this week, please?',
+    'Which supplier orders are due this week?',
+    'Show me the purchase orders expected this week.',
+    'Which orders are still due from suppliers this week?',
+    'What is coming from suppliers this week?',
+  ]) {
+    const direct = await ask(prompt);
+    assert.equal(direct.intent, 'outstanding_orders', prompt);
+    assert.deepEqual(direct.scope.delivery_window, filter, prompt);
+    assert.deepEqual(direct.presentation.rows, exported.rows, prompt);
+  }
+  const { deliveryQuery } = require('../../src/services/ai-assist-outstanding-orders');
+  assert.deepEqual(deliveryQuery('What about next week please?'), {followup:true,period:'next week'});
+  for (const prompt of [
+    'Which supplier orders have arrived today?',
+    'Open supplier orders from Acme due tomorrow',
+    'Which supplier orders are due this week for Coke?',
+    'List open purchase orders tomorrow',
+    'What customer orders are due this week?',
+    'Which orders are still due from suppliers next week and next month?',
+  ]) assert.equal(deliveryQuery(prompt), null, prompt);
   if(process.env.PO_DATES_PROOF) fs.writeFileSync(process.env.PO_DATES_PROOF,JSON.stringify({question,scope:result.scope,rows:result.presentation.rows,exportRows:exported.rows},null,2));
 });
 
