@@ -7475,18 +7475,40 @@ PosnicPro.taxsummaryreport = {
             clear();
             var request = self.gstToken, branch = PosnicPro.local.get('branch_id_set');
             function current() { return request === self.gstToken && branch === PosnicPro.local.get('branch_id_set'); }
-            function failed() { if (current()) message.text(PosnicPro.i18n.t('lang_desktop_retry','Try again')); }
+            var t = PosnicPro.i18n.t;
+            function failed(xhr) {
+                if (!current()) return;
+                var hint = t('lang_desktop_retry','Try again');
+                if (xhr?.status === 403) hint = t('lang_you_do_not_have_permission_for_that','You do not have permission for that.');
+                if (xhr?.status === 409) hint = t('lang_refresh','Refresh') + ' · ' + t('lang_report','Report');
+                if (xhr?.status === 422) {
+                    hint = t('lang_check','Check') + ' · ' + t('lang_gstin','GSTIN') + ' · INR · ' + t('lang_timezone','Timezone');
+                    if (selected && !yearly) hint += ' · GSTR-2B · ' + t('lang_month','Month');
+                    if (review) hint += ' · ' + t('lang_stock_adjust_reason','Reason');
+                }
+                message.text(hint);
+            }
             var body = {month:month.val(), yearly:yearly, review:review};
-            if (!body.month) return failed();
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(body.month) || Number(body.month.slice(0,4)) < 2017 || Number(body.month.slice(0,4)) > 9998) {
+                message.text(t('lang_month','Month') + ' · ' + (body.month ? '2017–9998' : t('lang_rd_required','Required')));
+                month.trigger('focus');
+                return;
+            }
             var selected = file[0].files[0];
             message.text(PosnicPro.i18n.t('lang_loading','Loading…'));
             if (selected && !yearly) {
-                if (selected.size > 5242880) return failed();
-                try { body.statement = await selected.text(); } catch (_) { return failed(); }
+                if (selected.size > 5242880) {
+                    message.text('GSTR-2B · JSON ≤ 5 MB');
+                    return;
+                }
+                try { body.statement = await selected.text(); } catch (_) {
+                    if (current()) message.text(t('lang_check','Check') + ' · GSTR-2B JSON');
+                    return;
+                }
             }
             if (!current()) return;
             var all = outlets.prop('checked') && $('#header_branch_switcher').length && !$('#header_branch_switcher').prop('hidden');
-            PosnicPro.post({url:'sales/gstPreparation' + (all ? '?outlets=registration' : ''), data:JSON.stringify(body)},function (res) {
+            PosnicPro.post({url:'sales/gstPreparation' + (all ? '?outlets=registration' : ''), quietStatuses:[403,409,422], data:JSON.stringify(body)},function (res) {
                 if (!current()) return;
                 var result = res.data;
                 if (!result || result.filingReady !== false) return failed();
