@@ -94,3 +94,34 @@ test('reporting window uses local dates', () => {
     }).json
   ).toBeNull();
 });
+test.each([
+  [-1.01, '-0.01'],
+  [-2, -1],
+])('rounding of %s cannot make a negative invoice ready', (round_off, sales_total) => {
+  const result = output({
+    items: [
+      f.riceIntra({
+        quantity: 1,
+        unit_price: 1,
+        total: 1,
+        tax_rate: 0,
+        tax_amount: 0,
+        cgst_tax: 0,
+        sgst_tax: 0,
+      }),
+    ],
+    sales_sub_total: 1,
+    tax: 0,
+    round_off,
+    sales_total,
+  });
+  expect(result.status).toBe('blocked');
+  expect(result.json).toBeNull();
+  expect(result.findings).toContainEqual(
+    expect.objectContaining({ code: 'EI-303', field: 'sales_total', severity: 'block' })
+  );
+});
+test('downward rounding is preserved for a positive invoice', () => {
+  const result = output({ round_off: -0.1, sales_total: '12324.90' });
+  expect(JSON.parse(result.json).ValDtls).toMatchObject({ TotInvVal: 12324.9, RndOffAmt: -0.1 });
+});
