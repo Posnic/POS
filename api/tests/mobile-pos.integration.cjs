@@ -2219,6 +2219,99 @@ test('mobile partial cash return uses the sale ledger and rejects replay, foreig
   assert.equal(await stock(), before + 1);
 });
 
+test('weighed cash refunds preserve thousandths, remaining value and damage disposition', async (t) => {
+  const items = db.collection('items');
+  const rice = { ...item, _id: new ObjectId(), name: 'Rice by weight', selling_price: 10,
+    tax: 5, tax_type: 'exclusive', item_weight_machine_based: true, unit: 'kg', available_quantity: 10 };
+  const users = db.collection('users');
+  const branches = db.collection('branches');
+  const original = await branches.findOne({ _id: branch._id });
+  const oldUser = await users.findOne({ _id: user._id });
+  const logged = BaseModel.loggedUser;
+  t.after(async () => {
+    BaseModel.loggedUser = logged;
+    await branches.replaceOne({ _id: branch._id }, original);
+    await users.replaceOne({ _id: user._id }, oldUser);
+    await items.deleteOne({ _id: rice._id });
+  });
+  await items.insertOne(rice);
+  await users.updateOne({ _id: user._id }, { $set: { access: {
+    sales: { read: true, write: true }, item: { read: true, write: true }, pos: { refund: true },
+  } } });
+  const fresh = await call('/mobile/v1/bootstrap?quantity=fixed3');
+  const paid = sale({ receipt: 'QA-WEIGHT-CASH', snapshotVersion: fresh.data.shop.snapshotVersion,
+    total: 315, tax: 15, cart: { id: crypto.randomUUID(), lines: [{
+      id: crypto.randomUUID(), itemId: String(rice._id), name: rice.name, price: 1000,
+      taxBps: 500, taxInclusive: false, quantity: 0.3, quantityScale: 1000, unit: 'kg',
+    }] }, payment: { method: 'cash', received: 315, change: 0 } });
+  const data = { idempotencyKey: paid.id, sale: paid };
+  const sent = await call('/mobile/v1/sales', data);
+  assert.equal(sent.status, 200, JSON.stringify(sent.data));
+  const entry = await db.collection('mobile_sales').findOne({ 'sale.id': paid.id });
+  const read = async () => (await call('/mobile/v1/receipts?q=QA-WEIGHT-CASH&cashRecovery=1&quantity=fixed3&digital=1')).data.receipts[0];
+  const stock = async () => (await items.findOne({ _id: rice._id })).available_quantity;
+  const preview = (quantity, count = 0, damaged = false) => call('/mobile/v1/returns/preview', {
+    journal: entry._id, count, reason: 'Weighed return',
+    selection: [{ key: String(rice._id), quantity, damaged }],
+  });
+  const confirm = (review) => call('/mobile/v1/returns/confirm', { review });
+  assert.equal(await stock(), 9.7);
+  const legacy = await call('/mobile/v1/receipts?q=QA-WEIGHT-CASH&cashRecovery=1');
+  assert.equal(legacy.data.receipts[0].lines[0].returnKey, undefined);
+  assert.equal((await read()).lines[0].returnableQuantity, 0.3);
+  assert.equal((await read()).lines[0].quantityScale, 1000);
+  for (const invalid of [0, -0.001, 0.0001, 0.301, '0.1']) assert.ok((await preview(invalid)).status >= 400);
+  const first = await preview(0.125);
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.amount, 131);
+  const drafts = db.collection('mobile_return_reviews');
+  const current = { _id: new ObjectId(first.data.review) };
+  const snapshot = await drafts.findOne(current);
+  const replacement = {
+    snapshotVersion: paid.snapshotVersion, lines: paid.cart.lines, total: paid.total, tax: paid.tax,
+  };
+  const exchange = await call('/mobile/v1/returns/preview', {
+    journal: entry._id, count: 0, reason: 'Weighed exchange', replacement,
+    selection: [{ key: String(rice._id), quantity: 0.125, damaged: false }],
+  });
+  assert.equal(exchange.status, 409);
+  assert.equal((await read()).canExchange, false);
+  assert.deepEqual(await drafts.findOne(current), snapshot);
+  assert.equal(await stock(), 9.7);
+  const saved = await confirm(first.data.review);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.deepEqual((await confirm(first.data.review)).data, saved.data);
+  assert.equal(await stock(), 9.825);
+  assert.equal((await read()).lines[0].returnableQuantity, 0.175);
+  assert.ok((await preview(0.176, 1)).status >= 400);
+  const last = await preview(0.175, 1, true);
+  assert.equal(last.status, 200, JSON.stringify(last.data));
+  assert.equal(last.data.amount, 184);
+  const final = await confirm(last.data.review);
+  assert.equal(final.status, 200, JSON.stringify(final.data));
+  assert.deepEqual((await confirm(last.data.review)).data, final.data);
+  assert.equal(await stock(), 9.825);
+  assert.equal((await read()).lines[0].returnKey, undefined);
+  const bill = await db.collection('sales').findOne({ _id: entry.serverId });
+  assert.deepEqual(bill.return_refund_transactions.map((r) => r.amount), [1.31, 1.84]);
+  assert.equal(bill.items_return[1].returnArray.returnValue[0].restocked_quantity, 0);
+  assert.deepEqual((await confirm(first.data.review)).data, saved.data);
+  const reopened = await read();
+  assert.equal(reopened.refundReviewRequired, undefined);
+  assert.deepEqual(reopened.recordedCash.map((r) => r.amount).sort(), [131, 184]);
+  const reviews = db.collection('mobile_return_reviews');
+  const key = { _id: new ObjectId(first.data.review) };
+  const stored = await reviews.findOne(key);
+  assert.equal(stored.payload.reason, undefined);
+  assert.equal(stored.payload.items_return[0].item_quantity, 0.125);
+  await reviews.updateOne(key, { $set: { 'payload.items_return.0.item_quantity': 0.126 } });
+  assert.equal((await confirm(first.data.review)).status, 409);
+  assert.equal((await read()).refundReviewRequired, true);
+  assert.deepEqual(await db.collection('sales').findOne({ _id: entry.serverId }), bill);
+  assert.equal(await stock(), 9.825);
+  await reviews.replaceOne(key, stored);
+});
+
 test('damaged cash return refuses a changed receipt before claim and recovers an interrupted posting once', async (t) => {
   const returns = require('../src/services/mobile-returns');
   const actor = { ...req, user: { ...req.user, access: { sales: { write: true, read: true } } } };

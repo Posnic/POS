@@ -28,4 +28,9 @@ function lineAmounts(line, deduction = 0) {
   if (!Number.isSafeInteger(amount)) throw Error('Sale amount is too large.');
   return { amount, tax };
 }
-module.exports = { lineAmounts };
+function validReturnQuantity(value, scale = 1) {
+  if (!Number.isFinite(value) || (scale !== 1 && scale !== 1000)) return false;
+  const units = Math.round(value * scale);
+  return Number.isSafeInteger(units) && units > 0 && units / scale === value;
+}
+module.exports = { lineAmounts, validReturnQuantity };
