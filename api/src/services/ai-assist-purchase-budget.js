@@ -890,7 +890,7 @@ function scopedRows(rows, supplier) {
   return matched;
 }
 
-function snapshot(model, lines, limit, code, fast, plan, supplier, lot) {
+function snapshot(model, lines, limit, code, fast, plan, supplier, lot, alertFilter) {
   const key = require('../db/tenant-context').currentSecret(
     'SESSION_SECRET',
     process.env.ASK_POSNIC_ACTION_SECRET || undefined
@@ -900,6 +900,7 @@ function snapshot(model, lines, limit, code, fast, plan, supplier, lot) {
     .update(
       JSON.stringify([
         'purchase-budget-v1',
+        ...(alertFilter ? ['alert', alertFilter, lines.map((l) => l.need)] : []),
         model.licenseId,
         model.branchId,
         ...(supplier ? ['supplier', supplier] : []),
@@ -952,12 +953,22 @@ async function select(model, result, budget) {
     throw Error('Check the outlet currency before preparing purchase orders.');
   const scoped = scopedRows(result.rows, supplier);
   if (!scoped) throw Error('Supplier assignments changed. Refresh the purchase budget.');
-  const { lines } = allocate(eligible(scoped, fast), limit, currency, lot);
-  if (
-    lines.length !== quantities.length ||
-    budget.snapshot !== snapshot(model, lines, limit, code, fast, result.plan, supplier, lot)
-  )
-    throw Error('Demand, stock, supplier or costs changed. Refresh the purchase budget.');
+  // Existing clients send only the signed selection. Match the exact live
+  // allocation before interpreting any quantities in their original row order.
+  let lines;
+  for (const alertFilter of [undefined, 'positive', 'below', 'all']) {
+    const rows = alertFilter ? alertGaps(scoped, alertFilter) : scoped;
+    const candidate = allocate(eligible(rows, fast), limit, currency, lot).lines;
+    if (
+      candidate.length === quantities.length &&
+      budget.snapshot ===
+        snapshot(model, candidate, limit, code, fast, result.plan, supplier, lot, alertFilter)
+    ) {
+      lines = candidate;
+      break;
+    }
+  }
+  if (!lines) throw Error('Demand, stock, supplier or costs changed. Refresh the purchase budget.');
   const selected = [];
   let left = limit;
   for (const [i, { r, qty, unit }] of lines.entries()) {
@@ -1094,6 +1105,22 @@ function editBuy(lines, edit, left, lot) {
   return { left: balance, summary: r.item_name + ' · Buy ' + amount };
 }
 
+function alertGaps(rows, filter) {
+  const { orderQuantity } = require('./ai-assist-order-quantities');
+  const gaps = [];
+  for (const row of rows) {
+    if (
+      filter === 'at' ||
+      row.current_quantity >= row.reorder_point ||
+      (filter === 'positive' && row.current_quantity <= 0)
+    )
+      continue;
+    const need = orderQuantity(row.reorder_point - row.current_quantity - row.incoming);
+    if (need > 0) gaps.push({ ...row, qty_ordered: need });
+  }
+  return gaps;
+}
+
 // Price the current alert gaps only. The normal purchasing plan can also
 // include demand above alert levels and is not a quote for the watchlist.
 async function alertEstimate(model, settings, currency, filter) {
@@ -1105,18 +1132,7 @@ async function alertEstimate(model, settings, currency, filter) {
     return clarify(
       'The reorder report is too large for a reliable total. Review the full list in Low Stock.'
     );
-  const { orderQuantity } = require('./ai-assist-order-quantities');
-  const gaps = [];
-  for (const row of result.rows) {
-    if (
-      filter === 'at' ||
-      row.current_quantity >= row.reorder_point ||
-      (filter === 'positive' && row.current_quantity <= 0)
-    )
-      continue;
-    const need = orderQuantity(row.reorder_point - row.current_quantity - row.incoming);
-    if (need > 0) gaps.push({ ...row, qty_ordered: need });
-  }
+  const gaps = alertGaps(result.rows, filter);
   const { lines } = allocate(gaps, 0, currency);
   const missing = lines.filter((l) => !l.unit).length;
   const total = lines.reduce((sum, l) => sum + (l.unit ? l.full : 0), 0);
@@ -1146,7 +1162,7 @@ async function alertEstimate(model, settings, currency, filter) {
     answer: [answer, lines.length && basis, note].filter(Boolean).join('\n'),
     source: 'Current outlet stock, reorder levels, open orders and purchase costs',
     scope: { branch_id: String(model.branchId), stockCost: filter },
-    link: '#/lowstockitems',
+    link: filter === 'all' ? '#/lowstockitems' : '#/lowstockitems/filter/' + filter,
     ...(lines.length
       ? {
           presentation: {
@@ -1260,7 +1276,15 @@ async function plan(req, model, settings, question, prior, saved) {
     return clarify(
       'More than 500 items need stock. Review the full reorder list before allocating this budget.'
     );
-  const scoped = scopedRows(result.rows, request.supplier);
+  const alertFilter = prior?.stockCost;
+  const rows = alertFilter ? alertGaps(result.rows, alertFilter) : result.rows;
+  if (alertFilter && !rows.length)
+    return clarify(
+      result.excluded
+        ? 'Check excluded stock records before planning purchases.'
+        : 'No additional units needed to reach the alert levels. No order was created.'
+    );
+  const scoped = scopedRows(rows, request.supplier);
   if (!scoped)
     return clarify(
       'I could not identify one supplier with items to restock here. Check the supplier name and item assignments in this outlet.'
@@ -1275,7 +1299,7 @@ async function plan(req, model, settings, question, prior, saved) {
     adjustment;
   const gaps = !!prior?.budget && (!!measure || shortfallRequest(question));
   const current = lines.length
-    ? snapshot(model, lines, limit, code, fast, result.plan, supplier, lot)
+    ? snapshot(model, lines, limit, code, fast, result.plan, supplier, lot, alertFilter)
     : null;
   const basis =
     current && require('node:crypto').createHash('sha256').update(current).digest('hex');
@@ -1354,6 +1378,7 @@ async function plan(req, model, settings, question, prior, saved) {
   }
   const compact = lines.length && !fast && !result.excluded;
   const constraints = [
+    alertFilter && (alertFilter === 'positive' ? 'Low stock with units left' : 'To alert levels'),
     supplier,
     lot?.multiple > 1 && 'Multiples of ' + lot.multiple,
     lot?.minimum > 1 && 'Minimum ' + lot.minimum + ' per item',
@@ -1376,6 +1401,7 @@ async function plan(req, model, settings, question, prior, saved) {
     selection,
     scope: {
       ...result.plan,
+      ...(alertFilter ? { stockCost: alertFilter } : {}),
       ...(gaps ? { shortfalls: true } : {}),
       ...(edited ? { edited: true } : {}),
       branch_id: String(branchId),

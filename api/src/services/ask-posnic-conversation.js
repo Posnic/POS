@@ -998,8 +998,9 @@ function resolve(question, previous, { community = false } = {}) {
     return { intent: previous.intent };
   const purchasing = require('./ai-assist-purchase-budget');
   const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
-  if (purchasing.costQuestion(question)) {
-    if (lowGuide && community) return { intent: 'purchase_budget' };
+  if (purchasing.costQuestion(question) || purchasing.spendingReply(question)) {
+    if (lowGuide && (community || purchasing.spendingReply(question)))
+      return { intent: 'purchase_budget' };
     const stockCost =
       previous?.intent === 'low_stock'
         ? previous.scope?.restock_all
@@ -1031,13 +1032,6 @@ function resolve(question, previous, { community = false } = {}) {
   )
     return { intent: 'purchase_budget' };
   if (lowGuide && purchasing.stockList.test(question.trim())) return { intent: 'low_stock' };
-  if (
-    (lowGuide ||
-      (previous?.intent === 'low_stock' && previous.scope?.restock_all) ||
-      (previous?.intent === 'reorder_suggestions' && previous.scope?.stockCost === 'all')) &&
-    purchasing.spendingReply(question)
-  )
-    return { intent: 'purchase_budget' };
   if (
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&

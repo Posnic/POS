@@ -72870,6 +72870,32 @@ test('purchase budget guidance explains corrections without inventing balances',
   }
 });
 
+test('Filtered alert spending keeps live shortages through the quote, cap, revision and order review',async t=>{
+  const {products}=await budgetFixture(t);
+  const items=db.collection('items');
+  await items.updateOne({_id:products[0]},{$set:{available_quantity:2}});
+  await items.updateOne({_id:products[1]},{$set:{available_quantity:5}});
+  const start=await ask('show low stock');
+  const next=question=>post('ask',{question,conversation_id:start.conversation_id});
+  const filtered=await next('hide out of stock items');
+  assert.equal(filtered.link,'#/lowstockitems/filter/positive');
+  const quote=await next('what will that cost?');
+  assert.match(quote.answer,/INR 120\.00/);
+  assert.equal(quote.link,filtered.link);
+  const plan=await next('i only have 100rs');
+  assert.equal(plan.intent,'purchase_budget',plan.answer);
+  assert.deepEqual(plan.presentation.rows,[['Tea (pack)',3,2,'40.00','80.00','Partial']]);
+  const revised=await next('make it 150rs');
+  assert.deepEqual(revised.budget_review?.products.map(p=>p.id),[String(products[0])],revised.answer);
+  assert.equal(revised.presentation.rows[0][2],3);
+  const budget={...revised.scope.budget,version:1,snapshot:revised.budget_review.snapshot,quantities:[3]};
+  const request={type:'purchase_order',payload:{source:'demand',budget}};
+  const review=await post('actions/draft',request,{status:201});
+  assert.ok(review.token);
+  await items.updateOne({_id:products[0]},{$set:{available_quantity:0}});
+  await post('actions/draft',request,{status:400});
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('Low Stock cost follow-ups use live purchase costs, incoming quantities and the current outlet',async()=>{
   await setMode('read');
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true,currency:'INR'}});
