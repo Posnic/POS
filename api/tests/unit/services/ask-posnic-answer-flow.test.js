@@ -112,3 +112,71 @@ test('a report follow-up must pass the current insights policy before reading da
   expect(dashboard.ensureContext).not.toHaveBeenCalled();
   expect(platform.saveMessage).not.toHaveBeenCalled();
 });
+
+describe('Low Stock directions', () => {
+  test.each([
+    'how to find low stock ?',
+    'Where can I check the low-stock list?',
+    'hw to find low stck',
+    'low stok report where?',
+    'how can i see wats running low',
+    'How to chek lo stock?',
+    'Where do I see items running low?',
+  ])('gives short directions instead of source excerpts for %s', async (question) => {
+    const req = request(question);
+    req.user.access = { item: { read: true }, receiving: { write: true } };
+    const res = response();
+    platform.retrieve.mockResolvedValue([{ text: 'Sales History '.repeat(100) }]);
+    await controller.ask(req, res);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      intent: 'help',
+      mode: 'direct',
+      conversation_id: 'conversation',
+      link: '#/lowstockitems',
+      citations: [],
+    });
+    expect(data.answer).toMatch(/^Open Low Stock.*branch.*\n.*Restock/);
+    expect(data.answer.length).toBeLessThan(155);
+    expect(platform.retrieve).not.toHaveBeenCalled();
+    expect(sync.sync).not.toHaveBeenCalled();
+    expect(ai.available).not.toHaveBeenCalled();
+    expect(platform.saveMessage).toHaveBeenLastCalledWith(req, 'conversation', 'assistant', data);
+  });
+
+  test('respects inventory read, receiving write and the help policy', async () => {
+    const req = request('How do I find low stock?');
+    const limited = response();
+    await controller.ask(req, limited);
+    expect(limited.json.mock.calls[0][0].data.answer).toMatch(/permission/i);
+    expect(limited.json.mock.calls[0][0].data.link).toBeUndefined();
+    req.user.access = { item: { read: true } };
+    const reader = response();
+    await controller.ask(req, reader);
+    expect(reader.json.mock.calls[0][0].data.answer).toMatch(/^Open Low Stock/);
+    expect(reader.json.mock.calls[0][0].data.answer).not.toMatch(/Restock/);
+    platform.capabilityAllowed.mockReturnValueOnce(false);
+    const denied = response();
+    await controller.ask(req, denied);
+    expect(denied.status).toHaveBeenCalledWith(403);
+    expect(platform.capabilityAllowed).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'help',
+      req.user
+    );
+  });
+
+  test('keeps live data and qualified requests separate from page directions', () => {
+    const { intentFrom } = require('../../../src/services/ask-posnic.service');
+    expect(intentFrom('Show low stock')).toBe('low_stock');
+    for (const text of [
+      'How to find low stock for Coke?',
+      'Where is low stock at Outlet 2?',
+      'How to find low stock 茶?',
+      'How to find low stock yesterday?',
+      'How to find low stock and email it?',
+      'How to set low stock alerts?',
+    ])
+      expect(intentFrom(text)).toBe('unknown');
+  });
+});
