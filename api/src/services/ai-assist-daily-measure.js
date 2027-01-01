@@ -747,17 +747,26 @@ function summarizeProducts(answer, question, intent, period, preference, periodF
   }
 }
 
-function manualMeasure(question, intent, preference) {
+function manualMeasure(question, intent, preference, rankingPeriod) {
   if (
     intent === 'recorded_total' &&
     require('./ask-posnic.service').receiptCountRequest(question, true)
   )
     return 'Open Sales History and choose the date.\nCount bills marked Paid, including split bills once.';
   if (intent === 'top_items' || intent === 'no_sale_items') {
-    const lang = responseLocale(question, intent, preference);
+    const lang =
+      responseLocale(question, intent, preference, Boolean(rankingPeriod)) ||
+      (rankingPeriod && (Object.hasOwn(productLabels, preference) ? preference : 'en'));
     if (!lang) return null;
+    const label =
+      rankingPeriod &&
+      Object.hasOwn(productLabels[lang], rankingPeriod) &&
+      productLabels[lang][rankingPeriod];
     return (
-      directions[lang][0] + '\n' + productLabels[lang][intent === 'top_items' ? 'compare' : 'check']
+      (label ? label + ' · ' : '') +
+      directions[lang][0] +
+      '\n' +
+      productLabels[lang][intent === 'top_items' ? 'compare' : 'check']
     );
   }
   const selection = intent === 'payment_mix' && paymentSelection(question);

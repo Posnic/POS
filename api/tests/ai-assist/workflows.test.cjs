@@ -55369,6 +55369,28 @@ test('receipt product units keep exact names, periods, exports and permissions s
   assert.deepEqual((await ask('C+ sold today?')).presentation.rows,[['C+',1]]);
 });
 
+test('Community weekly item rankings keep manual guidance for period changes until the topic changes',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('what sold the most this week?');
+ assert.match(first.answer,/Sales History/);
+ const follow=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const [q,label] of [['what about last week?',/Last week/],['and this week?',/This week/],['கடந்த வாரம்?',/கடந்த வாரம்/],['இந்த வாரம் மட்டும்?',/இந்த வாரம்/]]){
+  const r=await follow(q);
+  assert.match(r.answer,label,r.answer);
+  assert.match(r.answer,/Sales History/);
+  assert.match(r.answer,/quantities sold|அளவையும்/);
+  assert.ok(!r.presentation&&!r.metrics&&!r.proposal);
+ }
+ await follow('How to find low stock?');
+ const changed=await follow('what about last week?');
+ assert.doesNotMatch(changed.answer,/Compare the quantities sold/);
+ const other=await ask('what sold the most this week?');
+ const moved=await db.collection('ask_posnic_conversations').updateOne({_id:new ObjectId(other.conversation_id)},{$set:{'messages.1.payload.scope.branch_id':String(otherBranch)}});
+ assert.equal(moved.modifiedCount,1);
+ const stale=await post('ask',{question:'what about last week?',conversation_id:other.conversation_id});
+ assert.doesNotMatch(stale.answer,/Compare the quantities sold/);
+ assert.ok(!stale.presentation&&!stale.metrics&&!stale.proposal);
+});
 test('Weekly item leaders retain Tamil for period follow-ups and honor explicit language',async()=>{
  const tea=await item('T',{name:'Tea'}),soap=await item('S',{name:'Soap'});
  const bill={...scope,sale_process:'Add',payment_status:'Paid'};

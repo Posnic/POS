@@ -3061,8 +3061,21 @@ class AskPosnicController {
         routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
       const outletReply =
         preferences.store_conversations && (await outletInsights.rankingFollowup(req, question));
+      const rankingGuidePeriod =
+        req.assistAccess?.state === 'community' &&
+        !req.assistAccess.cloud &&
+        preferences.store_conversations &&
+        !req.body.period &&
+        priorAnswer?.report_guide === 'top_items' &&
+        priorAnswer.scope?.branch_id === String(req.tenantContext.branchId) &&
+        conversation.salesGuidePeriod(question);
       const followup =
         outletReply ||
+        (rankingGuidePeriod && {
+          intent: 'top_items',
+          period: rankingGuidePeriod,
+          rankingGuide: true,
+        }) ||
         (pendingInvoice?.newPeriod && { period: pendingInvoice.newPeriod }) ||
         datedIncome ||
         spending.switchReport(expenseChange, priorAnswer, req.tenantContext.branchId) ||
@@ -5271,6 +5284,14 @@ class AskPosnicController {
                     : 'For each currency, divide sales after returns by the bill count.');
           } else data.answer = 'Ask your manager for access to staff sales reports.';
         }
+        if (
+          data.cloud_offer === 'signup' &&
+          intent === 'top_items' &&
+          (rankingScope?.rankingLocale || followup.rankingGuide)
+        ) {
+          data.report_guide = 'top_items';
+          data.scope = { branch_id: String(req.tenantContext.branchId) };
+        }
         if (data.cloud_offer === 'signup' && intent === 'customer_average')
           data.answer =
             'In Sales History, exclude bills without a customer.\nDivide the remaining sales total by the number of distinct customers.';
@@ -5292,7 +5313,8 @@ class AskPosnicController {
             require('../services/ai-assist-daily-measure').manualMeasure(
               selectedReport?.label || question,
               intent,
-              preferences.response_language
+              preferences.response_language,
+              data.report_guide === 'top_items' ? period : undefined
             ) || data.answer;
         if (
           intent === 'recent_sales' &&
