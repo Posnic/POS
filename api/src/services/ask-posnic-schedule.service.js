@@ -1896,14 +1896,30 @@ function savedAnswer(row, topic, accountOnly) {
         ? 'Limit per review: ' + row.proposal_limit + ' before tax and freight.'
         : 'No spending limit is set.')
     );
-  const detail = activity + (row.last_status === 'sent' ? '. Receipt is unconfirmed.' : '');
+  const cadence =
+    row.frequency === 'watch'
+      ? 'About once a minute'
+      : FREQUENCIES.has(row.frequency)
+        ? row.frequency
+        : '';
+  const detail =
+    activity === state
+      ? ''
+      : activity === 'Sent to provider'
+        ? 'Sent to provider. Receipt is unconfirmed.'
+        : activity + '.';
+  if (state === 'Paused' && topic === 'time')
+    return 'Paused. Resume this schedule to set its next run.';
+  if (state === 'Paused' && !detail) return header + ' It will not run until resumed.';
   const timing =
     next === '—'
       ? ''
       : next === 'Unavailable'
         ? 'Next run unavailable.'
         : 'Next run: ' + next + ' (' + zone + ').';
-  return [header, detail, timing].filter(Boolean).join('\n');
+  return [header, topic === 'time' && cadence ? 'Frequency: ' + cadence + '.' : detail, timing]
+    .filter(Boolean)
+    .join('\n');
 }
 
 async function reviseClock(question, previous, context) {

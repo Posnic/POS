@@ -81681,10 +81681,11 @@ test('Saved schedule questions read pause, resume, worker handoff and deletion w
  };
  await next('is it active now?',/Enabled.*\nNo runs yet.*\nNext run: .*08:15/);
  await post(route+'pause',{revision:saved.updated_at});
- const paused=await next('when will it run?',/Paused/);
+ const paused=await next('when will it run?',/Paused.*Resume/);
  assert.doesNotMatch(paused.answer,/Next run:/);
  const resumed=await post(route+'resume',{revision:(await current()).updated_at});
  await next('is it paused?',/Enabled/);
+ await next('how often will it run?',/Frequency: daily/);
  const args={db,context:{licenseId:String(license),branchId:String(branch)},at:new Date(+new Date(resumed.next_run_at)+1)};
  let sends=0;
  const send=async row=>{assert.equal(row.destination,input.destination);sends++;return {status:'sent',provider:'smtp',reference:'isolated-test'};};
