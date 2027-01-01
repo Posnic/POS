@@ -932,9 +932,41 @@ async function pendingCashReviews(req, c, page) {
   // A replacement phone can see the cashier's receipt, but cannot verify
   // another device's handover. Expose only a warning from the linked bill.
   if (req.query.cashRecovery === '1') {
-    for (const row of page) {
-      if (row.hasRefund && row.sale.payment.method === 'cash' && !owned.includes(row))
-        row.refundReviewRequired = true;
+    const other = page.filter(
+      (row) => row.sale.payment.method === 'cash' && row.serverId && !owned.includes(row)
+    );
+    const unposted = new Map();
+    for (const row of other) {
+      if (row.hasRefund) row.refundReviewRequired = true;
+      else unposted.set(row._id, row);
+    }
+    if (unposted.size) {
+      const interrupted = await req.db
+        .collection('mobile_return_reviews')
+        .find(
+          {
+            license: c.license,
+            branchId: c.branchId,
+            userId: c.userId,
+            journal: { $in: [...unposted.keys()] },
+            state: 'processing',
+            transfer: null,
+            replacement: null,
+          },
+          { projection: { _id: 0, journal: 1, device: 1, 'payload.sales_id': 1 } }
+        )
+        .toArray();
+      for (const claim of interrupted) {
+        const row = unposted.get(claim.journal);
+        if (
+          row &&
+          typeof claim.device === 'string' &&
+          claim.device &&
+          claim.payload?.sales_id === id(row.serverId) &&
+          row._id === hash([id(c.license), id(c.branchId), claim.device, row.sale.id].join(':'))
+        )
+          row.refundReviewRequired = true;
+      }
     }
   }
   if (!owned.length) return result;
