@@ -140,6 +140,72 @@ describeIfDb('the REST API, against a real database', () => {
     await require('../../src/models/base.model').closeConnection();
   }, 60000);
 
+  it('prepares, reviews and downloads a scoped synthetic tax report over HTTP', async () => {
+    const { ObjectId } = require('mongodb');
+    const db = client.db(DB_NAME);
+    const license = new ObjectId(),
+      branch = new ObjectId(),
+      userId = new ObjectId();
+    const headers = {
+      authorization:
+        'Bearer ' +
+        require('jsonwebtoken').sign({ id: String(userId) }, process.env.JWT_SECRET, {
+          expiresIn: '5m',
+        }),
+      'x-branch-id': String(branch),
+    };
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'tax-synthetic',
+      email: 'tax-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true }, sales: { read: true } },
+    });
+
+    await db.collection('branches').insertOne({
+      _id: branch,
+      license,
+      branch_name: 'Synthetic',
+      currency_text: 'INR',
+      time_zone: 'Asia/Kolkata',
+      branch_gstin_number: 'TEST',
+    });
+    await db.collection('sales').insertOne({
+      license,
+      branch_id: branch,
+      date: new Date('2026-04-01T00:00Z'),
+      sale_process: 'Add',
+      sales_total: '118.01',
+      items: [{ item_quantity: 2, total_amount: '118.01', tax_amount: '18' }],
+    });
+    const url = '/sales/taxCompliance?from=2026-04-01&through=2026-04-30';
+    expect((await request('GET', url)).status).toBe(401);
+    const response = await request('GET', url, null, headers);
+    expect(response.status).toBe(200);
+    const { fingerprint, observedTotals } = response.body.data;
+    expect(observedTotals.sales.gross).toBe('118.01');
+    const review = await request('POST', url, { action: 'review', fingerprint }, headers);
+    expect(review.body.data.review).toBe('needsAttention');
+    const job = await request('POST', url, { format: 'xlsx', fingerprint }, headers);
+    expect(job.status).toBe(200);
+    const link = '/sales/taxCompliance?job=' + job.body.data.id;
+    let status;
+    for (let i = 0; i < 100; i++) {
+      status = (await request('GET', link, null, headers)).body.data;
+      if (status.state !== 'preparing') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(status.state).toBe('ready');
+    const first = await request('GET', link + '&part=0', null, headers);
+    expect(Buffer.from(first.body.data.data, 'base64').subarray(0, 2).toString()).toBe('PK');
+    expect(
+      (await request('GET', link, null, { ...headers, 'x-branch-id': String(new ObjectId()) }))
+        .status
+    ).toBe(403);
+  }, 30000);
+
   it('answers at all', async () => {
     const res = await request('GET', '/settings/getJSONCountry');
     expect(res.status).toBe(200);

@@ -2152,6 +2152,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
       return { status: false, data: null, message: 'Purchase not found in this branch.' };
     const addToStock = purchaseStockChoice(data.add_to_stock, prior);
     let kenyaPurchase = false;
+    let taxScope = {};
     if (
       data.supplier_invoice_number !== undefined &&
       (typeof data.supplier_invoice_number !== 'string' ||
@@ -2198,6 +2199,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
           license: new ObjectId(license),
         });
 
+        taxScope = require('../services/tax-reporting/snapshot').scopeSnapshot(branchDoc);
         kenyaPurchase = Boolean(
           data.source_po_id && branchDoc && require('../utils/branch-country')(branchDoc) === 'KE'
         );
@@ -2429,6 +2431,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
         item_unit: item.item_unit || 'qty',
         item_id: item.item_id,
         total_amount: parseFloat(itemDiscountAmountTotalCalculation),
+        tax_amount: itemSubTaxTotalCalculation,
         barcode_id: itemDoc.itemid,
         tax: parseFloat(itemTax),
         tax_type: itemTaxType,
@@ -2498,6 +2501,7 @@ receivingSchema.statics.receivingInsertUpdate = async function (data, id) {
     const insertData = {
       branch_id: new ObjectId(currentBranch),
       branch_name: currentBranchName,
+      ...taxScope,
       receiving_id: prefixId,
       receiving_number: prefixId,
       created_date: receivingDate,

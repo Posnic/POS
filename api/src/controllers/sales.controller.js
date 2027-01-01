@@ -3613,6 +3613,62 @@ class SalesController extends BaseController {
     }
   }
 
+  async taxCompliance(req, res) {
+    if (
+      !this.checkPermission('report', 'read', req.user) ||
+      !req.tenantContext?.validated ||
+      !req.user?._id
+    ) {
+      return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+    }
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const jobs = require('../services/tax-reporting/jobs');
+      if (req.method === 'GET' && req.query.job != null) {
+        return this.success(res, await jobs.status(req), 'Export status');
+      }
+      const result = await require('../services/tax-reporting/report').report(req);
+      const reviews = req.db.collection('tax_report_reviews');
+      const key = {
+        _id: result.fingerprint,
+        license: result.scope.tenantId,
+        branchId: result.scope.branchIds[0],
+      };
+      const review = await reviews.findOne(key);
+      if (review) result.review = review.state;
+      if (req.method === 'POST') {
+        if (req.body?.action === 'review') {
+          if (!this.checkPermission('report', 'write', req.user))
+            return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+          if (req.body.fingerprint !== result.fingerprint)
+            return this.error(res, 'Refresh the report before review.', 409);
+          const state = result.status === 'readyForReview' ? 'reviewed' : 'needsAttention';
+          await reviews.updateOne(
+            key,
+            {
+              $setOnInsert: {
+                state,
+                at: new Date(),
+                userId: String(req.user._id),
+                period: result.period,
+                totals: result.observedTotals,
+              },
+            },
+            { upsert: true }
+          );
+          result.review = state;
+        } else {
+          return this.success(res, await jobs.enqueue(req, result), 'Export requested');
+        }
+      }
+      return this.success(res, result, 'Tax and compliance');
+    } catch (error) {
+      const { BranchAccessError } = require('../utils/branch-access');
+      if (error instanceof BranchAccessError) return this.error(res, error.message, error.status);
+      return this.error(res, 'Unable to prepare this tax report.', 500);
+    }
+  }
+
   /*
    * Tax summary by rate (T3): the generic filing report - totals per rate
    * class over a period. Same date/branch discipline as the item report;
