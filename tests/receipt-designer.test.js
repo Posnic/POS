@@ -2079,3 +2079,22 @@ test('designed receipt includes the additional discount rate with the amount', (
     }
     dom.window.close();
 });
+
+test('58 and 80 mm item columns wrap long names without overriding saved limits', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    const name = 'Everyday notebook with hard cover';
+    sale.items[0].item_name = name;
+    for (const format of ['58', '80']) {
+        const block = design.layouts[format].blocks.find(b => b.type === 'items');
+        Object.assign(block, { itemLayout: 'columns', fontSize: format === '58' ? 9 : 11, showUnit: true, showRowNumbers: true, nameMaxChars: 80 });
+        const render = () => $('<div>').html(engine.render(sale, format, false));
+        const output = render();
+        assert.equal(output.find('.rd-item-fixed').first().text(), name);
+        assert.equal(output.find('.rd-narrow-columns col:not([style])').length, 6);
+        assert.match(output.find('style').text(), /\.rd-item-fixed\{white-space:normal;overflow-wrap:anywhere;/);
+        assert.equal(output.find('tbody tr').first().children().last().text(), '24.00');
+        block.nameMaxChars = 12;
+        assert.equal(render().find('.rd-item-fixed').first().text(), 'Everyday no…');
+    }
+    dom.window.close();
+});

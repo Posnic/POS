@@ -4259,6 +4259,27 @@ test('handset receipts flag an interrupted damaged cash refund without offering 
       )
     );
   const before = await snapshotDb();
+  const onReplacement = async (cashRecovery = '1') =>
+    (await mobile.receipts({
+      ...req,
+      handsetDevice: 'other-registered-phone',
+      query: { q: paid.receipt, digital: '1', cashRecovery },
+    })).receipts[0];
+  // The replacement phone sees the same bill but does not own the original sale.
+  const otherPhone = await onReplacement('0');
+  assert.equal(otherPhone.id, plain.id);
+  assert.equal(otherPhone.receipt, plain.receipt);
+  assert.equal(otherPhone.total, plain.total);
+  for (const field of [
+    'returnJournal', 'returnIds', 'canExchange', 'canMarkDamaged',
+    'refundReviewRequired', 'pendingRefund', 'cashStatus', 'recordedCash',
+  ]) assert.equal(otherPhone[field], undefined, field);
+  assert.equal(otherPhone.lines.length, plain.lines.length);
+  for (const line of otherPhone.lines) {
+    assert.equal(line.returnKey, undefined);
+    assert.equal(line.returnableQuantity, undefined);
+  }
+  assert.deepEqual(await onReplacement(), { ...otherPhone, refundReviewRequired: true });
   const [first, second] = await Promise.all([read(), read()]);
   assert.deepEqual(first.pendingRefund, {
     review: String(claim._id),
@@ -4287,6 +4308,11 @@ test('handset receipts flag an interrupted damaged cash refund without offering 
   ]) {
     await change(mismatch);
     assert.deepEqual(await read(), plain);
+    // An invalid amount still warrants a warning, never a suggested payout.
+    assert.deepEqual(
+      await onReplacement(),
+      mismatch.amount ? { ...otherPhone, refundReviewRequired: true } : otherPhone
+    );
   }
   // A damaged or incomplete amount is never proof that a refund settled.
   for (const amount of [0, -1, 10.501, 99, '10.50', null, NaN]) {
