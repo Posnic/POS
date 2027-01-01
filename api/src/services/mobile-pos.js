@@ -522,6 +522,17 @@ async function ingest(req, dependencies = {}) {
   if (intent && intent.digest !== digest)
     fail('This sale identity was already used for different data.', 409);
   if (intent && Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
+  // A newer handset can reconnect to a server without cash approval support.
+  // Only an exact completed replay may reuse a saved decision here.
+  if (
+    Object.hasOwn(req.body, 'drawer') ||
+    (Object.hasOwn(req.body, 'cashDecision') &&
+      (intent?.state !== 'complete' ||
+        typeof req.body.cashDecision !== 'string' ||
+        !req.body.cashDecision ||
+        intent.cashDecision?._id !== req.body.cashDecision))
+  )
+    fail('Check this payment at the till.', 409);
   if (intent?.state === 'complete') return intent.ack;
   if (!intent) {
     if (
@@ -543,6 +554,13 @@ async function ingest(req, dependencies = {}) {
     });
     if (!grant)
       fail('The sale has no valid catalogue permission. Sign in and refresh the catalogue.', 409);
+    // An offline upload may arrive after a rollback. A newer grant must
+    // never turn into an ordinary cash sale just because approval is absent.
+    if (
+      sale.payment?.method === 'cash' &&
+      Object.hasOwn(grant.shop?.capabilities ?? {}, 'cashAuthorization')
+    )
+      fail('Check this payment at the till.', 409);
     const versions = Array.isArray(sale.cart?.lines)
       ? [
           ...new Set(
@@ -629,7 +647,10 @@ async function finish(db, intent, c, deps = {}) {
     branchId: c.branchId,
     license: c.license,
     serverId: intent.serverId,
+    // Match settings recovery at both the initial read and the completion write.
     policyReview: { $exists: false },
+    cashDecision: { $exists: false },
+    drawer: { $exists: false },
   };
   const current = await journal.findOne(identity, { projection: { state: 1 } });
   if (current?.state === 'complete') return;
