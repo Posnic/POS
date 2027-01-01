@@ -6,7 +6,7 @@ const outbox = require('../sync/outbox');
 const access = require('../utils/branch-access');
 
 function enabled() {
-  return !isMultiTenant() && process.env.POSNIC_EXTENSION_STOCK_V1 === '1';
+  return !isMultiTenant() && [undefined, '1'].includes(process.env.POSNIC_EXTENSION_STOCK_V1);
 }
 function filter(scope) {
   return { license: scope.license, branch_id: scope.branchId, '_syncMeta.stock.pending': true };
