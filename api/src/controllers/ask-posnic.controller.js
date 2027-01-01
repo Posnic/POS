@@ -5149,6 +5149,10 @@ class AskPosnicController {
                 : purchasing.shortfallRequest(question)
                   ? 'In Low Stock, compare each shortage with the planned order.\nSubtract units already on the way.'
                   : purchasing.manualPlanGuide(question);
+          if (!quantityEdit && !budgetMeasure) {
+            const warning = await purchasing.manualAmountWarning(req, question, budgetRevision);
+            if (warning) data.answer = warning;
+          }
         }
         if (
           (intent === 'cost_of_goods_sold' ||

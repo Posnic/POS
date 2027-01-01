@@ -98167,6 +98167,26 @@ test('purchase budget rejects quantities, mixed operations and unrelated dates a
   assert.equal(capReply(q),undefined,q);
 });
 
+test('Community purchase caps check outlet currency before giving manual arithmetic',async()=>{
+  cloud=false;subscriptionState='community';
+  const start=await ask('Restock from Tea Supply within a budget');
+  const before=await db.collection('purchase_orders').countDocuments(scope);
+  for(const [question,expect] of [
+    ['under 200USD',/budget in INR/],
+    ['under 200INR',/strictly below/],
+    ['increase it by 50dollars',/budget in INR/],
+    ['increase it by 50rupees',/Add the extra amount/],
+    ['under 200.001INR',/budget in INR/],
+    ['under 200.01INR',/strictly below/]
+  ]){
+    const r=await post('ask',{conversation_id:start.conversation_id,question});
+    assert.equal(r.intent,'help',r.answer);
+    assert.match(r.answer,expect,question+' '+r.answer);
+    assert.ok(r.answer.split('\n').length<=2);
+    assert.ok(!r.action&&!r.proposal&&!r.budget_review);
+  }
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),before);
+});
 test('Community purchase budget keeps spoken limits in manual guidance without creating orders',async()=>{
  cloud=false;subscriptionState='community';
  const first=await ask('Restock from Tea Supply within a budget');

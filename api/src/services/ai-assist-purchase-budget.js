@@ -645,6 +645,29 @@ function parse(text, currency, previous) {
   return Number.isSafeInteger(limit) && limit > 0 ? { limit, strict } : invalid;
 }
 
+// Community can validate the entered amount without loading stock or planning an order.
+async function manualAmountWarning(req, question, change) {
+  const amount = change ? change.amount : capReply(question)?.text;
+  if (!amount) return;
+  const { branchId, licenseId } = req.tenantContext;
+  const outlet = await req.db
+    .collection('branches')
+    .findOne(
+      { _id: branchId, license: licenseId },
+      {
+        projection: {
+          currency: 1,
+          currencyCode: 1,
+          currency_code: 1,
+          currency_text: 1,
+          currency_type: 1,
+        },
+      }
+    );
+  const currency = policy(outlet || {});
+  return parse(amount, currency).error;
+}
+
 function manualPlanGuide(question) {
   if (supplierFollow.test(question.trim()))
     return 'In Low Stock, check the supplier on each item.\nCompare the matching items’ purchase costs against the same budget.';
@@ -1400,6 +1423,7 @@ module.exports = {
   capReply,
   revision,
   revisionGuide,
+  manualAmountWarning,
   manualPlanGuide,
   quantityEdit,
   quantityChoice,
