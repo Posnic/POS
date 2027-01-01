@@ -4502,7 +4502,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   ]) {
     await reviews.replaceOne(closedKey, { ...refused, ...change });
     const ambiguous = await confirm();
-    assert.equal(ambiguous.status, 409);
+    // The linked-return handler hides reviews from other devices and actors
+    // before passing in-scope cash conflicts to the recovery handler.
+    const field = Object.keys(change)[0];
+    const outside = ['device', 'userId', 'branchId', 'license'].includes(field);
+    assert.equal(ambiguous.status, outside ? 404 : 409, field);
     assert.equal(ambiguous.data.error.code, undefined);
     assert.equal(ambiguous.data.error.review, undefined);
   }
