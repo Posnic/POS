@@ -820,9 +820,36 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(assignmentDownloads, 1);
   const receipt = path.join(root, id, '.archive-receipts', review.packageDigest, releaseId);
   fs.unlinkSync(receipt);
-  assert.equal(await reconcile(), 'needs-approval');
-  assert.equal(assignmentDownloads, 2);
+  // The first request loses its connection after a retry has already repaired
+  // the missing receipt. Both attempts see the same central policy revision.
+  const assignments = db.collection('extension_device_assignments');
+  // Start from a record created before the local delivery revision existed.
+  await assignments.updateOne({ extensionId: id }, { $unset: { deliveryRevision: '' } });
+  const reports = [];
+  const syncOnce = () => policy.syncAssignments(db, source, { root, publicKey }, async (url, options) => {
+    if (url.pathname.endsWith('/assignments')) return Response.json({ assignments: [row] });
+    reports.push(JSON.parse(options.body));
+    return Response.json({});
+  });
+  let recovered, retry;
+  onTransfer = async () => {
+    onTransfer = undefined;
+    retry = await syncOnce();
+    recovered = await assignments.findOne({ extensionId: id });
+    throw Error('late transfer failure');
+  };
+  assert.deepEqual(await syncOnce(), { checked: 1, failed: 1 });
+  assert.deepEqual(retry, { checked: 1, failed: 0 });
+  assert.deepEqual(reports.map(report => report.state), ['needs-approval']);
+  assert.equal(Object.hasOwn(reports[0], 'deliveryRevision'), false);
+  assert.equal(assignmentDownloads, 3);
   assert.equal(fs.existsSync(receipt), true);
+  assert.equal(recovered.state, 'needs-approval');
+  assert.deepEqual(await assignments.findOne({ extensionId: id }), recovered);
+  assert.equal(await reconcile(), 'needs-approval');
+  assert.equal(assignmentDownloads, 3);
+  assert.deepEqual(await assignments.findOne({ extensionId: id }), recovered);
+  assert.equal(queue.read(root), null);
   assert.equal(review.archiveReview.sha256, releaseId);
   assert.deepEqual(
     await policy.assertAssignment(db, scope, review, review.assignment),
@@ -851,11 +878,11 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   assert.equal(await reconcile(), 'disabled');
   assert.equal(queue.read(root), null);
   assert.equal(await reconcile(), 'disabled');
-  assert.equal(assignmentDownloads, 3);
+  assert.equal(assignmentDownloads, 4);
   onTransfer = undefined;
   await db.collection('extension_namespaces').deleteOne(key);
   assert.equal(await reconcile(), 'queued');
-  assert.equal(assignmentDownloads, 3);
+  assert.equal(assignmentDownloads, 4);
   assert.equal(queue.read(root).packageDigest, review.packageDigest);
   const reassigned = require('./helpers/extension-managed-fixture.cjs')(
     path.join(root, id), db, [branchId]
@@ -885,7 +912,7 @@ test('paired assignment pins a signed package, preserves emergency disable and n
   await db.collection('extension_namespaces').deleteOne(key);
   assert.equal(await reconcile(), 'quarantined');
   assert.equal(queue.read(root), null);
-  assert.equal(assignmentDownloads, 3);
+  assert.equal(assignmentDownloads, 4);
   assert.equal(await reconcile({ revision: 3, mode: 'optional' }), 'optional');
   assert.equal(await policy.required(db, scope, id), false);
 

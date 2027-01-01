@@ -200,11 +200,13 @@ test('local manager sees connector health only for a currently authorized till',
   app.get('/', (_, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
   app.use(require('express').json());
   let managerActive = true;
-  let checks = 0;
+  const checks = { GET: 0, POST: 0 };
   app.use('/extensions/v1', require('../api/src/routes/extensions.routes').createRouter({
     operator: {
-      async revalidateOperator() {
-        checks++;
+      async revalidateOperator(request) {
+        // Reading the recovery inventory also rechecks payment visibility.
+        // Keep those checks separate from the checks immediately before writes.
+        checks[request.method]++;
         return managerActive ? req.user : { ...req.user, usertype: 'cashier' };
       },
     },
@@ -270,12 +272,13 @@ test('local manager sees connector health only for a currently authorized till',
   const denied = await page.request.post('http://127.0.0.1:' + server.address().port +
     '/extensions/v1/installation/recovery', { data: { id, action: 'disable' } });
   assert.equal(denied.status(), 403);
-  assert.equal(checks, 1);
+  assert.ok(checks.GET > 0);
+  assert.equal(checks.POST, 1);
   assert.equal((await inventory())[0].enabled, true);
   managerActive = true;
   await panel.getByRole('button', { name: 'Disable and retain data' }).click();
   await panel.getByText('Disabled · data retained').waitFor({ timeout: 4000 });
-  assert.equal(checks, 2);
+  assert.equal(checks.POST, 2);
   const [disabled] = await inventory();
   assert.equal(disabled.enabled, false);
   assert.equal(disabled.connectorState, undefined);

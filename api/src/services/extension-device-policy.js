@@ -263,12 +263,20 @@ async function reconcile(db, row, source, config) {
       Object.assign(value, { ownerRevision: row.ownerRevision, ownerAssigned: row.ownerAssigned });
     if (source.kitExpiresAt) value.kitExpiresAt = source.kitExpiresAt;
     if (row.ownerDeferred) value.ownerDeferred = true;
+    // Downloads can finish out of order without a policy revision change.
+    // Fence local transitions too, including a retry that returns to the same
+    // approval state after staging. Keep equivalent polls byte-for-byte stable.
+    const changed = ['state', 'version', 'releaseId', 'packageDigest', 'stagingDigest', 'kitExpiresAt']
+      .some((field) => previous?.[field] !== value[field]);
+    if (changed) value.deliveryRevision = crypto.randomUUID();
+    else if (previous?.deliveryRevision) value.deliveryRevision = previous.deliveryRevision;
     const result = await collection(db).replaceOne(
       {
         _id,
         revision: previous?.revision ?? { $exists: false },
         ownerRevision: previous?.ownerRevision ?? { $exists: false },
         ownerDeferred: previous?.ownerDeferred ?? { $exists: false },
+        deliveryRevision: previous?.deliveryRevision ?? { $exists: false },
       },
       value,
       {
