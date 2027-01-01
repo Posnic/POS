@@ -71689,6 +71689,45 @@ test('Counter restock amounts keep the rupee cap and strict limits across suppli
   assert.deepEqual(revised.budget_review.products.map(p=>p.id),[String(products[0])]);
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
 });
+test('purchase caps respect attached outlet currency and strict minor units',()=>{
+  const {parse,capReply,revision}=require('../../src/services/ai-assist-purchase-budget');
+  const {policy}=require('../../src/utils/currency');
+  for(const [code,amount,limit] of [
+    ['INR','200INR',20000],['INR','200rupees',20000],['INR','200rs',20000],['INR','Rs. 200',20000],
+    ['USD','200dollars',20000],['USD','200USD',20000],['GBP','200pounds',20000],
+    ['EUR','200euros',20000],['AED','200 AED',20000],['JPY','200JPY',200],
+    ['KWD','200.001KWD',200001],['INR','2kINR',200000]
+  ]){
+    const other=policy(code==='INR'?'USD':'INR');
+    for(const text of ['Purchase budget under '+amount,capReply('under '+amount)?.text]){
+      assert.ok(text,amount);
+      assert.ok(parse(text,other).error,amount);
+      assert.equal(parse(text,policy(code)).limit,limit-1,amount);
+    }
+    const change=revision('increase it by '+amount);
+    assert.equal(change?.operation,'add',amount);
+    assert.ok(parse(change.amount,other).error,amount);
+    assert.equal(parse(change.amount,policy(code)).limit,limit,amount);
+  }
+  for(const q of ['200qty','200kg','200kgs','200pcs','200 cup','200 pen','200 all','200 for tea','200usd and pay','200 INR USD'])
+    assert.equal(capReply(q),undefined,q);
+});
+test('purchase cap correction keeps the supplier after a foreign currency amount',async t=>{
+  const {products}=await budgetFixture(t);
+  const prompt=await ask('Restock from Tea Supply within a budget');
+  const next=question=>post('ask',{question,conversation_id:prompt.conversation_id});
+  const wrong=await next('under 200USD');
+  assert.equal(wrong.intent,'clarification',wrong.answer);
+  assert.match(wrong.answer,/INR/);
+  assert.ok(!wrong.budget_review&&!wrong.action&&!wrong.proposal);
+  const plan=await next('under 200INR');
+  assert.equal(plan.intent,'purchase_budget',plan.answer);
+  assert.equal(plan.scope.budget.limit,19999);
+  assert.equal(plan.scope.budget.supplier,'Tea Supply');
+  assert.deepEqual(plan.budget_review.products.map(p=>p.id),[String(products[0])]);
+  assert.deepEqual(plan.presentation.rows[0].slice(1,5),[5,4,'40.00','160.00']);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
 test('Shopkeeper budget limits preserve the supplier and distinguish under from up to',async t=>{
   const {products}=await budgetFixture(t);
   const prompt=await ask('Restock from Tea Supply within a budget');

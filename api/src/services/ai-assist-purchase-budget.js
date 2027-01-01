@@ -4,6 +4,33 @@ const { policy, toMinor, fromMinor } = require('../utils/currency');
 const velocity =
   /\b(?:fast(?:est)?[- ](?:moving|selling)|fast movers?|top[- ]selling|best[- ]selling)(?:\s+(?:items?|products?|skus?|stock))?\b/i;
 const currencies = new Set(Intl.supportedValuesOf('currency'));
+// These ISO codes also read as quantities, products or ordinary words in chat.
+function unambiguousCode(label) {
+  return !/^(?:all|kgs|cup|pen)$/i.test(label) && currencies.has(label.toUpperCase());
+}
+// A digit and a letter are both word characters. Separate a recognized
+// currency suffix before applying the outlet's whole-word currency checks.
+function separateCurrency(text) {
+  return text.replace(/(\d(?:k|lakhs?|lacs?)?)([a-z]{3,}|rs)\b/gi, (full, number, label) => {
+    const code = label.toUpperCase();
+    if (unambiguousCode(code)) return number + ' ' + code;
+    if (/^rs$/i.test(label)) return number + ' rupees';
+    if (/^(?:rupees?|dollars?|euros?|pounds?)$/i.test(label)) return number + ' ' + label;
+    return full;
+  });
+}
+function budgetAmount(text) {
+  const match =
+    /^(₹|rs\.?|[a-z]{3}|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(rupees?|rs|dollars?|euros?|pounds?|[a-z]{3}))?$/i.exec(
+      text
+    );
+  return (
+    !!match &&
+    match
+      .slice(1)
+      .every((label) => !label || label.length !== 3 || label === 'rs.' || unambiguousCode(label))
+  );
+}
 function moneyMention(text) {
   return (
     /(?:₹|€|£|\$|\brs\.?)\s*\d|\d\s*(?:rs|rupees?|dollars?|euros?)\b/i.test(text) ||
@@ -46,12 +73,8 @@ function capReply(question) {
     )?.[0] || '';
   const raw = body.slice(prefix.length);
   let amount;
-  if (
-    /^(?:₹|rs\.?|inr|usd|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|rs|inr|dollars?|euros?|pounds?))?$/.test(
-      raw
-    )
-  ) {
-    amount = raw;
+  if (budgetAmount(raw)) {
+    amount = separateCurrency(raw);
   } else {
     const spoken = require('./ai-assist-spoken-amount').spokenAmount(raw);
     if (
@@ -132,15 +155,8 @@ function revision(question) {
       operation,
       points: Number(percent[1]) * 100 + Number((percent[2] || '').padEnd(2, '0')),
     };
-  const normalized = amount
-    .replace(/(\d)\s*rs\.?$/, '$1 rupees')
-    .replace(/(\d)(inr|dollars?|rupees?|euros?|pounds?)$/, '$1 $2');
-  if (
-    /^(?:₹|rs\.?|inr|usd|eur|gbp|\$|€|£)?\s*\d[\d,.]*(?:\s*(?:k|lakhs?|lacs?))?(?:\s*(?:rupees?|inr|dollars?|euros?|pounds?))?$/.test(
-      normalized
-    )
-  )
-    return { operation, amount: normalized };
+  const normalized = separateCurrency(amount.replace(/(\d)\s*rs\.?$/, '$1 rupees'));
+  if (budgetAmount(normalized)) return { operation, amount: normalized };
 }
 
 function revisionGuide({ operation, points }) {
@@ -499,7 +515,7 @@ function matches(text) {
 function parse(text, currency, previous) {
   const code = currency.currencyCode;
   if (!code) return { error: 'Set the outlet currency before planning purchases.' };
-  const clean = (spokenCap(text) || text)
+  const clean = separateCurrency(spokenCap(text) || text)
     .replace(/(\d)\s*rs\b/gi, '$1 rupees')
     .replace(/\bcreate\s+(?=(?:draft\s+)?purchase orders?\b)/i, 'prepare ')
     .replace(velocity, 'all products')
