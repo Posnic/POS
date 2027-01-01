@@ -6893,7 +6893,7 @@ PosnicPro.gstreadiness = {
             if (confirm) fields.find('input').each(function () { corrections[this.name] = this.value; });
             result.text('Checking saved invoice…');
             save.prop('hidden',true);
-            PosnicPro.post({url:'sales/offlineInvoice',data:JSON.stringify({prepareOffline:true,number:number.val().trim(),confirm:confirm,
+            PosnicPro.post({url:'sales/offlineInvoice',quietStatuses:[403,404],data:JSON.stringify({prepareOffline:true,number:number.val().trim(),confirm:confirm,
                 revision:revision,corrections:corrections,windowApplies:windowBox.prop('checked')})},function (response) {
                 if (generation !== view.offlineGeneration || token !== request || branch !== PosnicPro.local.get('branch_id_set')) return;
                 var data = response.data;
@@ -6916,7 +6916,20 @@ PosnicPro.gstreadiness = {
                     link.click();
                     setTimeout(function () { URL.revokeObjectURL(link.href); },60000);
                 }
-            },function () { if(generation === view.offlineGeneration && token === request && branch === PosnicPro.local.get('branch_id_set')) { reset(); result.text(PosnicPro.i18n.t('lang_could_not_load_the_invoice','Could not load the invoice')); } });
+            },function (xhr) {
+                if (generation !== view.offlineGeneration || token !== request || branch !== PosnicPro.local.get('branch_id_set')) return;
+                reset();
+                var t = PosnicPro.i18n.t;
+                if (xhr?.status === 403 && xhr.responseJSON?.code === 'GST_OFFLINE_UNAVAILABLE') {
+                    result.text(t('lang_gst_offline_b2b','Offline B2B e-invoice') + ' · ' + t('lang_about_unavailable','Unavailable') + ' · ' + t('lang_check','Check') + ' GST');
+                } else if (xhr?.status === 403) {
+                    result.text(t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'));
+                } else if (xhr?.status === 404) {
+                    result.text(t('lang_invoice_not_found','Invoice not found'));
+                } else {
+                    result.text(t('lang_could_not_load_the_invoice','Could not load the invoice'));
+                }
+            });
         }
         reset(); number.val(''); windowBox.prop('checked',true);
         if (!enabled) { $('#offline-invoice-check').off('click'); save.off('click'); return; }

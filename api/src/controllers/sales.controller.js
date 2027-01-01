@@ -3626,6 +3626,16 @@ class SalesController extends BaseController {
       const result = await require('../services/einvoice/offline').offline(req);
       return this.success(res, result, 'Offline invoice review');
     } catch (error) {
+      if (error.code === 'GST_OFFLINE_UNAVAILABLE')
+        return res
+          .status(403)
+          .json({
+            type: 'error',
+            status: false,
+            code: error.code,
+            message: error.message,
+            data: null,
+          });
       if (error instanceof require('../utils/branch-access').BranchAccessError)
         return this.error(res, error.message, error.status);
       return this.error(res, 'Unable to prepare this invoice.', 500);

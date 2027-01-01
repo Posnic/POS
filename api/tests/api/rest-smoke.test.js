@@ -157,8 +157,8 @@ describeIfDb('the REST API, against a real database', () => {
     await db.collection('users').insertOne({
       _id: userId,
       license,
-      username: 'tax-synthetic',
-      email: 'tax-synthetic@example.test',
+      username: 'offline-invoice-synthetic',
+      email: 'offline-invoice-synthetic@example.test',
       usertype: 'staff',
       branch_access: [{ branch_id: branch }],
       access: { report: { read: true, write: true }, sales: { read: true } },
@@ -187,6 +187,12 @@ describeIfDb('the REST API, against a real database', () => {
         headers
       );
     expect((await check({ prepareOffline: false })).status).toBe(422);
+    expect((await check({ number: 'UNKNOWN' })).status).toBe(404);
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { indian_gst: 'gst_off' } });
+    const disabled = await check({ number: 'UNKNOWN' });
+    expect(disabled.status).toBe(403);
+    expect(disabled.body.code).toBe('GST_OFFLINE_UNAVAILABLE');
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { indian_gst: 'gst_on' } });
     const preview = await check({});
     expect(preview.status).toBe(200);
     expect(preview.body.data.status).toBe('blocked');

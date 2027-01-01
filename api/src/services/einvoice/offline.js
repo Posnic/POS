@@ -31,13 +31,20 @@ const allowedFields = [
   'customer_pincode',
   'customer_state',
 ];
+function unavailable(message) {
+  const { BranchAccessError } = require('../../utils/branch-access');
+  throw Object.assign(new BranchAccessError(message), {
+    status: 403,
+    code: 'GST_OFFLINE_UNAVAILABLE',
+  });
+}
 async function offline(req) {
   const { branch, branchId, license } = await context(req);
-  if (!applicability.isAvailable(branch)) fail('Choose an Indian GST branch.', 403);
+  if (!applicability.isAvailable(branch)) unavailable('Choose an Indian GST branch.');
   const { number, confirm, revision, corrections = {}, windowApplies } = req.body || {};
   if (req.body?.prepareOffline !== true) fail('Select offline preparation for this invoice.');
   if ([false, 'false', 0, '0'].includes(branch.module_einvoice_enable))
-    fail('Offline e-invoice preparation is disabled.', 403);
+    unavailable('Offline e-invoice preparation is disabled.');
   if (
     !corrections ||
     typeof corrections !== 'object' ||
@@ -51,7 +58,8 @@ async function offline(req) {
     .find({ license, branch_id: branchId, sales_id: number })
     .limit(2)
     .toArray();
-  if (rows.length !== 1) fail('A unique invoice was not found in this branch.', 404);
+  if (rows.length === 0) fail('Invoice not found.', 404);
+  if (rows.length !== 1) fail('Invoice number is not unique in this branch.', 409);
   const sale = rows[0];
   if (!isCandidate(sale))
     return {

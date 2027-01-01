@@ -13,13 +13,20 @@ test('offline invoice requires permission and deliberate confirmation of the sam
  const $=window.$=jquery(window), pending=[], downloads=[];
  window.URL.createObjectURL=()=> 'blob:test';
  window.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download);};
- const app=window.PosnicPro={local:{get:()=> 'branch'},userACL:{report:{read:true}},i18n:{t:(_,v)=>v},post:(opts,cb)=>pending.push({body:JSON.parse(opts.data),cb})};
+ const app=window.PosnicPro={local:{get:()=> 'branch'},userACL:{report:{read:true}},i18n:{t:(_,v)=>v},post:(opts,cb,fail)=>pending.push({body:JSON.parse(opts.data),cb,fail})};
  const at=core.indexOf('offlineInvoice: function');
  window.eval('PosnicPro.gstreadiness={'+core.slice(at,core.indexOf('_esc: function',at))+'};');
  const enter=app.gstreadiness.offlineInvoice;
  enter();assert.equal($('#offline-invoice').prop('hidden'),true);
  app.userACL.sales={read:true};enter();
  const check=()=>{$('#offline-invoice-no').val('IN/1').trigger('input');$('#offline-invoice-check').trigger('click');};
+ for (const [status,code,expected] of [[403,'GST_OFFLINE_UNAVAILABLE',/Unavailable.*GST/],[403,'',/permission/],[404,'',/Invoice not found/]]) {
+   check();pending.shift().fail({status,responseJSON:{code}});
+   assert.match($('#offline-invoice-result').text(),expected);
+   assert.equal($('#offline-invoice-save').prop('hidden'),true);
+   assert.equal(downloads.length,0);
+   $('#offline-invoice-no').trigger('input');assert.equal($('#offline-invoice-result').text(),'');
+ }
  check();enter();
  const response={data:{revision:'original',status:'blocked',findings:[{message:'<img src=x>'}],fields:{city:'Old'}}};
  pending.shift().cb(response);assert.equal($('#offline-invoice-fields input').length,0);
