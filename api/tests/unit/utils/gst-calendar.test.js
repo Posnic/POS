@@ -7,12 +7,12 @@ test.each([
   ['2025-02-01', '2025-02-28', '2025-01-31T18:30:00.000Z', '2025-02-28T18:29:59.999Z'],
   ['4/1/2026', '4/30/2026', '2026-03-31T18:30:00.000Z', '2026-04-30T18:29:59.999Z'],
 ])('GST period %s through %s uses whole India days', (start, end, from, through) => {
-  expect(gstRange(start, end).map(d => d.toISOString())).toEqual([from, through]);
+  expect(gstRange(start, end).map((d) => d.toISOString())).toEqual([from, through]);
 });
 
 test('explicit timestamps keep their exact bounds', () => {
   const instants = ['2024-02-17T06:00:00.024Z', '2024-02-18T05:13:00.002Z'];
-  expect(gstRange(...instants).map(d => d.toISOString())).toEqual(instants);
+  expect(gstRange(...instants).map((d) => d.toISOString())).toEqual(instants);
 });
 
 test('invoice date follows the same day as the query', () => {

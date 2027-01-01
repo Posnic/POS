@@ -1795,9 +1795,7 @@ class ReceivingsController extends BaseController {
           item_receiving_id: item._id.item_receiving_id || '',
           supplier_invoice_number: item._id.supplier_invoice_number || '',
           itc_eligible: item._id.itc_eligible !== false,
-          item_date: item._id.item_date
-            ? gstDate(item._id.item_date)
-            : '',
+          item_date: item._id.item_date ? gstDate(item._id.item_date) : '',
           item_supplier_state: item._id.item_supplier_state || '',
           supplier_gst_type: item._id.supplier_gst_type || '',
           item_supplier_gst_number: item._id.item_supplier_gst_number || '',
@@ -1870,9 +1868,7 @@ class ReceivingsController extends BaseController {
             ? gstDate(item._id.return_receiving_date)
             : '',
           return_id: item._id.return_id || '',
-          return_receiving_date: item._id.return_date
-            ? gstDate(item._id.return_date)
-            : '',
+          return_receiving_date: item._id.return_date ? gstDate(item._id.return_date) : '',
           return_supplier_state: item._id.return_supplier_state || '',
           return_total: Math.round(item._id.return_total * 100) / 100,
           return_tax: Math.round(item._id.return_tax * 100) / 100,

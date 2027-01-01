@@ -6744,9 +6744,7 @@ class SalesRepository {
 
         return {
           item_sales_id: item._id.item_sales_id || '',
-          item_date: item._id.item_date
-            ? gstDate(item._id.item_date)
-            : '',
+          item_date: item._id.item_date ? gstDate(item._id.item_date) : '',
           item_customer_state: item._id.item_customer_state || '',
           item_customer_gst_number: item._id.item_customer_gst_number || '',
           item_total: Math.round(item._id.total_amount * 100) / 100,
@@ -6815,13 +6813,9 @@ class SalesRepository {
 
         return {
           return_id: item._id.return_id || '',
-          return_date: item._id.return_date
-            ? gstDate(item._id.return_date)
-            : '',
+          return_date: item._id.return_date ? gstDate(item._id.return_date) : '',
           return_sales_id: item._id.return_sales_id || '',
-          return_sales_date: item._id.return_sales_date
-            ? gstDate(item._id.return_sales_date)
-            : '',
+          return_sales_date: item._id.return_sales_date ? gstDate(item._id.return_sales_date) : '',
           return_customer_state: item._id.return_customer_state || '',
           return_customer_gst_number: item._id.return_customer_gst_number || '',
           return_total: Math.round(item._id.return_total * 100) / 100,
@@ -7542,10 +7536,7 @@ class SalesRepository {
           const ctin = String(row._id.ctin || '').trim();
           const inum = String(row._id.sales_id || '').trim();
           const d = row.date ? new Date(row.date) : null;
-          const idt =
-            d && !Number.isNaN(d.getTime())
-              ? gstDate(d).replaceAll('/', '-')
-              : '';
+          const idt = d && !Number.isNaN(d.getTime()) ? gstDate(d).replaceAll('/', '-') : '';
           const igst = round(Number(row.igst) || 0);
           const cgst = round(Number(row.cgst) || 0);
           const sgst = round(Number(row.sgst) || 0);

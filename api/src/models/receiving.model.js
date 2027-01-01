@@ -3473,46 +3473,71 @@ Receiving.gstNineReportPage = async function (data) {
     // Aggregate line amounts, never the invoice subtotal repeated by unwind.
     // Matching before unwind also keeps out unrelated branches and periods.
     async function totals(collection, filter, itemFilter, category) {
-      const rows = await connection.collection(collection).aggregate([
-        { $match: { ...scope, ...filter } },
-        { $unwind: '$items' },
-        ...itemFilter,
-        {
-          $group: {
-            _id: category,
-            gross: { $sum: '$items.total_amount' },
-            igst: { $sum: '$items.igst_tax' },
-            cgst: { $sum: '$items.cgst_tax' },
-            sgst: { $sum: '$items.sgst_tax' },
+      const rows = await connection
+        .collection(collection)
+        .aggregate([
+          { $match: { ...scope, ...filter } },
+          { $unwind: '$items' },
+          ...itemFilter,
+          {
+            $group: {
+              _id: category,
+              gross: { $sum: '$items.total_amount' },
+              igst: { $sum: '$items.igst_tax' },
+              cgst: { $sum: '$items.cgst_tax' },
+              sgst: { $sum: '$items.sgst_tax' },
+            },
           },
-        },
-      ]).toArray();
-      const round = value => Math.round(value * 100) / 100;
-      const byType = new Map(rows.map(row => [row._id, {
-        taxable: round(row.gross - row.igst - row.cgst - row.sgst),
-        igst: round(row.igst),
-        cgst: round(row.cgst),
-        sgst: round(row.sgst),
-      }]));
-      return key => byType.get(key) || { taxable: 0, igst: 0, cgst: 0, sgst: 0 };
+        ])
+        .toArray();
+      const round = (value) => Math.round(value * 100) / 100;
+      const byType = new Map(
+        rows.map((row) => [
+          row._id,
+          {
+            taxable: round(row.gross - row.igst - row.cgst - row.sgst),
+            igst: round(row.igst),
+            cgst: round(row.cgst),
+            sgst: round(row.sgst),
+          },
+        ])
+      );
+      return (key) => byType.get(key) || { taxable: 0, igst: 0, cgst: 0, sgst: 0 };
     }
 
-    const sales = await totals('sales', { payment_status: { $ne: 'Cancelled' } }, [
-      { $match: { $or: [
-        { 'items.tax': { $lte: 0 } },
-        { 'items.tax': { $gt: 0 }, customer_gst_type: { $in: ['consumer', 'regular', 'composite'] } },
-      ] } },
-    ], {
-      $cond: [
-        { $lte: ['$items.tax', 0] },
-        'zero',
-        { $cond: [{ $eq: ['$customer_gst_type', 'consumer'] }, 'consumer', 'registered'] },
+    const sales = await totals(
+      'sales',
+      { payment_status: { $ne: 'Cancelled' } },
+      [
+        {
+          $match: {
+            $or: [
+              { 'items.tax': { $lte: 0 } },
+              {
+                'items.tax': { $gt: 0 },
+                customer_gst_type: { $in: ['consumer', 'regular', 'composite'] },
+              },
+            ],
+          },
+        },
       ],
-    });
-    const purchases = await totals('receivings', {
-      receiving_status: 'Received',
-      supplier_gst_type: { $in: ['regular', 'composite'] },
-    }, [], '$supplier_gst_type');
+      {
+        $cond: [
+          { $lte: ['$items.tax', 0] },
+          'zero',
+          { $cond: [{ $eq: ['$customer_gst_type', 'consumer'] }, 'consumer', 'registered'] },
+        ],
+      }
+    );
+    const purchases = await totals(
+      'receivings',
+      {
+        receiving_status: 'Received',
+        supplier_gst_type: { $in: ['regular', 'composite'] },
+      },
+      [],
+      '$supplier_gst_type'
+    );
 
     const consumer = sales('consumer');
     const registered = sales('registered');

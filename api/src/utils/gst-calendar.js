@@ -7,7 +7,12 @@ const zone = 'Asia/Kolkata';
 // instants supplied by API clients, regardless of the server's timezone.
 function boundary(value, end) {
   if (typeof value === 'string' && /^(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})$/.test(value)) {
-    const day = moment.tz(value, ['YYYY-MM-DD', 'M/D/YYYY', 'MM/D/YYYY', 'M/DD/YYYY', 'MM/DD/YYYY'], true, zone);
+    const day = moment.tz(
+      value,
+      ['YYYY-MM-DD', 'M/D/YYYY', 'MM/D/YYYY', 'M/DD/YYYY', 'MM/DD/YYYY'],
+      true,
+      zone
+    );
     if (!day.isValid()) throw new Error('Invalid GST calendar date');
     return (end ? day.endOf('day') : day).toDate();
   }
