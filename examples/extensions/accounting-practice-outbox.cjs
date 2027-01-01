@@ -202,6 +202,14 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
       'Invalid document or mapping'
     );
     if (simulation.offline) return 'offline';
+    async function verifyTill() {
+      const local = await till.read();
+      requireDemo(
+        !local.busy && local.revision === revision && same(local.state.company, state.company) &&
+          same(local.state.jobs.filter(entry => entry.jobId === jobId), [job]),
+        'Till disconnected or changed'
+      );
+    }
     // Another till may advance the journal while this attempt is waiting.
     // A new connection is a different consent decision, even for the same mapping.
     let connectionRevision;
@@ -238,6 +246,9 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         // The final remote lookup can outlast the settlement it verifies.
         // Keep the reservation open if the sale or earlier credits changed.
         await verifySettlements(prior);
+        // Already-posted jobs skip the revision-checked till acknowledgement.
+        // A provider lookup can outlast the mapping or the local job it read.
+        if (job.status === 'posted') await verifyTill();
         if (!prior.posted) {
           const result = await updateJournal(
             { ...expected, 'jobs.jobId': jobId },
@@ -318,12 +329,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         { $pull: { jobs: reservation }, $inc: { revision: 1 } }
       );
       async function confirmDispatch() {
-        const local = await till.read();
-        requireDemo(
-          !local.busy && local.revision === revision && same(local.state.company, state.company) &&
-            same(local.state.jobs.filter(entry => entry.jobId === jobId), [job]),
-          'Till disconnected or changed'
-        );
+        await verifyTill();
         // Access and till reads can both wait. Verify the original settlement
         // and earlier credits again before checking the exact live reservation.
         await verifySettlements({ jobId, document, request });

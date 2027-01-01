@@ -924,6 +924,43 @@ for (const event of [source, credit]) {
   });
 }
 
+for (const event of [source, credit]) {
+  test('posted ' + event.kind + ' replay requires the same till after provider lookup', async () => {
+    const f = await delayedTransport();
+    for (const prior of event === credit ? [source, credit] : [source]) {
+      assert.equal(await f.open().replay(f.till, prior.eventId), 'uncertain');
+      assert.equal(await f.open().replay(f.till, prior.eventId), 'posted');
+    }
+    const journal = structuredClone(f.row);
+    const writes = [...f.writes];
+    const acknowledgements = [...f.acknowledgements];
+    const replay = () => f.open().replay(f.till, event.eventId);
+    const originalRead = f.till.read;
+    for (const change of ['revision', 'busy', 'mapping', 'job']) {
+      let changed = false;
+      f.onReceipt = entity => { if (entity === journal.jobs.at(-1).document.kind) changed = true; };
+      f.till.read = async () => {
+        const local = await originalRead();
+        if (changed) {
+          if (change === 'revision') ++local.revision;
+          if (change === 'busy') local.busy = true;
+          if (change === 'mapping') local.state.company.account = 'demo-other';
+          if (change === 'job') local.state.jobs.find(j => j.jobId === journal.jobs.at(-1).jobId).status = 'queued';
+        }
+        return local;
+      };
+      await assert.rejects(replay(), /Till disconnected or changed/, change);
+      assert.equal(changed, true);
+      f.till.read = originalRead;
+      delete f.onReceipt;
+      assert.equal(await replay(), 'posted');
+      assert.deepEqual(f.row, journal);
+      assert.deepEqual(f.writes, writes);
+      assert.deepEqual(f.acknowledgements, acknowledgements);
+    }
+  });
+}
+
 test('reconciliation refuses a settlement correction during its last provider read', async () => {
   const f = await delayedTransport();
   assert.equal(await f.open().replay(f.till, source.eventId), 'uncertain');
