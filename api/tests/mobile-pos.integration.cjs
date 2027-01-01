@@ -1906,6 +1906,37 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { returnId: 'RFS' + new ObjectId() }, { review }, { destination: 'original' }, { replacement: {} },
   ]) assert.equal((await check(fields)).status, 409);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), claim);
+  // A matching return amount cannot establish how much cash was actually paid.
+  const verifyPaymentConflicts = async () => {
+    const payments = db.collection('mobile_sales');
+    const savedReview = await reviews.findOne({ _id: claim._id });
+    for (const [collection, original, patch] of [
+      [bills, recorded, { paid_amount: 20.99 }],
+      [bills, recorded, { sales_total: 20.99 }],
+      [bills, recorded, { paid_amount: '21' }],
+      [bills, recorded, { multi_payment: { Cash: 20, Upi: 1 } }],
+      [payments, journal, { 'sale.payment.received': 2499 }],
+      [payments, journal, { 'sale.payment.change': 401 }],
+      [payments, journal, { 'sale.total': 2099, 'sale.payment.change': 401 }],
+    ]) {
+      const id = { _id: original._id };
+      await collection.updateOne(id, { $set: patch });
+      const conflicting = await collection.findOne(id);
+      const held = await status();
+      assert.equal((await check()).status, 409, JSON.stringify(patch));
+      assert.equal(held.refundReviewRequired, true, JSON.stringify(patch));
+      for (const field of ['cashStatus', 'returnJournal', 'pendingRefund', 'recordedCash', 'returnIds'])
+        assert.equal(held[field], undefined);
+      assert.equal((await confirm()).status, 409);
+      assert.deepEqual(await reviews.findOne({ _id: claim._id }), savedReview);
+      assert.deepEqual(await collection.findOne(id), conflicting);
+      assert.equal(await stock(), opening);
+      assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+      await collection.replaceOne(id, original);
+    }
+  };
+  await verifyPaymentConflicts();
+  assert.deepEqual(await status(), recoverable);
   const cashier = await users.findOne({ _id: user._id });
   for (const restriction of [{ 'access.pos.refund_max_amount': 10 }, { 'access.pos.refund': false }]) {
     await users.updateOne({ _id: user._id }, { $set: { usertype: 'custom', ...restriction } });
@@ -2141,6 +2172,53 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual((await status()).returnIds, reopened.returnIds);
   assert.deepEqual((await confirm()).data, first.data);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
+  await verifyPaymentConflicts();
+  // A completed review with a conflicting posting must not disappear silently.
+  for (const patch of [
+    { 'outcome.amount': 1049 },
+    { 'outcome.returnId': 'wrong' },
+    { 'outcome.review': String(new ObjectId()) },
+    { amount: 'unknown' },
+    { recovery: { review: String(claim._id), amount: 1050, digital: 1, cash: 1049 } },
+  ]) {
+    await reviews.updateOne(claimKey, { $set: patch });
+    const disputed = await reviews.findOne(claimKey);
+    const flagged = await status();
+    assert.equal(flagged.refundReviewRequired, true);
+    for (const field of ['recordedCash', 'returnIds', 'returnJournal', 'cashStatus', 'pendingRefund'])
+      assert.equal(flagged[field], undefined);
+    assert.equal(flagged.lines[0].returnKey, undefined);
+    assert.equal((await check()).status, 409);
+    assert.equal((await confirm()).status, 409);
+    assert.deepEqual(await reviews.findOne(claimKey), disputed);
+    assert.deepEqual(await bills.findOne(key), recorded);
+    await reviews.replaceOne(claimKey, archived);
+  }
+  assert.deepEqual(await status(), reopened);
+  // A second, disputed posting must not hide the verified first one.
+  const disputed = { ...complete, _id: new ObjectId(), amount: 10.49 };
+  const disputedKey = { _id: disputed._id };
+  await reviews.insertOne(disputed);
+  assert.deepEqual(await status(), reopened); // No ledger link, no warning.
+  await bills.updateOne(key, {
+    $push: { return_refund_transactions: { mobile_review_id: String(disputed._id) } },
+  });
+  const mixed = await status();
+  assert.equal(mixed.refundReviewRequired, true);
+  assert.deepEqual(mixed.recordedCash, reopened.recordedCash);
+  assert.deepEqual(mixed.returnIds, reopened.returnIds);
+  assert.equal(mixed.returnJournal, undefined);
+  await reviews.replaceOne(claimKey, claim);
+  const held = await status();
+  assert.equal(held.refundReviewRequired, true);
+  assert.equal(held.pendingRefund, undefined);
+  assert.equal(held.cashStatus, undefined);
+  assert.equal(held.returnJournal, undefined);
+  assert.deepEqual(await reviews.findOne(claimKey), claim);
+  assert.deepEqual(await reviews.findOne(disputedKey), disputed);
+  await reviews.deleteOne(disputedKey);
+  await reviews.replaceOne(claimKey, archived);
+  await bills.replaceOne(key, recorded);
   // Without a draft, a matching transaction amount alone is insufficient.
   for (const patch of [
     { 'items_return.0.returnArray.returnValue.0.return_id': 'RFS' + new ObjectId() },
@@ -2153,7 +2231,9 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { 'items_return.0.returnArray.returnValue.0.line_id': 'invalid key' },
   ]) {
     await bills.updateOne(key, { $set: patch });
-    assert.equal((await status()).returnIds, undefined);
+    const mismatch = await status();
+    assert.equal(mismatch.returnIds, undefined);
+    assert.equal(mismatch.refundReviewRequired, true);
     assert.equal((await check()).status, 409);
     assert.equal((await confirm()).status, 409);
     assert.deepEqual(await reviews.findOne({ _id: claim._id }), archived);
