@@ -81,6 +81,17 @@ function countedQuote(text) {
   )
     return;
   const clean = text.replace(/\s+(?:please|pls)$/i, '');
+  const spokenCost =
+    /^(?:how much|what) (?:will|would|does|do) (.+) cost(?: me)?$/i.exec(priceSubject(clean));
+  if (
+    spokenCost &&
+    !/^(?:it|that|this|those|them|these|the order|the basket|the rest|everything)$/i.test(spokenCost[1]) &&
+    !/[,;]|\b(?:add|buy|buying|sell|selling|pay|order|purchase|supplier|delivery|stock|inventory|revenue|expense|labour|labor|sales?|sold|discount|price|cost|increase|reduce|set|yesterday|today|tomorrow|week|month|year|tax|gst|vat)\b/i.test(
+      spokenCost[1]
+    ) &&
+    validStockName(spokenCost[1])
+  )
+    return 'How much for ' + spokenCost[1] + ' including tax';
   const lead =
     /^(?:how much (?:to pay for|for|is|are)|(?:what(?:['’]?s| is) the )?(?:total|price|cost) (?:for|of))\s+(.+)$/i.exec(
       clean

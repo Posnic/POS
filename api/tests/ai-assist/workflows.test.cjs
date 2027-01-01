@@ -99179,3 +99179,38 @@ test('shop presence and spoken quantity changes use only the current quote witho
  assert.equal(await items.countDocuments(scope),1);
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
+
+test('spoken cost questions keep tax, counts and the original question without posting a sale',async()=>{
+ await seedFruitShop();
+ const snapshot=async()=>Promise.all(['sales','items'].map(n=>db.collection(n).find(scope).sort({_id:1}).toArray()));
+ const before=await snapshot();
+ for(const [question,total] of [
+  ['How much will 3 Peach Tea cost with tax?','141.60'],
+  ['How much would two Mango Juice cost me including GST?','110.00'],
+  ['What will two Peach Tea and one Mango Juice cost after tax?','149.40'],
+  ['How much does Lime Soda 500ml cost?','28.00'],
+  ['How much do three Peach Tea cost?','141.60']
+ ]){
+  const r=await ask(question);
+  assert.equal(r.intent,'price_estimate',question+' '+r.answer);
+  assert.ok(r.answer.includes('INR '+total),question+' '+r.answer);
+  assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+  const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(r.conversation_id)});
+  assert.equal(chat.messages[0].payload.question,question);
+ }
+ const quote=await ask('How much would one Peach Tea cost me?');
+ const revised=await post('ask',{question:'How much for two?',conversation_id:quote.conversation_id});
+ assert.match(revised.answer,/INR 94\.40/,revised.answer);
+ const cost=await ask('What is the purchase cost of Peach Tea?');
+ assert.match(cost.answer,/purchase cost.*25\.00/i,cost.answer);
+ assert.deepEqual(await snapshot(),before);
+});
+
+for(const state of ['community','unknown'])
+test('spoken cost questions give manual guidance without a live total in '+state,async()=>{
+ cloud=false;subscriptionState=state;
+ const r=await ask('How much will 3 Peach Tea cost with tax?');
+ assert.match(r.answer,/New Sale.*quantity.*tax/i,r.answer);
+ assert.ok(!r.action&&!r.proposal&&!r.cash_review);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
