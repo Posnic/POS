@@ -172,3 +172,58 @@ test('ambiguous inventory IDs and blank SKUs are held for review', () => {
     ['inventory-item', 'inventory-item', 'location', 'inventory-item', 'sku'],
   );
 });
+
+const media = require('./fixtures/shopify/media.json');
+
+// Keep optional product images separate from stock and item identity.
+function imagePreview({ featuredMedia, media }) {
+  const urls = new Map();
+  for (const node of [featuredMedia, ...(media?.nodes ?? [])]) {
+    const url = node?.image?.url;
+    if (
+      node?.mediaContentType === 'IMAGE' &&
+      node.status === 'READY' &&
+      node.id &&
+      !urls.has(node.id) &&
+      typeof url === 'string' &&
+      url.trim()
+    ) {
+      urls.set(node.id, url);
+    }
+  }
+  return [...urls.values()];
+}
+
+test('featured image leads once even when gallery order differs', () => {
+  assert.deepEqual(imagePreview(media.P1), [
+    'https://images.example.invalid/front.jpg',
+    'https://images.example.invalid/back.jpg',
+  ]);
+});
+
+test('unsupported featured media falls back to ready images in gallery order', () => {
+  const { nodes } = media.P1.media;
+  const video = nodes.find((node) => node.mediaContentType === 'VIDEO');
+  assert.ok(video);
+  assert.deepEqual(imagePreview({ ...media.P1, featuredMedia: video }), [
+    'https://images.example.invalid/back.jpg',
+    'https://images.example.invalid/front.jpg',
+  ]);
+  for (const node of nodes.filter((entry) => entry.status !== 'READY' ||
+    entry.mediaContentType !== 'IMAGE')) {
+    const candidate = { ...node, image: { url: 'https://images.example.invalid/skip.jpg' } };
+    assert.deepEqual(imagePreview({ featuredMedia: candidate }), []);
+  }
+});
+
+test('missing media leaves item details, branch quantities and review flags unchanged', () => {
+  const input = structuredClone(fixture);
+  const baseline = preview(input);
+  for (const product of input.products) {
+    assert.deepEqual(imagePreview(product), []);
+    Object.assign(product, media[product.id]);
+    assert.equal(imagePreview(product).length, product.id === 'P1' ? 2 : 0);
+  }
+  assert.deepEqual(preview(input), baseline);
+  assert.deepEqual(imagePreview({ featuredMedia: { ...media.P1.featuredMedia, image: null } }), []);
+});
