@@ -63,7 +63,7 @@ function line(item, index) {
     discount:
       item.item_discount == null && item.discount == null
         ? null
-        : amount(item.item_discount ?? item.discount),
+        : amount(item.discount ?? item.item_discount),
     nature: item.supply_nature ?? (tax === '0' ? 'unknown' : 'taxable'),
     hsn: item.hsncode ?? item.hsn_code,
     unit: item.item_unit,
@@ -153,10 +153,15 @@ function prepare({ scope, period, sources, records }) {
       if (!currency || !registration) reject('HISTORICAL_SCOPE_UNCONFIRMED');
       const status = String(row.receiving_status || row.status || '').toLowerCase();
       if (
-        [1, '1', true].includes(row.del_status) ||
+        [row.del_status, row.deleted, row.is_deleted, row.training, row.is_training].some((value) =>
+          [1, '1', true, 'true'].includes(value)
+        ) ||
         ['cancelled', 'void', 'draft'].includes(status) ||
         ['Cancelled', 'Void'].includes(row.payment_status) ||
-        ['Hold', 'Cancelled', 'Void'].includes(row.sale_process)
+        ['hold', 'cancel', 'cancelled', 'void', 'draft'].includes(
+          String(row.sale_process).toLowerCase()
+        ) ||
+        (row.sale_process === 'KOT' && !['Paid', 'Partialy Paid'].includes(row.payment_status))
       ) {
         exclusions.push({ source, sourceId, reason: 'NOT_POSTED' });
         if (row.items_return?.length) reject('REVERSAL_REVIEW');
@@ -164,8 +169,9 @@ function prepare({ scope, period, sources, records }) {
       }
       if (
         (sale &&
-          ![...GRAPH_ALLOWED_SALE_PROCESSES, 'FullReturn'].includes(row.sale_process) &&
-          !(row.sale_process === 'KOT' && row.payment_status === 'Paid')) ||
+          ![...GRAPH_ALLOWED_SALE_PROCESSES, 'FullReturn', 'Partial', 'KOT'].includes(
+            row.sale_process
+          )) ||
         (source === 'purchases' && !['received', 'partialreturn', 'fullreturn'].includes(status))
       ) {
         reject('STATUS_UNRESOLVED');

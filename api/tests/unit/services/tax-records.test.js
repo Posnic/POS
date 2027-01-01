@@ -208,3 +208,54 @@ test('dated debit and credit adjustments use the original document only as a lin
     run({ sales: [{ ...original, tax_adjustments: [note, note] }] }).totals.sales.tax
   ).toBeNull();
 });
+
+test('day close and tax registers agree on discounted sales, exclusions and partial table payments', () => {
+  const { registerSaleContribution } = require('../../../src/services/business-register-metrics');
+  const branch = {
+    id: 'a'.repeat(24),
+    license: 'b'.repeat(24),
+    currency: 'INR',
+    currencyDigits: 2,
+    timezone: period.timezone,
+  };
+  const close = {
+    branchId: branch.id,
+    sessionId: 'c'.repeat(24),
+    openedAt: '2026-01-31T18:29:00Z',
+    closedAt: '2026-01-31T19:31:00Z',
+  };
+  const sales = [
+    {},
+    { sale_process: 'KOT', payment_status: 'Partialy Paid' },
+    { sale_process: 'Partial' },
+    { sale_process: 'KOT', payment_status: 'Unpaid' },
+    { sale_process: 'Cancel' },
+    { training: 'true' },
+    { is_training: true },
+    { is_deleted: true },
+    { deleted: true },
+  ].map((changes, i) => ({
+    ...row,
+    _id: String(i + 1).padStart(24, '0'),
+    branch_id: branch.id,
+    license: branch.license,
+    updated_date: row.date,
+    cashregister_id: close.sessionId,
+    items: [{ ...item, item_discount: '1' }],
+    ...changes,
+  }));
+  const billed = sales.reduce(
+    (total, sale) => total + registerSaleContribution(sale, branch, close).billedSalesMinor,
+    0
+  );
+  const result = prepare({
+    scope: { ...scope, tenantId: branch.license, branchIds: [branch.id] },
+    period,
+    sources,
+    records: { sales, purchases: [], expenses: [] },
+  });
+  expect(result.totals.sales.gross).toBe('354.03');
+  expect(billed).toBe(35403);
+  expect(result.breakdown[0].discount).toBe('9');
+  expect(result.excluded).toHaveLength(6);
+});
