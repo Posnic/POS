@@ -507,7 +507,7 @@ function catalogBalance(input) {
     .replace(listRequest, '')
     .replace(/ (?:please|pls)$/, '')
     .replace(/ (?:right now|now|currently)$/, '')
-    .replace(/ (?:in|at) (?:my|this) (?:outlet|store|branch)$/, '');
+    .replace(/ (?:in|at) (?:my|this) (?:outlet|store|branch|shop)$/, '');
   const body = text.replace(/^(?:do we have |are there |is there )?(?:any |all |the )?/, '');
   if (
     /^(?:what (?:has run out|has finished|is completely finished)|what's (?:completely )?finished|(?:which|what) (?:items|products|goods) (?:are (?:completely )?finished|got finished|have run out))$/.test(
@@ -516,7 +516,7 @@ function catalogBalance(input) {
   )
     return { report: 'depletedStock' };
   if (
-    /^(?:what all is running out|what(?:'s| is) getting over|(?:what|which) (?:items|products) are getting over)$/.test(
+    /^(?:what all is running out|(?:what(?:'s|s| is)|wats) (?:running )?low|what(?:'s| is) getting over|(?:what|which) (?:items|products) are getting over)$/.test(
       body
     )
   )
@@ -541,7 +541,7 @@ function catalogBalance(input) {
     );
   if (!match && body === text) return;
   const condition = (match ? match[1] : body).replace(/^currently /, '');
-  if (/^(?:getting low|running (?:low|out))(?: on stock)?$/.test(condition))
+  if (/^(?:getting low|running (?:low|short|out))(?: on stock)?$/.test(condition))
     return { below: false };
   if (/^(?:below|under) (?:the |their )?minimum stock(?: level)?$/.test(condition))
     return { below: true };

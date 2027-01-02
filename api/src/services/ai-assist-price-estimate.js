@@ -848,6 +848,7 @@ function thresholdRead(question) {
 }
 
 function thresholdTarget(name) {
+  if (/^(?:wats|whats)$/i.test(name)) return;
   if (/^(?:it|this|that|this item|that item)$/i.test(name))
     return { kind: 'stock', threshold: true };
   if (

@@ -99923,6 +99923,14 @@ test('Stock directions tolerate counter spelling without dropping item, date or 
    assert.ok(reply.answer.length<180&&reply.answer.split('\n').length<=3);
    assert.ok(!reply.citations&&!reply.proposal&&!reply.action&&!reply.schedule_setup);
   }
+  for(const question of ['where is low stk','how to find items getting over','how to see nearly finished stock','where can I see products running short?']){
+   const reply=await ask(question);
+   assert.match(reply.answer,/^Open Low Stock.*branch/,question);
+   assert.ok(reply.answer.length<180&&reply.answer.split('\n').length<=3);
+   assert.deepEqual(reply.citations,[]);
+   assert.equal(reply.link,'#/lowstockitems');
+   assert.ok(!reply.proposal&&!reply.action&&!reply.schedule_setup);
+  }
   assert.match((await ask('how to find no stock items?')).answer,/^Open Items.*Out of stock/);
   for(const question of ['how do i set a low stock alert?','where can we configure low stock alerts?']){
    const reply=await ask(question);
@@ -99930,7 +99938,7 @@ test('Stock directions tolerate counter spelling without dropping item, date or 
    assert.ok(!reply.schedule_setup&&!reply.proposal&&!reply.action);
   }
  }
- for(const question of ['whats nearly out?', "what's almost out?",'which products are nearly out?']){
+ for(const question of ['whats nearly out?', "what's almost out?",'which products are nearly out?','wats running low','whats low in my shop','any items running short','which products are running short?']){
   const reply=await ask(question);
   assert.equal(reply.intent,'low_stock',question+' '+reply.answer);
   assert.match(reply.answer,/Tea.*1 on hand/);

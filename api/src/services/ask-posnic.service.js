@@ -714,7 +714,7 @@ function lowStockDirections(question) {
     .replace(/^wher /, 'where ')
     .replace(/\bchek\b/, 'check')
     .replace(/\blo (?=stock\b)/, 'low ')
-    .replace(/\blow (?:stok|stck|stoc|sotck)\b/, 'low stock')
+    .replace(/\blow (?:stok|stck|stk|stoc|sotck)\b/, 'low stock')
     .replace(/^(low stock(?: list| report)?) where$/, 'where is $1');
   const how = /^(?:how|where) (?:to|(?:do|can) (?:i|we)) (.+)$/.exec(request);
   if (how && fullRestock(how[1])) return true;
@@ -724,7 +724,7 @@ function lowStockDirections(question) {
   );
   return (
     destination !== request &&
-    /^(?:low ?stock(?: list| report| page| items| products)?|(?:what(?: is|['’]?s)|wats|(?:items|products)(?: that are)?) running low)$/.test(
+    /^(?:low ?stock(?: list| report| page| items| products)?|(?:what(?: is|['’]?s)|wats|(?:items|products)(?: that are)?) running low|(?:nearly|almost) finished stock|(?:(?:which|what) )?(?:items|products)(?: that)?(?: are)? (?:getting over|running short|(?:almost|nearly) finished))$/.test(
       destination
     )
   );
