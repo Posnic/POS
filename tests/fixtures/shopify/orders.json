@@ -39,24 +39,28 @@
     {
       "event": "E4",
       "state": "PARTIALLY_REFUNDED",
+      "refundCurrency": "EUR",
       "refundMinor": 1600,
       "expected": ["REVIEW_REFUND", "PAID", "PARTIAL"]
     },
     {
       "event": "E4",
       "state": "PARTIALLY_REFUNDED",
+      "refundCurrency": "EUR",
       "refundMinor": 1600,
       "expected": ["DUPLICATE", "PAID", "PARTIAL"]
     },
     {
       "event": "E5",
       "state": "REFUNDED",
+      "refundCurrency": "EUR",
       "refundMinor": 11600,
       "expected": ["REVIEW_REFUND", "PAID", "FULL"]
     },
     {
       "event": "E6",
       "state": "CANCELLED",
+      "refundCurrency": "EUR",
       "refundMinor": 11600,
       "expected": ["REVIEW_CANCELLATION", "PAID", "FULL"]
     }

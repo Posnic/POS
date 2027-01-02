@@ -17,7 +17,7 @@ function inbox() {
 
   function receive(
     { store, branch, catalogue, order },
-    { event, state, refundMinor },
+    { event, state, refundMinor, refundCurrency },
   ) {
     const { lines, discountMinor, taxMinor, shippingMinor, totalMinor } = order;
     const money = (n) => Number.isSafeInteger(n) && n >= 0;
@@ -38,6 +38,13 @@ function inbox() {
       )
     )
       return 'REVIEW_AMOUNT';
+    // This fixture reconciles EUR cents only, without conversion.
+    if (
+      order.currency !== 'EUR' ||
+      (refundMinor > 0 && refundCurrency !== order.currency)
+    )
+      return 'REVIEW_CURRENCY';
+
     const subtotal = lines.reduce(
       (sum, line) => sum + line.unitMinor * line.quantity,
       0,
@@ -220,4 +227,31 @@ test('different stores may reuse the order and delivery IDs', () => {
     paid.expected,
   );
   assert.equal(box.sales.size, 2);
+});
+
+test('missing or foreign currency cannot reserve a paid delivery', () => {
+  for (const currency of [undefined, '', 'USD']) {
+    const box = inbox();
+    const input = structuredClone(fixture);
+    input.order.currency = currency;
+    assert.equal(box.receive(input, paid), 'REVIEW_CURRENCY');
+    assert.equal(box.sales.size, 0);
+    assert.deepEqual(box.receive(fixture, paid), paid.expected);
+  }
+});
+
+test('refund snapshots must use the receipt currency before comparing amounts', () => {
+  const box = inbox();
+  box.receive(fixture, paid);
+  box.receive(fixture, partial);
+  for (const refundCurrency of [undefined, 'USD', 'JPY']) {
+    assert.equal(
+      box.receive(fixture, { ...full, refundCurrency }),
+      'REVIEW_CURRENCY',
+    );
+    assert.deepEqual([...box.refunded.values()], [1600]);
+  }
+  assert.deepEqual(box.receive(fixture, full), full.expected);
+  assert.deepEqual([...box.refunded.values()], [11600]);
+  assert.equal(box.sales.size, 1);
 });
