@@ -19892,6 +19892,27 @@ test('whole basket language binds every item and rejects qualifiers before revie
   assert.deepEqual(await effects(),originalEffects);
 });
 
+test('completed checkout details return the latest local receipt without applying changes',async()=>{
+ const {rows,sales,effects,originalEffects}=await seedReceiptReview();
+ const language=require('../../src/services/ai-assist-receipt-language');
+ const before=await sales.find(scope).sort({_id:1}).toArray();
+ for(const q of ['What was the last checkout completed with every item?',
+   'Uh, could you get me the, uh, most recent completed checkout? Yes, with all the items on it.',
+   'सबसे हालिया पूरा चेकआउट क्या था सभी आइटम्स के साथ?',
+   'Show the latest completed sale with all line items','Get the last transaction we completed with every item']){
+    const answer=await ask(q);
+    assert.equal(answer.intent,'recent_sales',q+' '+answer.answer);
+    assert.equal(answer.receipt_context,String(rows[1]._id));
+    assert.match(answer.answer,/SHOP-002.*INR 70\.00/);
+    assert.deepEqual(answer.recent_sales.entries[0].lines.map(r=>[r.name,r.qty,r.price]),[['Tea',3,10],['Milk',2,20]]);
+    assert(!answer.refund_request&&!answer.action&&!answer.proposal);
+    for(const suffix of [' except Tea',' for customer Arun',' in Downtown',' yesterday',' then refund it'])
+      assert.equal(language.operation(q+suffix),undefined,q+suffix);
+ }
+ assert.deepEqual(await sales.find(scope).sort({_id:1}).toArray(),before);
+ assert.deepEqual(await effects(),originalEffects);
+});
+
 test('spoken receipt detail questions preserve the last sale and reject added filters',async()=>{
   const {rows}=await seedReceiptReview();
   const language=require('../../src/services/ai-assist-receipt-language');
