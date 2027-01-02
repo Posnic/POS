@@ -12586,6 +12586,9 @@ class SalesRepository {
             /* From the request first: an amendment carries the note the person
                just typed, and the stored copy is the one before it. */
             item_description: String(item.item_note || item.item_description || ''),
+            // Legacy tickets without a line ID suppress catalogue descriptions.
+            // Keep the explicit kitchen instruction separate on the new round.
+            ...(typeof item.item_note === 'string' ? { item_note: item.item_note } : {}),
             /*
              * Same order for the spice level, and the stored line is read
              * through existingIndex rather than oldItemsData because that map
