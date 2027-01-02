@@ -3578,6 +3578,29 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
         { ...req, body: { review, destination: 'original' } },
         { razorpay: { payments } }
       );
+    const source = await journal.findOne({ _id: row._id });
+    for (const change of [
+      { 'sale.payment.reference': 'pay_Changed' },
+      { 'sale.payment.upiAmount': 1099, 'sale.payment.cashAmount': 1001 },
+      { 'sale.total': 2101 },
+      { 'sale.payment.status': 'manual' },
+      { 'sale.currency': 'USD' },
+      { 'sale.payment.gatewayId': 'wrong' },
+      { 'ack.payment.reference': 'pay_Other' },
+    ]) {
+      try {
+        await journal.updateOne({ _id: row._id }, { $set: change });
+        await assert.rejects(confirm(first.review), { status: 409 });
+        assert.equal(attempts, 0);
+        assert.deepEqual(await db.collection('sales').findOne({ _id: row.serverId }), stored);
+        assert.equal(
+          (await db.collection('mobile_return_reviews').findOne({ journal: row._id })).state,
+          'ready'
+        );
+      } finally {
+        await journal.replaceOne({ _id: row._id }, source);
+      }
+    }
     // Race a status request between the durable transition and first lookup.
     const digital = require('../src/services/mobile-digital-refunds');
     const originalSettle = digital.settle;
@@ -3607,6 +3630,27 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     assert.equal(settled.reference, 'rfnd_Test1');
     assert.deepEqual(await confirm(first.review), settled);
     assert.equal(attempts, 1);
+    const reviews = db.collection('mobile_return_reviews');
+    const prior = await reviews.findOne({ journal: row._id, state: 'complete' });
+    for (const change of [
+      { 'transfer.digital': 1049, 'outcome.digital': 1049, 'transfer.cash': 1, 'outcome.cash': 1 },
+      { 'transfer.paymentId': 'pay_Wrong' },
+      { 'outcome.reference': 'rfnd_Another' },
+      { 'outcome.amount': 1049 },
+      { 'transfer.upi': 1099 },
+      { branchId: new ObjectId() },
+    ]) {
+      try {
+        await reviews.updateOne({ _id: prior._id }, { $set: change });
+        await assert.rejects(returns.preview({ ...req, body: { ...body, count: 1 } }), {
+          status: 409,
+        });
+        assert.equal(attempts, 1);
+        assert.equal(await reviews.countDocuments({ journal: row._id }), 1);
+      } finally {
+        await reviews.replaceOne({ _id: prior._id }, prior);
+      }
+    }
     const second = await returns.preview({ ...req, body: { ...body, count: 1 } });
     assert.equal(second.digital, 50);
     assert.equal(second.cash, 1000);
@@ -3621,7 +3665,6 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     const requests = [];
     const accepted = new Map();
     let visible = false;
-    const reviews = db.collection('mobile_return_reviews');
     const original = await reviews.findOne({ _id: new ObjectId(first.review) });
     const retry = () =>
       returns.confirm({ ...req, body: { review: second.review, destination: 'original' } });

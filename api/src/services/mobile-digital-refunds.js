@@ -28,31 +28,166 @@ function refundable(payment) {
       /^pay_[a-zA-Z0-9]+$/.test(payment.reference))
   );
 }
-async function plan(req, entry, sale, minor) {
+async function plan(req, entry, sale, minor, currentReview) {
   const p = entry.sale.payment;
   if (cashOnly(p)) return null;
   const c = await require('./mobile-pos').context(req);
-  if (!refundable(p) || c.config.gateway?.id !== p.gatewayId || entry.sale.currency !== 'INR')
+  if (
+    c.branch.cash_register_enable !== false ||
+    !refundable(p) ||
+    entry.ack?.payment?.reference !== p.reference ||
+    entry.ack.payment.status !== 'verified' ||
+    c.config.gateway?.id !== p.gatewayId ||
+    entry.sale.currency !== 'INR'
+  )
     fail('Check the original payment account at the till.', 409);
-  const history = sale.return_refund_transactions || [];
   const previous = await req.db
     .collection('mobile_return_reviews')
     .find({
       journal: entry._id,
+      ...(currentReview ? { _id: { $ne: currentReview } } : {}),
       state: { $in: ['complete', 'processing', 'settling', 'exchanging'] },
     })
     .toArray();
-  if (
-    previous.some((r) => r.state !== 'complete') ||
-    history.length !== previous.length ||
-    history.some((t) => !previous.some((r) => r.outcome.returnId === t.return_id))
-  )
-    fail('Check previous refunds before starting another.', 409);
-  const already = previous.reduce((sum, r) => sum + r.outcome.digital, 0);
-  const remaining = (p.method === 'split' ? p.upiAmount : entry.sale.total) - already;
-  if (!Number.isSafeInteger(remaining) || remaining < 0) fail('Review the payment balance.', 409);
+  if (previous.some((review) => review.device !== req.handsetDevice))
+    fail('Reconcile the original receipt and previous refunds at the till.', 409);
+  const balances = reconcile(entry, sale, previous);
+  await verifyLinkedBills(req, entry, previous);
+  return allocate(p, minor, balances);
+}
+
+function allocate(p, minor, { paid, upi, cashPaid, remaining, cashLeft }) {
+  if (!Number.isSafeInteger(minor) || minor <= 0 || minor > remaining + cashLeft)
+    fail('Reconcile the original receipt and previous refunds at the till.', 409);
   const digital = Math.min(remaining, minor);
-  return { paymentId: p.reference, gatewayId: p.gatewayId, digital, cash: minor - digital };
+  return {
+    paymentId: p.reference,
+    gatewayId: p.gatewayId,
+    digital,
+    cash: minor - digital,
+    paid,
+    upi,
+    cashPaid,
+  };
+}
+
+function reconcile(entry, sale, previous) {
+  const p = entry.sale.payment;
+  const refuse = () =>
+    fail('Reconcile the original receipt and previous refunds at the till.', 409);
+  const valid = (n) => Number.isSafeInteger(n) && n >= 0;
+  const asMinor = (v) => {
+    if (!Number.isFinite(v) || v < 0 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) refuse();
+    const n = Math.round(v * 100);
+    if (!valid(n)) refuse();
+    return n;
+  };
+  const split = p.method === 'split';
+  const paid = entry.sale.total;
+  const upi = split ? p.upiAmount : paid;
+  const cashPaid = split ? p.cashAmount : 0;
+  if (
+    !valid(paid) ||
+    !valid(upi) ||
+    !upi ||
+    !valid(cashPaid) ||
+    (split && !cashPaid) ||
+    upi + cashPaid !== paid ||
+    asMinor(sale.paid_amount) !== paid ||
+    String(sale._id) !== String(entry.serverId) ||
+    sale.billing_transaction_id !== 'mobile:' + entry._id ||
+    sale.payment_description !== 'Razorpay UPI: ' + p.reference ||
+    sale.payment_mode !== (split ? 'Multiple' : 'Upi') ||
+    (split
+      ? !sale.multi_payment ||
+        Object.keys(sale.multi_payment).length !== 2 ||
+        asMinor(sale.multi_payment.Cash) !== cashPaid ||
+        asMinor(sale.multi_payment.Upi) !== upi
+      : (sale.multi_payment != null &&
+          !(Array.isArray(sale.multi_payment) && sale.multi_payment.length === 0)) ||
+        p.cashAmount !== undefined ||
+        p.upiAmount !== undefined)
+  )
+    refuse();
+  const history = sale.return_refund_transactions ?? [];
+  const returns = sale.items_return ?? [];
+  if (!Array.isArray(history) || !Array.isArray(returns) || history.length !== returns.length)
+    refuse();
+  if (previous.length !== history.length) refuse();
+  const byReview = new Map(previous.map((r) => [String(r._id), r]));
+  const seenReturns = new Set(),
+    seenRefunds = new Set();
+  let remaining = upi,
+    cashLeft = cashPaid;
+  for (const [index, t] of history.entries()) {
+    const r = byReview.get(t?.mobile_review_id);
+    const o = r?.outcome,
+      transfer = r?.transfer;
+    if (
+      !r ||
+      r.journal !== entry._id ||
+      r.state !== 'complete' ||
+      !o ||
+      !transfer ||
+      o.status !== 'processed' ||
+      ['license', 'branchId', 'userId'].some((k) => !r[k] || String(r[k]) !== String(entry[k])) ||
+      !t.return_id ||
+      t.return_id !== returns[index]?.returnArray?.returnId ||
+      seenReturns.has(t.return_id) ||
+      t.return_id !== o.returnId ||
+      o.review !== String(r._id) ||
+      transfer.paid !== paid ||
+      transfer.upi !== upi ||
+      transfer.cashPaid !== cashPaid ||
+      transfer.paymentId !== p.reference ||
+      transfer.gatewayId !== p.gatewayId ||
+      o.amount !== asMinor(t.amount) ||
+      !require('./mobile-cash-recovery').recordedRefund(
+        sale,
+        entry,
+        o.review,
+        o.amount,
+        null,
+        entry
+      ) ||
+      o.amount !== asMinor(r.amount) ||
+      !o.amount ||
+      !valid(o.cash) ||
+      !valid(o.digital) ||
+      o.cash + o.digital !== o.amount ||
+      o.digital !== transfer.digital ||
+      o.cash !== transfer.cash ||
+      o.digital !== Math.min(remaining, o.amount) ||
+      o.cash > cashLeft ||
+      (o.digital
+        ? !/^rfnd_[a-zA-Z0-9]+$/.test(r.refundId) ||
+          r.refundId !== o.reference ||
+          seenRefunds.has(r.refundId)
+        : r.refundId || o.reference)
+    )
+      refuse();
+    byReview.delete(t.mobile_review_id);
+    seenReturns.add(t.return_id);
+    if (o.digital) seenRefunds.add(r.refundId);
+    remaining -= o.digital;
+    cashLeft -= o.cash;
+  }
+  if (byReview.size) refuse();
+  return { paid, upi, cashPaid, remaining, cashLeft };
+}
+
+// A later refund cannot proceed on the original sale while a linked
+// replacement is disputed, even if the original provider payout was recorded.
+async function verifyLinkedBills(req, entry, reviews) {
+  for (const review of reviews) {
+    if (!review.outcome?.replacement) continue;
+    await require('./mobile-exchanges').verifyReplacement(
+      req,
+      review,
+      entry.sale.receipt,
+      entry.sale.currency
+    );
+  }
 }
 
 // Reserve the first lookup in the same write that makes settling visible.

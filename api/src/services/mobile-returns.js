@@ -448,10 +448,14 @@ async function confirm(req, deps = {}) {
       },
       {
         projection: {
-          'sale.id': 1,
-          'sale.payment': 1,
-          'sale.total': 1,
-          'sale.cart.lines': 1,
+          serverId: 1,
+          license: 1,
+          branchId: 1,
+          userId: 1,
+          sale: 1,
+          digest: 1,
+          providerRequestDigest: 1,
+          'ack.payment': 1,
           lines: 1,
           state: 1,
           drawer: 1,
@@ -472,12 +476,19 @@ async function confirm(req, deps = {}) {
       },
       {
         projection: {
+          billing_transaction_id: 1,
+          payment_description: 1,
           payment_mode: 1,
           paid_amount: 1,
           sales_total: 1,
           multi_payment: 1,
           mobile_tenders: 1,
           'return_refund_transactions.mobile_review_id': 1,
+          'return_refund_transactions.created_by': 1,
+          'return_refund_transactions.item_count': 1,
+          'return_refund_transactions.cashregister_id': 1,
+          'items_return.returnArray.cashregister_id': 1,
+          'items_return.returnArray.returnValue.return_id': 1,
           'return_refund_transactions.return_id': 1,
           'return_refund_transactions.return_obj_id': 1,
           'return_refund_transactions.amount': 1,
@@ -488,7 +499,13 @@ async function confirm(req, deps = {}) {
         },
       }
     );
-    if (await missingCashPosting(req, filter, row.journal, bill, entry.sale.payment)) return false;
+    if (!bill || (await missingCashPosting(req, filter, row.journal, bill, entry.sale.payment)))
+      return false;
+    if (row.transfer || !digital.cashOnly(entry.sale.payment)) {
+      const verified = await digital.plan(req, entry, bill, Math.round(row.amount * 100), row._id);
+      if (!verified || !require('node:util').isDeepStrictEqual(verified, row.transfer))
+        return false;
+    }
     return require('./mobile-cash-recovery').consistentCashSource(
       entry,
       bill,

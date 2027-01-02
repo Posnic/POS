@@ -232,4 +232,4 @@ async function verifyReplacement(req, row, receipt, currency) {
   }
   return row.outcome;
 }
-module.exports = { prepare, describe, post, completedOutcome };
+module.exports = { prepare, describe, post, completedOutcome, verifyReplacement };
