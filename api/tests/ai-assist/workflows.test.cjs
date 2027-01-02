@@ -64111,6 +64111,23 @@ test('customer balance ageing provides short directions without Cloud',async()=>
  }finally{cloud=true;subscriptionState=previousState;}
 });
 
+test('Manual customer debt guidance keeps restricted reports private',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [question,label] of [['ग्राहकों का कुल बकाया कितना है?',/अलग/],['கெடு கடந்த வாடிக்கையாளர்கள் யார்?',/கெடு/]]){
+      const r=await ask(question);
+      assert.ok(!r.presentation&&!r.metrics&&!r.proposal&&!r.link);
+      if(state==='expired') assert.doesNotMatch(r.answer,/Invoices/);
+      else{
+        assert.match(r.answer,/Invoices/);
+        assert.match(r.answer,label);
+        assert.ok(r.answer.split('\n').length<=3);
+      }
+    }
+  }
+});
+
 test('customer debt reconciles open bills and local ageing buckets',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users');
@@ -64139,6 +64156,27 @@ test('customer debt reconciles open bills and local ageing buckets',async t=>{
   }
   assert.deepEqual(runs[0].reply.presentation.rows,[['Bala','INR',3,'183.00','183.00'],['Asha','INR',5,'116.75','56.75'],['Bala','KWD',1,'1.235','1.235']]);
   assert.deepEqual(runs[1].reply.presentation.rows.map(r=>r[3]),['30.00','20.00','46.75','41.00','61.00','91.00','10.00','0.000','0.000','1.235','0.000','0.000','0.000','0.000']);
+  const pastDue=await ask('List overdue customers');
+  for(const [question,ref,label] of [
+    ['ग्राहकों को अभी कितना पैसा चुकाना है, लिस्ट कर दो।',runs[0].reply,/बकाया/],
+    ['வாடிக்கையாளர்கள் எனக்கு இன்னும் எவ்வளவு பணம் சொல்லுங்கள்.',runs[0].reply,/பாக்கி/],
+    ['जो ग्राहक इनवॉयस ड्यू डेट मिस कर चुके हैं, उन्हें पहचानो।',pastDue,/समय/],
+    ['இன்வாய்ஸ் கடன்ற தேதிகளை தவறவிட்ட வாடிக்கையாளர்களை அடையாளம் காண்பீர்கள்.',pastDue,/கெடு/],
+    ['கெடு கடந்த வாடிக்கையாளர்கள் யார்?',pastDue,/கெடு/],
+    ['ग्राहकों का कुल बकाया कितना है?',runs[0].reply,/बकाया/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,ref.intent,question+' '+r.answer);
+    assert.deepEqual(r.presentation.rows,ref.presentation.rows);
+    assert.match(r.answer,label);
+    assert.match(r.answer,ref===pastDue?/INR 239\.75/:/INR 299\.75/);
+    assert.match(r.answer,/KWD 1\.235/);
+    assert.ok(!r.proposal&&!r.action&&!r.drafts);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const report=require('../../src/services/ai-assist-receivables');
+  for(const q of ['कल ग्राहकों का कुल बकाया कितना है?','ग्राहकों का कुल बकाया कितना है दिल्ली में?','கெடு கடந்த வாடிக்கையாளர்கள் யார் சென்னை?','வாடிக்கையாளர்களுக்கு நினைவூட்டல் அனுப்பு','ग्राहकों को मैसेज भेजो'])
+    assert.equal(report.intentFrom(q),undefined,q);
   for(const question of ['Show debts older than 60 days.','List the debts that are more than 60 days past due.','Which customers are over 60 days overdue?']){
     const reply=await ask(question);
     assert.equal(reply.intent,'overdue_customers',reply.answer);
@@ -64328,6 +64366,25 @@ test('overdue accounts generate review-only reminders without contacting custome
   if(process.env.REMINDER_PROOF)fs.writeFileSync(process.env.REMINDER_PROOF,JSON.stringify({people,receipts,runs,restricted,individual,targeted},null,2));
 });
 
+test('customer match guidance without live access never claims to have checked accounts',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const question of ['Uh, could you check for um duplicate customer profiles? I mean, any duplicates in the system?','Which customers share the same phone?','Which clients share an e-mail?','डुप्लिकेट ग्राहक खाते दिखाएँ','ஒரே மாதிரியான வாடிக்கையாளர் கணக்குகளைச் சரிபார்க்கவும்']){
+      const r=await ask(question);
+      assert.ok(!r.presentation&&!r.metrics&&!r.link&&!r.action&&!r.proposal);
+      if(state==='expired') assert.doesNotMatch(r.answer,/Customers/);
+      else{
+        if(question.includes('phone')) assert.doesNotMatch(r.answer,/email/i);
+        if(question.includes('e-mail')) assert.doesNotMatch(r.answer,/phone/i);
+        if(question.startsWith('Uh,')) assert.match(r.answer,/email addresses or phone numbers/);
+        assert.match(r.answer,/Customers/);
+        assert.ok(r.answer.split('\n').length<=3);
+      }
+    }
+  }
+});
+
 test('customer match review groups exact contacts without exposing contacts or merging accounts',async t=>{
   const users=db.collection('users'),customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
@@ -64366,6 +64423,24 @@ test('customer match review groups exact contacts without exposing contacts or m
   assert.equal(runs[2].reply.presentation.rows.length,11);
   assert.deepEqual(runs.map(r=>r.reply.matchField),['both','phone','email']);
   assert.ok(runs[2].reply.presentation.rows.every(row=>row[2]==='Email'));
+  for(const [question,label] of [
+    ['Uh, could you check for um duplicate customer profiles? I mean, any duplicates in the system?',/12 customer accounts/],
+    ['क्या आप डुप्लीकेट कस्टमर प्रोफाइल्स चेक कर सकते हैं?',/12 ग्राहक/],
+    ['डुप्लिकेट ग्राहक खाते दिखाएँ',/12 ग्राहक/],
+    ['நீயே டுப்ளிகேட் கஸ்டமர் ப்ரொஃபைல்ஸ் சரிபார்க்க முடியுமா?',/12 வாடிக்கையாளர்/],
+    ['ஒரே மாதிரியான வாடிக்கையாளர் கணக்குகளைச் சரிபார்க்கவும்',/12 வாடிக்கையாளர்/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'customer_matches',r.answer);
+    assert.match(r.answer,label);
+    assert.deepEqual(r.presentation.rows,all.rows);
+    assert.ok(!r.proposal&&!r.action);
+    assert.doesNotMatch(JSON.stringify(r),/@example|5550148|Foreign|Deleted|Other outlet|Family|Unrelated/i);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const matching=require('../../src/services/ai-assist-customer-matches');
+  for(const q of ['डुप्लिकेट ग्राहक खाते हटाओ','दिल्ली में डुप्लिकेट ग्राहक खाते दिखाएँ','டுப்ளிகேட் கஸ்டமர் கணக்குகளை இணைக்கவும்','டுப்ளிகேட் கஸ்டமர் பில்களை சரிபார்க்கவும்'])
+    assert.ok(!matching.matches(q),q);
   const refused=await ask('Merge duplicate customer accounts');
   if(process.env.ASSIST_MATCH_UI)await require('./customer-match-review.cjs')(t,{url,token,branch,records,runs,refused,snapshot,before});
   assert.match(refused.answer,/No accounts were changed/);

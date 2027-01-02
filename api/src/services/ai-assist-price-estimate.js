@@ -2209,6 +2209,8 @@ async function selection(req, res, prefs, question) {
 // Catalog questions can describe an existing listing in the past tense.
 // Keep historical, outlet-specific and multi-step requests out of this read.
 function listingSubject(input, question) {
+  // A customer directory query can also end in "in the system?".
+  if (require('./ai-assist-customer-matches').matches(question)) return;
   const added = /^did (it|this|that) get (?:added|created|saved|listed)$/i.exec(input);
   if (added) return added;
   const prefix = /^(?:check|confirm|tell me|find out|see) (?:if|whether) /i;

@@ -128,7 +128,75 @@ function storedRange(key) {
   return range && !range.invalid && rangeKey(range) === key ? range : null;
 }
 
+// Match the whole request. Never widen a named account, date, outlet or
+// reminder instruction to a list of every customer in the current outlet.
+function customerRequest(question) {
+  if (typeof question !== 'string' || question.length > 200) return;
+  const text = question
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?.!।]+$/u, '')
+    .replace(/^(?:कृपया|தயவுசெய்து) /u, '')
+    .replace(/,? (?:लिस्ट कर दो|दिखाएँ|दिखाएं|बताओ|சொல்லுங்கள்|காட்டுங்கள்)$/u, '');
+  if (
+    /^ग्राहकों (?:को (?:अभी )?कितना (?:पैसा|रुपया) चुकाना है|का (?:कुल )?बकाया (?:कितना है|बताइए))$/u.test(
+      text
+    )
+  )
+    return { intent: 'customer_balances', locale: 'hi' };
+  if (
+    /^(?:जो ग्राहक (?:इनवॉयस|इनवॉइस|बिल की) (?:ड्यू डेट|तारीख) मिस कर चुके हैं,? उन्हें (?:पहचानो|दिखाओ)|किन ग्राहकों की भुगतान तारीख निकल गई है)$/u.test(
+      text
+    )
+  )
+    return { intent: 'overdue_customers', locale: 'hi' };
+  if (
+    /^(?:வாடிக்கையாளர்கள் (?:எனக்கு |நமக்கு )?(?:இன்னும் )?எவ்வளவு பணம்(?: கொடுக்க வேண்டும்)?|வாடிக்கையாளர்களின் (?:மொத்த )?பாக்கி எவ்வளவு)$/u.test(
+      text
+    )
+  )
+    return { intent: 'customer_balances', locale: 'ta' };
+  if (
+    /^(?:இன்வாய்ஸ் (?:கடன்ற|கடந்த|கெடு) தேதிகளை(?:த்)? தவறவிட்ட வாடிக்கையாளர்களை அடையாளம் (?:காண்பீர்கள்|காட்டவும்)|கெடு கடந்த வாடிக்கையாளர்கள் யார்)$/u.test(
+      text
+    )
+  )
+    return { intent: 'overdue_customers', locale: 'ta' };
+}
+
+const localDebt = {
+  hi: {
+    customer_balances: 'ग्राहकों का बकाया',
+    overdue_customers: 'समय पर न चुकाया गया बकाया',
+    empty: 'कोई सत्यापित बकाया नहीं मिला।',
+    guide: 'Invoices में बिना भुगतान और आंशिक भुगतान वाले बिल देखें।',
+    overdue: 'केवल वे बिल गिनें जिनकी भुगतान तारीख बीत चुकी है।',
+    open: 'हर मुद्रा में बची हुई राशि अलग से जोड़ें।',
+  },
+  ta: {
+    customer_balances: 'வாடிக்கையாளர் பாக்கி',
+    overdue_customers: 'கெடு கடந்த பாக்கி',
+    empty: 'உறுதிப்படுத்தப்பட்ட பாக்கி எதுவும் இல்லை.',
+    guide: 'Invoices இல் செலுத்தாத அல்லது பகுதி செலுத்திய பில்களைப் பார்க்கவும்.',
+    overdue: 'கெடு கடந்த பில்களை மட்டும் கணக்கிடவும்.',
+    open: 'ஒவ்வொரு நாணயத்திற்கும் பாக்கியைத் தனியாகக் கூட்டவும்.',
+  },
+};
+function debtLabels(question, intent, preference) {
+  const request = customerRequest(question);
+  if (!request || request.intent !== intent) return;
+  return localDebt[!preference || preference === 'auto' ? request.locale : preference];
+}
+function debtGuide(question, intent, preference) {
+  const labels = debtLabels(question, intent, preference);
+  if (labels)
+    return labels.guide + '\n' + (intent === 'overdue_customers' ? labels.overdue : labels.open);
+}
+
 function intentFrom(question) {
+  const local = customerRequest(question);
+  if (local) return local.intent;
   if (reminderRequest(question)?.range) return 'payment_reminders';
   if (overdueThreshold(question)) return 'overdue_customers';
   if (
@@ -605,7 +673,7 @@ async function read(
   model,
   intent,
   question,
-  { ageSummary = false, asOf = new Date(), billMode, ageFilter, priorOverdue } = {}
+  { ageSummary = false, asOf = new Date(), billMode, ageFilter, priorOverdue, preference } = {}
 ) {
   if (!canRead(req))
     throw Object.assign(new Error('Customer, invoice and financial report access is required.'), {
@@ -884,6 +952,7 @@ async function read(
       );
   }
   if (ageSummary) return { scope, customer_ids: [...ids], groups, uncertain };
+  const labels = !threshold && !drafts && debtLabels(question, intent, preference);
   const ageing = intent === 'receivable_ageing',
     rows = [],
     customerIds = [],
@@ -891,7 +960,7 @@ async function read(
     totals = [];
   for (const group of [...groups.values()].sort((a, b) => a.currency.localeCompare(b.currency))) {
     const value = (n) => money.fromMinor(n, group.setting).toFixed(group.setting.currencyDigits);
-    if (threshold && !drafts) {
+    if ((threshold && !drafts) || labels) {
       const sum = group.bands.reduce((total, band) => total + BigInt(band.sum), 0n);
       if (sum > BigInt(Number.MAX_SAFE_INTEGER))
         return prompt(
@@ -962,8 +1031,9 @@ async function read(
   }
   if (rows.length > 500)
     return prompt('This report exceeds the chat limit. Review balances in Invoices.');
-  const answer =
-    threshold && !drafts
+  const answer = labels
+    ? labels[intent] + ' · ' + (totals.length ? totals.join(' · ') : labels.empty)
+    : threshold && !drafts
       ? (bills ? 'Customer balances ' : 'No verified customer balances ') +
         threshold.label +
         '.' +
@@ -1095,6 +1165,7 @@ module.exports = {
   bands,
   isOverdueBand,
   intentFrom,
+  debtGuide,
   ageReply,
   reminderRequest,
   overdueThreshold,
