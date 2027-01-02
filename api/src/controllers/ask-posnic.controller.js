@@ -3015,6 +3015,13 @@ class AskPosnicController {
       const customerSales = req.assistAccess.cloud && routing.customerSalesReply(question);
       const customerTrends = require('../services/ai-assist-customer-trends');
       const segment = customerTrends.segment(question);
+      const refreshSegment =
+        preferences.store_conversations &&
+        req.body.conversation_id &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        !req.body.period &&
+        customerTrends.refreshRequest(question);
       const expenseChange =
         req.assistAccess.cloud &&
         req.body.conversation_id &&
@@ -3022,6 +3029,7 @@ class AskPosnicController {
         !req.body.cart_review &&
         spending.categorySwitch(question);
       const contextNeeded =
+        !!refreshSegment ||
         !!expenseChange ||
         !!segment ||
         !!refinedInvoices ||
@@ -3051,6 +3059,7 @@ class AskPosnicController {
             priorReport ||
             (await platform.previousAnswer(req, req.body?.conversation_id, {
               requireLastMessage:
+                !!refreshSegment ||
                 !!expenseChange ||
                 !!segment ||
                 !!quantityEdit ||
@@ -3115,10 +3124,20 @@ class AskPosnicController {
       const followup =
         outletReply ||
         (priorGuide &&
-          (segment || guidePeriod) && {
+          (segment || guidePeriod || refreshSegment) && {
             intent: priorGuide.report_guide,
             trendSegment: segment || priorGuide.scope.trendSegment,
             trendPeriod: guidePeriod || priorGuide.period,
+          }) ||
+        (refreshSegment &&
+          req.assistAccess.cloud &&
+          priorAnswer?.scope?.branch_id === String(req.tenantContext.branchId) &&
+          customerTrendIntents.includes(priorAnswer.intent) &&
+          priorAnswer.presentation && {
+            intent: priorAnswer.intent,
+            branch: priorAnswer.scope.branch_id,
+            trendSegment: priorAnswer.scope.trendSegment,
+            trendPeriod: priorAnswer.period,
           }) ||
         (rankingGuidePeriod && {
           intent: 'top_items',

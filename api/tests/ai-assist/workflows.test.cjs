@@ -63259,13 +63259,15 @@ test('Community spending guidance retains the group and period without reporting
  assert.match(first.answer,/Sales History.*last month.*Group buyers/s);
  const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
  for(const [question,expected] of [['Who spent more?',/last month.*total rose/s],['last week',/last week.*total rose/s],
-  ['last month',/last month.*total rose/s],['Who stopped buying?',/last month.*no purchases/s]]){
+  ['last month',/last month.*total rose/s],['Who stopped buying?',/last month.*no purchases/s],
+  ['Refresh this segment',/last month.*no purchases/s]]){
   const r=await chat(question);
   assert.match(r.answer,expected,question+' '+r.answer);
   assert.equal(r.answer.split('\n').length,2);
   assert.ok(!r.presentation&&!r.metrics&&!r.action&&!r.proposal&&!r.customer_ids);
  }
  await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('Refresh this segment')).answer,/no purchases/);
  assert.doesNotMatch((await chat('Who spent more?')).answer,/total rose/);
 });
 
@@ -63352,8 +63354,20 @@ test('customer spending changes reconcile calendar boundaries, segments and rete
   await sales.insertMany([previous.clone().subtract(4,'months'),current].map(date=>({...scope,customer_id:String(returning),date:date.toDate(),sales_total:10,sale_process:'Add',currencyCode:'INR',currencyDigits:2})));
   assert.deepEqual(names(await chat('Show current only')).sort(),['Back','New']);
   assert.deepEqual(names(await chat('Show only new customers')),['New']);
+  assert.deepEqual(names(await chat('Who stopped buying?')),['Mira']);
+  const savedGroup=(await call(assistant+'history/'+runs[1].reply.conversation_id)).messages.at(-1).payload;
+  assert.equal(savedGroup.scope.trendSegment,'inactive');
+  assert.deepEqual(names(savedGroup),['Mira']);
   // Someone who used a different currency is neither absent nor new.
   await sales.insertOne({...scope,customer_id:mira,date:current.toDate(),sales_total:8,sale_process:'Add',currencyCode:'KWD',currencyDigits:3});
+  for(const question of ['Refresh this segment','Show that group again','Rerun the customer segment']){
+    const refreshed=await chat(question);
+    assert.equal(refreshed.intent,'customer_spending_segments',question+' '+refreshed.answer);
+    assert.equal(refreshed.scope.trendSegment,'inactive');
+    assert.equal(refreshed.period,'last_month');
+    assert.deepEqual(names(refreshed),[]);
+    assert.ok(!refreshed.action&&!refreshed.proposal);
+  }
   assert.deepEqual(names(await chat('Who stopped buying?')),[]);
   const recheck=await chat('last month');
   assert.equal(recheck.presentation.title,'Previous buyers with no purchases this period');
@@ -63369,6 +63383,7 @@ test('customer spending changes reconcile calendar boundaries, segments and rete
   assert.doesNotMatch(JSON.stringify(await history()),/109\.45/);
   await customers.updateOne({_id:lee},{$unset:{del_status:1}});
   await users.updateOne({_id:owner},{$set:{'access.sales.session_filter':true}});
+  await post('ask',{question:'Refresh this segment',conversation_id:runs[1].reply.conversation_id},{status:403});
   assert.doesNotMatch(JSON.stringify(await history()),/109\.45/);
   await post('ask',{question:runs[0].question},{status:403});
   if(process.env.TRENDS_PROOF)fs.writeFileSync(process.env.TRENDS_PROOF,JSON.stringify({accounts,receipts,runs,follow},null,2));

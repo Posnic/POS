@@ -42,6 +42,12 @@ function segment(question) {
     return 'drop';
 }
 
+function refreshRequest(text) {
+  return /^(?:please )?(?:refresh|rerun|re-run|show|run) (?:this|that|the|my|these|those) (?:customer )?(?:spending )?(?:segments?|groups?)(?: again)?[?.!]*$/i.test(
+    text.trim().replace(/\s+/g, ' ')
+  );
+}
+
 function reportIntent(key) {
   return key === 'lower' || key === 'drop' ? 'customer_decline' : 'customer_spending_segments';
 }
@@ -102,7 +108,7 @@ function windows(period, zone, at = new Date()) {
 async function read(req, intent, question, zone, requested, followPeriod, priorSegment) {
   const assistant = require('./ask-posnic.service');
   const period = assistant.periodFrom(question, requested, followPeriod || 'last_month');
-  // Only a period-only follow-up can supply a previously selected group.
+  // A period change or refresh can supply the last selected group.
   // Recompute membership from the current outlet's sales for the new dates.
   const key =
     segment(question) ||
@@ -357,4 +363,4 @@ function manualGuide(intent, key, period) {
   );
 }
 
-module.exports = { intentFrom, windows, read, segment, followUp, manualGuide };
+module.exports = { intentFrom, windows, read, segment, followUp, manualGuide, refreshRequest };
