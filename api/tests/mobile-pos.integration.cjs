@@ -2073,6 +2073,33 @@ test('authenticated handset only reconciles a committed cash refund once after a
     assert.equal(await stock(), opening);
   }
   await reviews.replaceOne(closedKey, bound);
+  // An incomplete restore can retain both original digest fields and alter
+  // the sale itself, including its currency or staff attribution.
+  const restoredSales = db.collection('mobile_sales');
+  const restoredKey = { _id: journal._id };
+  for (const changed of [
+    { 'sale.currency': 'USD' },
+    { 'sale.staffId': String(new ObjectId()) },
+    { 'sale.branchId': String(new ObjectId()) },
+    { 'sale.payment.received': 3000, 'sale.payment.change': 900 },
+  ]) {
+    await restoredSales.updateOne(restoredKey, { $set: changed });
+    try {
+      assert.equal((await check()).status, 409, Object.keys(changed).join());
+      assert.equal((await confirm()).status, 409);
+      const held = await status();
+      assert.equal(held.refundReviewRequired, true);
+      for (const field of ['returnJournal', 'pendingRefund', 'cashStatus', 'recordedCash', 'returnIds'])
+        assert.equal(held[field], undefined);
+      assert.deepEqual(await reviews.findOne(closedKey), bound);
+      assert.deepEqual(await bills.findOne(key), recorded);
+      assert.equal(await stock(), opening);
+      assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+      assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+    } finally {
+      await restoredSales.replaceOne(restoredKey, originalJournal);
+    }
+  }
   assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
   await reviews.replaceOne(closedKey, claim);
   // A matching return amount cannot establish how much cash was actually paid.
@@ -2164,9 +2191,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await bills.replaceOne(key, recorded);
   const journalKey = { _id: journal._id };
   const journalStore = db.collection('mobile_sales');
+  const weighedSale = structuredClone(journal.sale);
+  Object.assign(weighedSale.cart.lines[0], { quantityScale: 1000, quantity: 0.3 });
   await journalStore.updateOne(journalKey, { $set: {
     'lines.0.quantityScale': 1000, 'lines.0.quantity': 0.3,
-    'sale.cart.lines.0.quantityScale': 1000, 'sale.cart.lines.0.quantity': 0.3,
+    sale: weighedSale, digest: mobile.hash(mobile.canonical(weighedSale)),
   } });
   await reviews.updateOne({ _id: claim._id }, { $set: { 'payload.items_return.0.item_quantity': 0.1 } });
   await bills.updateOne(key, { $set: {
@@ -2348,6 +2377,79 @@ test('authenticated handset only reconciles a committed cash refund once after a
   // MongoDB applies the completion. Exercise the real conditional update.
   const collection = Object.getPrototypeOf(reviews);
   const update = collection.updateOne;
+  // A request can outlive access while reading the already posted refund.
+  const phones = db.collection('handsets');
+  const phoneKey = { device_id: device.device_id };
+  const staffKey = { _id: user._id };
+  const find = collection.findOne;
+  for (const [store, query, change] of [
+    [phones, phoneKey, { revoked: true }],
+    [phones, phoneKey, { branch_id: String(new ObjectId()) }],
+    [phones, phoneKey, { user_id: String(new ObjectId()) }],
+    [users, staffKey, { usertype: 'custom', 'access.pos.refund': false }],
+    [users, staffKey, { activate: false }],
+    [users, staffKey, { branch_id: new ObjectId(), branch_access: [] }],
+    [users, staffKey, { 'access.pos.refund_max_amount': 10 }],
+    [branches, { _id: branch._id }, { cash_register_enable: true }],
+  ]) {
+    const saved = await store.findOne(query);
+    await reviews.replaceOne(claimKey, bound);
+    let changed = false;
+    const race = t.mock.method(collection, 'findOne', async function (filter, ...args) {
+      const doc = await find.call(this, filter, ...args);
+      if (!changed && this.collectionName === 'sales' && doc?.return_refund_transactions &&
+          filter.return_refund_lock && !args[0]?.projection) {
+        changed = true;
+        await store.updateOne(query, { $set: change });
+      }
+      return doc;
+    });
+    try {
+      const denied = await check();
+      assert.equal(changed, true);
+      assert.equal(denied.status, 403, Object.keys(change).join());
+      assert.deepEqual(await reviews.findOne(claimKey), bound);
+      assert.deepEqual(await bills.findOne(key), recorded);
+      assert.equal(await stock(), opening);
+      assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+      assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+    } finally {
+      race.mock.restore();
+      await store.replaceOne(query, saved);
+    }
+  }
+  // A completed posting survives revocation during the final database read.
+  // Only a newly authorized request may obtain its handover confirmation.
+  await reviews.replaceOne(claimKey, bound);
+  const savedPhone = await phones.findOne(phoneKey);
+  let revoked = false;
+  const lastRead = t.mock.method(collection, 'findOne', async function (filter, ...args) {
+    const doc = await find.call(this, filter, ...args);
+    if (!revoked && this.collectionName === reviews.collectionName &&
+        String(filter._id) === review && filter.state === 'complete' && doc?.outcome) {
+      revoked = true;
+      await phones.updateOne(phoneKey, { $set: { revoked: true } });
+    }
+    return doc;
+  });
+  try {
+    const result = await confirm();
+    assert.equal(revoked, true);
+    assert.equal(result.status, 403);
+    assert.equal(result.data.returnId, undefined);
+  } finally {
+    lastRead.mock.restore();
+    await phones.replaceOne(phoneKey, savedPhone);
+  }
+  const completed = await reviews.findOne(claimKey);
+  assert.equal(completed.state, 'complete');
+  assert.deepEqual(completed.outcome, posted);
+  assert.equal((await check()).status, 200);
+  assert.deepEqual(await reviews.findOne(claimKey), completed);
+  assert.deepEqual(await bills.findOne(key), recorded);
+  assert.equal(await stock(), opening);
+  assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+  assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
   const conflictingOutcome = { outcome: { ...posted, amount: 1049 } };
   for (const [initial, conflict] of [
     [bound, { digest: '0'.repeat(64) }],
@@ -2740,6 +2842,22 @@ test('branch customer search masks phones, requires access and reuses one record
   assert.equal(String(saved.customer_id), String(person._id));
   assert.equal(saved.customer_name, person.name);
   assert.equal(saved.customer_phone, person.phone);
+  const stored = await db.collection('mobile_sales').findOne({ serverId: saved._id });
+  const review = { cashReview: 1, digest: stored.digest };
+  const { cashPlanMatches } = require('../src/services/mobile-cash-recovery');
+  assert.equal(stored.sale.cart.customer.name, person.name);
+  assert.equal(cashPlanMatches(review, stored), true);
+  const { savedCashDigest, ...unverified } = stored;
+  assert.equal(typeof savedCashDigest, 'string');
+  assert.equal(cashPlanMatches(review, unverified), false);
+  const changed = { ...stored, digest: '1'.repeat(64) };
+  assert.equal(cashPlanMatches({ ...review, digest: changed.digest }, changed), false);
+  const altered = structuredClone(stored.sale);
+  altered.cart.customer.id = 'branch_' + other._id;
+  assert.equal(cashPlanMatches(review, { ...stored, sale: altered }), false);
+  altered.cart.customer = stored.sale.cart.customer;
+  altered.staffId = String(new ObjectId());
+  assert.equal(cashPlanMatches(review, { ...stored, sale: altered }), false);
 });
 test('held mobile payments stay unresolved across replay and settings recovery', async () => {
   const journal = db.collection('mobile_sales');

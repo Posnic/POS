@@ -613,7 +613,12 @@ async function ingest(req, dependencies = {}) {
       _id: key,
       digest,
       sale: immutable,
+      // Replay uses the handset request. Refund recovery checks the saved
+      // sale after the branch refreshed the selected customer's details.
       ...(selectedCustomer ? { selectedCustomer } : {}),
+      ...(selectedCustomer && immutable.payment.method === 'cash'
+        ? { savedCashDigest: hash(canonical([digest, immutable])) }
+        : {}),
       lines,
       serverId,
       ack,
@@ -1225,6 +1230,7 @@ async function receipts(req) {
       hasRefund: 1,
       unfinishedRefund: 1,
       digest: 1,
+      savedCashDigest: 1,
       cashDecision: 1,
       serverId: 1,
       state: 1,
