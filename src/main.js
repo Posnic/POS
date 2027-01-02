@@ -5751,6 +5751,7 @@ function startServer() {
       }
       return reason;
     },
+    restoreManager: getBackupManager(),
     retirementGate: require('./retirement-gate')(app.getPath('userData')),
     maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
       app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(

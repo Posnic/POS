@@ -47,6 +47,40 @@ async function fixture(t) {
   return { source, target, manager, installation, sale, scope, key };
 }
 
+test('interrupted extension restore resumes without replacing data or restoring live grants', async t => {
+  const { source, target, manager, installation, sale, key } = await fixture(t);
+  const saved = await manager(source).runBackup();
+  assert.equal(saved.success, true, saved.error);
+  const first = manager(target);
+  const publish = first._publishStage.bind(first);
+  let interrupted = false;
+  first._publishStage = async (db, stage, replace) => {
+    await publish(db, stage, replace);
+    if (stage.target === 'sales') {
+      interrupted = true;
+      throw Error('Lost acknowledgement after sales became visible');
+    }
+  };
+  const result = await first.restoreBackup(saved.path, { dropExisting: true });
+  assert.equal(result.success, false);
+  assert.equal(interrupted, true);
+  assert.equal(JSON.parse(fs.readFileSync(first.restorePlan, 'utf8')).replace, false);
+  assert.deepEqual(await target.collection('sales').findOne(), sale);
+  const restarted = manager(target);
+  let cleared = 0;
+  await restarted.recoverPublication(() => { cleared++; });
+  assert.equal(await restarted.recoverPublication(() => { cleared++; }), undefined);
+  assert.equal(cleared, 1);
+  assert.equal(fs.existsSync(first.restorePlan), false);
+  assert.deepEqual(await target.collection('sales').find({}).toArray(), [sale]);
+  const restored = await target.collection('extension_installations').findOne(key);
+  assert.equal(restored.enabled, false);
+  assert.equal(restored.accessConsent, undefined);
+  assert.equal(restored.pendingAccessConsent, undefined);
+  assert.deepEqual(restored.accessHistory, installation.accessHistory);
+  assert.deepEqual(await source.collection('extension_installations').findOne(key), installation);
+});
+
 test('separate restore preserves a lost stock acknowledgement, payment evidence and exact sales', async t => {
   const { source, target, manager, installation, sale, scope, key } = await fixture(t);
   const item = { _id: new ObjectId(), license: key.license, branch_id: key.branch_id,
