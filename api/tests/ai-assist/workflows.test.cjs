@@ -62692,9 +62692,16 @@ test('repeat buyers retain their calendar scope across languages and separate bi
   }
 });
 
-test('calendar visits count separate local shopping days and retain the report on follow-up', async () => {
+test('calendar visits count separate local shopping days and retain the report on follow-up', async t => {
+  const outlets = db.collection('branches');
+  const original = await outlets.findOne({ _id: branch }, { projection: { time_zone: 1 } });
+  const zone = 'Asia/Kolkata';
+  await outlets.updateOne({ _id: branch }, { $set: { time_zone: zone } });
+  t.after(() => outlets.updateOne({ _id: branch }, Object.hasOwn(original, 'time_zone')
+    ? { $set: { time_zone: original.time_zone } }
+    : { $unset: { time_zone: '' } }));
   await db.collection('users').updateOne({ _id: owner }, { $set: { 'access.report.read': true } });
-  const start = require('moment-timezone').tz('Asia/Kolkata').startOf('month').subtract(1, 'month');
+  const start = require('moment-timezone').tz(zone).startOf('month').subtract(1, 'month');
   const end = start.clone().add(1, 'month');
   const customers = ['Two days', 'One day', 'Prior month', 'Next month'].map((name) => ({
     ...scope,
