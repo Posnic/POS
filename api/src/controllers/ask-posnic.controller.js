@@ -2002,7 +2002,8 @@ class AskPosnicController {
       if (amounts) return res.json({ type: 'success', data: amounts });
       const choice = req.assistAccess.cloud
         ? conversation.operationChoice(question)
-        : ['community', 'unknown'].includes(req.assistAccess.state) && conversation.readChoice(question);
+        : ['community', 'unknown'].includes(req.assistAccess.state) &&
+          conversation.readChoice(question);
       if (choice?.lookup === 'return_status') {
         const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -5572,11 +5573,18 @@ class AskPosnicController {
           const steps = receivableReport.debtGuide(question, intent, preferences.response_language);
           if (steps) data.answer = steps;
         }
-        if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'returning_customers') {
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          intent === 'returning_customers'
+        ) {
           const steps = visits.priorBuyerGuide(question, preferences.response_language);
           if (steps) data.answer = steps;
         }
-        if ((data.cloud_offer === 'signup' || unverifiedCloud) && datedRequest && datedRequest.intent === intent)
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          datedRequest &&
+          datedRequest.intent === intent
+        )
           data.answer = outletLanguage.manualSteps(datedRequest, preferences.response_language);
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'customer_matches') {
           const steps = customerMatches.reviewText(question, preferences.response_language);
