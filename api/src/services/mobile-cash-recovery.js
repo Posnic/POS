@@ -168,7 +168,14 @@ async function status(req) {
 function cashPlanMatches(row, entry) {
   // Both stored digests may agree even when a restore changed the sale
   // underneath them. Recheck the same immutable document used by ingest.
-  if (
+  if (Object.hasOwn(entry, 'savedCashDigest')) {
+    if (
+      !entry.sale ||
+      typeof entry.digest !== 'string' ||
+      entry.savedCashDigest !== mobile.hash(mobile.canonical([entry.digest, entry.sale]))
+    )
+      return false;
+  } else if (
     Object.hasOwn(entry, 'digest') &&
     (!entry.sale || entry.digest !== mobile.hash(mobile.canonical(entry.sale)))
   )

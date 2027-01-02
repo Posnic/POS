@@ -2769,6 +2769,22 @@ test('branch customer search masks phones, requires access and reuses one record
   assert.equal(String(saved.customer_id), String(person._id));
   assert.equal(saved.customer_name, person.name);
   assert.equal(saved.customer_phone, person.phone);
+  const stored = await db.collection('mobile_sales').findOne({ serverId: saved._id });
+  const review = { cashReview: 1, digest: stored.digest };
+  const { cashPlanMatches } = require('../src/services/mobile-cash-recovery');
+  assert.equal(stored.sale.cart.customer.name, person.name);
+  assert.equal(cashPlanMatches(review, stored), true);
+  const { savedCashDigest, ...unverified } = stored;
+  assert.equal(typeof savedCashDigest, 'string');
+  assert.equal(cashPlanMatches(review, unverified), false);
+  const changed = { ...stored, digest: '1'.repeat(64) };
+  assert.equal(cashPlanMatches({ ...review, digest: changed.digest }, changed), false);
+  const altered = structuredClone(stored.sale);
+  altered.cart.customer.id = 'branch_' + other._id;
+  assert.equal(cashPlanMatches(review, { ...stored, sale: altered }), false);
+  altered.cart.customer = stored.sale.cart.customer;
+  altered.staffId = String(new ObjectId());
+  assert.equal(cashPlanMatches(review, { ...stored, sale: altered }), false);
 });
 test('held mobile payments stay unresolved across replay and settings recovery', async () => {
   const journal = db.collection('mobile_sales');
