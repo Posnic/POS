@@ -5548,6 +5548,14 @@ class AskPosnicController {
             data.answer =
               'Compare Customers with Sales History for this outlet.\nCheck all dates for accounts with no purchases.';
         }
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          !balanceFollowup?.range &&
+          ['customer_balances', 'overdue_customers'].includes(intent)
+        ) {
+          const steps = receivableReport.debtGuide(question, intent, preferences.response_language);
+          if (steps) data.answer = steps;
+        }
         if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'number')
           data.answer = invoiceDirections(
             req,
@@ -6410,6 +6418,7 @@ class AskPosnicController {
       }
       if (receivableIntents.includes(intent)) {
         const result = await receivableReport.read(req, model, intent, question, {
+          preference: preferences.response_language,
           ageFilter: balanceFollowup?.range,
           priorOverdue: reminderRequest?.follow ? previousTurn : undefined,
         });

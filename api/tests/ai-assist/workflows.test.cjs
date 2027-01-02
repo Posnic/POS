@@ -64111,6 +64111,23 @@ test('customer balance ageing provides short directions without Cloud',async()=>
  }finally{cloud=true;subscriptionState=previousState;}
 });
 
+test('Manual customer debt guidance keeps restricted reports private',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [question,label] of [['ग्राहकों का कुल बकाया कितना है?',/अलग/],['கெடு கடந்த வாடிக்கையாளர்கள் யார்?',/கெடு/]]){
+      const r=await ask(question);
+      assert.ok(!r.presentation&&!r.metrics&&!r.proposal&&!r.link);
+      if(state==='expired') assert.doesNotMatch(r.answer,/Invoices/);
+      else{
+        assert.match(r.answer,/Invoices/);
+        assert.match(r.answer,label);
+        assert.ok(r.answer.split('\n').length<=3);
+      }
+    }
+  }
+});
+
 test('customer debt reconciles open bills and local ageing buckets',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users');
@@ -64139,6 +64156,27 @@ test('customer debt reconciles open bills and local ageing buckets',async t=>{
   }
   assert.deepEqual(runs[0].reply.presentation.rows,[['Bala','INR',3,'183.00','183.00'],['Asha','INR',5,'116.75','56.75'],['Bala','KWD',1,'1.235','1.235']]);
   assert.deepEqual(runs[1].reply.presentation.rows.map(r=>r[3]),['30.00','20.00','46.75','41.00','61.00','91.00','10.00','0.000','0.000','1.235','0.000','0.000','0.000','0.000']);
+  const pastDue=await ask('List overdue customers');
+  for(const [question,ref,label] of [
+    ['ग्राहकों को अभी कितना पैसा चुकाना है, लिस्ट कर दो।',runs[0].reply,/बकाया/],
+    ['வாடிக்கையாளர்கள் எனக்கு இன்னும் எவ்வளவு பணம் சொல்லுங்கள்.',runs[0].reply,/பாக்கி/],
+    ['जो ग्राहक इनवॉयस ड्यू डेट मिस कर चुके हैं, उन्हें पहचानो।',pastDue,/समय/],
+    ['இன்வாய்ஸ் கடன்ற தேதிகளை தவறவிட்ட வாடிக்கையாளர்களை அடையாளம் காண்பீர்கள்.',pastDue,/கெடு/],
+    ['கெடு கடந்த வாடிக்கையாளர்கள் யார்?',pastDue,/கெடு/],
+    ['ग्राहकों का कुल बकाया कितना है?',runs[0].reply,/बकाया/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,ref.intent,question+' '+r.answer);
+    assert.deepEqual(r.presentation.rows,ref.presentation.rows);
+    assert.match(r.answer,label);
+    assert.match(r.answer,ref===pastDue?/INR 239\.75/:/INR 299\.75/);
+    assert.match(r.answer,/KWD 1\.235/);
+    assert.ok(!r.proposal&&!r.action&&!r.drafts);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const report=require('../../src/services/ai-assist-receivables');
+  for(const q of ['कल ग्राहकों का कुल बकाया कितना है?','ग्राहकों का कुल बकाया कितना है दिल्ली में?','கெடு கடந்த வாடிக்கையாளர்கள் யார் சென்னை?','வாடிக்கையாளர்களுக்கு நினைவூட்டல் அனுப்பு','ग्राहकों को मैसेज भेजो'])
+    assert.equal(report.intentFrom(q),undefined,q);
   for(const question of ['Show debts older than 60 days.','List the debts that are more than 60 days past due.','Which customers are over 60 days overdue?']){
     const reply=await ask(question);
     assert.equal(reply.intent,'overdue_customers',reply.answer);
