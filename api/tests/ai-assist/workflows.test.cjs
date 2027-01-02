@@ -63253,6 +63253,22 @@ test('ranked customers reconcile currencies, lifetime spend, ties and outlet gra
   if(process.env.RANK_PROOF)fs.writeFileSync(process.env.RANK_PROOF,JSON.stringify({accounts,receipts,runs,follow,granted,variants},null,2));
 });
 
+test('Community spending guidance retains the group and period without reporting customer data',async()=>{
+ cloud=false;subscriptionState='community';
+ const first=await ask('Create customer segments based on purchasing behaviour');
+ assert.match(first.answer,/Sales History.*last month.*Group buyers/s);
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ for(const [question,expected] of [['Who spent more?',/last month.*total rose/s],['last week',/last week.*total rose/s],
+  ['last month',/last month.*total rose/s],['Who stopped buying?',/last month.*no purchases/s]]){
+  const r=await chat(question);
+  assert.match(r.answer,expected,question+' '+r.answer);
+  assert.equal(r.answer.split('\n').length,2);
+  assert.ok(!r.presentation&&!r.metrics&&!r.action&&!r.proposal&&!r.customer_ids);
+ }
+ await chat('how to find low stock ?');
+ assert.doesNotMatch((await chat('Who spent more?')).answer,/total rose/);
+});
+
 test('customer spending changes reconcile calendar boundaries, segments and retention suggestions',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const users=db.collection('users'),sales=db.collection('sales'),customers=db.collection('customers');

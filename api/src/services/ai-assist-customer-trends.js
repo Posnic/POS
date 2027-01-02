@@ -118,7 +118,7 @@ async function read(req, intent, question, zone, requested, followPeriod, priorS
   )
     return {
       answer:
-        'Choose this or last week, month or year. I compare outlet sales across all payment methods with the preceding period.',
+        'Choose this or last week, month or year. I compare outlet sales across all payment methods with the prior period.',
       metrics: [],
     };
   const [prior, priorEnd, current, end] = windows(period, zone);
@@ -329,4 +329,32 @@ async function read(req, intent, question, zone, requested, followPeriod, priorS
   };
 }
 
-module.exports = { intentFrom, windows, read, segment, followUp };
+function manualGuide(intent, key, period) {
+  const label = /^(?:last_)?(?:week|month|year)$/.test(period)
+    ? period.startsWith('last_')
+      ? period.replace('_', ' ')
+      : 'this ' + period
+    : 'the selected period';
+  const step = {
+    higher: 'Find customers whose total rose in the same currency.',
+    stable: 'Look for unchanged customer totals in each currency.',
+    lower: 'Find customers whose total fell in the same currency.',
+    inactive: 'Find previous buyers with no purchases this period.',
+    current: 'Find buyers with no purchases in the preceding period.',
+    first: 'Check that each buyer has no earlier purchases at this outlet.',
+    drop: 'For each currency, add only the decreases in customer totals.',
+  }[key];
+  return (
+    'In Sales History, compare ' +
+    label +
+    ' with the preceding period.\n' +
+    (step ||
+      (intent === 'customer_decline'
+        ? 'Compare lower totals in the same currency.'
+        : intent === 'customer_retention'
+          ? 'Review buyers who stopped buying or spent less.'
+          : 'Group buyers by spending change in each currency.'))
+  );
+}
+
+module.exports = { intentFrom, windows, read, segment, followUp, manualGuide };

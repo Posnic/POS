@@ -3014,7 +3014,7 @@ class AskPosnicController {
         customerPurchases.purchaseReply(question);
       const customerSales = req.assistAccess.cloud && routing.customerSalesReply(question);
       const customerTrends = require('../services/ai-assist-customer-trends');
-      const segment = req.assistAccess.cloud && customerTrends.segment(question);
+      const segment = customerTrends.segment(question);
       const expenseChange =
         req.assistAccess.cloud &&
         req.body.conversation_id &&
@@ -3094,6 +3094,16 @@ class AskPosnicController {
         routing.invoiceCorrection(question, previousTurn, req.tenantContext.branchId);
       const outletReply =
         preferences.store_conversations && (await outletInsights.rankingFollowup(req, question));
+      const priorGuide =
+        !req.assistAccess.cloud &&
+        req.assistAccess.state === 'community' &&
+        preferences.store_conversations &&
+        !req.body.checkout_draft &&
+        !req.body.cart_review &&
+        priorAnswer?.scope?.branch_id === String(req.tenantContext.branchId) &&
+        customerTrendIntents.includes(priorAnswer.report_guide) &&
+        priorAnswer;
+      const guidePeriod = priorGuide && conversation.salesGuidePeriod(question);
       const rankingGuidePeriod =
         req.assistAccess?.state === 'community' &&
         !req.assistAccess.cloud &&
@@ -3104,6 +3114,12 @@ class AskPosnicController {
         conversation.salesGuidePeriod(question);
       const followup =
         outletReply ||
+        (priorGuide &&
+          (segment || guidePeriod) && {
+            intent: priorGuide.report_guide,
+            trendSegment: segment || priorGuide.scope.trendSegment,
+            trendPeriod: guidePeriod || priorGuide.period,
+          }) ||
         (rankingGuidePeriod && {
           intent: 'top_items',
           period: rankingGuidePeriod,
@@ -3112,7 +3128,8 @@ class AskPosnicController {
         (pendingInvoice?.newPeriod && { period: pendingInvoice.newPeriod }) ||
         datedIncome ||
         spending.switchReport(expenseChange, priorAnswer, req.tenantContext.branchId) ||
-        customerTrends.followUp(segment, priorAnswer, req.tenantContext.branchId) ||
+        (req.assistAccess.cloud &&
+          customerTrends.followUp(segment, priorAnswer, req.tenantContext.branchId)) ||
         productReports.followup(productReply, priorAnswer) ||
         (planChoice && { intent: 'purchase_budget', planning: previousTurn.scope }) ||
         (creditSales && { intent: 'recent_sales', period: creditChoice.period }) ||
@@ -5361,6 +5378,20 @@ class AskPosnicController {
         ) {
           data.report_guide = 'top_items';
           data.scope = { branch_id: String(req.tenantContext.branchId) };
+        }
+        if (data.cloud_offer === 'signup' && customerTrendIntents.includes(intent)) {
+          const key = segment || followup.trendSegment;
+          data.report_guide = intent;
+          data.scope = {
+            branch_id: String(req.tenantContext.branchId),
+            ...(key ? { trendSegment: key } : {}),
+          };
+          data.period = assistant.periodFrom(
+            question,
+            req.body.period,
+            followup.trendPeriod || 'last_month'
+          );
+          data.answer = customerTrends.manualGuide(intent, key, data.period);
         }
         if (data.cloud_offer === 'signup' && intent === 'customer_average')
           data.answer =
