@@ -10607,6 +10607,31 @@ for(const remember of [true,false])test('setting approval binds the exact reques
     JSON.stringify({remember,question,answer,route:'PATCH receipt-footer',before,checks,parallel,replay,after},null,2));
 });
 
+test('setting reads and reviews discard values if access changes while loading',async t=>{
+  const Repository=require('../../src/repositories/settings.repository');
+  const original=Repository.prototype.resolveGroup;
+  const users=db.collection('users'),pending=db.collection('assist_feature_reviews');
+  const before=await pending.countDocuments({});
+  let revoked=0;
+  t.after(()=>{Repository.prototype.resolveGroup=original;});
+  Repository.prototype.resolveGroup=async function(group,...args){
+    const result=await original.call(this,group,...args);
+    if(group==='preferences'){
+      await users.updateOne({_id:owner},{$set:{'access.setting.read':false}});
+      revoked++;
+    }
+    return result;
+  };
+  for(const question of ['Show receipt footer','Set receipt footer to Thanks for shopping']){
+    await users.updateOne({_id:owner},{$set:{'access.setting.read':true,'access.setting.write':true}});
+    const last=revoked;
+    const reply=await post('ask',{question},{status:403,envelope:true});
+    assert.ok(revoked>last);
+    assert.ok(!reply.data?.setting_status&&!reply.data?.setting_approval);
+    assert.equal(await pending.countDocuments({}),before);
+  }
+});
+
 test('setting status checks use current values and permissions without issuing an approval',async()=>{
   const route='receipt-auto-print';
   const footer=await ask('Set receipt footer to Thanks for shopping');

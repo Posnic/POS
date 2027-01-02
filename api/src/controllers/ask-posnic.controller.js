@@ -3443,8 +3443,7 @@ class AskPosnicController {
       const settings = require('../services/ai-assist-settings');
       const statusRoute = settings.statusRoute(question);
       if (statusRoute && req.assistAccess.cloud) {
-        await settings.authorize(req, statusRoute, preferences, req.user, true);
-        const state = await settings.snapshot(req, statusRoute, preferences);
+        const state = await settings.readStatus(req, statusRoute, preferences);
         const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
           question,
         });
@@ -3614,7 +3613,7 @@ class AskPosnicController {
           await platform.saveMessage(req, conversation_id, 'assistant', data);
           return res.json({ type: 'success', data });
         }
-        await settings.authorize(req, review.route, preferences);
+        const setting_status = await settings.prepareReview(req, review, preferences);
         if (review.needsWording) {
           const conversation_id = await platform.saveMessage(
             req,
@@ -3635,12 +3634,6 @@ class AskPosnicController {
           });
           return res.json({ type: 'success', data });
         }
-        settings.validate(review.route, review.payload);
-        const setting_status =
-          req.user.access?.setting?.read !== false &&
-          platform.capabilityAllowed(preferences, 'insights', req.user)
-            ? await settings.snapshot(req, review.route, preferences)
-            : undefined;
         const answer =
           review.route === 'receipt-footer'
             ? 'Use this receipt footer at the current outlet? ' + review.payload.footer
