@@ -3705,7 +3705,14 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       returns.confirm({ ...req, body: { review: second.review, destination: 'original' } });
     try {
       axios.defaults.adapter = async (config) => {
-        if (config.method === 'get') return { data: { items: visible ? [...accepted.values()] : [] } };
+        if (config.method === 'get') {
+          const result = [...accepted.values()][0];
+          if (result && config.url.endsWith('/payments/' + payment.id + '/refunds/' + result.id)) {
+            if (!visible) throw Error('Provider unreachable');
+            return { data: result };
+          }
+          return { data: { items: visible ? [...accepted.values()] : [] } };
+        }
         const key = config.headers.get('X-Refund-Idempotency');
         const payload = JSON.parse(config.data);
         requests.push({ key, payload, url: config.url });
@@ -3800,7 +3807,40 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       await reviews.replaceOne(key, pending);
       assert.equal(requests.length, 1);
       visible = true;
+      posted.status = 'failed';
+      const failed = await retry();
+      assert.equal(failed.status, 'review');
+      assert.equal(failed.providerFailed, true);
+      const disputed = await lookup();
+      assert.equal(disputed.pendingRefund.status, 'review');
+      assert.equal(disputed.pendingRefund.providerFailed, true);
+      assert.equal(disputed.pendingRefund.reference, undefined);
+      assert.equal(disputed.returnJournal, undefined);
+      assert.equal(disputed.cashReturnAllocations, undefined);
+      assert.deepEqual(disputed.processedRefunds, reopened.processedRefunds);
+      const failedReview = await reviews.findOne(key);
+      assert.equal(failedReview.state, 'settling');
+      assert.equal(failedReview.refundId, posted.id);
+      try {
+        await reviews.updateOne(key, { $unset: { refundId: '' } });
+        const missingProof = await lookup();
+        assert.equal(missingProof.refundReviewRequired, true);
+        assert.equal(missingProof.pendingRefund, undefined);
+        assert.equal(missingProof.returnJournal, undefined);
+      } finally {
+        await reviews.replaceOne(key, failedReview);
+      }
+      visible = false;
+      assert.deepEqual(await retry(), failed);
+      visible = true;
+      posted.status = 'processed';
+      posted.amount++;
+      assert.deepEqual(await retry(), failed);
+      assert.deepEqual(await lookup(), disputed);
+      posted.amount--;
+      assert.equal(requests.length, 1);
       const recovered = await retry();
+      assert.equal(Object.hasOwn(recovered, 'providerFailed'), false);
       assert.equal(requests.length, 1);
       assert.equal(accepted.size, 1);
       assert.equal(recovered.reference, 'rfnd_Transport1');

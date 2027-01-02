@@ -147,6 +147,7 @@ function reconcile(entry, sale, previous, ledger) {
       !o ||
       !transfer ||
       o.status !== 'processed' ||
+      o.providerFailed === true ||
       ['license', 'branchId', 'userId'].some((k) => !r[k] || String(r[k]) !== String(entry[k])) ||
       !t.return_id ||
       t.return_id !== returns[index]?.returnArray?.returnId ||
@@ -329,7 +330,11 @@ async function settle(req, row, deps = {}, initial) {
     refundId: row.refundId ? { $eq: row.refundId } : { $exists: false },
   };
   const owned = { ...query, leaseId, $expr: { $gt: ['$lease', '$$NOW'] } };
-  const pending = { ...row.outcome, status: 'pending' };
+  // An unavailable or mismatched lookup cannot clear a recorded provider failure.
+  const pending =
+    row.outcome.status === 'review' && row.outcome.providerFailed === true
+      ? row.outcome
+      : { ...row.outcome, status: 'pending' };
   if (!initial) {
     const claimed = await db.updateOne(
       { ...query, $or: [{ lease: { $exists: false } }, { lease: { $lt: new Date() } }] },
@@ -395,14 +400,24 @@ async function settle(req, row, deps = {}, initial) {
     if (!(await authorized(refund.id))) return pending;
     const reference = refund.id;
     if (refund.status !== 'processed') {
-      const saved = await db.updateOne(owned, { $set: { refundId: reference } });
-      if (!saved.matchedCount) return pending;
-      return { ...pending, status: refund.status === 'failed' ? 'review' : 'pending' };
+      const outcome =
+        refund.status === 'failed'
+          ? { ...pending, status: 'review', providerFailed: true }
+          : pending;
+      const saved = await db.updateOne(
+        owned,
+        { $set: { refundId: reference, outcome } },
+        { writeConcern: { w: 'majority', j: true } }
+      );
+      return saved.matchedCount ? outcome : pending;
     }
     const outcome = { ...row.outcome, status: 'processed', reference };
-    const saved = await db.updateOne(owned, {
-      $set: { state: 'complete', refundId: reference, outcome, settled: new Date() },
-    });
+    delete outcome.providerFailed;
+    const saved = await db.updateOne(
+      owned,
+      { $set: { state: 'complete', refundId: reference, outcome, settled: new Date() } },
+      { writeConcern: { w: 'majority', j: true } }
+    );
     return saved.matchedCount ? outcome : pending;
   } catch {
     return pending;
@@ -439,6 +454,11 @@ async function receiptHistory(req, entry, previous, pending) {
       !last ||
       !view ||
       !pending.transfer ||
+      (view.providerFailed === true &&
+        (pending.state !== 'settling' ||
+          view.status !== 'review' ||
+          !/^rfnd_[a-zA-Z0-9]+$/.test(pending.refundId) ||
+          !view.digital)) ||
       String(pending._id) !== view.review ||
       last.mobile_review_id !== view.review ||
       last.return_id !== returns.at(-1)?.returnArray?.returnId ||
