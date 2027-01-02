@@ -974,7 +974,15 @@ function counterReport(question) {
     .replace(/,? (?:pls|plz|please)$/, '')
     .replace(/^(?:show|give|tell)(?: me)? /, '');
   const earnings = earningsAfterCost(text);
-  if (earnings) return earnings;
+  if (earnings)
+    return {
+      ...earnings,
+      earningsLocale: /\p{Script=Tamil}/u.test(text)
+        ? 'ta'
+        : /\p{Script=Devanagari}/u.test(text)
+          ? 'hi'
+          : 'en',
+    };
   if (question.length > 110) return null;
   const grouped = groupedSales(text);
   if (grouped) return grouped;

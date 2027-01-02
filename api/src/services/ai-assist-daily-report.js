@@ -81,13 +81,56 @@ const labels = {
   },
 };
 
-function dailyReport(question, intent, preference, period) {
-  if (!['today', 'yesterday'].includes(period)) return null;
-  const locale = responseLocale(question, intent, preference);
+const windows = {
+  hi: { week: 'इस हफ़्ते', month: 'इस महीने', year: 'इस साल' },
+  ta: { week: 'இந்த வாரம்', month: 'இந்த மாதம்', year: 'இந்த ஆண்டு' },
+  en: {
+    today: 'Today',
+    yesterday: 'Yesterday',
+    week: 'This week',
+    month: 'This month',
+    year: 'This year',
+  },
+};
+
+function earningsGuide(locale, preference, period, intent) {
+  const lang = preference && preference !== 'auto' ? preference : locale;
+  const day = windows[lang]?.[period] || labels[lang]?.[period];
+  if (!day || !['gross_profit', 'profit'].includes(intent)) return null;
+  const net = intent === 'profit';
+  if (lang === 'ta')
+    return (
+      day +
+      ' · Sales History இல் தேதியைத் தேர்ந்தெடுக்கவும்.\nவரி நீக்கிய விற்பனையிலிருந்து விற்ற பொருட்களின் அடக்க விலையைக் கழிக்கவும்.' +
+      (net ? '\nநிகர லாபம் பெற கடைச் செலவுகளையும் கழிக்கவும்.' : '')
+    );
+  if (lang === 'hi' && !net)
+    return (
+      day +
+      ' · Sales History में तारीख चुनें।\nसकल लाभ के लिए कर रहित बिक्री से बिके सामान की लागत घटाएँ।'
+    );
+  if (lang === 'en')
+    return (
+      day +
+      ' · Filter Sales History by date.\nSubtract the cost of goods sold from sales excluding tax.' +
+      (net ? '\nSubtract shop expenses for net profit.' : '')
+    );
+  return null;
+}
+
+function dailyReport(question, intent, preference, period, earningsLocale) {
+  const spoken = earningsLocale && ['profit', 'gross_profit'].includes(intent);
+  if (!spoken && !['today', 'yesterday'].includes(period)) return null;
+  const locale = spoken
+    ? preference && preference !== 'auto'
+      ? preference
+      : earningsLocale
+    : responseLocale(question, intent, preference);
   if (intent === 'profit' && locale !== 'ta') return null;
   const t = labels[locale];
   if (!t) return null;
-  const day = t[period];
+  const day = t[period] || windows[locale]?.[period];
+  if (!day) return null;
   return {
     summaryLabels: { day, total: t.total, bills: t.bills, average: t.average, highest: t.highest },
     receipts(amount, count, average) {
@@ -151,7 +194,7 @@ function dailyReport(question, intent, preference, period) {
       card.note = notes.join(' ');
     },
     profit(report, code, value) {
-      if (locale === 'ta') report.metrics[0].label = t.profit;
+      if (spoken || locale === 'ta') report.metrics[0].label = t.profit;
       const card = report.presentation;
       report.answer = day + ' · ' + t.profit + ' ' + [code, value].filter(Boolean).join(' ');
       card.title = t.profit + ' · ' + day;
@@ -168,4 +211,4 @@ function dailyReport(question, intent, preference, period) {
     },
   };
 }
-module.exports = { dailyReport };
+module.exports = { dailyReport, earningsGuide };

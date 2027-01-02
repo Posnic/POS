@@ -54710,6 +54710,21 @@ test('Spoken profit questions preserve the requested week or month and expense b
   ]){
     const r=await ask(q);
     assert.deepEqual([r.intent,r.period,r.metrics?.[0]?.value],[intent,period,value],q+' '+r.answer);
+    if(q.startsWith('இந்த'))assert.match(r.answer,period==='month'?/இந்த மாதம்.*நிகர லாபம்/:/இந்த வாரம்.*மொத்த லாபம்/);
+    if(q.startsWith('इस'))assert.match(r.answer,/इस .*सकल लाभ/);
+  }
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const [q,expected] of [
+      ['இந்த மாதத்தில் பொருள் விலைக்கு பிறகு மற்றும் செலவுகளுக்குப் பிறகு எவ்வளவு வருமானம் கிடைத்தது?',/இந்த மாதம்.*Sales History[\s\S]*நிகர லாபம்/],
+      ['इस हफ़्ते प्रोडक्ट की लागत के बाद लेकिन दुकान के खर्चों से पहले कितना पैसा कमाया गया?',/इस हफ़्ते.*Sales History[\s\S]*सकल लाभ/],
+      ['Earnings after product costs before overheads this week',/This week.*Sales History[\s\S]*excluding tax/]
+    ]){
+      const r=await ask(q);
+      assert.match(r.answer,expected);
+      assert.ok(!r.metrics&&!r.presentation&&r.answer.split('\n').length<=3);
+    }
   }
   const {counterReport}=require('../../src/services/ai-assist-daily-measure');
   for(const q of ['इस हफ़्ते चाय की लागत के बाद लेकिन खर्चों से पहले कितना मुनाफा हुआ?',
