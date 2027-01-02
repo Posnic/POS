@@ -905,6 +905,39 @@ const saleSchema = new mongoose.Schema(
 saleSchema.plugin(toJSON);
 saleSchema.plugin(paginate);
 
+// A product ID identifies inventory, but cannot distinguish two prices or
+// discounts when a till reopens the same receipt for a partial return.
+function desktopReceiptLines(sale, items) {
+  if (!sale.idempotency_key?.startsWith('desktop-sale-')) return () => ({});
+  const lines = require('../utils/order-line');
+  // Once one tier has been returned the other can be the only remaining
+  // line. Preserve its identity on subsequent saves. Never guess old IDs.
+  if (!sale.isNew) return lines.identity;
+  if (
+    sale.sale_process !== 'Add' ||
+    sale.payment_status !== 'Paid' ||
+    sale.extension_stock_operation ||
+    sale.seating_request_id
+  )
+    return () => ({});
+
+  const seen = new Set();
+  const repeated = new Set();
+  for (const item of items) {
+    const product = lines.product(item);
+    if (seen.has(product)) repeated.add(product);
+    seen.add(product);
+  }
+  return (item) => {
+    if (!repeated.has(lines.product(item))) return {};
+    // Also keep generated keys distinct from product keys of single lines.
+    let id = lines.id(item);
+    while (!id || seen.has(id)) id = new mongoose.Types.ObjectId().toHexString();
+    seen.add(id);
+    return { line_id: id };
+  };
+}
+
 // Pre-save hook: Generate sales_id and sync fields
 saleSchema.pre('save', async function () {
   if (this.external_sale)
@@ -1059,13 +1092,14 @@ saleSchema.pre('save', async function () {
     // For Live-Order parity, rewrite each items[] entry to only contain
     // the PHP $itemsale structure fields, dropping all Node-only keys.
     const currentItems = Array.isArray(this.items) ? this.items : [];
+    const lineIdentity = desktopReceiptLines(this, currentItems);
     const phpItems = currentItems.map((item) => {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
         ...(String(this.billing_transaction_id || '').startsWith('mobile:')
           ? require('../utils/order-line').identity(src)
-          : {}),
+          : lineIdentity(src)),
         ...(src.mobile_price_review ? { mobile_price_review: src.mobile_price_review } : {}),
         ...(src.unit_conversion ? { unit_conversion: src.unit_conversion } : {}),
         ...(src.pricing
