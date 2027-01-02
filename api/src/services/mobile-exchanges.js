@@ -112,6 +112,8 @@ async function post(req, row, deps) {
   );
   if (!claim.modifiedCount) fail('Exchange already in progress.', 409);
   try {
+    const digital = require('./mobile-digital-refunds');
+    if (row.transfer) await digital.verifyExchangeSource(req, row);
     await journal.updateOne(
       { _id: intent._id },
       { $setOnInsert: { ...intent, exchangeReturn: row.outcome.returnId } },
@@ -122,7 +124,6 @@ async function post(req, row, deps) {
     if (existing.state !== 'complete') await mobile.finish(req.db, existing, c, deps);
     const next = row.transfer?.digital ? 'settling' : 'complete';
     await verifyReplacement(req, row, intent.exchangeFor, intent.sale.currency);
-    const digital = require('./mobile-digital-refunds');
     const reservation = next === 'settling' ? digital.settlementLease() : null;
     const saved = await db.updateOne(owned, {
       $set: { state: next, ...reservation },

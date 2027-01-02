@@ -3344,6 +3344,22 @@ test('split exchange reconciles a delayed UPI response without a second submissi
     const reviews = db.collection('mobile_return_reviews');
     const active = { _id: new ObjectId(review.review), state: 'exchanging' };
     const successor = { leaseId: crypto.randomUUID(), lease: new Date(Date.now() + 60000) };
+    const originalJournal = db.collection('mobile_sales');
+    const sourceKey = { _id: receipt.returnJournal };
+    const source = await originalJournal.findOne(sourceKey);
+    try {
+      await assert.rejects(confirm({
+        async afterReturn() {
+          await originalJournal.updateOne(sourceKey, { $set: { 'ack.payment.reference': 'pay_Changed' } });
+        },
+      }), { status: 409 });
+      assert.equal(await originalJournal.countDocuments({ exchangeFor: draft.receipt }), 0);
+      assert.equal(await stock(), opening + 1);
+      assert.ok(await reviews.findOne(active));
+      assert.equal(replies.length, 0);
+    } finally {
+      await originalJournal.replaceOne(sourceKey, source);
+    }
     // A replacement may finish after the original worker has lost its lease.
     // Only the new worker may advance the review and release its reservation.
     await assert.rejects(confirm({

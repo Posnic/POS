@@ -209,7 +209,7 @@ async function verifyLinkedBills(req, entry, reviews) {
 
 // Rebuild the approved allocation from the original payment and the ledger
 // immediately before this return. Never accept a detached settlement row.
-async function matchesPosting(req, row, reference = row.refundId) {
+async function matchesPosting(req, row, reference = row.refundId, replacementDraft = null) {
   const c = await require('./mobile-pos').context(req);
   const returns = require('./mobile-returns');
   const scope = { license: c.license, branchId: c.branchId, userId: c.userId };
@@ -227,7 +227,21 @@ async function matchesPosting(req, row, reference = row.refundId) {
   const entry = await req.db.collection('mobile_sales').findOne({ ...scope, _id: row.journal });
   if (!returns.ownsPayment(req, c, entry)) return false;
   const { outcome } = row;
-  if (outcome.replacement) {
+  if (replacementDraft) {
+    // No replacement bill exists yet. Bind the reviewed draft to the original
+    // handset sale before writing a second invoice or moving its stock.
+    if (
+      replacementDraft.exchangeFor !== entry.sale.receipt ||
+      replacementDraft.sale?.currency !== entry.sale.currency ||
+      replacementDraft.sale?.receipt !== 'EX-' + outcome.review ||
+      !Array.isArray(replacementDraft.lines) ||
+      !require('node:util').isDeepStrictEqual(
+        outcome.replacement,
+        require('./mobile-exchanges').describe(replacementDraft)
+      )
+    )
+      return false;
+  } else if (outcome.replacement) {
     await require('./mobile-exchanges').verifyReplacement(
       req,
       row,
@@ -468,4 +482,17 @@ async function completedOutcome(req, entry, row) {
   return saved.outcome;
 }
 
-module.exports = { plan, settle, settlementLease, refundable, cashOnly, completedOutcome };
+async function verifyExchangeSource(req, row) {
+  if (!row.replacement || !(await matchesPosting(req, row, row.refundId, row.replacement)))
+    fail('Check the original exchange payment at the till.', 409);
+}
+
+module.exports = {
+  plan,
+  settle,
+  settlementLease,
+  refundable,
+  cashOnly,
+  completedOutcome,
+  verifyExchangeSource,
+};
