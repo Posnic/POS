@@ -349,6 +349,17 @@ async function confirm(req, deps = {}) {
   if (['ready', 'processing'].includes(row.state) && !/^[0-9a-f]{24}$/.test(row.payload?.sales_id))
     fail('Check refund history at the till before retrying.', 409);
   const completedCash = row.state === 'complete' && !row.transfer && !replacementReceipt;
+  if (row.state === 'complete' && row.transfer) {
+    const entry = await req.db.collection('mobile_sales').findOne({
+      ...filter,
+      _id: row.journal,
+      state: 'complete',
+    });
+    if (!ownsPayment(req, filter, entry)) fail('Check the original payment at the till.', 409);
+    if (replacementReceipt)
+      await exchange.verifyReplacement(req, row, entry.sale.receipt, entry.sale.currency);
+    return digital.completedOutcome(req, entry, row);
+  }
   if (row.state === 'complete' && !completedCash) return row.outcome;
   if (row.state === 'processing' || completedCash) {
     // Recover only a fully reconciled ledger entry carrying this server-issued review.

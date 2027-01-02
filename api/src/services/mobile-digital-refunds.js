@@ -377,4 +377,83 @@ async function settle(req, row, deps = {}, initial) {
     await db.updateOne({ _id: row._id, leaseId }, { $unset: { lease: '', leaseId: '' } });
   }
 }
-module.exports = { plan, settle, settlementLease, refundable, cashOnly };
+function paidBill(req, entry) {
+  return req.db.collection('sales').findOne({
+    _id: entry.serverId,
+    license: entry.license,
+    branch_id: entry.branchId,
+    user_id: entry.userId,
+    billing_transaction_id: 'mobile:' + entry._id,
+    payment_status: 'Paid',
+    cashregister_id: { $exists: false },
+    payment_correction_pending: { $exists: false },
+    refund_reconciliation_pending: { $exists: false },
+    return_refund_lock: { $exists: false },
+  });
+}
+
+// A replay is read-only. Validate the posted prefix through this review so
+// a later pending refund cannot invalidate an earlier verified handover.
+async function completedOutcome(req, entry, row) {
+  const refuse = () =>
+    fail('Reconcile the original receipt and previous refunds at the till.', 409);
+  const payment = entry.sale?.payment;
+  if (
+    !payment ||
+    !['upi', 'split'].includes(payment.method) ||
+    !refundable(payment) ||
+    !payment.gatewayId ||
+    entry.ack?.payment?.reference !== payment.reference ||
+    entry.ack.payment.status !== 'verified' ||
+    entry.sale.currency !== 'INR'
+  )
+    refuse();
+  const sale = await paidBill(req, entry);
+  const proof = require('./mobile-cash-recovery').recordedRefund(
+    sale,
+    row,
+    String(row._id),
+    row.outcome?.amount,
+    null,
+    entry
+  );
+  if (!proof || proof.returnId !== row.outcome?.returnId) refuse();
+  const transactions = sale.return_refund_transactions;
+  const index = transactions.findIndex((t) => t?.mobile_review_id === proof.review);
+  if (transactions.length !== sale.items_return.length) refuse();
+  const prefix = transactions.slice(0, index + 1);
+  const ids = new Set(prefix.map((t) => t?.mobile_review_id));
+  const completed = await req.db
+    .collection('mobile_return_reviews')
+    .find({
+      license: entry.license,
+      branchId: entry.branchId,
+      userId: entry.userId,
+      device: req.handsetDevice,
+      journal: entry._id,
+      state: 'complete',
+    })
+    .toArray();
+  if (
+    row.refundId &&
+    completed.some((r) => String(r._id) !== String(row._id) && r.refundId === row.refundId)
+  )
+    refuse();
+  const previous = completed.filter((r) => ids.has(String(r._id)));
+  const saved = previous.find((r) => String(r._id) === String(row._id));
+  if (!saved || !require('node:util').isDeepStrictEqual(saved, row)) refuse();
+  reconcile(
+    entry,
+    {
+      ...sale,
+      return_refund_transactions: prefix,
+      items_return: sale.items_return.slice(0, index + 1),
+    },
+    previous,
+    sale
+  );
+  if (!(await require('./mobile-returns').mayDispatch(req, row))) refuse();
+  return saved.outcome;
+}
+
+module.exports = { plan, settle, settlementLease, refundable, cashOnly, completedOutcome };

@@ -3650,6 +3650,7 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     ]) {
       try {
         await reviews.updateOne({ _id: prior._id }, { $set: change });
+        await assert.rejects(confirm(first.review), { status: change.branchId ? 404 : 409 });
         await assert.rejects(returns.preview({ ...req, body: { ...body, count: 1 } }), {
           status: 409,
         });
@@ -3696,6 +3697,7 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       };
       assert.equal((await retry()).status, 'pending');
       const pending = await reviews.findOne({ _id: new ObjectId(second.review) });
+      assert.deepEqual(await confirm(first.review), settled);
       assert.equal((await retry()).status, 'pending');
       assert.equal(requests.length, 1);
       assert.ok(pending.submittedAt instanceof Date);
