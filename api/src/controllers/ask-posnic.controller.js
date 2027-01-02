@@ -3335,7 +3335,12 @@ class AskPosnicController {
           (unverifiedCloud || data.cloud_offer === 'signup')
         )
           data.answer = stockReceived.itemGuide(req, question);
-        else if (!funnel && !snapshot && !movement && data.cloud_offer === 'signup')
+        else if (
+          !funnel &&
+          !snapshot &&
+          !movement &&
+          (data.cloud_offer === 'signup' || (unverifiedCloud && stockReceived.matches(question)))
+        )
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'received',
             question,

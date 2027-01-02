@@ -18527,6 +18527,23 @@ for (const [intent,questions] of [
   assert.deepEqual(finalEffects,originalEffects);
 });
 
+test('Unverified Cloud gives supplier arrival steps without disclosing stock or overriding expiry',async()=>{
+  cloud=false;subscriptionState='unknown';
+  const itemId=await item('PRIVATE',{name:'Hidden Juice',available_quantity:781});
+  await db.collection('stocklogs').insertOne({...scope,item_id:itemId,date:new Date(),stock_change:781});
+  for(const question of ['आज सप्लायर्स से प्राप्त हुए आइटम्स क्या हैं?','What items were received from suppliers today?']){
+    const reply=await ask(question);
+    assert.match(reply.answer,/Inventory Logs.*Purchases/);
+    assert.ok(reply.answer.split('\n').length<=3);
+    assert.doesNotMatch(reply.answer,/Hidden Juice|781|PRIVATE/);
+    assert.ok(!reply.presentations&&!reply.metrics&&!reply.link&&!reply.cloud_offer);
+  }
+  subscriptionState='expired';
+  const expired=await ask('What items were received from suppliers today?');
+  assert.doesNotMatch(expired.answer,/Inventory Logs|Hidden Juice|781/);
+  assert.match(expired.answer,/renew/i);
+});
+
 test('Community receipt and delivery guides explain the next step without sharing a bill',async()=>{
   const {sales,rows,effects,originalEffects}=await seedReceiptReview();
   cloud=false;subscriptionState='community';
