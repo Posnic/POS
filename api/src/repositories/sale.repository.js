@@ -5308,6 +5308,7 @@ class SalesRepository {
         firstNonEmptyFromArray(items, 'discount_description') ||
         (typeof payload.discount_description === 'string' ? payload.discount_description : null);
 
+      const beforeReturn = saleDocument;
       const originalSaleItems = Array.isArray(saleDocument.items) ? saleDocument.items : [];
       // Only a persisted receipt line can authorize a non-catalogue refund.
       const amountId = require('../services/quick-sale').identity(saleDocument.license);
@@ -5359,11 +5360,31 @@ class SalesRepository {
         if (remainingQty <= 0) continue;
         const gross = recordedReturnLineTotal(line);
         const returnedGross = round((gross * returnedQty) / originalQty, currencyDigits);
+        const remainingAmount = round(gross - returnedGross, currencyDigits);
+        // A split table order has both kitchen and till fields. Receipt readers
+        // prefer quantity over item_quantity, even after a partial return.
+        const aliases = {};
+        if (saleDocument.captain_transfer_allocation) {
+          if ('quantity' in line) aliases.quantity = remainingQty;
+          if ('qty' in line) aliases.qty = remainingQty;
+          if ('total' in line) aliases.total = remainingAmount;
+          if ('item_total' in line) aliases.item_total = remainingAmount;
+          if ('totalSubminor' in line)
+            aliases.totalSubminor = Math.round(remainingAmount * 10 ** currencyDigits) * 1000000;
+          if (line.item_subtotal != null) {
+            const base = toNumberSafe(line.item_subtotal);
+            aliases.item_subtotal = round(
+              base - round((base * returnedQty) / originalQty, currencyDigits),
+              currencyDigits
+            );
+          }
+        }
         itemsSale.push({
           ...line,
+          ...aliases,
           item_quantity: remainingQty,
           ...allocatedTax(line, returnedQty, true),
-          total_amount: round(gross - returnedGross, currencyDigits),
+          total_amount: remainingAmount,
           ...(line.company_price_total != null
             ? {
                 company_price_total:
@@ -6181,6 +6202,12 @@ class SalesRepository {
             $unset: { refund_reconciliation_pending: 1 },
             $set: {
               ...updateData,
+              ...require('../utils/transfer-allocation').returnReceiptFields(
+                beforeReturn,
+                updateData,
+                branchSettings || {},
+                itemsReturnData.returnArray.itemsTotalAmount
+              ),
               ...(drawer
                 ? {
                     'return_refund_transactions.$.drawer_settlement': drawer.settlement(updateData),
