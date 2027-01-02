@@ -70,7 +70,8 @@ test(
       sha256: AssetUpdater.hash(bytes), execution: 'trusted-node-v1', status: 'approved' };
     let reviews = null;
     t.mock.method(local('api/src/services/extension-release-review'), 'approvals', () => reviews);
-    const payload = JSON.stringify({
+    let download = bytes;
+    let payload = JSON.stringify({
       schemaVersion: 1,
       extensions: [
         {
@@ -96,7 +97,7 @@ test(
         attempts++;
         throw Error('synthetic offline catalogue');
       }
-      if (String(u) === 'https://example.test/demo.zip') return new Response(bytes);
+      if (String(u) === 'https://example.test/demo.zip') return new Response(download);
       assert.equal(String(u), process.env.POSNIC_EXTENSION_UPDATE_FEED);
       return Response.json({
         payload,
@@ -443,6 +444,31 @@ test(
       try {
         assert.deepEqual(started.loaded, [id]);
         assert.deepEqual(started.failures, []);
+        if (variant === 'wrong-page' || variant === 'wrong-print') {
+          // A signed catalogue update must explain invalid settings just like a ZIP upload.
+          const feed = JSON.parse(payload);
+          download = next.bytes;
+          Object.assign(feed.extensions[0], {
+            version: next.manifest.version,
+            sha256: AssetUpdater.hash(download),
+          });
+          payload = JSON.stringify(feed);
+          reviews[1].status = 'approved';
+          unavailable = false;
+          await tab('installation');
+          const update = button('Update');
+          const updating = p.waitForResponse(r =>
+            r.url().endsWith('/installation/updates') && r.request().method() === 'POST'
+          );
+          await update.click();
+          const rejected = await updating;
+          assert.equal(rejected.status(), 422);
+          assert.equal((await rejected.json()).error.code, code);
+          await p.getByText(warning).waitFor({ timeout: 3000 });
+          assert.ok(await update.isEnabled());
+          assert.equal(queue.read(root), null);
+          unavailable = true;
+        }
       } finally {
         await started.release();
       }

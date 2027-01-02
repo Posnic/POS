@@ -1443,6 +1443,11 @@ function createRouter({
   return router;
 }
 function updateError(res, error) {
+  if (
+    error.status === 422 &&
+    ['extension_page_contribution_invalid', 'extension_print_profiles_invalid'].includes(error.code)
+  )
+    return respondError(res, error);
   res.status(error.status || 503).json({
     error: {
       code: 'extension_update_failed',
