@@ -49,7 +49,7 @@ function supplierOrder(text) {
     .replace(/\s*[\u2014,]\s*(?:uh|um|yeah|erm)\s*[\u2014,]\s*/gi, ' ')
     .replace(/^(?:can|could|would)\s+(?:we|you)\s+/i, '')
     .replace(
-      /^(?:please\s+)?(?:create|make|prepare|draft)\s+(?:(?:a|an)\s+)?(?:po\s+)?(?:purchase order|po)\s+/i,
+      /^(?:(?:i|we) (?:need|want) to )?(?:please\s+)?(?:create|make|prepare|draft)\s+(?:(?:a|an)\s+)?(?:po\s+)?(?:purchase order|po)\s+/i,
       'Prepare a purchase order '
     );
   // Resolve an unspecified vendor before the line parser treats "a" or "one"

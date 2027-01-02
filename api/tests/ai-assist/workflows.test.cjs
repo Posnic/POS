@@ -52013,6 +52013,40 @@ test('nested purchase picker preserves supplier and price through item search at
   fs.writeFileSync(path.join(dir,'Nested-'+width+'.json'),JSON.stringify({question,trace,initial,review,before,saved}));
 });
 
+test('spoken purchase requests retain quantity and supplier without saving before approval',async t=>{
+  const {supplierOrder}=require('../../src/services/ai-assist-inventory-chat');
+  for(const prefix of ['We do not need to','Do I need to','How do we','If we need to'])
+    assert.ok(!supplierOrder(prefix+' create a purchase order for eight Green Tea from Hill Farm.'));
+  const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
+  const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
+  const supplier=new ObjectId(),vendors=db.collection('suppliers');
+  await vendors.insertOne({...scope,_id:supplier,company_name:'Hill Farm'});
+  t.after(()=>vendors.deleteOne({_id:supplier}));
+  const tea=await item('G-25',{name:'Green Tea',supplier_id:supplier,supplier_name:'Hill Farm'});
+  const state=async()=>Promise.all([db.collection('purchase_orders').countDocuments(scope),
+    db.collection('stocklogs').countDocuments({view_item_id:tea}),db.collection('items').findOne({_id:tea})]);
+  const before=await state();
+  let review;
+  for(const q of ['We need to create a purchase order for eight Green Tea from Hill Farm.',
+    'I want to draft a PO with Hill Farm for 8 Green Tea']){
+    const r=await ask(q);
+    assert.match(r.answer,/unit cost for 8 × Green Tea from Hill Farm/i,r.answer);
+    const priced=await post('ask',{question:'12.50 each',conversation_id:r.conversation_id});
+    assert.ok(priced.purchase_review,priced.answer);
+    review=priced.purchase_review;
+    assert.deepEqual(await state(),before);
+  }
+  const saved=await post('actions/confirm',{token:review});
+  const order=await db.collection('purchase_orders').findOne({_id:new ObjectId(saved.output.purchase_orders[0].id)});
+  assert.equal(String(order.supplier_id),String(supplier));
+  assert.equal(order.grand_total,100);
+  assert.equal(order.items[0].qty_ordered,8);
+  const after=await state();
+  assert.equal(after[0],before[0]+1);
+  assert.deepEqual(after.slice(1),before.slice(1));
+});
+
 test('named supplier orders retain the supplier through quantity and price follow-ups',async t=>{
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
