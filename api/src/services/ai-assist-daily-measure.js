@@ -934,8 +934,37 @@ function groupedSales(text) {
   );
   if (hourly) return { question: 'hourly sales ' + hourly[1] };
 }
+// Resolve the amount only when product cost, the expense boundary and the
+// reporting window are explicit. Leave named products and outlets untouched.
+function earningsAfterCost(text) {
+  const phrase = text.normalize('NFC').replace(/।$/u, '');
+  for (const [window, prefix] of salesWindows) {
+    if (!prefix.test(phrase)) continue;
+    const subject = phrase.replace(prefix, '');
+    const hi =
+      /^(?:प्रोडक्ट|उत्पाद|सामान) की लागत के बाद (?:लेकिन |पर )?(?:दुकान के )?खर्चों से पहले कितना (?:पैसा कमाया गया|मुनाफ़?ा हुआ|लाभ हुआ)$/u.test(
+        subject
+      );
+    if (hi) return { question: 'Show gross profit ' + window };
+    const ta =
+      /^(?:பொருள்|பொருட்களின்) (?:விலைக்கு|செலவுக்கு) (?:பிறகு|பின்) (?:ஆனால் |மற்றும் )?(?:கடை )?செலவுகளுக்கு( முன்(?:பு)?|ப்? பிறகு| பின்) (?:எவ்வளவு (?:வருமானம்|லாபம்) கிடைத்தது|(?:வருமானம்|லாபம்) எவ்வளவு)$/u.exec(
+        subject
+      );
+    if (ta)
+      return {
+        question:
+          (ta[1].trim().startsWith('முன்') ? 'Show gross profit ' : 'Show net profit ') + window,
+      };
+  }
+  const en =
+    /^(?:let['’]s see[,…. ]+)?(?:the )?(?:money earned|earnings|profit) after (?:product costs?|cost of goods) (?:but )?before (?:shop )?(?:expenses|overheads) (?:for )?(today|yesterday|this (?:week|month|year))(?:[\u2014, -]+how much is that)?(?:[?., ]+i mean,? gross profit(?: before overheads)?)?$/.exec(
+      phrase
+    );
+  if (en) return { question: 'Show gross profit ' + en[1] };
+}
+
 function counterReport(question) {
-  if (typeof question !== 'string' || question.length > 110) return null;
+  if (typeof question !== 'string' || question.length > 180) return null;
   const text = question
     .toLowerCase()
     .replace(/[.?!]+$/, '')
@@ -944,6 +973,30 @@ function counterReport(question) {
     .replace(/^(?:pls|plz|please) /, '')
     .replace(/,? (?:pls|plz|please)$/, '')
     .replace(/^(?:show|give|tell)(?: me)? /, '');
+  const earnings = earningsAfterCost(text);
+  if (earnings)
+    return {
+      ...earnings,
+      earningsLocale: /\p{Script=Tamil}/u.test(text)
+        ? 'ta'
+        : /\p{Script=Devanagari}/u.test(text)
+          ? 'hi'
+          : 'en',
+    };
+  if (question.length > 110) return null;
+  const assessment = text.replace(/^(?:okay, so )?i need, like, /, '').replace(/, you know$/, '');
+  if (
+    /^(?:an? )?(?:overall )?(?:health assessment of (?:our |my |the )?(?:current )?(?:stock|inventory)|assessment of how healthy (?:our |my |the )?(?:inventory|stock) is(?: right now)?)$/.test(
+      assessment
+    ) ||
+    /^(?:हमारे |हमारी )?(?:मौजूदा |वर्तमान )?(?:इन्वेंटरी|स्टॉक) (?:की|का) (?:एक )?(?:सामान्य |समग्र )?स्वास्थ्य मूल्यांकन (?:दें|करें)।?$/u.test(
+      text
+    ) ||
+    /^(?:நமது |எங்கள் )?(?:தற்போதைய )?(?:இன்வென்டரியின்|கையிருப்பின்) (?:ஒரு )?(?:ஒட்டுமொட்டு |ஒட்டுமொத்த )?ஆரோக்கிய மதிப்பீட்டை (?:கொடுங்கள்|காட்டுங்கள்)$/u.test(
+      text
+    )
+  )
+    return { question: 'Show inventory health today' };
   const grouped = groupedSales(text);
   if (grouped) return grouped;
   if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };

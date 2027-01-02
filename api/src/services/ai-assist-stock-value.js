@@ -98,6 +98,12 @@ async function select(req, text) {
     .replace(/^¿/, '')
     .replace(/[.?!।]+$/, '');
   // Only accept an explicit basis with the entire current inventory.
+  if (
+    /^(?:வாங்கு|கொள்முதல்) விலையில் (?:ஸ்டாக்|கையிருப்பு) (?:மொத்த )?மதிப்பு (?:என்ன|எவ்வளவு)$/u.test(
+      q
+    )
+  )
+    return { basis: 'cost' };
   const localBasis =
     /^(खरीद मूल्य|खरीद लागत|बिक्री मूल्य) के आधार पर (?:वर्तमान |मौजूदा )?(?:स्टॉक|माल) (?:का )?मूल्य (?:क्या है|कितना है)$/u.exec(
       q

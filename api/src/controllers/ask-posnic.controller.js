@@ -1191,7 +1191,10 @@ class AskPosnicController {
         preferences
       );
       const daily = require('../services/ai-assist-daily-measure');
-      const shorthand = !req.body?.period && daily.counterReport(originalQuestion);
+      const shorthand =
+        !req.body?.period &&
+        (require('../services/ai-assist-tax-statement').creditQuestion(originalQuestion) ||
+          daily.counterReport(originalQuestion));
       let question =
         shorthand?.units && !req.assistAccess.cloud
           ? originalQuestion
@@ -3535,7 +3538,8 @@ class AskPosnicController {
                 question,
                 preferences.response_language,
                 req.body?.client,
-                lastStockTurn?.intent === 'help' ? lastStockTurn.stock_guide : undefined
+                lastStockTurn?.intent === 'help' ? lastStockTurn.stock_guide : undefined,
+                originalQuestion
               )
             : undefined;
         if (answer || guide) {
@@ -3543,7 +3547,7 @@ class AskPosnicController {
             req,
             req.body.conversation_id,
             'user',
-            { question }
+            { question: guide?.topic === 'health' ? originalQuestion : question }
           );
           const mobileReport =
             answer &&
@@ -5371,9 +5375,21 @@ class AskPosnicController {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);
         }
-        if (data.cloud_offer === 'signup' && intent === 'tax_payable') {
+        if (
+          intent === 'tax_payable' &&
+          (data.cloud_offer === 'signup' ||
+            (unverifiedCloud && shorthand?.creditLocale && data.answer === prompt.answer))
+        ) {
           data.report_guide = 'tax_payable';
-          data.answer = conversation.payableGuide(question, period);
+          const manual =
+            shorthand?.creditLocale &&
+            require('../services/ai-assist-tax-statement').creditGuide(
+              req.user,
+              period,
+              shorthand.creditLocale,
+              preferences.response_language
+            );
+          data.answer = manual || conversation.payableGuide(question, period);
         }
         if (
           ['cashier_comparison', 'employee_discounts'].includes(intent) &&
@@ -5452,6 +5468,19 @@ class AskPosnicController {
               preferences.response_language,
               data.report_guide === 'top_items' ? period : undefined
             ) || data.answer;
+        if (
+          shorthand?.earningsLocale &&
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          data.answer === prompt.answer
+        ) {
+          const guide = require('../services/ai-assist-daily-report').earningsGuide(
+            shorthand.earningsLocale,
+            preferences.response_language,
+            period,
+            intent
+          );
+          if (guide) data.answer = guide;
+        }
         if (
           intent === 'recent_sales' &&
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
@@ -7748,6 +7777,12 @@ class AskPosnicController {
         );
         if (statement.error)
           return res.status(422).json({ type: 'error', message: statement.error, data: null });
+        tax.creditSummary(
+          statement,
+          period,
+          shorthand?.creditLocale,
+          preferences.response_language
+        );
         const data = {
           intent,
           period,
@@ -8260,7 +8295,8 @@ class AskPosnicController {
                 selectedReport?.label || question,
                 intent,
                 preferences.response_language,
-                period
+                period,
+                shorthand?.earningsLocale
               )
             : null,
           followup.includeSales

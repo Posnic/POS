@@ -21313,7 +21313,38 @@ test('monthly tax payable after sales uses the Tax Payable report with eligible 
   const reply=await post('ask',{question:'this month tax need to pay ?',conversation_id:previous.conversation_id});
   assert.equal(reply.intent,'tax_payable');assert.match(reply.answer,/50\.00/);
   assert.equal(reply.period,'month');assert.equal(reply.link,'#/taxpayable');assert.equal(reply.sales_export,undefined);
+  const prompts=[
+   ['Uh, can you tell me the net tax to pay this month—after the purchase credits? I mean, after applying the credits.',/eligible purchase credits/],
+   ['इस महीने खरीद क्रेडिट्स के बाद नेट टैक्स कितना देना है?',/इस महीने.*टैक्स/],
+   ['இந்த மாதத்தில் வாங்கும் கிரெடிட்டுகளுக்குப் பிறகு நெட் வரி செல்ல வேண்டும் என்பது என்ன?',/இந்த மாதம்.*வரி/],
+   ['इस महीने खरीद क्रेडिट के बाद कितना टैक्स देना है?',/इस महीने.*टैक्स/],
+   ['இந்த மாதம் கொள்முதல் வரவு கழித்த பிறகு எவ்வளவு வரி செலுத்த வேண்டும்?',/இந்த மாதம்.*வரி/]
+  ];
+  for(const [question,word] of prompts){
+    const result=await ask(question);
+    assert.equal(result.intent,'tax_payable',question+' '+result.answer);
+    assert.equal(result.period,'month');
+    assert.match(result.answer,/50\.00/);
+    assert.match(result.answer,word);
+    assert.deepEqual(result.presentation,reply.presentation);
+    assert.ok(!result.proposal&&!result.action);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const tax=require('../../src/services/ai-assist-tax-statement');
+  for(const q of ['Pay net tax this month after purchase credits','Net tax to pay this month after purchase credits for Mumbai','Show tax collected this month','इस महीने चाय का टैक्स कितना देना है?']){
+    assert.ok(!tax.creditQuestion(q),q);
+  }
   await post('ask',{question:'this month tax payable'},{bearer:staffToken,status:403});
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const [question] of prompts.slice(0,3)){
+      const r=await ask(question);
+      assert.match(r.answer,/Tax Payable.*\n.*Run/);
+      assert.doesNotMatch(r.answer,/50\.00/);
+      assert.ok(!r.presentation&&!r.proposal&&!r.action);
+    }
+  }
 });
 for(const remember of [true,false])test('Restaurant activation requires one fresh approval per login with history '+remember,async t=>{
   const features=db.collection('branch_features'),reviews=db.collection('assist_feature_reviews');
@@ -22343,6 +22374,9 @@ test('Hindi incoming stock distinguishes completed deliveries from forecasts and
   const before=await snapshot(),cases=[];
   for(const [question,period,qty] of [
     ['आज सप्लायर्स से कौन-कौन सी चीज़ें मिली हैं?','today',5],
+    ['आज सप्लायर्स से प्राप्त हुए आइटम्स क्या हैं?','today',5],
+    ['இன்று சப்ளையர்களிடமிருந்து பெற்ற உருப்புகள் என்ன?','today',5],
+    ['நேற்று சப்ளையரிடமிருந்து பெற்ற பொருட்கள் எவை?','yesterday',7],
     ['नमस्ते, कृपया कल आपूर्तिकर्ताओं से कौन से उत्पाद आए थे?','yesterday',7],
     ['सप्लायर से आज क्या सामान मिला है?','today',5],
     ['कल सप्लायरों से कौन-कौन सा माल प्राप्त हुआ था?','yesterday',7],
@@ -24410,6 +24444,14 @@ test('stock health combines equal ranks with signed movement and refreshes chang
   await db.collection('sales').insertOne({...receipt,items:[{item_id:tea,item_quantity:2},{item_id:milk,item_quantity:-1}]});
   const report=()=>ask('Show inventory health today');
   const before=await report();
+  for(const q of ['Give me an overall health assessment of our current inventory.',
+    'Okay, so I need, like, an overall assessment of how healthy our inventory is right now, you know?',
+    'हमारे मौजूदा इन्वेंटरी की एक सामान्य स्वास्थ्य मूल्यांकन दें।',
+    'நமது தற்போதைய இன்வென்டரியின் ஒரு ஒட்டுமொட்டு ஆரோக்கிய மதிப்பீட்டை கொடுங்கள்.']){
+    const r=await ask(q);
+    assert.equal(r.intent,'inventory_health',q+' '+r.answer);
+    assert.deepEqual(r.presentations.map(p=>p.rows),before.presentations.map(p=>p.rows));
+  }
   const names=part=>part.rows.map(([name])=>name);
   assert.deepEqual(names(before.presentations[1]),['Milk','Jam','Rice','Tea']);
   assert.deepEqual(names(before.presentations[2]),['Jam','Rice']);
@@ -50579,6 +50621,9 @@ test('stock snapshot accepts today only for current levels across provider forma
 test('Portuguese stock valuation keeps price basis and refuses an unsupported subset',async()=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.report.read':true}});
   await item('PAPER',{available_quantity:3,company_price:7,selling_price:11});
+  const tamil=await ask('வாங்கு விலையில் ஸ்டாக் மொத்த மதிப்பு என்ன?');
+  assert.deepEqual([tamil.intent,tamil.basis],['stock_valuation','cost']);
+  assert.match(tamil.answer,/கொள்முதல்.*21[.]00.*பொருட்களில்/);
   for(const [q,basis,value] of [['Custo de compra do estoque','cost','21.00'],
     ['Qual é o valor total do estoque pelo preço de venda?','retail','33.00']]){
     const r=await ask(q);
@@ -54694,6 +54739,45 @@ test('report choices follow current module access in new and reopened chats',asy
   }
   await set({'access.dashboard.financials':true,'access.sales.read':true,'access.item.read':true});
   assert.deepEqual((await saved(options)).suggestions,options.suggestions);
+});
+
+test('Spoken profit questions preserve the requested week or month and expense basis',async t=>{
+  await useDailyReportClock(t);
+  const date=new Date();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',items_total:125,sales_total:125,total_companyprice:60});
+  await db.collection('expenses').insertOne({...scope,date,amount:15});
+  for(const [q,intent,period,value] of [
+    ['இந்த மாதத்தில் பொருள் விலைக்கு பிறகு மற்றும் செலவுகளுக்குப் பிறகு எவ்வளவு வருமானம் கிடைத்தது?','profit','month','50.00'],
+    ['இந்த வாரம் பொருள் விலைக்கு பிறகு ஆனால் கடை செலவுகளுக்கு முன் வருமானம் எவ்வளவு?','gross_profit','week','65.00'],
+    ['इस हफ़्ते प्रोडक्ट की लागत के बाद लेकिन दुकान के खर्चों से पहले कितना पैसा कमाया गया?','gross_profit','week','65.00'],
+    ['Let’s see… the money earned after product cost but before shop expenses this week—how much is that? I mean, gross profit before overheads.','gross_profit','week','65.00'],
+    ['इस महीने सामान की लागत के बाद लेकिन खर्चों से पहले कितना मुनाफा हुआ?','gross_profit','month','65.00']
+  ]){
+    const r=await ask(q);
+    assert.deepEqual([r.intent,r.period,r.metrics?.[0]?.value],[intent,period,value],q+' '+r.answer);
+    if(q.startsWith('இந்த'))assert.match(r.answer,period==='month'?/இந்த மாதம்.*நிகர லாபம்/:/இந்த வாரம்.*மொத்த லாபம்/);
+    if(q.startsWith('इस'))assert.match(r.answer,/इस .*सकल लाभ/);
+  }
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const [q,expected] of [
+      ['இந்த மாதத்தில் பொருள் விலைக்கு பிறகு மற்றும் செலவுகளுக்குப் பிறகு எவ்வளவு வருமானம் கிடைத்தது?',/இந்த மாதம்.*Sales History[\s\S]*நிகர லாபம்/],
+      ['इस हफ़्ते प्रोडक्ट की लागत के बाद लेकिन दुकान के खर्चों से पहले कितना पैसा कमाया गया?',/इस हफ़्ते.*Sales History[\s\S]*सकल लाभ/],
+      ['Earnings after product costs before overheads this week',/This week.*Sales History[\s\S]*excluding tax/]
+    ]){
+      const r=await ask(q);
+      assert.match(r.answer,expected);
+      assert.ok(!r.metrics&&!r.presentation&&r.answer.split('\n').length<=3);
+    }
+  }
+  const {counterReport}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['इस हफ़्ते चाय की लागत के बाद लेकिन खर्चों से पहले कितना मुनाफा हुआ?',
+    'இந்த வாரம் பொருள் விலைக்கு பிறகு ஆனால் கடை செலவுகளுக்கு முன் வருமானம் எவ்வளவு சென்னை?',
+    'Money earned after product cost but before shop expenses this week in Mumbai',
+    'Money earned after product cost but before shop expenses this week. I mean, net profit after expenses.']){
+    assert.ok(!counterReport(q)?.question,q);
+  }
 });
 
 test('earnings clarification keeps the chosen period and distinguishes revenue, net profit and missing cost',async t=>{
@@ -89118,6 +89202,7 @@ test('sold cost separates recorded sale costs from stock value, tax, expenses an
   const prior=await post('ask',{question:'and yesterday?',conversation_id:today.conversation_id});
   assert.deepEqual([prior.intent,prior.period,prior.metrics[0].value],['cost_of_goods_sold','yesterday','41.00']);
   assert.equal((await ask('What is the value of my stock at cost?')).intent,'stock_valuation');
+  assert.equal((await ask('வாங்கு விலையில் ஸ்டாக் மொத்த மதிப்பு என்ன?')).intent,'stock_valuation');
   for (const [financials,sales] of [[false,true],[true,false]]) {
     await db.collection('users').updateOne({_id:owner},{$set:{
       role:'cashier',usertype:'cashier','access.dashboard.financials':financials,'access.sales.read':sales,
@@ -92216,6 +92301,18 @@ test('Community product counts distinguish zero and negative balances without re
   }
 });
 
+test('Inventory language guards retain scope and refuse future or compound requests',async()=>{
+  const stock=require('../../src/services/ai-assist-stock-snapshot');
+  const receipts=require('../../src/services/ai-assist-stock-received');
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Show products with inventory below zero in Mumbai','List products with inventory below zero or zero','Show products with inventory below zero yesterday','இன்வென்டரி ஜீரோவை விட குறைவாக உள்ள ப்ராடக்ட்ஸை காட்டுங்கள் சென்னையில்'])
+    assert.notEqual(stock.quantityReport(q),'negativeStock',q);
+  for(const q of ['कल सप्लायर्स से प्राप्त होने वाले आइटम्स क्या हैं?', 'இன்று சப்ளையர்களிடமிருந்து பெற்ற பொருட்கள் என்ன மற்றும் விலை என்ன?', 'நாளை சப்ளையரிடமிருந்து பெற்ற பொருட்கள் எவை?'])
+    assert.equal(receipts.matches(q),false,q);
+  for(const q of ['Give me an overall health assessment of our inventory excluding frozen items','Give me an overall health assessment of our inventory last year','हमारे मौजूदा इन्वेंटरी की एक सामान्य स्वास्थ्य मूल्यांकन दें दिल्ली'])
+    assert.equal(daily.counterReport(q),null,q);
+});
+
 test('current quantity comparisons distinguish exact zero, negative and the inclusive reorder boundary',async()=>{
   for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
     await item(name.toUpperCase(),{name,available_quantity:n,reorder_point:4});
@@ -92236,6 +92333,10 @@ test('current quantity comparisons distinguish exact zero, negative and the incl
     ['ஸ்டாக்ல சரியா பூஜ்யம் இருக்குற ஐட்டங்க என்ன?', 'zero_stock',['Empty']],
     ['கையிருப்பில் பூஜ்யம் உள்ள பொருட்கள் எவை?', 'zero_stock',['Empty']],
     ['ஹேண்ட்ல நெகட்டிவ் குவாண்டிட்டி இருக்குற ஐட்டங்க என்ன?', 'negative_stock',['Deficit']],
+    ['Can you show me all products with inventory levels below zero?', 'negative_stock',['Deficit']],
+    ['Uh, could you list the, um, products where the inventory count is below zero? I mean, the tracked ones.', 'negative_stock',['Deficit']],
+    ['क्या आप सभी प्रोडक्ट्स दिखा सकते हैं जिनकी इन्वेंटरी ज़ीरो से नीचे है?', 'negative_stock',['Deficit']],
+    ['இன்வென்டரி ஜீரோவை விட குறைவாக உள்ள ப்ராடக்ட்ஸை காட்டுங்கள்.', 'negative_stock',['Deficit']],
     ['ஸ்டாக்கில் பூஜ்யத்துக்கு கீழே உள்ள பொருட்கள் எவை?', 'negative_stock',['Deficit']],
     ['अभी कौन से प्रोडक्ट रीऑर्डर लेवल पर या उससे नीचे हैं?', 'low_stock',['Deficit','Empty','Boundary']],
     ['Which bits are running low or right at the reorder point right now?', 'low_stock',['Deficit','Empty','Boundary']],
@@ -99476,6 +99577,28 @@ test('cash tender and quantity in one question replace a prior quote without tak
  assert.match(short.answer,/Still due INR 20\.00.*Total INR 110\.00/s);
  assert.equal(await db.collection('sales').countDocuments(),0);
  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
+});
+
+test('Manual inventory health shows branch checks without disclosing balances',async()=>{
+ cloud=false;
+ await item('PRIVATE',{name:'Hidden Juice',available_quantity:-71});
+ for(const state of ['community','unknown']){
+  subscriptionState=state;
+  for(const [q,word] of [
+   ['Give me an overall health assessment of our current inventory.',/alert level/],
+   ['Show inventory health today',/alert level/],
+   ['हमारे मौजूदा इन्वेंटरी की एक सामान्य स्वास्थ्य मूल्यांकन दें।',/स्टॉक/],
+   ['நமது தற்போதைய இன்வென்டரியின் ஒரு ஒட்டுமொட்டு ஆரோக்கிய மதிப்பீட்டை கொடுங்கள்.',/இருப்பு/]
+  ]){
+   const r=await ask(q);
+   assert.match(r.answer,/Low Stock/,q+' '+r.answer);
+   assert.match(r.answer,word);
+   assert.doesNotMatch(r.answer,/Hidden Juice|PRIVATE|71/);
+   assert.ok(r.answer.split('\n').length<=3);
+   assert.ok(!r.presentations&&!r.proposal&&!r.action);
+   if(state==='unknown')assert.ok(!r.cloud_offer);
+  }
+ }
 });
 
 test('Community counter questions explain stock, tax and change without reading balances',async()=>{
