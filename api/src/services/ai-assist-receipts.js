@@ -1413,11 +1413,13 @@ async function propose(req, question, ref, prefs) {
     const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
     let keepSummary, quantitySummary, windowLabel, printedNumber, dayScope, pendingChoice;
-    if (!req.assistAccess.cloud) {
-      if (!platform.capabilityAllowed(prefs, 'help', req.user))
-        throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
-          statusCode: 403,
-        });
+    if (!req.assistAccess.cloud && !platform.capabilityAllowed(prefs, 'help', req.user))
+      throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
+        statusCode: 403,
+      });
+    // A correction from refund to cancellation needs clarification even
+    // without live access. Do not direct the operator into either workflow.
+    if (!req.assistAccess.cloud && !ref.clarifyOperation) {
       result.answer = require('./ai-assist-receipt-guide').manualSteps(
         returning ? 'return' : 'editor',
         question,

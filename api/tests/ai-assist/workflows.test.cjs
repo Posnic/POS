@@ -20253,6 +20253,18 @@ test('personal receipt corrections and refunds stay with the operator across che
     JSON.stringify({operator:owner,branch,rows,after,checks,followup:followup.answer,staffDenied:403,noSession:403},null,2));
 });
 
+test('refund corrections without Cloud ask about cancellation before suggesting a return',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    const r=await ask('Return all goods from the latest checkout... no, cancel the order.');
+    assert.equal(r.mode,'clarification',r.answer);
+    assert.match(r.answer,/refund a completed sale or cancel an unpaid order/);
+    assert.doesNotMatch(r.answer,/Return Sale/);
+    assert.ok(!r.receipt_context&&!r.refund_request&&!r.proposal&&!r.link);
+  }
+});
+
 test('edit last sales opens the most recent recorded bill in the current outlet without writing',async()=>{
   const sales=db.collection('sales'), at=new Date();
   const row={...scope,date:at,sale_process:'Add',payment_status:'Paid',items:[{item_name:'Tea',item_quantity:2}],sales_id:'EDIT-42'};
