@@ -221,6 +221,24 @@ function quantityPattern(subject, { zeroStock, negativeStock, depletedStock }, t
   return new RegExp('^' + subject + '(?:' + parts.join('|') + ')' + tail + '$', 'u');
 }
 const tamilPresence = ' (?:உள்ள|இருக்கிற|இருக்கும்|இருக்குற|இருக்கற)';
+// "Below zero" is strict. Do not include zero balances or accept a second
+// condition, supplier, location, or historical date as part of this request.
+function belowZero(text) {
+  const spoken = text
+    .replace(/, (?:um|uh), /g, ' ')
+    .replace(/[?.,] i mean, (?:the )?tracked (?:ones|items|products)$/, '');
+  return (
+    /^(?:(?:can|could|would) you )?(?:show|list|find)(?: me)? (?:all |the )?(?:tracked )?(?:products|items|skus) (?:with |where (?:the )?)(?:stock|inventory)(?: (?:levels?|counts?|quantity))? (?:(?:is|are) )?(?:below|under) (?:zero|0)$/.test(
+      spoken
+    ) ||
+    /^(?:क्या आप )?(?:सभी )?(?:प्रोडक्ट्स|आइटम्स|उत्पाद) दिखा सकते हैं जिनकी (?:इन्वेंटरी|मात्रा) (?:ज़ीरो|जीरो|शून्य|0) से (?:नीचे|कम) है$/u.test(
+      text
+    ) ||
+    /^(?:இன்வென்டரி|ஸ்டாக்|கையிருப்பு) (?:ஜீரோவை|பூஜ்யத்தை|0) விட குறைவாக உள்ள (?:ப்ராடக்ட்ஸை|பொருட்களை) (?:காட்டுங்கள்|காட்டவும்)$/u.test(
+      text
+    )
+  );
+}
 const quantityPatterns = [
   quantityPattern(
     '(?:ठीक )?(?:शून्य|जीरो|ज़ीरो|0) ',
@@ -575,6 +593,7 @@ function quantityReport(question) {
   const count = countRequest(question);
   if (count) return count.report;
   const text = conversationalBody(question);
+  if (belowZero(text)) return 'negativeStock';
   const balance = catalogBalance(text);
   if (balance?.report) return balance.report;
   const spoken = text.replace(/^(show|list|give|get)( me)?(?:\.{3}|…) /, '$1$2 ');

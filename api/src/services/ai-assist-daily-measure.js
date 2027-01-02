@@ -944,6 +944,19 @@ function counterReport(question) {
     .replace(/^(?:pls|plz|please) /, '')
     .replace(/,? (?:pls|plz|please)$/, '')
     .replace(/^(?:show|give|tell)(?: me)? /, '');
+  const assessment = text.replace(/^(?:okay, so )?i need, like, /, '').replace(/, you know$/, '');
+  if (
+    /^(?:an? )?(?:overall )?(?:health assessment of (?:our |my |the )?(?:current )?(?:stock|inventory)|assessment of how healthy (?:our |my |the )?(?:inventory|stock) is(?: right now)?)$/.test(
+      assessment
+    ) ||
+    /^(?:हमारे |हमारी )?(?:मौजूदा |वर्तमान )?(?:इन्वेंटरी|स्टॉक) (?:की|का) (?:एक )?(?:सामान्य |समग्र )?स्वास्थ्य मूल्यांकन (?:दें|करें)।?$/u.test(
+      text
+    ) ||
+    /^(?:நமது |எங்கள் )?(?:தற்போதைய )?(?:இன்வென்டரியின்|கையிருப்பின்) (?:ஒரு )?(?:ஒட்டுமொட்டு |ஒட்டுமொத்த )?ஆரோக்கிய மதிப்பீட்டை (?:கொடுங்கள்|காட்டுங்கள்)$/u.test(
+      text
+    )
+  )
+    return { question: 'Show inventory health today' };
   const grouped = groupedSales(text);
   if (grouped) return grouped;
   if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };

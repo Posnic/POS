@@ -22343,6 +22343,9 @@ test('Hindi incoming stock distinguishes completed deliveries from forecasts and
   const before=await snapshot(),cases=[];
   for(const [question,period,qty] of [
     ['आज सप्लायर्स से कौन-कौन सी चीज़ें मिली हैं?','today',5],
+    ['आज सप्लायर्स से प्राप्त हुए आइटम्स क्या हैं?','today',5],
+    ['இன்று சப்ளையர்களிடமிருந்து பெற்ற உருப்புகள் என்ன?','today',5],
+    ['நேற்று சப்ளையரிடமிருந்து பெற்ற பொருட்கள் எவை?','yesterday',7],
     ['नमस्ते, कृपया कल आपूर्तिकर्ताओं से कौन से उत्पाद आए थे?','yesterday',7],
     ['सप्लायर से आज क्या सामान मिला है?','today',5],
     ['कल सप्लायरों से कौन-कौन सा माल प्राप्त हुआ था?','yesterday',7],
@@ -24410,6 +24413,14 @@ test('stock health combines equal ranks with signed movement and refreshes chang
   await db.collection('sales').insertOne({...receipt,items:[{item_id:tea,item_quantity:2},{item_id:milk,item_quantity:-1}]});
   const report=()=>ask('Show inventory health today');
   const before=await report();
+  for(const q of ['Give me an overall health assessment of our current inventory.',
+    'Okay, so I need, like, an overall assessment of how healthy our inventory is right now, you know?',
+    'हमारे मौजूदा इन्वेंटरी की एक सामान्य स्वास्थ्य मूल्यांकन दें।',
+    'நமது தற்போதைய இன்வென்டரியின் ஒரு ஒட்டுமொட்டு ஆரோக்கிய மதிப்பீட்டை கொடுங்கள்.']){
+    const r=await ask(q);
+    assert.equal(r.intent,'inventory_health',q+' '+r.answer);
+    assert.deepEqual(r.presentations.map(p=>p.rows),before.presentations.map(p=>p.rows));
+  }
   const names=part=>part.rows.map(([name])=>name);
   assert.deepEqual(names(before.presentations[1]),['Milk','Jam','Rice','Tea']);
   assert.deepEqual(names(before.presentations[2]),['Jam','Rice']);
@@ -50579,6 +50590,9 @@ test('stock snapshot accepts today only for current levels across provider forma
 test('Portuguese stock valuation keeps price basis and refuses an unsupported subset',async()=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.dashboard.financials':true,'access.report.read':true}});
   await item('PAPER',{available_quantity:3,company_price:7,selling_price:11});
+  const tamil=await ask('வாங்கு விலையில் ஸ்டாக் மொத்த மதிப்பு என்ன?');
+  assert.deepEqual([tamil.intent,tamil.basis],['stock_valuation','cost']);
+  assert.match(tamil.answer,/கொள்முதல்.*21[.]00.*பொருட்களில்/);
   for(const [q,basis,value] of [['Custo de compra do estoque','cost','21.00'],
     ['Qual é o valor total do estoque pelo preço de venda?','retail','33.00']]){
     const r=await ask(q);
@@ -89118,6 +89132,7 @@ test('sold cost separates recorded sale costs from stock value, tax, expenses an
   const prior=await post('ask',{question:'and yesterday?',conversation_id:today.conversation_id});
   assert.deepEqual([prior.intent,prior.period,prior.metrics[0].value],['cost_of_goods_sold','yesterday','41.00']);
   assert.equal((await ask('What is the value of my stock at cost?')).intent,'stock_valuation');
+  assert.equal((await ask('வாங்கு விலையில் ஸ்டாக் மொத்த மதிப்பு என்ன?')).intent,'stock_valuation');
   for (const [financials,sales] of [[false,true],[true,false]]) {
     await db.collection('users').updateOne({_id:owner},{$set:{
       role:'cashier',usertype:'cashier','access.dashboard.financials':financials,'access.sales.read':sales,
@@ -92216,6 +92231,18 @@ test('Community product counts distinguish zero and negative balances without re
   }
 });
 
+test('Inventory language guards retain scope and refuse future or compound requests',async()=>{
+  const stock=require('../../src/services/ai-assist-stock-snapshot');
+  const receipts=require('../../src/services/ai-assist-stock-received');
+  const daily=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['Show products with inventory below zero in Mumbai','List products with inventory below zero or zero','Show products with inventory below zero yesterday','இன்வென்டரி ஜீரோவை விட குறைவாக உள்ள ப்ராடக்ட்ஸை காட்டுங்கள் சென்னையில்'])
+    assert.notEqual(stock.quantityReport(q),'negativeStock',q);
+  for(const q of ['कल सप्लायर्स से प्राप्त होने वाले आइटम्स क्या हैं?', 'இன்று சப்ளையர்களிடமிருந்து பெற்ற பொருட்கள் என்ன மற்றும் விலை என்ன?', 'நாளை சப்ளையரிடமிருந்து பெற்ற பொருட்கள் எவை?'])
+    assert.equal(receipts.matches(q),false,q);
+  for(const q of ['Give me an overall health assessment of our inventory excluding frozen items','Give me an overall health assessment of our inventory last year','हमारे मौजूदा इन्वेंटरी की एक सामान्य स्वास्थ्य मूल्यांकन दें दिल्ली'])
+    assert.equal(daily.counterReport(q),null,q);
+});
+
 test('current quantity comparisons distinguish exact zero, negative and the inclusive reorder boundary',async()=>{
   for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
     await item(name.toUpperCase(),{name,available_quantity:n,reorder_point:4});
@@ -92236,6 +92263,10 @@ test('current quantity comparisons distinguish exact zero, negative and the incl
     ['ஸ்டாக்ல சரியா பூஜ்யம் இருக்குற ஐட்டங்க என்ன?', 'zero_stock',['Empty']],
     ['கையிருப்பில் பூஜ்யம் உள்ள பொருட்கள் எவை?', 'zero_stock',['Empty']],
     ['ஹேண்ட்ல நெகட்டிவ் குவாண்டிட்டி இருக்குற ஐட்டங்க என்ன?', 'negative_stock',['Deficit']],
+    ['Can you show me all products with inventory levels below zero?', 'negative_stock',['Deficit']],
+    ['Uh, could you list the, um, products where the inventory count is below zero? I mean, the tracked ones.', 'negative_stock',['Deficit']],
+    ['क्या आप सभी प्रोडक्ट्स दिखा सकते हैं जिनकी इन्वेंटरी ज़ीरो से नीचे है?', 'negative_stock',['Deficit']],
+    ['இன்வென்டரி ஜீரோவை விட குறைவாக உள்ள ப்ராடக்ட்ஸை காட்டுங்கள்.', 'negative_stock',['Deficit']],
     ['ஸ்டாக்கில் பூஜ்யத்துக்கு கீழே உள்ள பொருட்கள் எவை?', 'negative_stock',['Deficit']],
     ['अभी कौन से प्रोडक्ट रीऑर्डर लेवल पर या उससे नीचे हैं?', 'low_stock',['Deficit','Empty','Boundary']],
     ['Which bits are running low or right at the reorder point right now?', 'low_stock',['Deficit','Empty','Boundary']],
