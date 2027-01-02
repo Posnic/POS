@@ -74011,6 +74011,16 @@ test('business reviews reconcile monthly performance, year to date and private w
   const recommendation=await ask('Recommend actions to improve business performance last month');
   assert.equal(recommendation.intent,'business_review',JSON.stringify(recommendation).slice(0,350));
   assert.equal(recommendation.answer,report.answer);
+  assert.match(recommendation.answer,/Compare supplier prices and product margins/);
+  assert.match(recommendation.answer,/Review refund reasons before reordering/);
+  assert.match(recommendation.answer,/Costs rose by 400\.00, exceeding the revenue gain/);
+  const extraPrior=await sales.insertOne(bill(2,300,0,30));
+  const flat=await ask(question);
+  assert.match(flat.answer,/Sales before tax were unchanged/);
+  assert.match(flat.answer,/Net profit fell by 370\.00/);
+  assert.match(flat.answer,/Costs rose by 370\.00\./);
+  assert.doesNotMatch(flat.answer,/revenue gain/);
+  await sales.deleteOne({_id:extraPrior.insertedId});
   const annualSample=[bill(1,700,0,350,{date:now.clone().startOf('year').subtract(1,'year').toDate()}),
     bill(1,800,0,320,{date:now.clone().startOf('year').toDate()}),
     bill(1,999,0,333,{date:now.clone().endOf('year').add(1,'days').toDate()})];
@@ -98284,6 +98294,7 @@ test('undated promotion review reconciles a loss with the current monthly busine
   const review=await ask('Recommend actions to improve business performance.');
   assert.equal(review.intent,'business_review');
   assert.match(review.answer,/-15\.00/);
+  assert.match(review.answer,/Review loss-making products before offering discounts/);
   assert.deepEqual(await ledger.findOne({_id:redemption._id}),redemption);
 });
 

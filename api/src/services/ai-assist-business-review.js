@@ -186,7 +186,7 @@ function compare(code, prior, current, dates) {
   }
   const gain = delta(prior.revenue, current.revenue);
   const change =
-    gain === 0 ? 'was unchanged' : (gain > 0 ? 'rose by ' : 'fell by ') + fmt(Math.abs(gain));
+    gain === 0 ? 'were unchanged' : (gain > 0 ? 'rose by ' : 'fell by ') + fmt(Math.abs(gain));
   const comparable = prior.bills > 0 && current.bills > 0;
   const notes = ['Sales before tax ' + (comparable ? change : fmt(current.revenue)) + '.'];
   if (!current.bills)
@@ -222,7 +222,11 @@ function compare(code, prior, current, dates) {
         '.'
     );
     if (comparable && gain >= 0 && net < 0)
-      notes.push('Costs rose by ' + fmt(delta(net, gain)) + ', exceeding the revenue gain.');
+      notes.push(
+        'Costs rose by ' +
+          fmt(delta(net, gain)) +
+          (gain > 0 ? ', exceeding the revenue gain.' : '.')
+      );
     if (
       current.cogs > prior.cogs &&
       current.revenue > 0 &&
