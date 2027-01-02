@@ -2,6 +2,7 @@ const usersRepository = require('../repositories/user.repository');
 const UserModel = require('../models/user.model');
 const Branch = require('../models/branch.model');
 const bcrypt = require('bcryptjs');
+const { passwordMatches } = require('../utils/password-match');
 const { ObjectId } = require('mongodb');
 const { ERROR_MESSAGES } = require('../constants/users.constants');
 
@@ -382,7 +383,7 @@ class UsersService {
     }
   }
 
-  async changeBranch(branchId, userId, licenseId) {
+  async changeBranch(branchId, userId, licenseId, { registeredTill = false } = {}) {
     try {
       const mongoose = require('mongoose');
       const {
@@ -399,9 +400,11 @@ class UsersService {
         };
       }
 
+      const active = require('../utils/tenant-context').activeAssignment(licenseId);
       const branch = await Branch.findOne({
         _id: branchId,
         license: licenseId,
+        ...active,
       }).lean();
 
       if (!branch) {
@@ -412,23 +415,28 @@ class UsersService {
         };
       }
 
-      // Persist the active branch so stateless JWT/API requests resolve the
-      // same branch even when no express-session cookie is available. The
-      // filter re-validates both license ownership and branch access.
-      const userUpdate = await this.repository.updateOne(
-        {
-          _id: userId,
-          license: licenseId,
-          'branch_access.branch_id': branch._id,
-        },
-        {
-          $set: {
-            branch: branch._id,
-            branch_id: branch._id,
-          },
-        }
-      );
-      if (userUpdate && userUpdate.matchedCount === 0) {
+      if (
+        process.env.POSNIC_MANAGED_PROFILE &&
+        !(await require('../utils/managed-profile').permitted(Branch.db, branch._id))
+      ) {
+        return { status: false, data: null, message: 'This branch is unavailable on this device.' };
+      }
+      const membership = {
+        ...active,
+        _id: userId,
+        license: licenseId,
+        'branch_access.branch_id': branch._id,
+      };
+      // A session switch never edits the shared profile on an opted-in licence.
+      // Unmigrated clients still use the stored default for stateless requests.
+      const sessionOnly =
+        registeredTill || require('../utils/tenant-context').sessionBranches(licenseId);
+      const allowed = sessionOnly
+        ? await this.repository.findOne(membership, { select: '_id', lean: true })
+        : await this.repository.updateOne(membership, {
+            $set: { branch: branch._id, branch_id: branch._id },
+          });
+      if (sessionOnly ? !allowed : allowed?.matchedCount === 0) {
         return {
           status: false,
           data: null,
@@ -671,7 +679,6 @@ class UsersService {
     try {
       const { ERROR_MESSAGES, SUCCESS_MESSAGES } = require('../constants/users.constants');
       const myusername = String(username).trim();
-      const mypassword = Buffer.from(String(password).trim()).toString('base64');
 
       const user = await this.repository.findOne(
         {
@@ -696,7 +703,7 @@ class UsersService {
         };
       }
 
-      const passwordValid = await bcrypt.compare(mypassword, user.password);
+      const passwordValid = await passwordMatches(password, user.password);
 
       if (!passwordValid) {
         return {
@@ -734,7 +741,6 @@ class UsersService {
       const { SUCCESS_MESSAGES } = require('../constants/users.constants');
 
       const myusername = String(username).trim();
-      const mypassword = Buffer.from(String(password).trim()).toString('base64');
 
       const user = await this.repository.findOne(
         {
@@ -751,7 +757,7 @@ class UsersService {
         };
       }
 
-      const passwordValid = await bcrypt.compare(mypassword, user.password);
+      const passwordValid = await passwordMatches(password, user.password);
 
       if (!passwordValid || !user.activate) {
         return {

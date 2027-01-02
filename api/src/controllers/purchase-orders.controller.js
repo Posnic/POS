@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 /*
  * Purchase orders (PO_LIFECYCLE_DESIGN.md). ACL: the receiving permission -
@@ -27,7 +28,14 @@ function contextOf(req) {
 }
 
 function can(req, perm) {
-  return req.user?.access?.receiving?.[perm] !== false;
+  const user = req.user;
+  if (perm === 'write' && Object.hasOwn(user?.access?.pos || {}, 'purchase_order_write')) {
+    return (
+      accountAuthority.moduleAdminType(String(user.usertype || user.role || '').toLowerCase()) ||
+      (user.access.receiving?.write === true && user.access.pos.purchase_order_write === true)
+    );
+  }
+  return user?.access?.receiving?.[perm] !== false;
 }
 
 const fail = (res, message, code = 400) =>
@@ -54,6 +62,18 @@ module.exports = {
     } catch (error) {
       console.error('Error in purchase-orders update:', error);
       return fail(res, error.message, 500);
+    }
+  },
+
+  async history(req, res) {
+    if (!can(req, 'read')) return fail(res, 'Unauthorized access', 403);
+    const context = contextOf(req);
+    if (!context.branchId || !context.licenseId) return fail(res, 'Branch access required', 403);
+    try {
+      const data = await require('../services/purchase-history')(req.db, context, req.query);
+      return ok(res, data, 'Purchase history');
+    } catch (error) {
+      return fail(res, error.message);
     }
   },
 

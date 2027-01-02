@@ -201,7 +201,12 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE).then((cache) =>
       cache.match(request).then((hit) => {
         if (hit) return hit;
-        return fetch(request).then((response) => {
+        // This filename is stable across builds. A new worker must not fill its
+        // empty report cache from the previous build's still-fresh HTTP entry.
+        const load = url.pathname === '/script/lazy/reports.js'
+          ? fetch(request, { cache: 'reload' })
+          : fetch(request);
+        return load.then((response) => {
           if (response.ok && response.type === 'basic') {
             cache.put(request, response.clone());
             return response;

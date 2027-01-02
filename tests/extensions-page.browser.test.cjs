@@ -40,6 +40,7 @@ test("extension page transports idempotent commands and closes access when branc
         },
         request(params, done) {
           window.requests.push(params);
+          if (params.url.endsWith("/host-action")) return done({authorized:true});
           if (params.url.endsWith("/view"))
             done({
               displayName: "Basket Review",
@@ -93,6 +94,7 @@ test("extension page transports idempotent commands and closes access when branc
         },
       };
       window.PosnicExtensionFrame = {
+        showDocument(input) { window.lastDocument = input; return {opened:true}; },
         mount(options) {
           window.bridge = options.request;
           options.container.textContent = options.title;
@@ -148,6 +150,9 @@ test("extension page transports idempotent commands and closes access when branc
     );
     const bootstrap = await page.evaluate(() => window.bridge("bootstrap", {}));
     assert.equal(bootstrap.namespace.revision, 1);
+    assert.deepEqual(await page.evaluate(() => window.bridge('invoiceDocument', {printPurpose:'order-invoice',html:'<p>Invoice</p>'})), {opened:true});
+    assert.equal(await page.evaluate(() => window.lastDocument.html), '<p>Invoice</p>');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(requests.at(-1).data)), {action:'document'});
     await page.evaluate(() =>
       window.bridge("receipt", { adjustmentId: "basket-1" }),
     );

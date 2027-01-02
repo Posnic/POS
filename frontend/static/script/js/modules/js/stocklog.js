@@ -1,4 +1,16 @@
 PosnicPro.stocklogs = {
+    change: function (row) {
+        var balances = [row.opening_balance,row.closing_balance];
+        if (balances.every(function (value) { return value != null && String(value).trim() && Number.isFinite(Number(value)); })) {
+            return Number((Number(row.closing_balance) - Number(row.opening_balance)).toFixed(3));
+        }
+        return null;
+    },
+    quantity: function (value) {
+        if (value == null || value === '') { return value; }
+        var number = Number(value);
+        return Number.isFinite(number) ? Number(number.toFixed(3)) : value;
+    },
     /* Deep link #/stocklogs/<id>: land on the ledger with that movement
        open in the right pane - the item's own page is a link inside,
        never a redirect (owner rule). Recognises the echo of its own
@@ -43,7 +55,7 @@ PosnicPro.stocklogs = {
     openDoc: function (logId) {
         var r = (PosnicPro.stocklogs._lastRows || []).filter(function (x) { return String(x._id) === String(logId); })[0];
         if (!r) { return; }
-        var n = Number(r.count) || 0;
+        var n = PosnicPro.stocklogs.change(r);
         PosnicPro.listDoc.open({
             key: 'stocklogs',
             id: r._id,
@@ -67,9 +79,9 @@ PosnicPro.stocklogs = {
         var change = '—';
         if (o.change != null) {
             change = '<span style="color:' + (o.change < 0 ? 'var(--theme-danger-color, #c0392b)' : 'var(--theme-success-color, #1a7f37)') + ';">'
-                + (o.change > 0 ? '+' : '') + o.change + '</span>';
+                + (o.change > 0 ? '+' : '') + PosnicPro.stocklogs.quantity(o.change) + '</span>';
         } else if (o.qty != null) {
-            change = esc(o.qty);
+            change = esc(PosnicPro.stocklogs.quantity(o.qty));
         }
         /* The reference IS a document - a bill number for sale movements, a
            purchase number for receivings - so it links to its record
@@ -87,8 +99,8 @@ PosnicPro.stocklogs = {
         }
         return PosnicPro.listDoc.stats([
             { v: change, l: PosnicPro.i18n.t('lang_change', 'Change') },
-            { v: o.opening != null ? esc(o.opening) : null, l: PosnicPro.i18n.t('lang_opening_2', 'Opening') },
-            { v: o.opening != null ? esc(o.closing) : null, l: PosnicPro.i18n.t('lang_closing_2', 'Closing') }
+            { v: o.opening != null ? esc(PosnicPro.stocklogs.quantity(o.opening)) : null, l: PosnicPro.i18n.t('lang_opening_2', 'Opening') },
+            { v: o.opening != null ? esc(PosnicPro.stocklogs.quantity(o.closing)) : null, l: PosnicPro.i18n.t('lang_closing_2', 'Closing') }
         ])
             + PosnicPro.listDoc.grid([
                 { label: PosnicPro.i18n.t('lang_movement', 'Movement'), lines: [
@@ -111,12 +123,19 @@ PosnicPro.stocklogs = {
     /* The item pane's door: the full ledger for ONE item, with the filter
        strip open so the date range is one click away (owner: the pane shows
        only recent - the search lives HERE, not duplicated in the pane). */
-    openForItem: function (name) {
+    filterItem: function (item) {
+        this.mountFilters();
+        var state = PosnicPro.listFilter.state('stocklogs');
+        state.search = '';
+        state.itemLabel = item.name;
+        state.extra.view_item_id = item.id;
+        PosnicPro.listFilter.render('stocklogs');
+        this.loadList(1);
+    },
+    openForItem: function (item) {
+        // The route consumes this once, after its filter controls have mounted.
+        this._historyItem = item;
         hasher.setHash('stocklogs');
-        setTimeout(function () {
-            PosnicPro.stocklogs.mountFilters();
-            PosnicPro.listFilter.preset('stocklogs', { search: name, field: 'item_name', exact: true });
-        }, 200);
     },
     openReference: function (kind, ref) {
         var exact = String(ref).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -157,11 +176,26 @@ PosnicPro.stocklogs = {
         $('#v-pills-inventory-tab,#stockReport_page').addClass('active');
         $('#v-pills-inventory').addClass('show active');
         $('.page-title-box,#stocklogs').show();
+        PosnicPro.inventorycounts.mountSection('logs');
         $('.dashboard_img_menu').hide();
         $('#image_sidebar_inventory').show();
     },
     showDataTablePage: function () {
         PosnicPro.stocklogs._chrome();
+        var logs = PosnicPro.stocklogs;
+        var item = PosnicPro.palette?.takeItem('stocklogs');
+        if (logs._historyItem) {
+            item = logs._historyItem;
+            logs._historyItem = null;
+            logs.mountFilters();
+            // All movements includes older entries and entries before a rename.
+            Object.assign(PosnicPro.listFilter.state('stocklogs'), {
+                field: 'all', exact: false, _picked: false, pickedId: null,
+                preset: 'all', from: null, to: null, extra: {}
+            });
+            logs.movementSort = '';
+        }
+        if (item) return PosnicPro.stocklogs.filterItem(item);
         PosnicPro.stocklogs.loadList(1);
     },
     mountFilters: function (force) {
@@ -169,12 +203,29 @@ PosnicPro.stocklogs = {
         if (!force && $('#stocklogs_filter_panel').data('mounted')) { return; }
         $('#stocklogs_filter_panel').data('mounted', true);
         PosnicPro.listFilter.mount({
-            key: 'stocklogs',
-            rows: '#stocklogs_list_rows',
             onRefresh: function () { return PosnicPro.stocklogs.loadList(); },
+            key: 'stocklogs',
+            primaryControls: function(row, state) {
+                var item = $('<input type="search" class="form-control form-control-sm lf-primary" aria-label="Item" data-t-aria-label="lang_newitem_title" placeholder="Item name" data-t-placeholder="lang_item_name">')
+                    .val(state.extra.view_item_id ? state.itemLabel : '').appendTo(row);
+                PosnicPro.listFilter.entityPicker(item, 'items', function (id,label) {
+                    state.itemLabel = label;
+                    PosnicPro.listFilter.setExtra('stocklogs','view_item_id',id);
+                });
+                var sort = $('<select class="form-control form-control-sm lf-primary" aria-label="Sort stock movements" data-t-aria-label="lang_sort_stock_movements">').appendTo(row);
+                [['','Newest first'],['decrease','Largest decrease'],['increase','Largest increase']].forEach(function(pair){
+                    sort.append($('<option>').val(pair[0]).text(pair[1]));
+                });
+                sort.val(PosnicPro.stocklogs.movementSort || '').on('change',function(){
+                    PosnicPro.stocklogs.movementSort=this.value;PosnicPro.stocklogs.loadList(1);
+                });
+            },
+            rows: '#stocklogs_list_rows',
             container: '#stocklogs_filter_panel',
+            appliedContainer: '#stocklogs_applied',
             button: '#stocklogs_filter_btn',
             searchPlaceholder: PosnicPro.i18n.t('lang_search_item_activity_or_reference', 'Search item, activity or reference'),
+            defaultPreset: 'today',
             dateField: PosnicPro.i18n.t('lang_stock_date', 'Stock date'),
             searchFields: [
                 { value: 'all', label: PosnicPro.i18n.t('lang_all_fields', 'All fields') },
@@ -210,7 +261,7 @@ PosnicPro.stocklogs = {
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         PosnicPro.listFilter.request('stocklogs', {
             url: 'stocklogs',
-            data: { page: self._page, limit: self.PAGE_SIZE, filters: JSON.stringify(filters) }
+            data: { movementSort:self.movementSort, page: self._page, limit: self.PAGE_SIZE, filters: JSON.stringify(filters) }
         }, function (response) {
             var data = (response && response.data) || {};
             var list = data.list || [];
@@ -228,7 +279,7 @@ PosnicPro.stocklogs = {
                 + '<th class="text-right il-col-bal"><lang class="lang_opening_2">Opening</lang></th><th class="text-right"><lang class="lang_change">Change</lang></th>'
                 + '<th class="text-right il-col-bal"><lang class="lang_closing_2">Closing</lang></th></tr></thead><tbody>';
             list.forEach(function (r) {
-                var n = Number(r.count) || 0;
+                var n = PosnicPro.stocklogs.change(r);
                 var note = r.note ? '<div class="q-muted" style="font-size:11.5px; white-space:normal;">' + esc(r.note) + '</div>' : '';
                 html += '<tr class="md-row stocklogs-row highlight-select'
                     + (PosnicPro.listDoc.activeId('stocklogs') === String(r._id) ? ' is-active' : '') + '" data-id="' + esc(r._id) + '" style="cursor:pointer;">'
@@ -237,10 +288,10 @@ PosnicPro.stocklogs = {
                     + '<td class="il-col-ref q-muted">' + esc(r.reference || '-') + '</td>'
                     + '<td class="il-col-by">' + esc(r.changed_by || '-') + '</td>'
                     + '<td class="il-col-date">' + esc(PosnicPro.convertDate(r.string_date)) + '</td>'
-                    + '<td class="text-right il-col-bal q-muted">' + esc(r.opening_balance) + '</td>'
+                    + '<td class="text-right il-col-bal q-muted">' + esc(self.quantity(r.opening_balance)) + '</td>'
                     + '<td class="text-right" style="color:' + (n < 0 ? 'var(--theme-danger-color, #c0392b)' : 'var(--theme-success-color, #1a7f37)') + ';">'
-                    + (n > 0 ? '+' : '') + n + '</td>'
-                    + '<td class="text-right il-col-bal q-muted">' + esc(r.closing_balance) + '</td>'
+                    + (n == null ? '—' : (n > 0 ? '+' : '') + n) + '</td>'
+                    + '<td class="text-right il-col-bal q-muted">' + esc(self.quantity(r.closing_balance)) + '</td>'
                     + '</tr>';
             });
             html += '</tbody></table></div>';
@@ -283,7 +334,7 @@ PosnicPro.stocklogs = {
             head: ['Item', 'Movement', 'Note', 'Reference', 'By', 'Date', 'Opening', 'Change', 'Closing'],
             map: function (r) {
                 return [r.item_name, r.process, r.note || '', r.reference || '', r.changed_by || '',
-                    PosnicPro.convertDate(r.string_date), r.opening_balance, r.count, r.closing_balance];
+                    PosnicPro.convertDate(r.string_date), PosnicPro.stocklogs.quantity(r.opening_balance), PosnicPro.stocklogs.change(r), PosnicPro.stocklogs.quantity(r.closing_balance)];
             }
         };
     },
@@ -299,7 +350,7 @@ PosnicPro.stocklogs = {
         PosnicPro.listExport.all({
             url: 'stocklogs',
             params: function (page, limit) {
-                return { page: page, limit: limit, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('stocklogs', { dateKey: 'date' })) };
+                return { movementSort:PosnicPro.stocklogs.movementSort, page: page, limit: limit, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('stocklogs', { dateKey: 'date' })) };
             },
             head: spec.head,
             map: spec.map,
@@ -329,6 +380,13 @@ PosnicPro.stocklogs = {
     },
     /*Display the low stock of item details like  only display below 10 available quantity of each item */
     viewLowStockDashboard: function () {
+        // Login and checkout also refresh the bell. Restricted cashiers must
+        // not make inventory-only requests merely to open their workspace.
+        if (!PosnicPro.aclLoaded() || !PosnicPro.checkAccess('item', 'read')) {
+            $('.lowstock-section').hide();
+            if (PosnicPro.bellFeed) PosnicPro.bellFeed.setLowStock(0);
+            return;
+        }
         if (PosnicPro.expiryReminders) PosnicPro.expiryReminders.refresh();
         var notificationValue = localStorage.getItem("notificationrange");
         var params = {

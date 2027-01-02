@@ -59,6 +59,11 @@ A setup wizard runs the first time. You will be asked for:
 
 You can change all of it later under **Config → Settings**.
 
+New shops start with **Recycle Bin** enabled, with or without sample data.
+You can change it under **Manage → Features**. This keeps eligible deleted
+records available for restoration. **Allow hard delete of sales** stays off
+by default and requires the Super Admin. Upgrades preserve your existing settings.
+
 ---
 
 ## Tutorial: your first sale in five minutes
@@ -97,7 +102,16 @@ the basket. Change the quantity if you need to.
 Choose **Payment**, pick cash or card, enter what the customer gave you, and
 Posnic shows the change. Confirm, and the receipt prints.
 
-That is a sale. Stock has come down by one, and the takings are recorded.
+To send a copy, choose **WhatsApp**, **SMS** or **Email** beside **Print receipt**
+on the completed sale. Check the customer's number or email, enter it if blank,
+then choose **Send**. Edits apply to this receipt only. For a walk-in, enter
+the destination yourself. Check whether an automatic receipt has already gone
+out before sending another copy.
+
+The branch needs Messaging enabled, a configured sender and staff permission
+for that channel. For WhatsApp, turn on **Offer WhatsApp receipt after a sale**
+under **Messaging → Automatic messages**. For SMS, turn on **SMS Receipt** in
+Core Settings. Manual email works independently of automatic email.
 
 ### 5. Close the register
 

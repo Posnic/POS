@@ -435,8 +435,10 @@
             if (!users || !users.length) { uncover(); return; }   // nobody could unlock it
             if (state.open) { uncover(); return; }
 
+            if (PosnicPro.palette) PosnicPro.palette.resetSession();
             build();
             state.open = true;
+            document.dispatchEvent(new window.Event('posnic:till-locked'));
             state.mode = 'unlock';
             state.entered = '';
             document.getElementById('lock_password').textContent = 'Use password instead';

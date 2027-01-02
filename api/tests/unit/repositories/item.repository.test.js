@@ -42,7 +42,7 @@ jest.mock(
   () =>
     class {
       createStockLog() {
-        return Promise.resolve();
+        return Promise.resolve({ status: true });
       }
       updateItemNameInStockLogs() {
         return Promise.resolve();
@@ -55,6 +55,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.findOne = jest.fn(async function (query) {
     const collection = await this.getCollection(this.collectionName);
@@ -118,7 +119,15 @@ describe('ItemRepository', () => {
       aggregate: jest.fn().mockReturnValue(mkAgg([])),
     };
     repo = new ItemRepository();
-    repo.getCollection = jest.fn().mockResolvedValue(col);
+    BaseModel.prototype.getCollection.mockResolvedValue({
+      find: jest.fn().mockReturnValue({ toArray: async () => [] }),
+    });
+    const ledger = {
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn(() => ({ toArray: async () => [] })),
+      replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    repo.getCollection = jest.fn(async (name) => (name === 'csv_import_history' ? ledger : col));
   });
 
   afterEach(() => {
@@ -129,16 +138,15 @@ describe('ItemRepository', () => {
   describe('price grid', () => {
     const context = { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE, userName: 'Owner' };
     test('scopes pagination and escapes search input', async () => {
-      const chain = mkChain([]);
-      col.find.mockReturnValue(chain);
       await repo.priceGrid({ search: 'a.*', page: 2 }, context);
-      expect(col.find.mock.calls[0][0]).toMatchObject({
-        license: FAKE_LICENSE,
-      });
-      expect(col.find.mock.calls[0][0].branch_id.$in.map(String)).toEqual([FAKE_BRANCH]);
-      expect(new RegExp(col.find.mock.calls[0][0].$or[0].name.$regex).test('abc')).toBe(false);
-      expect(chain.skip).toHaveBeenCalledWith(50);
-      expect(chain.limit).toHaveBeenCalledWith(50);
+      const pipeline = col.aggregate.mock.calls[0][0];
+      const filter = pipeline[0].$match;
+      expect(filter).toMatchObject({ license: FAKE_LICENSE });
+      expect(filter.branch_id.$in.map(String)).toEqual([FAKE_BRANCH]);
+      expect(new RegExp(filter.$or[0].name.$regex).test('abc')).toBe(false);
+      expect(pipeline).toContainEqual({ $skip: 50 });
+      expect(pipeline).toContainEqual({ $limit: 50 });
+      expect(pipeline.some((stage) => stage.$sort?._categoryOrder === 1)).toBe(true);
     });
     test('rejects zero and duplicate IDs before writing', async () => {
       await expect(
@@ -181,6 +189,7 @@ describe('ItemRepository', () => {
       col.countDocuments.mockResolvedValue(1);
       const r = await repo.findPage({ branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE });
       expect(r.items).toHaveLength(1);
+      expect(col.countDocuments.mock.calls[0][0].item_status).toEqual({ $ne: 'instant' });
       expect(r.total).toBe(1);
       expect(r.page).toBe(1);
       const filter = col.find.mock.calls[0][0];
@@ -196,6 +205,19 @@ describe('ItemRepository', () => {
     test('rethrows error', async () => {
       repo.getCollection.mockRejectedValueOnce(new Error('fail'));
       await expect(repo.findPage({})).rejects.toThrow('fail');
+    });
+    test('excludes instant lines from search results and stock summaries', async () => {
+      col.find.mockReturnValue(mkChain([]));
+      col.aggregate.mockReturnValue({ next: jest.fn().mockResolvedValue(null) });
+      await repo.findPage({
+        branchId: FAKE_BRANCH,
+        licenseId: FAKE_LICENSE,
+        filters: { name: 'Fish' },
+        includeSummary: true,
+      });
+      const filter = col.find.mock.calls[0][0];
+      expect(filter.item_status).toEqual({ $ne: 'instant' });
+      expect(col.aggregate.mock.calls[0][0][0].$match).toEqual(filter);
     });
     test('does not allow client filters to override branch or license scope', async () => {
       await repo.findPage({
@@ -478,6 +500,7 @@ describe('ItemRepository', () => {
         licenseId: FAKE_LICENSE,
       });
       expect(r.status).toBe(true);
+      expect(col.findOne.mock.calls[0][1]).toEqual({ projection: { last_import_write: 0 } });
       const lookupFilter = col.findOne.mock.calls[0][0];
       expect(lookupFilter.license.toString()).toBe(FAKE_LICENSE);
       expect(lookupFilter.$or[0]['branch_access.branch_id'].toString()).toBe(FAKE_BRANCH);
@@ -502,14 +525,13 @@ describe('ItemRepository', () => {
 
   describe('getLowStockItems', () => {
     test('returns low stock list', async () => {
-      col.find.mockReturnValue(mkChain([{ name: 'A', available_quantity: 2 }]));
-      col.countDocuments.mockResolvedValue(1);
+      col.aggregate.mockReturnValue(
+        mkChain([{ count: [{ total: 1 }], items: [{ name: 'A', available_quantity: 2 }] }])
+      );
       const r = await repo.getLowStockItems({ branchId: FAKE_BRANCH, notificationRange: 5 });
       expect(r.status).toBe(true);
       expect(r.data.list).toHaveLength(1);
-      expect(col.find.mock.calls[0][0].$and).toEqual(
-        expect.arrayContaining([expect.objectContaining({ track_inventory: true })])
-      );
+      expect(r.data.total).toBe(1);
     });
     test('returns error on exception', async () => {
       repo.getCollection.mockRejectedValueOnce(new Error('fail'));
@@ -526,6 +548,52 @@ describe('ItemRepository', () => {
         .mockResolvedValue({ status: true, data: { values: {} } });
     });
     afterEach(() => preferences.mockRestore());
+    test('item search keeps modifier group IDs in order for kitchen orders', async () => {
+      const first = 'abc'.repeat(8);
+      const second = 'def'.repeat(8);
+      col.aggregate.mockReturnValue(
+        mkAgg([
+          { _id: FAKE_ID, modifier_group_ids: [{ toString: () => first }, second] },
+          { _id: FAKE_ID },
+        ])
+      );
+      const result = await repo.getOnlineItemsAjaxList(
+        { query: 'Cafe' },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      const pipeline = col.aggregate.mock.calls.at(-1)[0];
+      expect(pipeline.find((stage) => stage.$project).$project.modifier_group_ids).toBe(1);
+      expect(result.data[0].modifier_group_ids).toEqual([first, second]);
+      expect(result.data[1].modifier_group_ids).toEqual([]);
+    });
+    test.each([null, ['name'], ['name', 'location']])(
+      'location matching respects saved fields and keeps tenant scope (%j)',
+      async (fields) => {
+        preferences.mockResolvedValue({
+          status: true,
+          data: {
+            values: {
+              sales_search_fields: fields,
+              sales_search_display_fields: ['location'],
+            },
+          },
+        });
+        col.aggregate.mockReturnValue(
+          mkAgg([{ _id: FAKE_ID, name: 'Pipe', stock_locations: ['Rack 5'] }])
+        );
+        const result = await repo.getOnlineItemsAjaxList(
+          { query: 'Rack 5' },
+          { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+        );
+        const clauses = col.aggregate.mock.calls.at(-1)[0][0].$match.$and;
+        const matches = clauses.find((c) => c.$or && c.$or.some((p) => p.name)).$or;
+        expect(matches.some((p) => p.stock_locations)).toBe(!!fields?.includes('location'));
+        expect(clauses.some((c) => c['branch_access.branch_id'])).toBe(true);
+        expect(clauses.some((c) => c.license)).toBe(true);
+        expect(result.data[0].stock_locations).toEqual(['Rack 5']);
+        expect(result.data[0].sales_search_display_fields).toEqual(['location']);
+      }
+    );
     test.each([undefined, false, true])(
       'numeric-code matching opts in explicitly (%s)',
       async (enabled) => {
@@ -579,7 +647,7 @@ describe('ItemRepository', () => {
 
   describe('getOnlineSalesItems', () => {
     test('returns sales items', async () => {
-      col.find.mockReturnValue(mkChain([{ track_inventory: false, name: 'A' }]));
+      col.aggregate.mockReturnValue(mkChain([{ track_inventory: false, name: 'A' }]));
       const r = await repo.getOnlineSalesItems(
         {},
         { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
@@ -712,6 +780,9 @@ describe('ItemRepository', () => {
   });
 
   describe('stockAdjustment', () => {
+    beforeEach(() => {
+      BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => col });
+    });
     const ctx = { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE, userId: 'u1', userName: 'admin' };
     const tracked = {
       _id: FAKE_ID,
@@ -832,6 +903,27 @@ describe('ItemRepository', () => {
       const r = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
       expect(r.status).toBe(true);
     });
+    test('category includes untracked dishes at zero but keeps tracked stock limits', async () => {
+      const rows = [false, 'false', true, undefined].map((track_inventory, i) => ({
+        name: 'Dish ' + i,
+        track_inventory,
+        available_quantity: 0,
+        negative_stock: false,
+      }));
+      col.find.mockReturnValue(mkChain(rows));
+      const result = await repo.getItemsByCategoryId(FAKE_ID, { branchId: FAKE_BRANCH });
+      expect(col.find.mock.calls[0][0].$and).toContainEqual({
+        $or: [
+          { track_inventory: { $in: [false, 'false'] } },
+          { available_quantity: { $gt: 0 } },
+          { negative_stock: true },
+        ],
+      });
+      expect(result.data.map((row) => [row.item_name, row.track_inventory])).toEqual([
+        ['Dish 0', false],
+        ['Dish 1', false],
+      ]);
+    });
     test('returns error when missing categoryId', async () => {
       const r = await repo.getItemsByCategoryId('');
       expect(r.status).toBe(false);
@@ -844,6 +936,42 @@ describe('ItemRepository', () => {
   });
 
   describe('itemSearchPage', () => {
+    test('applies literal product search, availability, branch and price bounds before paging and count', async () => {
+      col.find.mockReturnValue(mkChain([]));
+      col.countDocuments.mockResolvedValue(0);
+      await repo.itemSearchPage(
+        { search: 'A+B', startingPrice: '0', endingPrice: '0', options: { page: 2, limit: 52 } },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      const filter = col.find.mock.calls[0][0];
+      expect(col.countDocuments).toHaveBeenCalledWith(filter);
+      const terms = filter.$and;
+      expect(terms).toContainEqual({ selling_price: { $gte: 0, $lte: 0 } });
+      expect(terms).toContainEqual({ available_for_sale: { $ne: false } });
+      expect(terms).toContainEqual(
+        require('../../../src/services/ask-posnic-catalog').activeCatalog()
+      );
+      const pattern = terms.find((t) => t.$or).$or.find((t) => t.name).name;
+      expect(pattern.test('large a+b')).toBe(true);
+      expect(pattern.test('aaab')).toBe(false);
+    });
+    test('keeps the exact suggestion ID and both scopes in the same query', async () => {
+      const itemId = '000000000000000000000112';
+      col.find.mockReturnValue(mkChain([]));
+      col.countDocuments.mockResolvedValue(0);
+      await repo.itemSearchPage(
+        { itemId, search: 'Same name', endingPrice: '12.75' },
+        { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE }
+      );
+      const terms = col.find.mock.calls[0][0].$and;
+      expect(String(terms.find((t) => t._id)._id)).toBe(itemId);
+      expect(String(terms.find((t) => t.license).license)).toBe(String(FAKE_LICENSE));
+      expect(
+        String(terms.find((t) => t['branch_access.branch_id'])['branch_access.branch_id'])
+      ).toBe(String(FAKE_BRANCH));
+      expect(terms).toContainEqual({ selling_price: { $gte: 0, $lte: 12.75 } });
+      expect(terms.some((t) => t.$or)).toBe(false);
+    });
     test('returns search results', async () => {
       col.find.mockReturnValue(mkChain([{ name: 'A' }]));
       col.countDocuments.mockResolvedValue(1);
@@ -1142,6 +1270,8 @@ describe('ItemRepository', () => {
         unit: 'qty',
         sort_order: 0,
       };
+      const priceHistory = { updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }) };
+      BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => priceHistory });
       // The FIRST findOne is the existence check and finds a match; the later
       // supplier/category/tax/unit lookups fall through to the null default.
       col.findOne.mockResolvedValueOnce({
@@ -1150,11 +1280,17 @@ describe('ItemRepository', () => {
         itemid: 'SKU1',
         image: 'kept.jpg',
       });
+      const stored = { _id: FAKE_ID, itemid: 'SKU1', last_import_write: 'internal' };
+      col.find.mockImplementation((query) => mkChain(query?._id?.$in ? [stored] : []));
       const r = await repo.importItems([item], { branchId: FAKE_BRANCH, licenseId: FAKE_LICENSE });
       expect(r.status).toBe(true);
+      expect(r.data).toEqual([{ _id: FAKE_ID, itemid: 'SKU1' }]);
+      expect(stored.last_import_write).toBe('internal');
       // Updated in place, not inserted as a duplicate.
       expect(col.updateOne).toHaveBeenCalled();
-      const [, update] = col.updateOne.mock.calls[col.updateOne.mock.calls.length - 1];
+      const [, update] = col.updateOne.mock.calls.find(
+        ([, change]) => change.$set?.selling_price === 12
+      );
       // The new price is written...
       expect(update.$set.selling_price).toBe(12);
       // ...but image and multi_image are never touched.
@@ -1228,6 +1364,32 @@ describe('ItemRepository', () => {
       BaseModel.getDb = jest.fn().mockResolvedValue(db);
       return inserted;
     };
+
+    test.each([
+      [0, 0, 0],
+      [0, 1, 1],
+      [1, 1, 2],
+    ])(
+      'ordinary CSV counts only new history inserts (%i, %i) as %i repairs',
+      async (first, second, expected) => {
+        const updateOne = jest
+          .fn()
+          .mockResolvedValueOnce({ upsertedCount: first, matchedCount: 1 - first })
+          .mockResolvedValueOnce({ upsertedCount: second, matchedCount: 1 - second });
+        BaseModel.getDb = jest.fn().mockResolvedValue({ collection: () => ({ updateOne }) });
+        const count = await repo.logItemChanges(
+          { _id: FAKE_ID, name: 'Pen', branch_id: FAKE_BRANCH },
+          { selling_price: 10, company_price: 8 },
+          { selling_price: 12, company_price: 9 },
+          {},
+          'Import',
+          undefined,
+          { csv: true, importStamp: FAKE_ID, at: new Date() }
+        );
+        expect(updateOne).toHaveBeenCalledTimes(2);
+        expect(count).toBe(expected);
+      }
+    );
 
     test('records only the fields that changed, tagged with label and value_type', async () => {
       const inserted = withDb();
@@ -1683,10 +1845,66 @@ describe('ItemRepository', () => {
     test('updates stock', async () => {
       const r = await repo.updateStock(FAKE_ID, 5);
       expect(r.modifiedCount).toBe(1);
+      expect(col.updateOne).toHaveBeenCalledWith(
+        {
+          _id: FAKE_ID,
+          $or: [
+            { available_quantity: { $exists: false } },
+            { $expr: { $isNumber: '$available_quantity' } },
+          ],
+        },
+        [
+          {
+            $set: {
+              available_quantity: {
+                $round: [{ $add: [{ $ifNull: ['$available_quantity', 0] }, 5] }, 9],
+              },
+              updated_date: expect.any(Date),
+            },
+          },
+        ]
+      );
     });
     test('rethrows error', async () => {
       repo.getCollection.mockRejectedValueOnce(new Error('fail'));
       await expect(repo.updateStock(FAKE_ID, 5)).rejects.toThrow('fail');
+    });
+  });
+
+  describe('deductStockIfAvailable sync timestamp', () => {
+    test('stamps the same atomic write as the guarded stock deduction', async () => {
+      col.findOneAndUpdate = jest.fn().mockResolvedValue({ _id: FAKE_ID, available_quantity: 8 });
+      const result = await repo.deductStockIfAvailable(FAKE_ID, 2);
+      expect(result.available_quantity).toBe(8);
+      expect(col.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: FAKE_ID,
+          track_inventory: { $in: [true, 'true'] },
+          negative_stock: { $ne: true },
+          $expr: {
+            $let: {
+              vars: { stock: expect.any(Object) },
+              in: {
+                $and: [{ $gte: ['$$stock', 2] }, { $lte: ['$$stock', Number.MAX_SAFE_INTEGER] }],
+              },
+            },
+          },
+        },
+        [
+          {
+            $set: {
+              available_quantity: { $round: [{ $add: [expect.any(Object), -2] }, 9] },
+              updated_date: expect.any(Date),
+            },
+          },
+        ],
+        { returnDocument: 'after' }
+      );
+    });
+    test('does not retry an unavailable deduction with an unguarded write', async () => {
+      col.findOneAndUpdate = jest.fn().mockResolvedValue(null);
+      expect(await repo.deductStockIfAvailable(FAKE_ID, 2)).toBeNull();
+      expect(col.updateOne).not.toHaveBeenCalled();
     });
   });
 
@@ -1836,6 +2054,32 @@ describe('ItemRepository', () => {
       expect(match).toContain('"kiosk"');
       expect(match).not.toContain('"online"');
       expect(match).not.toContain('ecommerce');
+    });
+
+    test('Captain distinguishes untracked dishes, counted stock and a kitchen hold', async () => {
+      const branch = { _id: FAKE_ID, license: FAKE_ID, online_ordering: {} };
+      jest.spyOn(repo, '_storefrontBranch').mockResolvedValue(branch);
+      const rows = [false, 'false', true, undefined, false].map((track_inventory, i) => ({
+        id: String(i),
+        name: 'Dish ' + i,
+        track_inventory,
+        negative_stock: false,
+        available_quantity: 0,
+      }));
+      Object.assign(rows[4], {
+        sold_out_on: new Date(),
+        available_quantity: 3,
+        negative_stock: true,
+      });
+      col.aggregate.mockReturnValue(mkAgg([{ category_name: 'Food', items: rows }]));
+      const result = await repo.storefront({ channel: salesChannels.CHANNEL.TABLESIDE });
+      expect(result.status).toBe(true);
+      expect(col.aggregate.mock.calls[0][0][1].$group.items.$push.track_inventory).toBe(
+        '$track_inventory'
+      );
+      const items = result.data.products.flatMap((group) => group.items);
+      expect(items.map((item) => item.negative_stock)).toEqual([true, true, false, false, false]);
+      expect(items[4]).toMatchObject({ sold_out_today: true, available_quantity: 0 });
     });
 
     test('a WAITER sees the shop catalogue, not the online subset', async () => {

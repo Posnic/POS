@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const router = require('express').Router();
 const { protect } = require('../middleware/auth');
 const BaseModel = require('../models/base.model');
@@ -31,9 +32,7 @@ function context(req) {
 }
 const authority = () =>
   !(process.env.POSNIC_DESKTOP === '1' && process.env.POSNIC_SYNC_PAIRED === '1');
-const admin = (req) =>
-  !req.isApiKey &&
-  String(req.user?.usertype || req.user?.role || '').toLowerCase() === 'super_admin';
+const admin = (req) => !req.isApiKey && accountAuthority.installationOwner(req.user);
 const handler = (fn) => async (req, res) => {
   try {
     await fn(req, res);

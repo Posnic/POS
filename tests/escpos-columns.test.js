@@ -174,3 +174,20 @@ test('the quantity column lines up on the decimal for weights', () => {
   assert.strictEqual(new Set(qtyDots).size, 1,
     'weights line up on their decimal, got ' + JSON.stringify(qtyDots));
 });
+
+for (const roll of ['58', '80', '112']) {
+  test(roll + 'mm prints the MRP next to quantity on each line without repeating the product', () => {
+    const sale = {
+      items: [{ name: 'Oxford shirt', qty: '2', mrp: 1000, sellingPrice: 900, amount: 1800 }],
+      total: 1800, savings: { highlight: 'You saved 200.00' }
+    };
+    const text = decode(renderSale(sale, { paperWidth: roll }));
+    assert.match(text, /QTY +MRP +PRICE +AMOUNT/);
+    assert.match(text, /2 +1000\.00 +900\.00 +1800\.00/);
+    assert.equal(text.split('Oxford shirt').length, 2);
+    assert.equal(text.split('You saved').length, 2);
+    assert.ok(text.indexOf('You saved') > text.indexOf('TOTAL'));
+    const graphic = require('../src/escpos-unicode').layout(sale, { paperWidth: roll });
+    assert.match(JSON.stringify(graphic), /QTY.*MRP.*PRICE.*AMOUNT/);
+  });
+}

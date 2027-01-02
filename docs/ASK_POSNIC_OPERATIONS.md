@@ -1,28 +1,28 @@
-# Ask Posnic operations
+# AI Assist operations
 
-## Ask Posnic opt-in and answer handling — 6 October 2026
+## AI Assist opt-in and answer handling — 6 October 2026
 
-Ask Posnic now has its own `ask_posnic_enabled` feature flag. Missing values mean
+AI Assist now has its own `ask_posnic_enabled` feature flag. Missing values mean
 off, including existing shops that have never explicitly enabled this new flag.
-An owner enables it in **Settings → Features → Ask Posnic** and saves the Features
+An owner enables it in **Settings → Features → AI Assist** and saves the Features
 form. Knowledge, providers, role permissions and usage controls stay on the
 existing AI settings page; the feature card contains only the switch.
 
-The main Ask Posnic navigation, Stock Counts shortcut and Open Ask Posnic link
+The main AI Assist navigation, Stock Counts shortcut and Open AI Assist link
 are hidden while off. A direct chat URL explains how to enable it. The API rejects
 operational requests with `ASK_POSNIC_DISABLED`; scheduled reports recheck the flag
 before generation and delivery. Background knowledge indexing also checks the
 flag before starting paid work. Already dispatched provider calls cannot be
 cancelled retroactively. Sources, history and provider keys are not deleted.
 The separate `ai_enabled` switch still controls model assistance used by other
-modules; enabling item descriptions does not enable Ask Posnic.
+modules; enabling item descriptions does not enable AI Assist.
 
 Answer improvements in this change are deliberately bounded:
 
 - Read-only report follow-ups such as “What about yesterday?” reuse the previous
   report subject and re-read the authorized shop data for the new period.
 - Context comes only from this user's stored, unexpired conversation in the same
-  shop and outlet. With storage off or no suitable prior report, Ask Posnic asks
+  shop and outlet. With storage off or no suitable prior report, AI Assist asks
   which report is intended. It never repeats a prior write action.
 - Current stock and receivables are not relabelled as historical reports.
 - Greetings and missing/unsupported answers offer relevant next-step buttons.
@@ -36,7 +36,7 @@ This does not add unrestricted actions, generic conversation memory, live voice
 checkout, arbitrary product-level reports or answers without supporting shop
 data/documentation. Those remain separate work in the AI/voice unification plan.
 
-Ask Posnic is mounted inside the normal POS at `#/askposnic`. It uses the
+AI Assist is mounted inside the normal POS at `#/askposnic`. It uses the
 authenticated shop and branch context; callers cannot select another tenant in
 their question or request body.
 
@@ -50,7 +50,7 @@ acknowledgments are preserved alongside the incoming development changes.
 
 POS's existing development deployment publishes `develop.posnic.io` with its
 isolated demo database. The companion development branches do not activate their
-production deployments. Test Ask Posnic at `#/askposnic`, Insights and confirmed
+production deployments. Test AI Assist at `#/askposnic`, Insights and confirmed
 Actions with synthetic shop data; the coordinated local smoke and cloud contract
 scripts also cover knowledge publication, allowance enforcement and fleet metrics.
 Managed provider credentials, paid offers and customer delivery require their own
@@ -68,7 +68,7 @@ successful probe does not prove the latest application is deployed.
 
 At 10:00 UTC a read-only inspection of the running core host found Node 20.20.2
 for Gateway, web-api, Intranet (`admin`) and the POS shard. This satisfies the
-billing candidate's Node 20.19 minimum. None of the checked Ask Posnic service
+billing candidate's Node 20.19 minimum. None of the checked AI Assist service
 entry files was installed, and none of the checked managed provider, knowledge,
 billing, vector or OCR configuration keys was present in their `.env` files or
 PM2 environment. This checks those locations, not every possible external secret
@@ -160,7 +160,7 @@ Each new managed reservation snapshots its unit prices so deployment/configurati
 changes cannot reprice an in-flight call. These are list-rate estimates;
 provider invoice reconciliation and customer pack pricing remain separate gates.
 
-The Cloud account has an **Ask Posnic AI** page for allowance status, purchase
+The Cloud account has an **AI Assist AI** page for allowance status, purchase
 review, top-ups and cancellation. Initial paid checkout supports Razorpay INR
 monthly subscriptions and one-time top-ups; other provider lifecycles are not
 enabled for AI yet. No prices or allowances are seeded. Intranet Payments can
@@ -179,7 +179,7 @@ Set it independently in production. `SESSION_SECRET` is the local fallback.
 ## Knowledge workflow
 
 Owners can add FAQ, Markdown and release-note text or upload PDF, Markdown and
-text files from the Ask Posnic page. New material is a draft. Publishing makes customer-safe
+text files from the AI Assist page. New material is a draft. Publishing makes customer-safe
 chunks retrievable; retiring removes them from retrieval immediately. Each
 answer carries document title and revision citations. Citation buttons open only
 currently published customer-safe content from the same shop. Retired sources
@@ -209,7 +209,7 @@ citations until re-uploaded; the application never guesses their page numbers.
 ### Conversation and feedback retention
 
 The default is 30 days. An owner can choose 7, 30, 90 or 365 days on the
-Ask Posnic module page. The policy applies across that shop's outlets; all users
+AI Assist module page. The policy applies across that shop's outlets; all users
 can see the current period beside their conversation controls. Older clients
 that omit the retention field preserve the saved policy. Invalid periods are
 rejected. Disabling conversation storage stops new messages being saved; existing
@@ -308,9 +308,9 @@ states that unsynced remote sales are unavailable; it does not imply real-time
 fleet coverage. Saved comparisons are hidden when any included outlet or the
 required permissions are revoked. These queries make no model calls.
 
-The Intranet Ask Posnic page maintains immutable revisions through draft,
+The Intranet AI Assist page maintains immutable revisions through draft,
 review, published and retired states. Its published JSON bundle can be imported
-on the shop's Ask Posnic page. Import is idempotent per central series and
+on the shop's AI Assist page. Import is idempotent per central series and
 revision, and retires an older published revision. Internal documents never
 enter the bundle. Customer retrieval reads published customer material only.
 
@@ -442,7 +442,7 @@ without a model call. Other documents use lexical retrieval and optional cited
 generation. Retrieval supports Unicode words and excludes common English stop
 words. Retrieved text is fenced as untrusted content. Generated answers with
 missing or invalid numbered citations fall back to the approved excerpt. Owner
-style and terminology directions live on the Ask Posnic settings page.
+style and terminology directions live on the AI Assist settings page.
 
 ## Confirmed actions
 
@@ -455,13 +455,21 @@ workflow is used. The review modal shows all proposed lines, quantities and
 costs. Inventory, names, supplier assignments and costs are checked again on
 confirmation. If they changed, the user must prepare and review a new draft.
 
-Low-stock purchase orders top up at most 100 tracked active items to 10 units,
-subtracting unreceived quantities on ordered/partially received POs. Draft,
-cancelled and closed POs do not count as incoming. Items already at the target
-do not generate a one-unit order. The review states this rule. Confirmation and
-partial-batch recovery recheck incoming quantities; old drafts without that
-snapshot require fresh preparation. Malformed incoming quantities fail the
-action instead of becoming zero. Stock-count drafts include at most 1,000
+To order from one supplier, enter **Create a purchase order for Northern Drinks**.
+AI Assist asks which items and quantities to order. Enter **3 x SODA** and give
+the unit cost when prompted. Review the supplier, quantities and total, then
+choose **Save purchase order draft**. With chat history off, put the whole
+request in one message, such as **Buy 3 x SODA @ 12.50 from Northern Drinks**.
+The supplier must be visible to the outlet, and every line must belong to that
+supplier. If suppliers share a name, use the full company name.
+
+Low-stock purchase orders use the item's reorder point or the outlet threshold.
+They subtract available stock and the undelivered balance of ordered and
+partially received POs. AI Assist groups the remaining quantities by supplier and
+splits orders at 500 lines per draft. Each review shows the recorded unit costs,
+including explicit zero costs. Add missing costs in the catalog before preparing
+the order. Confirmation rechecks stock, reorder levels, supplier, cost and
+incoming quantities. Stock-count drafts include at most 1,000
 tracked active items. Both exclude soft-deleted items, and confirmation also
 checks unit/barcode changes. Sales drafts exclude soft-deleted catalog items at
 preparation and confirmation while still permitting legitimate untracked sales.
@@ -489,7 +497,7 @@ prices, tax and total. Confirmation rechecks catalog details and creates one
 recovery rules as other actions. No stock, payment or completed sale is created.
 Open Quotations to review, edit or convert through the normal checkout. Fractional
 quantities are preserved by the shared document-to-cart loader. Existing shops
-with an explicit action allowlist must enable this action in Ask Posnic settings.
+with an explicit action allowlist must enable this action in AI Assist settings.
 
 **Supplier-message drafts** use an existing purchase-order number in the current
 outlet. Draft orders produce an availability request; ordered/partially received
@@ -522,6 +530,34 @@ Owners can schedule daily or weekly sales, profit and low-stock summaries by
 email or WhatsApp. WhatsApp uses the branch's configured messaging provider;
 email uses shop SMTP or the existing platform transport. Console-only mail
 transport is rejected as a delivery configuration.
+
+### Low-stock purchase proposals
+
+In AI Assist settings, open **Schedules**, choose **Add schedule** and select
+**Low-stock purchase proposals**. Choose a daily, weekly or monthly check,
+verify the outlet timezone and save. A chat request such as “Automatically
+prepare purchase orders when stock is low” opens the same setup for review.
+Without a frequency, the proposal defaults to a daily check.
+
+The owner needs Cloud access, an account email, stock management, inventory
+and financial visibility, purchase write access, Insights and the purchase
+order action enabled. The proposal goes only to that account email. The worker
+rechecks access and quantities before delivery. A check with no shortages
+records no changes. An unassigned item appears separately for supplier setup.
+
+Each proposed quantity tops up to the product reorder point or outlet threshold.
+It subtracts on-hand stock and outstanding quantities on ordered or partially
+received orders. Existing drafts do not count as incoming stock. Check the
+Purchase Orders page for earlier drafts to avoid ordering twice. Costs are
+estimates before freight and tax.
+
+To act on the PDF, choose **Review current orders** on the saved schedule.
+AI Assist refreshes stock, incoming orders and costs under the signed-in account.
+Review each supplier and quantity before choosing **Save purchase order draft**.
+This creates a draft in Purchase Orders. No supplier receives the PDF or an order.
+Sending an order and receiving goods remain separate operations.
+
+### Scheduled report worker
 
 Both `api/server.js` and `api/shard.js` start a one-minute runner. The shared
 server opens an explicit tenant context for each active database and skips
@@ -634,7 +670,7 @@ Validation on 1 October 2026:
   The frontend build and desktop/mobile reorder review passed, including forwarding
   the selected planning days and requiring a separate confirmation before saving.
 - `npm run test:ask-posnic:live` made a real Bedrock call through the authenticated
-  Ask Posnic route using synthetic data and reconciled the managed reservation.
+  AI Assist route using synthetic data and reconciled the managed reservation.
   This was rerun successfully after the retrieval and selected-model price changes.
 - The frontend build passed; desktop and 390px mobile layouts were rendered
   using the shipped styles without horizontal page overflow.
@@ -711,7 +747,8 @@ tests are not a substitute for those features or for production acceptance.
 - `GET /api/ask-posnic/status`
 - `POST /api/ask-posnic/ask`
 - `GET|POST /api/ask-posnic/documents`
-- `PATCH /api/ask-posnic/documents/:id/status`
+- `GET /api/ask-posnic/documents/:id?review=1` returns the administrator review and its version.
+- `PATCH /api/ask-posnic/documents/:id/status` requires the [review version and an explicit decision](ai-assist-api.md#review-a-publication-change).
 - `POST /api/ask-posnic/documents/import-bundle`
 - `GET|DELETE /api/ask-posnic/history`
 - `POST /api/ask-posnic/feedback`
@@ -726,7 +763,7 @@ tests are not a substitute for those features or for production acceptance.
 - `DELETE /api/ask-posnic/schedules/:id`
 - `POST /api/ask-posnic/schedules/run-due`
 
-Before release, run the focused Ask Posnic tests, the frontend build, the full
+Before release, run the focused AI Assist tests, the frontend build, the full
 API suite, and `npm run check:attribution`.
 
 The knowledge/inventory update passed 33 real MongoDB cases, authenticated API
@@ -746,22 +783,22 @@ isolated synthetic database. No customer data or external messaging was used.
 
 ## Community own-key semantic retrieval — implementation checkpoint
 
-Open **Settings → Ask Posnic → AI & usage**, enable **Search by meaning with my
+Open **Settings → AI Assist → AI & usage**, enable **Search by meaning with my
 OpenAI key**, and save a monthly search budget per outlet. The provider controls
 in that tab hold the OpenAI key; no duplicate secret is stored. The option is
-off by default and requires the existing AI feature and Ask Posnic Help to be on.
+off by default and requires the existing AI feature and AI Assist Help to be on.
 The configured budget applies separately in each outlet's currency. Indexing is
 charged to the outlet that published the source; queries to the requesting outlet.
 The owner status shows remaining estimated search budget and unsettled calls.
 
 ### Conversation and administration flow
 
-The **Ask Posnic** page is for questions, answers, citations and reviewed action
+The **AI Assist** page is for questions, answers, citations and reviewed action
 drafts. **Recent conversations** contains personal history, retention information,
 the personal deletion control and saved supplier-message drafts. **New conversation**
 starts a fresh question thread without deleting saved history.
 
-Owners and administrators configure the assistant under **Settings → Ask Posnic**
+Owners and administrators configure the assistant under **Settings → AI Assist**
 (`#/settings/ai`, preserving existing bookmarks):
 
 - **General:** language, report period, style instructions and conversation retention.
@@ -788,7 +825,7 @@ ordinary citations remain limited to published customer-visible sources.
 ### Natural-language sale and payment
 
 With **Sales checkout & receipt printing** enabled, ask **Create one sale with
-1 Coke and 3 Biryani**. Ask Posnic resolves exact names, barcodes or SKUs in the
+1 Coke and 3 Biryani**. AI Assist resolves exact names, barcodes or SKUs in the
 current outlet, displays catalog prices and quantities, and asks for review.
 Missing or ambiguous items require a corrected name or a unique barcode/SKU.
 The initial parser supports English quantity-and-item requests; the structured
@@ -812,12 +849,12 @@ separate **sales draft** action.
 
 ### Feature coverage
 
-| Group | Features | Ask Posnic coverage |
+| Group | Features | AI Assist coverage |
 |---|---|---|
 | Core commerce | Sales, receipts, history, returns, items, categories, variants, units, pricing, customers, customer groups, suppliers, purchasing, purchase orders, counts, stock movements, quotations, invoices, branches, employees | Sale checkout and printing; quotation, purchase-order and stock-count drafts. Other changes use their module pages and permissions. |
 | Insights | Sales, profit, tax, payment mix, top/slow/unsold items, low stock, receivables, hourly/daily trends, period/outlet comparisons, category/promotion performance, customer segments and reorder suggestions | Direct authenticated report tools; financial and outlet restrictions apply. Specialist report pages remain available separately. |
 | Optional modules | Restaurant/KOT, registers, workforce/shifts/tips/rosters, cash book, customer credit, taxes, marketing, messaging, online ordering, kiosk, Captain App, Mobile POS, billing outlets, delivery partners, webshop, themes, till PIN, recycle bin and demo data | Campaign and supplier-message drafts; other operations remain module workflows. Enabling AI does not turn on optional modules or grant staff new rights. |
-| Administration | Core settings, payments/printers, feature switches, devices, integrations, cloud sync, backups, diagnostics, updates and Ask Posnic settings | Owners manage these on the corresponding module pages. Ask Posnic does not execute arbitrary API calls or change permissions from a prompt. |
+| Administration | Core settings, payments/printers, feature switches, devices, integrations, cloud sync, backups, diagnostics, updates and AI Assist settings | Owners manage these on the corresponding module pages. AI Assist does not execute arbitrary API calls or change permissions from a prompt. |
 | Knowledge & scheduled work | FAQs, PDF/Markdown/text sources, Intranet bundles, citations, sales/profit/stock report schedules | Published shop-scoped retrieval, source review, scheduled delivery through configured channels and budgets. |
 
 Ask **What can you do?** or **List all core features** for the same current
@@ -876,7 +913,7 @@ supersedes the earlier recovery-tooling gap for new records.
 
 ## Interrupted work and operator recovery
 
-The Ask Posnic owner page now has **Processing and review**, summarizing active
+The AI Assist owner page now has **Processing and review**, summarizing active
 or interrupted indexing, action drafts, scheduled reports and AI reservations.
 It exposes neither process identities nor another user's draft payload. An
 original action author can reopen its status and review remaining work. Recovery
@@ -953,7 +990,7 @@ node api/scripts/recover-ask-posnic.js schedule --database SHOP_DB --license LIC
 ```
 
 After applying that review, the owner can choose **Resume future deliveries** on
-Ask Posnic. This schedules the next future occurrence; it does not resend the
+AI Assist. This schedules the next future occurrence; it does not resend the
 ambiguous delivery. Recovery is also recorded on the durable source record, so a
 separate audit-display failure cannot erase it.
 
@@ -1141,7 +1178,7 @@ configuration, payment/delivery acceptance and customer quality acceptance remai
 
 The release branch now targets `develop` at `d9893f32703ced6489c99752c014cdfa20fc519f`.
 The full API suite passed 463 suites / 11,694 tests (13 skipped). Generated API
-documentation describes all 799 routes. New Ask Posnic and stock-count screens
+documentation describes all 799 routes. New AI Assist and stock-count screens
 use Posnic translation keys; 148 new strings were added to 17 established packs.
 Existing translations and coverage requirements were preserved. Translation drafts
 were prepared through AWS services and checked for structure and application behavior;
@@ -1244,7 +1281,7 @@ as full-run failures resolved by focused reruns, not a single clean full-suite r
 
 ## Fleet operations follow-up, 1 October 2026
 
-Intranet's Ask Posnic page now links to **Usage and service health**. The page
+Intranet's AI Assist page now links to **Usage and service health**. The page
 reads ten Cloud shops at a time through each host's existing authenticated Gateway
 control channel. It shows requests, unanswered help, rejection/failure counts,
 mean response time, model-call failures, submitted feedback, confirmed actions and
@@ -1259,6 +1296,22 @@ collect desktop/community activity. Requests rejected before authentication or
 rate limiting, process crashes and failed best-effort writes may be absent.
 Model-call health currently covers text generation and managed embeddings; own-key
 embedding costs are included when recorded, but their health is not instrumented.
+
+For a local performance review, pass daily rows from one shop and period to
+`latencySummary(rows, kind, domain)` in `ask-posnic-metrics.service.js`.
+Use `request` for response time and `provider` for individual model attempts.
+Omit the domain for the overall distribution. Domain names come from the
+report registry. The final delivered report determines the domain, so an
+interrupted request and its model calls count under `Unclassified`. Model
+calls outside an observed chat count under `OutsideChat`. Provider duration
+excludes the wait for the final response classification.
+
+`upperMs` gives the upper bounds for p50, p95 and p99 in that order.
+`overflow` means more than 120 seconds and null means no usable samples.
+Report `sampled` alongside `total`. Older domain counts can lack timing
+samples and older provider calls can lack domain counts altogether.
+Compare distributions using their sample counts. Subtracting percentiles
+cannot give the overhead of a request that may use zero or many model calls.
 
 The date range is limited to 31 days within the last 90 days. Intranet uses four
 concurrent host reads, one active batch and a bounded 60-second cache. Gateway
@@ -1292,7 +1345,7 @@ The fleet contract/browser check exercised 100 concurrent increments against rea
 MongoDB, per-license storage, TTL indexes, currency separation, authenticated host
 routing, missing observations and escaped desktop/mobile rendering. Five sync
 classification checks passed. The merged desktop suite passed 3,721 tests with
-five existing skips. Frontend build `b6a422eb38e86895` and desktop/mobile Ask Posnic
+five existing skips. Frontend build `b6a422eb38e86895` and desktop/mobile AI Assist
 checks passed. Translation conflicts were resolved by retaining both branches'
 independent keys; API documentation was regenerated to 823 endpoints. The new
 Intranet page uses its existing CSS and vanilla-JavaScript serving path.
@@ -1307,7 +1360,7 @@ node scripts/ask-posnic-fleet-check.js
 
 ## Scanned-PDF OCR follow-up, 1 October 2026
 
-Intranet now prepares scanned PDFs for review on the existing Ask Posnic knowledge
+Intranet now prepares scanned PDFs for review on the existing AI Assist knowledge
 page. Staff preview the physical page count and estimated cost, select a supported
 language and confirm paid extraction. A separate monthly page allowance defaults
 to zero. Atomic reservations, versioned policy updates and saved worker leases
@@ -1354,8 +1407,8 @@ coordinated production rollout remain open.
 
 Develop advanced during OCR validation. The release branch now also includes
 `af5d6ea6`; the Dutch translation conflict retained both independent sets of keys.
-Frontend build `ea63853b0eacf6f2`, authenticated Ask Posnic application smoke and
-desktop/mobile Ask Posnic checks passed on the combined application code.
+Frontend build `ea63853b0eacf6f2`, authenticated AI Assist application smoke and
+desktop/mobile AI Assist checks passed on the combined application code.
 
 The full API run passed 489 suites/12,355 tests and found three failures in the
 print wire-contract suite, with 13 existing skipped tests. The newer saved-design
@@ -1370,3 +1423,9 @@ passed. An earlier desktop attempt exited without recorded final counts.
 These are completed full runs with failures resolved by focused test repairs,
 not fresh clean full-suite runs after the repairs. Application code did not change
 after those runs. No test, CI job or production protection was removed.
+
+## Paid model access in the chat composer
+
+Standard uses the current AI configuration. In a managed Cloud deployment with included Bedrock enabled, Support can offer one additional Bedrock Converse model. Configure its inference profile in `POSNIC_ASSIST_PREMIUM_MODEL` and its customer-facing name in `POSNIC_ASSIST_PREMIUM_LABEL`. Verify model access with the workload role before selling the upgrade. After payment, set the license ID and UTC expiry in `POSNIC_ASSIST_PREMIUM_LICENSES` on the managed service and reload the environment. Remove the grant to revoke access. See the example in `api/.env.example`.
+
+The model picker remembers the choice for the current tab, operator and outlet. Each chat request checks Cloud status and the license grant. Model selection applies to managed model calls during that turn. Local POS operations and approval rules use the same controls for both tiers. The support link opens an email draft to info@posnic.com. Payment collection and a token allowance are separate from this manual upgrade.

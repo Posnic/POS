@@ -47,3 +47,17 @@ test('saved basket restore no longer depends on full catalogue loading',()=>{
  assert.ok(!source.includes('loadBillingCatalogue'));
  assert.ok(source.includes('var products=await freshProducts(lines.map'));
 });
+
+test('refresh exposes a translatable label and keeps the count outside it',async()=>{
+ for(const quantity of [0,1.25]){
+  const s=setup();
+  const pending=s.refreshStock();
+  s.requests[0].ok({type:'success',data:{available_quantity:quantity,track_inventory:true}});
+  await pending;
+  const label=s.dom.window.document.querySelector('.wsk-cp-stock [data-t]');
+  assert.equal(label.dataset.t,quantity?'lang_in_stock':'lang_out_of_stock_2');
+  assert.equal(s.stock(),quantity?'1.25 in stock':'Out of stock');
+  label.textContent='translated';
+  assert.equal(s.stock(),quantity?'1.25 translated':'translated');
+ }
+});

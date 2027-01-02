@@ -241,7 +241,7 @@ PosnicPro.gstrThree = {
         var dateOne = $("#gst_form_three_daterange_one").val();
         var date_string_one = moment(dateOne, "MMMM-YYYY").format("MM/" + 1 + "/YYYY");
         var dateTwo = $("#gst_form_three_daterange_two").val();
-        var date_string_two = moment(dateTwo, "MMMM-YYYY").format("MM/" + 31 + "/YYYY");
+        var date_string_two = moment(dateTwo, "MMMM-YYYY").endOf('month').format("MM/DD/YYYY");
         var data = {
             starting_date: date_string_one,
             ending_date: date_string_two
@@ -261,7 +261,7 @@ PosnicPro.gstrThree = {
                 $('.to-year').text(two[1]);
                 $(".legal-name").html(PosnicPro.local.get('branchname'));
                 var currency = PosnicPro.local.get('currencySign');
-                var gstn_number = $('#branch_gstin_number').val();
+                var gstn_number = PosnicPro.local.get('branchgstin') || '';
                 $(".company_gstin").text(gstn_number);
                 var data = response.data;
                 $('#gstrthree_sale_item').children('tbody').text('');

@@ -223,7 +223,7 @@ class CategoryService {
    * Create new category
    * Includes validation and business rules
    */
-  async createCategory(categoryData) {
+  async createCategory(categoryData, actor) {
     try {
       // Validate required fields
       if (!categoryData.name) {
@@ -270,6 +270,10 @@ class CategoryService {
 
       // Sanitize data
       const sanitizedData = sanitizeCategoryData(categoryData);
+      if (actor?._id) {
+        sanitizedData.created_by_id = actor._id;
+        sanitizedData.created_by = actor.username || actor.name || actor.email || '';
+      }
 
       // Create category
       const category = await this.repository.create(sanitizedData);

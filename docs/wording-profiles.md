@@ -342,3 +342,28 @@ regressions, document snapshot/PDF tests, and the actual disposable Gateway
 two-till pull/reconnect test extended to verify deletion and stale retry rejection.
 Physical installed-device confirmation remains a rollout check; a cloud deployment
 does not update old offline API binaries with the word-rule resolver.
+
+## First shop setup
+
+The website sends `business` through Gateway. Desktop quick setup sends
+`businessType`. Both use InstallService. The first branch gets an editable
+English profile even when sample data is off. A café uses Menu and New order,
+a parts shop uses Parts, and a salon uses Clients. Completed transactions,
+tax terminology and stored records keep their original meaning. Other locales
+continue using their translations. Country never selects an interface language.
+
+To change the terms, open Settings → Language & labels, edit the starter
+profile, save the draft and publish for the branch. Unassign it to return
+to standard labels. Existing shops, additional setup on an existing owner,
+sample removal and sample reloads do not replace profiles.
+
+The installer uses one revision-zero insert in the existing tenant settings
+sync lane. The branch keeps its trade in business_type for sample reloads.
+There is no new collection, sync worker or migration. Sample records retain
+demo tags. Reloading a different catalogue is independent of wording.
+
+The installer prefers a matching trade and currency dataset. Built-in samples
+cover offline setup, with illustrative café prices in selected currencies.
+A shared currency alone cannot identify the customer's country. When the
+archive's country is uncertain, samples use the branch city and local example
+names where available, otherwise numbered placeholders.

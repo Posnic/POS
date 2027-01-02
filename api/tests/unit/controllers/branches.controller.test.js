@@ -24,7 +24,7 @@ jest.mock('../../../src/models/branch.model', () => {
     getBranchDetails: jest.fn(),
     getBranchRegisterList: jest.fn(),
     exportBranchOrder: jest.fn(),
-    model: { findById: jest.fn(), findOne: jest.fn() },
+    model: { findById: jest.fn(), findOne: jest.fn(), find: jest.fn() },
   };
   return {
     BranchModel: jest.fn(() => instance),
@@ -120,6 +120,7 @@ const adminUser = {
   role: 'admin',
   license: 'lic001',
   name: 'Admin User',
+  branch_access: ['b1', 'b2', 'br001', 'id1', 'id2', 'fb1'].map((branch_id) => ({ branch_id })),
   branch_id: 'br001',
   branch_name: 'Main',
 };
@@ -634,6 +635,48 @@ describe('BranchesController — getBranchList', () => {
     }),
   });
 
+  test.each(['staff', 'super_admin'])('loads current active branches for %s', async (usertype) => {
+    const license = '1'.repeat(24);
+    const ids = ['a', 'b', 'c'].map((c) => c.repeat(24));
+    const previous = process.env.POSNIC_SESSION_BRANCH_LICENSE;
+    process.env.POSNIC_SESSION_BRANCH_LICENSE = license;
+    try {
+      User.findById.mockReturnValue(
+        chainSelectLean({
+          branch_access: ids.map((branch_id) => ({ branch_id, branch_name: 'Old' })),
+        })
+      );
+      bm.model.find.mockReturnValue({
+        lean: async () => [
+          { _id: ids[2], branch_name: 'Central' },
+          { _id: ids[0], branch_name: 'North' },
+        ],
+      });
+      const res = mockRes();
+      await ctrl.getBranchList(mockReq({ user: { _id: 'user001', usertype, license } }), res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      const query = bm.model.find.mock.calls[0][0];
+      expect(String(query.license)).toBe(license);
+      expect(query).toMatchObject({
+        disabled: { $ne: true },
+        activate: { $ne: false },
+        isActive: { $ne: false },
+        is_active: { $ne: false },
+      });
+      const names = res.json.mock.calls[0][0].data.map((row) => row.branch_name);
+      if (usertype === 'staff') {
+        expect(query._id.$in.map(String)).toEqual(ids);
+        expect(names).toEqual(['North', 'Central']);
+      } else {
+        expect(query._id).toBeUndefined();
+        expect(names).toEqual(['Central', 'North']);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.POSNIC_SESSION_BRANCH_LICENSE;
+      else process.env.POSNIC_SESSION_BRANCH_LICENSE = previous;
+    }
+  });
+
   test('returns 200 with mapped branch list', async () => {
     User.findById.mockReturnValue(
       chainSelectLean({
@@ -765,13 +808,34 @@ describe('BranchesController — userRegisterBranchSelect', () => {
 // =============================================================================
 
 describe('BranchesController — getOneStore', () => {
+  test.each([
+    ['owner', true, false],
+    ['cashier', false, false],
+    ['super_admin', true, true],
+  ])(
+    'reports effective checkout configuration access for %s',
+    async (usertype, allowed, receipt) => {
+      branchesService.normalizeBranchId.mockReturnValue('b1');
+      bm.getBranchDetails.mockResolvedValue({ status: true, data: { branch_name: 'Main' } });
+      const req = mockReq({ query: { id: 'b1' } });
+      req.user = { ...req.user, usertype, access: {}, branch_access: [{ branch_id: 'b1' }] };
+      const res = mockRes();
+      await ctrl.getOneStore(req, res);
+      expect(res.json.mock.calls[0][0].canConfigureCheckoutFields).toBe(allowed);
+      expect(res.json.mock.calls[0][0].canManageReceiptAutomation).toBe(receipt);
+    }
+  );
+
   test('returns 200 with store data on success', async () => {
     branchesService.normalizeBranchId.mockReturnValue('b1');
     bm.getBranchDetails.mockResolvedValue({ status: true, data: { branch_name: 'Main' } });
     const req = mockReq({ query: { id: 'b1' } });
     const res = mockRes();
     await ctrl.getOneStore(req, res);
-    expect(bm.getBranchDetails).toHaveBeenCalledWith('b1');
+    expect(bm.getBranchDetails).toHaveBeenCalledWith(
+      'b1',
+      expect.objectContaining({ license: expect.anything() })
+    );
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].type).toBe('success');
   });
@@ -781,7 +845,10 @@ describe('BranchesController — getOneStore', () => {
     branchesService.getFirstBranch.mockResolvedValue({ _id: { toString: () => 'fb1' } });
     bm.getBranchDetails.mockResolvedValue({ status: true, data: {} });
     await ctrl.getOneStore(mockReq(), mockRes());
-    expect(bm.getBranchDetails).toHaveBeenCalledWith('fb1');
+    expect(bm.getBranchDetails).toHaveBeenCalledWith(
+      'fb1',
+      expect.objectContaining({ license: expect.anything() })
+    );
   });
 
   test('returns 400 when no branch ID can be resolved', async () => {
@@ -859,34 +926,34 @@ describe('BranchesController — getOneStore', () => {
 
 describe('BranchesController — getBranchDetails', () => {
   test('returns 200 with branch on success', async () => {
-    bm.model.findById.mockReturnValue({
+    bm.model.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ _id: 'b1', branch_name: 'Main' }),
     });
     const req = mockReq({ params: { id: 'b1' } });
     const res = mockRes();
     await ctrl.getBranchDetails(req, res);
-    expect(bm.model.findById).toHaveBeenCalledWith('b1');
+    expect(bm.model.findOne).toHaveBeenCalledWith({ _id: 'b1', license: 'lic001' });
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
   test('uses query.id when params.id is absent', async () => {
-    bm.model.findById.mockReturnValue({
+    bm.model.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ _id: 'b1' }),
     });
     const req = mockReq({ query: { id: 'b1' }, params: {} });
     await ctrl.getBranchDetails(req, mockRes());
-    expect(bm.model.findById).toHaveBeenCalledWith('b1');
+    expect(bm.model.findOne).toHaveBeenCalledWith({ _id: 'b1', license: 'lic001' });
   });
 
   test('returns 400 when id is absent from both params and query', async () => {
     const res = mockRes();
     await ctrl.getBranchDetails(mockReq(), res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(bm.model.findById).not.toHaveBeenCalled();
+    expect(bm.model.findOne).not.toHaveBeenCalled();
   });
 
   test('returns 404 when branch document is null', async () => {
-    bm.model.findById.mockReturnValue({
+    bm.model.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue(null),
     });
     const res = mockRes();
@@ -895,7 +962,7 @@ describe('BranchesController — getBranchDetails', () => {
   });
 
   test('returns 500 on thrown error', async () => {
-    bm.model.findById.mockReturnValue({
+    bm.model.findOne.mockReturnValue({
       lean: jest.fn().mockRejectedValue(new Error('err')),
     });
     const res = mockRes();
@@ -946,6 +1013,12 @@ describe('BranchesController — getDataChanges', () => {
 // =============================================================================
 
 describe('BranchesController — exportBranches', () => {
+  test('denies an unassigned branch even when an Admin can read the branch module', async () => {
+    const res = mockRes();
+    await ctrl.exportBranches(mockReq({ body: ['b1', 'outside'] }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(bm.exportBranchOrder).not.toHaveBeenCalled();
+  });
   test('returns 200 on successful export', async () => {
     bm.exportBranchOrder.mockResolvedValue({
       status: true,
@@ -1075,7 +1148,11 @@ describe('BranchesController — search', () => {
     const req = mockReq({ query: { q: 'Main' } });
     const res = mockRes();
     await ctrl.search(req, res);
-    expect(branchesService.searchBranches).toHaveBeenCalledWith('Main', 10);
+    expect(branchesService.searchBranches).toHaveBeenCalledWith(
+      'Main',
+      10,
+      expect.objectContaining({ _id: { $in: expect.any(Array) } })
+    );
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -1089,7 +1166,7 @@ describe('BranchesController — search', () => {
   test('defaults q to "" when not provided', async () => {
     branchesService.searchBranches.mockResolvedValue({ status: true, data: [], message: 'OK' });
     await ctrl.search(mockReq(), mockRes());
-    expect(branchesService.searchBranches).toHaveBeenCalledWith('', 10);
+    expect(branchesService.searchBranches).toHaveBeenCalledWith('', 10, expect.any(Object));
   });
 
   test('returns 400 when search returns status:false (query too short)', async () => {

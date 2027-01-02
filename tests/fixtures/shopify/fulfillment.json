@@ -1,0 +1,41 @@
+{
+  "store": "demo-east",
+  "order": "SYNTH-ORD-8801",
+  "snapshots": [
+    {
+      "id": "F1",
+      "fulfillment_status": null,
+      "fulfilled": 0,
+      "expected": "Unfulfilled"
+    },
+    {
+      "id": "F2",
+      "fulfillment_status": "partial",
+      "fulfilled": 1,
+      "expected": "Partially fulfilled"
+    },
+    {
+      "id": "F3",
+      "fulfillment_status": "fulfilled",
+      "fulfilled": 2,
+      "expected": "Fulfilled"
+    },
+    {
+      "id": "F4",
+      "fulfillment_status": "pending-review",
+      "fulfilled": 1,
+      "warning": "UNKNOWN_STATUS"
+    },
+    {
+      "id": "F5",
+      "fulfillment_status": "fulfilled",
+      "fulfilled": 1,
+      "warning": "QUANTITY_MISMATCH"
+    }
+  ],
+  "transitions": [
+    { "from": "F2", "to": "F1", "warning": "FULFILLMENT_REGRESSION" },
+    { "from": "F3", "to": "F2", "warning": "FULFILLMENT_REGRESSION" },
+    { "from": "F3", "to": "F1", "warning": "FULFILLMENT_REGRESSION" }
+  ]
+}

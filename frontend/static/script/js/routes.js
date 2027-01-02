@@ -5,6 +5,11 @@ var currentHash = '';
  * a module the chunk does not know either is a real error and says so.
  */
 function withModule(module, run) {
+    var indianReport = ['gstrone', 'gstrtwo', 'gstrtwob', 'gstrthree', 'gstrnine', 'gstreadiness'].includes(String(module).toLowerCase());
+    if (indianReport && !['india', 'in', 'ind'].includes(String(PosnicPro.local.get('country_setting') || '').trim().toLowerCase())) {
+        hasher.setHash('taxsummaryreport');
+        return;
+    }
     if (PosnicPro[module]) { run(); return; }
     if (PosnicPro.lazy && PosnicPro.lazy._sets && PosnicPro.lazy._sets.reports) {
         PosnicPro.lazy.load('reports').then(function () {
@@ -19,7 +24,36 @@ function withModule(module, run) {
 $(document).ready(function () {
     var DEFAULT_HASH = 'dashboard';
     var RECORD_ID = 1;
+    var previousHash;
+    crossroads.addRoute('lowstockitems/filter/at', function () {
+        withModule('lowstockitems', function () {
+            PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { at: true });
+        });
+    });
+    crossroads.addRoute('lowstockitems/filter/below', function () {
+        withModule('lowstockitems', function () {
+            PosnicPro.lowstockitems.showDataTablePage('lowstockitems', { below: true });
+        });
+    });
+    crossroads.addRoute('expiryreport/range/{from}/{through}', function (from, through) {
+        withModule('expiryreport', function () {
+            PosnicPro.expiryreport.showDataTablePage('expiryreport', {from: from === 'any' ? '' : from, through: through});
+        });
+    });
     crossroads.addRoute('{module}/new', function (module) {
+        // The customer dialog sits over a live cart. Keep the router in sync
+        // without starting a second sale on Close, Save or browser Back.
+        if (module === 'sales' && previousHash === 'sales/customers/new') {
+            $('#infobar-settings-sidebar-customer').removeClass('sidebarshow');
+            $('.infobar-settings-sidebar-overlay').css({ background: 'transparent', position: 'initial' });
+            $('.error_customer').hide();
+            PosnicPro.customers.saleFields(false);
+            if ($('#sales_new').is(':visible')) {
+                const search = $('#sales_new_item_name:visible')[0] || $('#sale_new_customer:visible')[0];
+                search?.focus({ preventScroll: true });
+                return;
+            }
+        }
         withModule(module, function () { PosnicPro[module].showAdd(); });
     });
     crossroads.addRoute('{module}/{id}/return', function (module, id) {
@@ -116,6 +150,13 @@ $(document).ready(function () {
             $('.kot').click();
         }
     });
+    crossroads.addRoute('extensions/{extensionId}/find/{target}/{recordId}', function (extensionId, target, recordId) {
+        if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(target) || !/^[A-Za-z0-9_-]{1,96}$/.test(recordId)) return;
+        withModule('extensions', function () { PosnicPro.extensions.showDetails(extensionId, null, {target: target, id: recordId}); });
+    });
+    crossroads.addRoute('extensions/installation', function () {
+        withModule('extensions', function () { PosnicPro.extensions.showDataTablePage('installation'); });
+    });
     crossroads.addRoute('{module}/{id}', function (module, id) {
         RECORD_ID = id;
         withModule(module, function () { PosnicPro[module].showDetails(id); });
@@ -153,13 +194,15 @@ $(document).ready(function () {
             if (typeof PosnicPro[module].showDataTablePage === 'function') {
                 PosnicPro[module].showDataTablePage(module);
                 $('.' + module).click();
+                // A first visit can finish after parseHash when the reports bundle loads.
+                if (currentHash === module && PosnicPro.reportGroupForRoute(module)) markSidebar(module);
             } else {
                 console.error('Module not found or showDataTablePage not defined for:', module);
             }
         });
     });
     crossroads.addRoute('{page}/new/{name}', function (module, name) {
-        withModule(module, function () { PosnicPro[module].triggerAddNew(module); });
+        withModule(module, function () { PosnicPro[module].triggerAddNew(module, name); });
     });
     crossroads.addRoute('{page}/default/{name}', function (module, name) {
         withModule(module, function () { PosnicPro[module].triggerDefault(name); });
@@ -209,7 +252,8 @@ $(document).ready(function () {
          * own and belongs under Restaurant.
          */
         var parts = String(hash || '').split('/');
-        var link = null;
+        var group = PosnicPro.reportGroupForRoute(parts[0]);
+        var link = group ? $menu.find('#rgrp_' + group.name.toLowerCase() + '_page') : null;
         while (parts.length && !link) {
             var candidate = $menu.find('a[href="#/' + parts.join('/') + '"]').first();
             if (candidate.length) { link = candidate; break; }
@@ -240,6 +284,7 @@ $(document).ready(function () {
     }
 
     function parseHash(newHash, oldHash) {
+        previousHash = oldHash;
         currentHash = newHash;
         crossroads.parse(newHash);
         /*

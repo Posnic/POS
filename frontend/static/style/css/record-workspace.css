@@ -4,7 +4,7 @@
     max-width: none !important;
     height: fit-content !important;
     min-height: 0 !important;
-    max-height: calc(100dvh - 64px);
+    max-height: calc(100dvh - 64px - var(--posnic-demo-height, 0px));
     bottom: auto;
     top: 32px;
     right: max(32px, calc((100vw - 820px) / 2));
@@ -92,7 +92,7 @@
 #category_tile_swatches .tile-swatch.is-picked { outline: 2px solid var(--theme-primary-color); outline-offset: 2px; }
 [dir="rtl"] .record-dialog.sidebarshow { left: max(32px, calc((100vw - 820px) / 2)); right: auto; }
 @media (max-width: 767.98px) {
-    .record-dialog.sidebarshow { width: 100vw !important; height: auto; max-height: 100dvh; top: 0; right: 0; border-radius: 0; }
+    .record-dialog.sidebarshow { width: 100vw !important; height: auto; max-height: calc(100dvh - var(--titlebar-h, 0px) - var(--posnic-demo-height, 0px)); top: 0; right: 0; border-radius: 0; }
     [dir="rtl"] .record-dialog.sidebarshow { left: 0; right: auto; }
     .record-dialog .custom-mode-setting { padding: 20px 18px 0 !important; }
     .record-dialog .infobar-settings-sidebar-head { padding: 14px 18px; }
@@ -118,6 +118,7 @@
 #user_form_upload:has(#apiMethod:checked) .profilebox { display: none; }
 .record-grid > .form-group > label { display: block; }
 .record-grid .iti { display: block; width: 100%; }
+#customer_add_form .record-grid > .form-group:has(#customer_name),
 #supplier_add .record-grid > .form-group:has(#supplier_name) { grid-column: auto; }
 #user_form_upload .record-grid > .form-group:has(#users_email) { grid-column: 1 / -1; }
 #record-sales-panel-0 { max-width: 1200px; }
@@ -135,3 +136,43 @@
 
 #user_password_change_row { grid-column: 1 / -1; }
 #user_password_change_row[hidden] { display: none !important; }
+
+/* Checkout keeps the full customer form available beneath the contact fields. */
+.record-dialog.checkout-contact.sidebarshow {
+    width: min(680px, calc(100vw - 24px)) !important;
+    inset-inline: 0;
+    margin-inline: auto;
+    top: clamp(12px, 8dvh, 68px);
+    max-height: 84dvh;
+    border-radius: 12px;
+}
+.checkout-contact .infobar-settings-sidebar-head { padding: 12px 18px; align-items: center; }
+.checkout-contact .infobar-settings-sidebar-head h4 { margin: 0; }
+.checkout-contact .custom-mode-setting { padding: 14px 18px 0 !important; }
+.checkout-contact .record-section > h5 { display: none; }
+.checkout-contact .record-section { margin: 0; }
+.checkout-contact .record-grid { gap: 0 14px; }
+.checkout-contact .form-group { margin-bottom: 10px; }
+.checkout-contact .record-grid > .form-group > label { margin-bottom: 4px; }
+.checkout-contact .record-grid label:has(#customer_shared_phone) {
+    font-size: .85rem;
+    margin: 5px 0 0 !important;
+}
+.checkout-contact .form-control { min-height: 38px; }
+.checkout-contact .checkout-more { border-top: 1px solid var(--theme-border-color); }
+.checkout-contact .checkout-more > summary { cursor: pointer; color: var(--theme-primary-color); padding: 10px 0; font-weight: 500; }
+.checkout-contact .record-actions { margin: 0 !important; padding: 10px 0 !important; }
+.checkout-contact .record-actions .form-group { margin: 0; }
+.checkout-contact .record-actions .btn { min-height: 38px; padding: 6px 14px; }
+@media (min-width: 620px) {
+    .checkout-contact .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .checkout-contact .record-grid:not(:has(> .form-group:not([hidden]) ~ .form-group:not([hidden]))) > .form-group { grid-column: 1 / -1 !important; }
+}
+@media (pointer: coarse) {
+    .checkout-contact .form-control, .checkout-contact .record-actions .btn { min-height: 44px; }
+}
+@media (max-width: 619px), (max-height: 520px) {
+    .record-dialog.checkout-contact.sidebarshow { top: 10px; max-height: calc(100dvh - max(20px, var(--titlebar-h, 0px)) - var(--posnic-demo-height, 0px)); }
+    .checkout-contact .custom-mode-setting { padding: 10px 12px 0 !important; }
+    .checkout-contact .record-actions .btn { padding-inline: 9px; }
+}

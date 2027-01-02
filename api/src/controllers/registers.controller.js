@@ -1,3 +1,5 @@
+const moment = require('moment-timezone');
+const accountAuthority = require('../utils/account-authority');
 // src/controllers/registers_controller.js
 // Complete 1:1 replica of PHP registers.php controller
 const BaseController = require('./base.controller');
@@ -10,7 +12,15 @@ const sessionFilterUtil = require('../utils/session-filter.util');
 const { getRequestDeviceId } = require('../utils/device-id.util');
 const { AuditService, AUDIT_EVENTS } = require('../services/audit.service');
 
+const { canPos } = require('../utils/pos-permission.util');
+const { isApprovedFor } = require('../utils/approval-token.util');
+
 class RegistersController extends BaseController {
+  // RegisterModel stores mutable branch, license and actor fields across awaits.
+  forRequest() {
+    return new RegistersController();
+  }
+
   constructor() {
     super();
     this.registerModel = new RegisterModel();
@@ -24,6 +34,10 @@ class RegistersController extends BaseController {
     if (!this.registerModel) return;
 
     const user = req.user || {};
+    this.registerModel.ownSessionsOnly =
+      !['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(
+        String(user.usertype || user.role || '').toLowerCase()
+      ) && !this.checkPermission('user', 'read', user);
 
     const branchParam =
       req.tenantContext?.branchId ||
@@ -67,6 +81,10 @@ class RegistersController extends BaseController {
       this.registerModel.licenseId;
 
     this.registerModel.user = user;
+    this.registerModel.ownSessionsOnly =
+      !['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(
+        String(user.usertype || user.role || '').toLowerCase()
+      ) && !this.checkPermission('user', 'read', user);
     let branchName =
       req.tenantContext?.branchName ||
       branchAccessEntry?.branch_name ||
@@ -141,7 +159,34 @@ class RegistersController extends BaseController {
     }
   }
 
-  // PHP: registerReportTable()
+  async reportZone() {
+    const branch = await branchesService.getBranchById(this.registerModel.branchId);
+    const zone = branch?.time_zone || 'Asia/Kolkata';
+    if (!moment.tz.zone(zone)) throw new Error('Check the outlet time zone.');
+    this.registerModel.timeZone = zone;
+    return zone;
+  }
+
+  async reportRange(req) {
+    const zone = await this.reportZone();
+    const { starting_date, ending_date } = req.query;
+    if (!starting_date && !ending_date) return {};
+    // The picker has minute precision. Include the entire last minute, but
+    // never round an exact timestamp or a permission boundary.
+    function bound(value, last) {
+      if (!value) return last ? new Date() : new Date(0);
+      const label = String(value).trim();
+      if (!/^\d{4}\/\d{2}\/\d{2} /.test(label)) return new Date(value);
+      const local = moment.tz(label, 'YYYY/MM/DD h:mm A', 'en', zone);
+      return (last ? local.endOf('minute') : local).toDate();
+    }
+    const range = await sessionFilterUtil.applySessionFilter(req, {
+      start_date: bound(starting_date, false),
+      end_date: bound(ending_date, true),
+    });
+    return { starting_date: range.start_date, ending_date: range.end_date };
+  }
+
   async registerReportTable(req, res) {
     try {
       await this.setRequestContext(req);
@@ -153,37 +198,9 @@ class RegistersController extends BaseController {
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
       const options = { limit, page };
 
-      let starting_date = req.query.starting_date;
-      let ending_date = req.query.ending_date;
-
-      // Apply session filtering if user has permission and dates are provided
-      if (
-        (starting_date && starting_date.trim() !== '') ||
-        (ending_date && ending_date.trim() !== '')
-      ) {
-        const startDate = starting_date ? new Date(starting_date) : null;
-        const endDate = ending_date ? new Date(ending_date) : null;
-
-        const originalDateRange = {
-          start_date: startDate || new Date(0),
-          end_date: endDate || new Date(),
-        };
-
-        const filteredDateRange = await sessionFilterUtil.applySessionFilter(
-          req,
-          originalDateRange
-        );
-
-        // Update dates with filtered values
-        starting_date = filteredDateRange.start_date;
-        ending_date = filteredDateRange.end_date;
-      } else {
-      }
-
       const data = {
         register_id: req.query.register || [],
-        starting_date,
-        ending_date,
+        ...(await this.reportRange(req)),
       };
 
       const result = await this.service.registerReportPage(data, options);
@@ -218,6 +235,7 @@ class RegistersController extends BaseController {
   async registeropendateFilter(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const data = {
         registername: req.query.register_name,
         registerid: req.query.register_Id,
@@ -238,6 +256,17 @@ class RegistersController extends BaseController {
     } catch (error) {
       console.error('Error in RegistersController.registeropendateFilter:', error);
       return this.error(res, error.message, 500);
+    }
+  }
+
+  async counterMessages(req, res) {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const data = await require('../services/counter-messages')(this.registerModel, req);
+      if (data) return this.success(res, data);
+      return this.error(res, 'Counter unavailable', 403);
+    } catch {
+      return this.error(res, 'Counter messages unavailable', 503);
     }
   }
 
@@ -268,6 +297,7 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      req.body.may_open = canPos(req.user, 'register_open');
       const result = await this.service.registeraddInsert(req.body);
 
       if (result.status === true) {
@@ -277,6 +307,7 @@ class RegistersController extends BaseController {
           entity: 'cashregister',
           entity_id: result.data,
           device_id: req.body.lock_device_id,
+          details: { resumed: !!result.resumed, transferred: !!result.transferred },
         });
         return this.success(res, result.data, result.message);
       } else {
@@ -311,7 +342,10 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      if (!canPos(req.user, 'cash_in_out'))
+        return this.error(res, 'Cash movement permission required.', 403);
       const result = await this.service.registerInOutDetail(req.body);
+      if (result.duplicate) return this.success(res, result.data, result.message);
 
       if (result.status === true) {
         // Record the cash movement(s) to the append-only audit_log (fail-safe).
@@ -352,6 +386,8 @@ class RegistersController extends BaseController {
     try {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
+      if (!canPos(req.user, 'cash_in_out'))
+        return this.error(res, 'Cash movement permission required.', 403);
       const result = await this.service.deleteCashInOut(req.body);
 
       if (result.status === true) {
@@ -371,6 +407,12 @@ class RegistersController extends BaseController {
       await this.setRequestContext(req);
       req.body.lock_device_id = getRequestDeviceId(req);
       req.body.request_user_role = req.user?.usertype || req.user?.role || '';
+      if (
+        !canPos(req.user, 'register_close') &&
+        !isApprovedFor(req.body.approval_token, 'register_close', req.user?._id)
+      )
+        return this.error(res, 'Manager approval required to close this register.', 403);
+      req.body.require_close_reason = true;
       const result = await this.service.registercloseUpdate(req.body);
 
       if (result.status === true) {
@@ -385,6 +427,8 @@ class RegistersController extends BaseController {
             closing_expected: result.data?.closing_expected,
             closing_counted: result.data?.closing_counted,
             over_short: result.data?.over_short,
+            closing_reason: result.data?.closing_reason,
+            closing_override: !!result.data?.closing_override,
           },
         });
         return this.success(res, result.data, result.message);
@@ -401,6 +445,7 @@ class RegistersController extends BaseController {
   async cashRegisterOpenManual(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const id = req.query.id;
       const result = await this.service.cashRegisterOpenManualModel(id);
 
@@ -419,6 +464,7 @@ class RegistersController extends BaseController {
   async getCashRegister(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const id = req.query.id;
       const result = await this.service.getCashRegisterModel(id);
 
@@ -437,12 +483,13 @@ class RegistersController extends BaseController {
   async registerCountedAmount(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerCountedAmount(req.body);
 
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.registerCountedAmount:', error);
@@ -454,12 +501,13 @@ class RegistersController extends BaseController {
   async registerPaymentNote(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.registerPaymentNoteModel(req.body);
 
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.registerPaymentNote:', error);
@@ -471,6 +519,7 @@ class RegistersController extends BaseController {
   async registerSaleDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      await this.reportZone();
       const limit = parseInt(req.query.limit) > 0 ? parseInt(req.query.limit) : 5;
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
       const options = { limit, page };
@@ -496,16 +545,18 @@ class RegistersController extends BaseController {
   async getRegisterReportDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
-        starting_date: req.query.starting_date,
-        ending_date: req.query.ending_date,
+        ...(await this.reportRange(req)),
         register_id: req.query.register,
       };
       // Server-decided visibility (P0 rule): managers see every session on the
       // register, a cashier only their own. Never taken from the client.
       const requesterType = String(req.user?.usertype || req.user?.role || '').toLowerCase();
       data.see_all =
-        ['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(requesterType) ||
+        accountAuthority.storeManagerType(requesterType) ||
         this.checkPermission('user', 'read', req.user);
 
       const result = await this.service.getRegisterReportDetailsPage(data);
@@ -513,7 +564,7 @@ class RegistersController extends BaseController {
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.getRegisterReportDetails:', error);
@@ -525,16 +576,18 @@ class RegistersController extends BaseController {
   async getRegisterReportPdfDetails(req, res) {
     try {
       await this.setRequestContext(req);
+      if (!this.checkPermission('report', 'read', req.user)) {
+        return this.error(res, 'Unauthorized', 403);
+      }
       const data = {
-        starting_date: req.query.starting_date,
-        ending_date: req.query.ending_date,
+        ...(await this.reportRange(req)),
         register_id: req.query.register,
       };
       // Server-decided visibility (P0 rule): managers see every session on the
       // register, a cashier only their own. Never taken from the client.
       const requesterType = String(req.user?.usertype || req.user?.role || '').toLowerCase();
       data.see_all =
-        ['super_admin', 'owner', 'admin', 'manager', 'store_manager'].includes(requesterType) ||
+        accountAuthority.storeManagerType(requesterType) ||
         this.checkPermission('user', 'read', req.user);
 
       const result = await this.service.getRegisterReportPdfDetails(data);
@@ -543,7 +596,7 @@ class RegistersController extends BaseController {
         return this.success(res, result.data, result.message);
       }
 
-      return this.error(res, result.message, 404, result.data);
+      return this.error(res, result.message, result.statusCode || 404, result.data);
     } catch (error) {
       console.error('Error in RegistersController.getRegisterReportPdfDetails:', error);
       return this.error(res, error.message, 500);
@@ -589,12 +642,13 @@ class RegistersController extends BaseController {
   async deleteCashDenomination(req, res) {
     try {
       await this.setRequestContext(req);
+      req.body.lock_device_id = getRequestDeviceId(req);
       const result = await this.service.deleteCashDenominationModel(req.body);
 
       if (result.status === true) {
         return this.success(res, result.data, result.message);
       } else {
-        return this.error(res, result.message, 404, result.data);
+        return this.error(res, result.message, result.statusCode || 404, result.data);
       }
     } catch (error) {
       console.error('Error in RegistersController.deleteCashDenomination:', error);

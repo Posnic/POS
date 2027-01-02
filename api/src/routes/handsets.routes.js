@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 
 /*
  * THE PHONES THIS SHOP HAS, AND THE SWITCH THAT STOPS ONE.
@@ -36,8 +37,8 @@ const db = () => currentConnection(mongoose.connection).db;
 
 /** Who may see the shop's handsets, and turn one off. */
 // Accounts use super_admin; retain superadmin for older shop records.
-const MAY = new Set(['admin', 'owner', 'manager', 'super_admin', 'superadmin']);
-const allowed = (user) => MAY.has(String(user?.usertype || user?.role || '').toLowerCase());
+const allowed = (user) =>
+  accountAuthority.handsetManagerType(String(user?.usertype || user?.role || '').toLowerCase());
 
 const refuse = (res) =>
   res.status(403).json({

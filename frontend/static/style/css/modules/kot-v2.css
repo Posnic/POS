@@ -354,10 +354,60 @@
     #kot_v2 .kv2-category-chips,.kv2-templates{gap:10px}
     .kv2-actions-menu section{gap:6px}
 }
-/* Ordered-dish actions stay readable instead of squeezing into the old icon column. */
-#kot_v2 .kv2-line{grid-template-columns:minmax(36px,max-content) minmax(100px,1fr) max-content max-content max-content max-content max-content}
+/* Size ticket actions to the actual order pane, independent of sidebar width. */
+#kot_v2 .kv2-lines { container: ticket-lines / inline-size; }
+#kot_v2 .kv2-line {
+    grid-template-columns: minmax(38px,max-content) minmax(0,1fr) 96px minmax(80px,max-content) 100px 44px 44px;
+    gap: 8px;
+}
+#kot_v2 .kv2-line>div { min-width:0; overflow-wrap:anywhere; }
+#kot_v2 .kv2-line>span { grid-column:4; grid-row:1; text-align:end; }
+#kot_v2 .kv2-line>button {
+    min-height:44px; min-width:44px; font-size:13px; white-space:normal; overflow-wrap:anywhere;
+}
+#kot_v2 .kv2-line>button>span { min-width:0; }
+#kot_v2 .kv2-line>[data-action=serve] { grid-column:5; grid-row:1; }
+#kot_v2 .kv2-line [data-action=editLine]>span,#kot_v2 .kv2-line [data-action=cancelLine]>span{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#kot_v2 .kv2-line [data-action=editLine]>svg,#kot_v2 .kv2-line [data-action=cancelLine]>svg{width:16px;height:16px;margin:0}
 #kot_v2 .kv2-line [data-action=cancelLine]{color:var(--danger,#c53030)}
-@media(max-width:1500px){#kot_v2 .kv2-line{grid-template-columns:38px minmax(0,1fr) max-content}#kot_v2 .kv2-line>span{grid-column:3;grid-row:1}#kot_v2 .kv2-line>button{grid-row:auto;min-height:36px}#kot_v2 .kv2-line>[data-action=again]{grid-column:2}#kot_v2 .kv2-line>[data-action=editLine]{grid-column:2}}
+@container ticket-lines (width < 590px) {
+    #kot_v2 .kv2-line {
+        grid-template-columns: 44px minmax(0,1fr) minmax(0,1fr) 44px 44px;
+        padding:10px 8px; gap:6px;
+    }
+    #kot_v2 .kv2-line>b { overflow-wrap:anywhere; }
+    #kot_v2 .kv2-line>div { grid-column:2/4; grid-row:1; }
+    #kot_v2 .kv2-line>span { grid-column:4/-1; white-space:normal; overflow-wrap:anywhere; }
+    #kot_v2 .kv2-line>[data-action=again] { grid-column:1/3; grid-row:2; }
+    #kot_v2 .kv2-line>[data-action=serve] { grid-column:3; grid-row:2; }
+    #kot_v2 .kv2-line>[data-action=editLine] { grid-column:4; grid-row:2; }
+    #kot_v2 .kv2-line>[data-action=cancelLine] { grid-column:5; grid-row:2; }
+}
+@container ticket-lines (width < 340px) {
+    #kot_v2 .kv2-line>[data-action=serve] { grid-column:3/-1; }
+    #kot_v2 .kv2-line>[data-action=editLine], #kot_v2 .kv2-line>[data-action=cancelLine] { grid-row:3; }
+}
 
 #kot_v2 .kv2-table.kv2-room>strong { display:flex;gap:8px;color:var(--theme-primary-color,#2459de);border-block:3px double currentColor;padding-block:6px; }
 #kot_v2 .kv2-table.kv2-room>strong small { display:block;color:inherit; }
+
+.kv2-room-dialog .kv2-venues{margin:0 0 14px;padding:0;border:0;min-width:0}
+.kv2-room-dialog .kv2-venues legend{padding:0;margin:0 0 6px;font:inherit;color:inherit}
+.kv2-room-dialog .kv2-venues>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kv2-room-dialog .kv2-venues label{display:flex;align-items:center;gap:10px;min-height:54px;margin:0;padding:10px 14px;border:1px solid var(--theme-border-color,#cbd5e1);border-radius:10px;cursor:pointer}
+.kv2-room-dialog .kv2-venues label:has(:checked){border-color:var(--theme-primary-color,#0867ee);background:color-mix(in srgb,var(--theme-primary-color,#0867ee) 10%,var(--theme-card-bg,white));box-shadow:inset 0 0 0 1px var(--theme-primary-color,#0867ee)}
+.kv2-room-dialog .kv2-venues strong{font-size:18px;overflow-wrap:anywhere}
+.kv2-room-dialog .kv2-venues svg{flex:none}
+.kv2-room-dialog .kv2-venues input{order:1;margin-inline-start:auto}
+.kv2-room-dialog input:is([type=radio],[type=checkbox]){appearance:auto;flex:none;width:20px;height:20px;min-height:0;padding:0;accent-color:var(--theme-primary-color,#0867ee)}
+.kv2-room-dialog [data-room-agreement]:not([hidden]){display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px}
+.kv2-room-dialog [data-room-agreement][hidden],.kv2-room-dialog [data-room-rate]:empty{display:none}
+.kv2-room-dialog .kv2-guest-section{padding:0;border:0}
+.kv2-room-dialog .kv2-guest-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kv2-room-dialog .kv2-guest-grid button{padding:6px}
+.kv2-room-dialog .kv2-guest-grid strong{margin-inline-start:6px}
+.kv2-room-dialog select[name=venue]{appearance:auto}
+@media(max-width:480px){.kv2-room-dialog .kv2-venues label{padding:8px;gap:6px}.kv2-room-dialog .kv2-venues svg{display:none}}
+.kv2-room-dialog form{display:flex;flex-direction:column;max-height:calc(90dvh - 4px);margin:0}
+.kv2-room-dialog section{min-height:0}
+.kv2-room-dialog :is(header,footer){flex:none}

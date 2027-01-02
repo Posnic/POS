@@ -106,8 +106,39 @@ function billable(line) {
  * the bill. Anything with no name is skipped too - it cannot be read on paper
  * and its amount is already inside the total.
  */
-function itemLines(sale, branch, allocation = null, combine = true) {
-  const monetary = require('../utils/currency').policy(branch || {});
+// Reprinting a sale must preserve its original denomination after an outlet change.
+function receiptBranch(sale, branch) {
+  const code = sale?.currencyCode || sale?.currency_code;
+  const digits = sale?.currencyDigits ?? sale?.currency_digits;
+  const explicit = Number.isInteger(digits) && digits >= 0 && digits <= 4;
+  if (!/^[A-Z]{3}$/.test(code || ''))
+    return explicit ? { ...branch, currencyDigits: digits } : branch;
+  const saved = Money.policy({ currencyCode: code, currencyDigits: digits });
+  const current = Money.policy(branch || {});
+  const symbol =
+    sale.currencySymbol ||
+    sale.currency_symbol ||
+    (code === current.currencyCode && branch?.currency) ||
+    code;
+  return {
+    ...branch,
+    currencyCode: code,
+    currencyDigits: saved.currencyDigits,
+    currency: symbol,
+    currencySymbol: symbol,
+  };
+}
+
+// Only explicitly customer-facing handset comments belong on a receipt.
+function mobileReceiptNote(sale, item) {
+  return String(sale.billing_transaction_id || '').startsWith('mobile:') &&
+    typeof item.item_description === 'string' &&
+    item.item_description.trim()
+    ? { receipt_item_note: item.item_description.trim().slice(0, 240) }
+    : {};
+}
+function itemLines(sale, branch, allocation = null, combine = true, displayInclusive = true) {
+  const monetary = Money.policy(receiptBranch(sale, branch) || {});
   const rows = Array.isArray(sale && sale.items) ? sale.items : [];
   const billRows = rows.filter(
     (it) => billable(it) && String(it.name || it.item_name || '').trim()
@@ -134,15 +165,41 @@ function itemLines(sale, branch, allocation = null, combine = true) {
      * is stated separately below. Printing the tax-inclusive figure on the
      * line AND the tax again underneath shows it twice.
      */
-    const rate = num(
+    const baseRate = num(
       it.unit_price != null
         ? it.unit_price
         : it.item_base_price != null
           ? it.item_base_price
           : it.item_price
     );
+    const inclusive =
+      displayInclusive &&
+      require('./receipt-design').countryCode(branch) === 'KE' &&
+      /^inc(?:lusive)?$/i.test(it.tax_type || '');
+    const components = allocation && allocation.lines[index].components;
+    const baseMinor = components
+      ? components.find((row) => row.key === 'base')?.minor || 0
+      : Money.toMinor(baseRate * qty, monetary);
+    let amountMinor = baseMinor;
+    if (inclusive) {
+      if (components) {
+        amountMinor += components
+          .filter((row) => row.key.startsWith('tax:'))
+          .reduce((sum, row) => sum + row.minor, 0);
+      } else {
+        // The till snapshots the selling unit price before discounts.
+        const selling = it.sale_inline_item_price;
+        if (selling != null && selling !== '' && Number.isFinite(Number(selling))) {
+          amountMinor = Money.toMinor(Number(selling) * qty, monetary);
+        } else if (it.item_base_price != null || it.unit_price != null) {
+          amountMinor += Money.toMinor(num(it.item_tax ?? it.tax_amount), monetary);
+        }
+      }
+    }
+    const rate = inclusive && qty ? Money.fromMinor(amountMinor, monetary) / qty : baseRate;
     return {
       name: String(it.name || it.item_name).trim(),
+      ...mobileReceiptNote(sale, it),
       unit: String(it.item_unit || it.unit || ''),
       ...require('../utils/item-localization').snapshot(it),
       /*
@@ -154,15 +211,13 @@ function itemLines(sale, branch, allocation = null, combine = true) {
        * entirely when no line carries one - so switching it on does not add a
        * blank stripe down a year of old bills.
        */
-      hsn: wants(branch, 'bill_print_hsn') ? String(it.hsncode || '').trim() : '',
+      hsn:
+        require('./receipt-design').fieldAvailable('hsn', branch) && wants(branch, 'bill_print_hsn')
+          ? String(it.hsncode || '').trim()
+          : '',
       rate: rate > 0 ? rate.toFixed(monetary.currencyDigits) : '',
       qty: qtyText(qty),
-      amount: require('../utils/currency').fromMinor(
-        allocation
-          ? allocation.lines[index].components.find((row) => row.key === 'base')?.minor || 0
-          : require('../utils/currency').toMinor(rate * qty, monetary),
-        monetary
-      ),
+      amount: Money.fromMinor(amountMinor, monetary),
     };
   });
   return combine ? require('./combine-bill-lines')(billRows, displayed, monetary) : displayed;
@@ -205,20 +260,61 @@ function trimRate(value) {
   return String(Math.round(value * 100) / 100);
 }
 
+// Indian GST on a service charge belongs in the GST totals on the receipt.
+// Keep the charge itself as a separate line, but do not print its GST twice.
+// Work in currency minor units so an odd paise (for example, 0.53) is not lost.
+function foldChargeTaxIntoGst(rows, branch) {
+  const gst = rows.map(([label]) => ({
+    label,
+    kind: /^(CGST|SGST|UTGST|IGST)(?:\b|$)/i.exec(label)?.[1]?.toUpperCase(),
+  }));
+  const cgst = gst.filter((row) => row.kind === 'CGST');
+  const local = gst.filter((row) => row.kind === 'SGST' || row.kind === 'UTGST');
+  const igst = gst.filter((row) => row.kind === 'IGST');
+  const paired = cgst.length === 1 && local.length === 1 && igst.length === 0;
+  const interstate = igst.length === 1 && cgst.length === 0 && local.length === 0;
+  if (!paired && !interstate) return rows;
+  const money = require('../utils/currency');
+  const policy = money.policy(branch || {});
+  let chargeMinor = 0;
+  const retained = rows.filter(([label, amount]) => {
+    if (!label.includes(' · ')) return true;
+    chargeMinor += money.toMinor(amount, policy);
+    return false;
+  });
+  if (!chargeMinor) return rows;
+  const add = (label, minor) => {
+    const row = retained.find(([name]) => name === label);
+    row[1] = money.fromMinor(money.toMinor(row[1], policy) + minor, policy);
+  };
+  if (interstate) add(igst[0].label, chargeMinor);
+  else {
+    const firstHalf = Math.ceil(chargeMinor / 2);
+    add(cgst[0].label, firstHalf);
+    add(local[0].label, chargeMinor - firstHalf);
+  }
+  return retained;
+}
+
 /* Receipt tax rows prefer the saved allocation/components, then legacy GST data. */
 function taxRows(sale, branch, allocation = null) {
+  branch = receiptBranch(sale, branch);
   if (allocation)
-    return Object.entries(allocation.components)
-      .filter(([key]) => key.startsWith('tax:'))
-      .map(([key, minor]) => ({
-        label: key.slice(4),
-        amount: require('../utils/currency').fromMinor(
-          minor,
-          require('../utils/currency').policy(branch)
-        ),
-      }));
+    return foldChargeTaxIntoGst(
+      Object.entries(allocation.components)
+        .filter(([key]) => key.startsWith('tax:'))
+        .map(([key, minor]) => [
+          key.slice(4),
+          require('../utils/currency').fromMinor(
+            minor,
+            require('../utils/currency').policy(branch)
+          ),
+        ]),
+      branch
+    ).map(([label, amount]) => ({ label, amount }));
   // Reprints use recorded tax components, never the branch's current tax setting.
   const recorded = new Map();
+  let componentCount = 0;
   for (const line of (Array.isArray(sale?.items) ? sale.items : []).filter(billable)) {
     const components =
       Array.isArray(line.tax_components) && line.tax_components.length
@@ -229,8 +325,10 @@ function taxRows(sale, branch, allocation = null) {
           }));
     for (const component of components) {
       const amount = num(component.amount);
-      if (amount > 0 && component.name)
+      if (amount > 0 && component.name) {
+        componentCount++;
         recorded.set(component.name, (recorded.get(component.name) || 0) + amount);
+      }
     }
   }
   if (recorded.size) {
@@ -245,20 +343,34 @@ function taxRows(sale, branch, allocation = null) {
     }
     const money = require('../utils/currency');
     const policy = money.policy(branch || {});
+    // A single component has no allocation ambiguity. Each line may already
+    // have been rounded by half a minor unit before the sale was summed.
+    // Keep the saved sale tax authoritative within that rounding bound only.
+    if (recorded.size === 1 && componentCount > 1 && num(sale.tax) > 0) {
+      const [[label, amount]] = recorded;
+      const saved = money.toMinor(sale.tax, policy);
+      const delta = saved - money.toMinor(amount, policy);
+      if (Math.abs(delta) <= Math.floor(componentCount / 2))
+        return [{ label, amount: money.fromMinor(saved, policy) }];
+    }
     let cumulative = 0;
     let assignedMinor = 0;
-    return Array.from(recorded, ([label, amount]) => {
-      cumulative += amount;
-      const totalMinor = money.toMinor(cumulative, policy);
-      const row = { label, amount: money.fromMinor(totalMinor - assignedMinor, policy) };
-      assignedMinor = totalMinor;
-      return row;
-    });
+    return foldChargeTaxIntoGst(
+      Array.from(recorded, ([label, amount]) => {
+        cumulative += amount;
+        const totalMinor = money.toMinor(cumulative, policy);
+        const row = [label, money.fromMinor(totalMinor - assignedMinor, policy)];
+        assignedMinor = totalMinor;
+        return row;
+      }),
+      branch
+    ).map(([label, amount]) => ({ label, amount }));
   }
   const tax = num(sale && sale.tax);
   if (tax <= 0) return [];
   const indian = String((branch && branch.indian_gst) || '').toLowerCase();
-  if (['gst_on', 'enable', 'true', '1'].includes(indian)) {
+  const country = require('./receipt-design').countryCode(branch);
+  if ((!country || country === 'IN') && ['gst_on', 'enable', 'true', '1'].includes(indian)) {
     const money = require('../utils/currency');
     const policy = money.policy(branch || {});
     const taxMinor = money.toMinor(tax, policy);
@@ -303,7 +415,7 @@ function taxRows(sale, branch, allocation = null) {
       },
     ];
   }
-  return [{ label: 'Tax', amount: tax }];
+  return [{ label: require('./receipt-design').taxLabel(branch), amount: tax }];
 }
 
 /**
@@ -387,7 +499,7 @@ const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
  * This used to be a regex written here from memory, and it did not match the
  * name the sale repository actually writes - see utils/walk-in.js.
  */
-function customerLines(sale) {
+function customerLines(sale, branch) {
   const out = [];
   const name = String((sale && sale.customer_name) || '').trim();
   const phone = String((sale && sale.customer_phone) || '').trim();
@@ -402,6 +514,12 @@ function customerLines(sale) {
   if (GSTIN.test(gstin)) {
     if (company) out.push(company);
     out.push('GSTIN: ' + gstin);
+  } else if (
+    require('./receipt-design').countryCode(branch) === 'KE' &&
+    require('../constants/customers.constants').KRA_PIN.test(gstin)
+  ) {
+    if (company) out.push(company);
+    out.push('KRA PIN: ' + gstin);
   }
   return out;
 }
@@ -517,6 +635,18 @@ function totalQuantity(branch, items) {
   return qty > 0 ? String(Math.round(qty * 1000) / 1000) : '';
 }
 
+function receiptDiscount(sale, branch) {
+  if (!num(sale.sale_extra_discount) && !num(sale.extra_discount)) return num(sale.discount);
+  try {
+    const recorded = require('../services/captain-transfer-discount').legacy(sale, branch);
+    return Money.fromMinor(recorded.totalDiscountMinor, Money.policy(branch));
+  } catch (error) {
+    if (error.message !== 'The saved discount needs reconciliation.') throw error;
+    // Older combined headers can also include coupons without a line allocation.
+    return num(sale.discount);
+  }
+}
+
 /**
  * Everything src/escpos-receipt.js needs, and nothing it does not.
  *
@@ -527,12 +657,22 @@ function totalQuantity(branch, items) {
  *                        guest their bill over a cosmetic failure.
  */
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
+  branch = receiptBranch(sale, branch);
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
-  const items = itemLines(sale, branch, allocation, options.combineItems !== false);
+  const items = itemLines(
+    sale,
+    branch,
+    allocation,
+    options.combineItems !== false,
+    options.displayInclusive !== false
+  );
   const subTotal =
     sale.sales_sub_total != null && sale.sales_sub_total !== ''
       ? num(sale.sales_sub_total)
-      : items.reduce((sum, it) => sum + num(it.amount), 0);
+      : itemLines(sale, branch, allocation, false, false).reduce(
+          (sum, it) => sum + num(it.amount),
+          0
+        );
 
   const phones = [branch.store_telephone, branch.store_alternativephone]
     .map((p) => String(p || '').trim())
@@ -544,6 +684,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     storePhone: phones.join(' / '),
     storeEmail: String(branch.store_email || '').trim(),
     gstin: String(branch.branch_gstin_number || '').trim(),
+    numberLocale: require('./receipt-design').numberLocale(branch),
     taxRegistrationLabel: require('./receipt-design').taxRegistrationLabel(branch),
 
     /*
@@ -627,7 +768,7 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
     title: 'BILL',
     billNo: String(sale.sales_id || '').trim(),
     date: stamp(sale.date || sale.created_at),
-    customer: customerLines(sale),
+    customer: customerLines(sale, branch),
 
     /*
      * Where the order came from. OFF by default now, and it used to be on.
@@ -656,7 +797,11 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
             (c.source === 'room' && Number(c.percent) > 0 ? ` (${Number(c.percent)}%)` : ''),
           amount: num(c.amount),
         })),
-    discount: num(sale.discount),
+    discount: allocation ? num(sale.discount) : receiptDiscount(sale, branch),
+    discountPercent:
+      !allocation && sale.extra_discount_type === 'percent' ? num(sale.extra_discount) : null,
+    percentageAmount:
+      !allocation && sale.extra_discount_type === 'percent' ? num(sale.sale_extra_discount) : null,
     roundOff: num(sale.round_off || sale.sales_round_off),
     total: num(sale.sales_total != null ? sale.sales_total : sale.total),
 
@@ -672,12 +817,44 @@ function buildBillPayload(sale = {}, branch = {}, options = {}) {
      * needs the table before anything else. `extras` stays what it was - rows
      * a shop's own template added, which belong after the total.
      */
+    savings: undefined,
     serviceRows: extraRows(sale, branch, items),
     extras: [],
   };
   // Transfer documents have their own exact-allocation presentation, shared
   // with desktop history. Do not reconstruct them from rounded unit prices.
   if (!allocation) payload.receiptDocument = receiptDocument(sale, branch, payload);
+  if (
+    payload.receiptDocument &&
+    branch.print_savings === true &&
+    (sale.sales_total ?? sale.total) != null
+  ) {
+    const summary = require('./receipt-design').savings({
+      print_savings: true,
+      items: sale.items,
+      items_return: sale.items_return,
+      items_total: payload.total,
+      currencyDigits: payload.currencyDigits,
+    });
+    if (summary && summary.rows.length === payload.items.length) {
+      const price = (amount) =>
+        (
+          payload.currency +
+          ' ' +
+          amount.toLocaleString(payload.numberLocale || 'en', {
+            minimumFractionDigits: payload.currencyDigits,
+            maximumFractionDigits: payload.currencyDigits,
+          })
+        ).trim();
+      payload.items = payload.items.map((item, index) => ({
+        ...item,
+        mrp: summary.rows[index].mrp,
+        sellingPrice: summary.rows[index].price,
+        amount: Number(sale.items[index].total_amount ?? sale.items[index].total),
+      }));
+      payload.savings = { highlight: 'You saved ' + price(summary.saved) };
+    }
+  }
   return payload;
 }
 
@@ -704,6 +881,7 @@ function receiptDocument(sale, branch, bill) {
     'customer_print',
     'receipt_barcode',
     'print_sale_notes',
+    'print_savings',
     'print_url',
     'print_type',
     'print_width',
@@ -746,7 +924,11 @@ function receiptDocument(sale, branch, bill) {
   doc.printing_address = doc.printing_address || bill.storeAddress;
   doc.created_date = bill.date;
   doc.currency_type = bill.currency;
-  doc.gst = branch.indian_gst === 'gst_on' ? 'enable' : sale.gst;
+  doc.number_format = branch.number_format || 'auto';
+  const country = require('./receipt-design').countryCode(branch);
+  doc.branch_country = country;
+  doc.gst =
+    country && country !== 'IN' ? 'disable' : branch.indian_gst === 'gst_on' ? 'enable' : sale.gst;
   doc.serving_session = sessionName(sale, branch);
   doc.order_source = orderSource(sale);
   doc.items_subtotal = bill.subTotal;
@@ -756,7 +938,7 @@ function receiptDocument(sale, branch, bill) {
   doc.receipt_line_rows = bill.items;
   doc.receipt_quote = sale.receipt_quote || null;
   doc.discount = bill.discount;
-  doc.sale_extra_discount = num(sale.sale_extra_discount);
+  doc.sale_extra_discount = 0; // Included in the bill discount above.
   doc.round_off = bill.roundOff;
   doc.charges = Array.isArray(sale.charges)
     ? sale.charges.map((c) => ({
@@ -770,7 +952,9 @@ function receiptDocument(sale, branch, bill) {
       }))
     : [];
   doc.items = (sale.items || []).filter(billable).map((item) => ({
+    ...(item.receipt_mrp > 0 ? { receipt_mrp: item.receipt_mrp } : {}),
     item_name: item.item_name || item.name,
+    ...mobileReceiptNote(sale, item),
     item_quantity: num(item.item_quantity ?? item.quantity ?? item.qty),
     item_price: num(item.item_price ?? item.unit_price ?? item.item_base_price ?? item.price),
     item_unit: item.item_unit || item.unit || '',
@@ -793,4 +977,13 @@ function receiptDocument(sale, branch, bill) {
  * what counts as a number, a sale could be filed under a guest whose receipt
  * says there was no guest.
  */
-module.exports = { buildBillPayload, receiptDocument, isDialable, sessionName, taxRows, itemLines };
+module.exports = {
+  receiptBranch,
+  buildBillPayload,
+  receiptDocument,
+  receiptDiscount,
+  isDialable,
+  sessionName,
+  taxRows,
+  itemLines,
+};

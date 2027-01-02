@@ -96,6 +96,18 @@ Var POSNIC_POWERSHELL
   IfFileExists "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 repair_mode_done
     StrCpy $POSNIC_REPAIR_MODE "1"
   repair_mode_done:
+  ; Preserve legacy uploaded images BEFORE the old uninstaller replaces binaries.
+  IfFileExists "$INSTDIR\resources\api\uploads\*" 0 uploads_migration_done
+    InitPluginsDir
+    File /oname=$PLUGINSDIR\migrate-uploads.ps1 "${BUILD_RESOURCES_DIR}\migrate-uploads.ps1"
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\migrate-uploads.ps1" -Source "$INSTDIR\resources\api\uploads" -Destination "$APPDATA\posnic\uploads"'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not preserve uploaded images. Setup has stopped before replacing the application. $1" /SD IDOK
+      Abort
+    ${EndIf}
+  uploads_migration_done:
 !macroend
 
 ; Custom installation messages
@@ -124,20 +136,16 @@ Var POSNIC_POWERSHELL
   normal_install_mode:
     DetailPrint "INSTALL/UPDATE MODE"
   install_mode_done:
-  IfSilent setup_review_done
-    CreateDirectory "$APPDATA\posnic"
-    FileOpen $0 "$APPDATA\posnic\.setup-review" w
-    FileWrite $0 "manual-install"
-    FileClose $0
-  setup_review_done:
+  ; Installing over an existing shop must keep its selected profile and open
+  ; its normal login. The application detects genuinely unfinished setup from
+  ; the database; a manual installer must not force the setup wizard again.
   
   ; ── Close any running instance of Posnic before installing ──
   DetailPrint "[TIME CHECK] Step 1 START: Process termination"
   
   ; Kill all possible process names (fast mode)
   DetailPrint "Terminating running instances..."
-  nsExec::ExecToLog 'taskkill /F /IM "Posnic.exe" /T'
-  nsExec::ExecToLog 'taskkill /F /IM "posnic.exe" /T'
+  nsExec::ExecToLog 'taskkill /F /IM "${APP_EXECUTABLE_FILENAME}" /T'
   
   ; Minimal wait for process termination
   DetailPrint "Waiting 500ms for process cleanup..."
@@ -412,8 +420,17 @@ FunctionEnd
 
 ; Runs after electron-builder's file, shortcut and registration cleanup. A
 ; failure must not reach the successful finish page.
+; electron-builder adds a Components page whenever this hook exists. The
+; verification section is mandatory internal work, not a removable component.
+!ifdef BUILD_UNINSTALLER
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE un.PosnicSkipInternalComponents
+  Function un.PosnicSkipInternalComponents
+    Abort
+  FunctionEnd
+!endif
 !macro customUnInstallSection
-  Section "un.Verify removal"
+  Section "un.-Verify removal"
+    SectionIn RO
     !insertmacro check64BitAndSetRegView
     !insertmacro POSNIC_VERIFY_REMOVAL
   SectionEnd

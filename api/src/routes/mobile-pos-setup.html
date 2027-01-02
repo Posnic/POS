@@ -215,8 +215,8 @@
         <section id="payments-section">
           <h2>UPI accounts</h2>
           <p>
-            The phone shows an amount QR. Staff must confirm receipt of payment in the bank or
-            payment app before completing the sale.
+            For manual QR payments, check the bank or payment app before completing the sale. For
+            automatic verification, wait for Razorpay confirmation.
           </p>
           <div id="accounts"></div>
           <button type="button" id="add">Add UPI account</button>
@@ -246,16 +246,16 @@
       </form>
       <section id="attention-section" hidden>
         <h2>Sales needing attention</h2>
-        <div id="attention"></div>
-        <button id="recover" type="button">Resume interrupted sync</button>
+        <p id="attention-result" role="status"></p>
+        <div id="attention" tabindex="0" role="region" aria-label="Sales needing attention"></div>
+        <button id="attention-more" type="button" hidden>Show more sales</button>
+        <button id="recover" type="button" hidden>Resume interrupted sync</button>
       </section>
       <section id="device-links">
         <h2>Devices and payments</h2>
         <button type="button" data-nav="devices">Manage devices</button
-        ><button type="button" data-nav="branchpayments">Branch payments</button>
-        <p>
-          UPI accounts are shared by this branch. Staff permissions are managed in Staff → Roles.
-        </p>
+        ><button hidden type="button" data-nav="branchpayments">Branch payments</button>
+        <p>Staff permissions are managed in Staff → Roles.</p>
       </section>
     </main>
     <script src="mobile-pos-setup.js"></script>

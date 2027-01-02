@@ -78,7 +78,7 @@ const FIELD_LIMITS = {
 
 // Validation patterns
 const VALIDATION_PATTERNS = {
-  NAME: /^[a-zA-Z0-9\s\-_&()]+$/,
+  NAME: /^[\p{L}\p{M}\p{N}\s\-_&()]+$/u,
   IMAGE_URL: /^[a-zA-Z0-9\-_./]+$/,
 };
 

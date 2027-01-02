@@ -140,6 +140,315 @@ describeIfDb('the REST API, against a real database', () => {
     await require('../../src/models/base.model').closeConnection();
   }, 60000);
 
+  it('reviews the selected GST statement without posting credit or reusing stale evidence', async () => {
+    const { ObjectId } = require('mongodb');
+    const { SELLER_GSTIN, BUYER_OTHER_STATE_GSTIN } = require('../fixtures/einvoice');
+    const db = client.db(DB_NAME),
+      license = new ObjectId(),
+      branch = new ObjectId(),
+      userId = new ObjectId();
+    const headers = {
+      authorization:
+        'Bearer ' +
+        require('jsonwebtoken').sign({ id: String(userId) }, process.env.JWT_SECRET, {
+          expiresIn: '5m',
+        }),
+      'x-branch-id': String(branch),
+    };
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'gst-synthetic',
+      email: 'gst-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true } },
+    });
+    await db.collection('branches').insertOne({
+      _id: branch,
+      license,
+      branch_name: 'Synthetic',
+      currency_text: 'INR',
+      time_zone: 'Asia/Kolkata',
+      branch_gstin_number: SELLER_GSTIN,
+    });
+    const purchase = {
+      license,
+      branch_id: branch,
+      registrationId: SELLER_GSTIN,
+      currencyCode: 'INR',
+      date: new Date('2026-04-07T12:00Z'),
+      receiving_status: 'Received',
+      supplier_invoice_date: '2026-04-02',
+      supplier_invoice_number: 'A1',
+      supplier_gst_number: BUYER_OTHER_STATE_GSTIN,
+      total_amount: '118',
+      items: [
+        {
+          item_quantity: '1',
+          total_amount: '118',
+          tax_amount: '18',
+          cgst_tax: '0',
+          sgst_tax: '0',
+          igst_tax: '18',
+          cess_tax: '0',
+        },
+      ],
+    };
+    const purchases = db.collection('receivings');
+    await purchases.insertOne({ ...purchase, branch_id: new ObjectId() });
+    await purchases.insertOne(purchase);
+    const url = '/sales/gstPreparation';
+    const body = {
+      month: '2026-04',
+      statement: JSON.stringify({
+        data: {
+          gstin: SELLER_GSTIN,
+          rtnprd: '042026',
+          docdata: {
+            b2b: [
+              {
+                ctin: BUYER_OTHER_STATE_GSTIN,
+                inv: [
+                  {
+                    inum: 'A1',
+                    dt: '02-04-2026',
+                    val: 118,
+                    itcavl: 'Y',
+                    items: [{ txval: 100, igst: 18, cgst: 0, sgst: 0, cess: 0 }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    };
+    const read = () => request('POST', url, body, headers);
+    expect((await request('POST', url, body)).status).toBe(401);
+    const response = await read();
+    expect(response.status).toBe(200);
+    const { gstr2b, gstr3b } = response.body.data;
+    expect(gstr2b.rows).toHaveLength(1);
+    expect(gstr2b.rows[0].status).toBe('matched');
+    expect(gstr3b.eligibleCredit).toBeNull();
+    // The local books are available, but source sync is unverified.
+    expect(gstr3b.observedInward).toMatchObject({ net: '100', igst: '18' });
+    expect(gstr3b.recordedInward).toEqual({
+      net: null,
+      cgst: null,
+      sgst: null,
+      igst: null,
+      cess: null,
+    });
+    body.review = {
+      batch: gstr2b.batch,
+      key: gstr2b.rows[0].key,
+      choice: 'deferred',
+      reason: 'Check invoice',
+    };
+    expect((await read()).body.data.gstr2b.rows[0].decision).toBe('deferred');
+    expect(await purchases.findOne({ _id: purchase._id })).toEqual(purchase);
+    await purchases.updateOne({ _id: purchase._id }, { $set: { supplier_invoice_number: 'A2' } });
+    expect((await read()).status).toBe(409);
+    expect(
+      (await request('POST', url, body, { ...headers, 'x-branch-id': String(new ObjectId()) }))
+        .status
+    ).toBe(403);
+  }, 30000);
+
+  it('reviews a synthetic B2B invoice offline without changing sale or print evidence', async () => {
+    const { ObjectId } = require('mongodb');
+    const db = client.db(DB_NAME);
+    const license = new ObjectId(),
+      branch = new ObjectId(),
+      userId = new ObjectId();
+    const headers = {
+      authorization:
+        'Bearer ' +
+        require('jsonwebtoken').sign({ id: String(userId) }, process.env.JWT_SECRET, {
+          expiresIn: '5m',
+        }),
+      'x-branch-id': String(branch),
+    };
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'offline-invoice-synthetic',
+      email: 'offline-invoice-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true }, sales: { read: true } },
+    });
+
+    const f = require('../fixtures/einvoice');
+    const seller = f.branch({ _id: branch, license });
+    await db.collection('branches').insertOne(seller);
+    const sale = f.sale({
+      _id: new ObjectId(),
+      branch_id: branch,
+      license,
+      date: new Date(),
+      currencyCode: 'INR',
+      place_of_supply: 'Tamil Nadu',
+      einvoice_seller: require('../../src/services/einvoice/offline').sellerAtIssue(seller),
+      customer_pincode: '',
+    });
+    await db.collection('sales').insertOne(sale);
+    const route = '/sales/offlineInvoice';
+    const check = async (data) =>
+      request(
+        'POST',
+        route,
+        { prepareOffline: true, number: sale.sales_id, windowApplies: true, ...data },
+        headers
+      );
+    expect((await check({ prepareOffline: false })).status).toBe(422);
+    expect((await check({ number: 'UNKNOWN' })).status).toBe(404);
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { indian_gst: 'gst_off' } });
+    const disabled = await check({ number: 'UNKNOWN' });
+    expect(disabled.status).toBe(403);
+    expect(disabled.body.code).toBe('GST_OFFLINE_UNAVAILABLE');
+    await db.collection('branches').updateOne({ _id: branch }, { $set: { indian_gst: 'gst_on' } });
+    const preview = await check({});
+    expect(preview.status).toBe(200);
+    expect(preview.body.data.status).toBe('blocked');
+    const confirm = {
+      confirm: true,
+      revision: preview.body.data.revision,
+      corrections: { customer_pincode: '600002' },
+    };
+    const download = await check(confirm);
+    expect(download.body.data.status).toBe('ready');
+    expect(JSON.parse(download.body.data.json).ValDtls.TotInvVal).toBe(12325);
+    expect((await check(confirm)).body.data.json).toBe(download.body.data.json);
+    expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual(sale);
+    expect(
+      (
+        await request(
+          'POST',
+          route,
+          { number: sale.sales_id },
+          { ...headers, 'x-branch-id': String(new ObjectId()) }
+        )
+      ).status
+    ).toBe(403);
+    await db
+      .collection('sales')
+      .updateOne({ _id: sale._id }, { $set: { payment_status: 'Cancelled' } });
+    expect((await check(confirm)).status).toBe(409);
+    for (const pin of ['', '600002']) {
+      await db
+        .collection('sales')
+        .updateOne({ _id: sale._id }, { $set: { customer_pincode: pin } });
+      const cancelled = await check({});
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body.data).toMatchObject({
+        status: 'blocked',
+        json: null,
+        findings: [expect.objectContaining({ field: 'invoice status' })],
+      });
+      expect(cancelled.body.data).not.toHaveProperty('fields');
+    }
+
+    const negative = {
+      ...sale,
+      _id: new ObjectId(),
+      sales_id: 'ROUND-NEG-1',
+      customer_pincode: '600002',
+      items: [
+        f.riceIntra({
+          quantity: 1,
+          unit_price: 10,
+          total: 10.5,
+          tax_amount: 0.5,
+          cgst_tax: 0.25,
+          sgst_tax: 0.25,
+        }),
+      ],
+      sales_sub_total: 10,
+      tax: 0.5,
+      round_off: -10.51,
+      sales_total: -0.01,
+    };
+    await db.collection('sales').insertOne(negative);
+    const blocked = (await check({ number: negative.sales_id })).body.data;
+    expect(blocked.status).toBe('blocked');
+    expect(blocked.findings).toContainEqual(expect.objectContaining({ code: 'EI-303' }));
+    const retry = await check({
+      number: negative.sales_id,
+      confirm: true,
+      revision: blocked.revision,
+    });
+    expect(retry.body.data).toMatchObject({ status: 'blocked', json: null });
+  }, 30000);
+
+  it('prepares, reviews and downloads a scoped synthetic tax report over HTTP', async () => {
+    const { ObjectId } = require('mongodb');
+    const db = client.db(DB_NAME);
+    const license = new ObjectId(),
+      branch = new ObjectId(),
+      userId = new ObjectId();
+    const headers = {
+      authorization:
+        'Bearer ' +
+        require('jsonwebtoken').sign({ id: String(userId) }, process.env.JWT_SECRET, {
+          expiresIn: '5m',
+        }),
+      'x-branch-id': String(branch),
+    };
+    await db.collection('users').insertOne({
+      _id: userId,
+      license,
+      username: 'tax-synthetic',
+      email: 'tax-synthetic@example.test',
+      usertype: 'staff',
+      branch_access: [{ branch_id: branch }],
+      access: { report: { read: true, write: true }, sales: { read: true } },
+    });
+
+    await db.collection('branches').insertOne({
+      _id: branch,
+      license,
+      branch_name: 'Synthetic',
+      currency_text: 'INR',
+      time_zone: 'Asia/Kolkata',
+      branch_gstin_number: 'TEST',
+    });
+    await db.collection('sales').insertOne({
+      license,
+      branch_id: branch,
+      date: new Date('2026-04-01T00:00Z'),
+      sale_process: 'Add',
+      sales_total: '118.01',
+      items: [{ item_quantity: 2, total_amount: '118.01', tax_amount: '18' }],
+    });
+    const url = '/sales/taxCompliance?from=2026-04-01&through=2026-04-30';
+    expect((await request('GET', url)).status).toBe(401);
+    const response = await request('GET', url, null, headers);
+    expect(response.status).toBe(200);
+    const { fingerprint, observedTotals } = response.body.data;
+    expect(observedTotals.sales.gross).toBe('118.01');
+    const review = await request('POST', url, { action: 'review', fingerprint }, headers);
+    expect(review.body.data.review).toBe('needsAttention');
+    const job = await request('POST', url, { format: 'xlsx', fingerprint }, headers);
+    expect(job.status).toBe(200);
+    const link = '/sales/taxCompliance?job=' + job.body.data.id;
+    let status;
+    for (let i = 0; i < 100; i++) {
+      status = (await request('GET', link, null, headers)).body.data;
+      if (status.state !== 'preparing') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(status.state).toBe('ready');
+    const first = await request('GET', link + '&part=0', null, headers);
+    expect(Buffer.from(first.body.data.data, 'base64').subarray(0, 2).toString()).toBe('PK');
+    expect(
+      (await request('GET', link, null, { ...headers, 'x-branch-id': String(new ObjectId()) }))
+        .status
+    ).toBe(403);
+  }, 30000);
+
   it('answers at all', async () => {
     const res = await request('GET', '/settings/getJSONCountry');
     expect(res.status).toBe(200);

@@ -9,6 +9,15 @@ window.addEventListener('unhandledrejection', event => {
 
 // Expose hardware and printer APIs to renderer
 contextBridge.exposeInMainWorld('electronAPI', {
+  watchCsv: (id, callback) => {
+    const receive = (_, key, state) => {
+      if (key === id) callback(state);
+    };
+    ipcRenderer.on('assist:csv-result', receive);
+    return () => ipcRenderer.removeListener('assist:csv-result', receive);
+  },
+  dictate: () => navigator.userActivation.isActive ? ipcRenderer.invoke('assist:dictate') : Promise.resolve(''),
+  cancelDictation: () => ipcRenderer.invoke('assist:cancel-dictation'),
   diagnostics: {
     state: () => ipcRenderer.invoke('diagnostics:state'),
     start: () => ipcRenderer.invoke('diagnostics:start'),
@@ -60,6 +69,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // /api/install/* without one, and it is generated per installation rather
   // than shipped in the source.
   install: {
+    currentShop: () => ipcRenderer.invoke('shops:current'),
+    manageShops: () => ipcRenderer.invoke('shops:manage'),
+    shops: () => ipcRenderer.invoke('shops:list'),
+    openShop: id => ipcRenderer.invoke('shops:open', id),
     credentials: () => ipcRenderer.invoke('install:credentials'),
     state: () => ipcRenderer.invoke('install:state'),
     continueExisting: () => ipcRenderer.invoke('install:continue'),
@@ -71,9 +84,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     reopenAuthorization: () => ipcRenderer.invoke('cloud:reopen-authorization'),
     activate:   (details) => ipcRenderer.invoke('cloud:activate', details),
     resume: () => ipcRenderer.invoke('cloud:resume'),
-    resetLocalShop: () => ipcRenderer.invoke('cloud:reset-local-shop'),
-    status:     () => ipcRenderer.invoke('cloud:status'),
+    manageShops: () => ipcRenderer.invoke('cloud:manage-shops'),
+    status:     (setupOnly = false) => ipcRenderer.invoke('cloud:status', setupOnly === true),
+    openWebPOS: () => ipcRenderer.invoke('cloud:open-web-pos'),
+    passwordRecovery: () => ipcRenderer.invoke('cloud:password-recovery'),
     signup:     () => ipcRenderer.invoke('cloud:signup'),
+    checkAccess: () => ipcRenderer.invoke('cloud:check-access'),
+    plans:      () => ipcRenderer.invoke('cloud:plans'),
     /* Opening an account from inside the installer, so "I do not have one yet"
        stops being the end of the installation. */
     captcha:       () => ipcRenderer.invoke('cloud:captcha'),
@@ -119,6 +136,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     disconnectPort: () => ipcRenderer.invoke('hardware:disconnect-port'),
     getStatus: () => ipcRenderer.invoke('hardware:get-status'),
     broadcastWeight: () => ipcRenderer.invoke('hardware:broadcast-weight'),
+    onScaleRaw: (callback) => {
+      const handler = (event, raw) => callback(raw);
+      ipcRenderer.on('scale-raw', handler);
+      return () => ipcRenderer.removeListener('scale-raw', handler);
+    },
     // Returns an unsubscribe function: a page that asks for one weight must be
     // able to stop listening, or every reading piles up another handler.
     onUsbData: (callback) => {
@@ -140,6 +162,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
   printer: {
+    inspectQueue: (name) => ipcRenderer.invoke('printer:inspect-queue', name),
     recoveryStatus: () => ipcRenderer.invoke('printer:recovery-status'),
     recoverUnsubmitted: (id) => ipcRenderer.invoke('printer:recover-unsubmitted', id),
     configureRecovery: (printer, binding) => ipcRenderer.invoke('printer:recovery-configure', printer, binding),
@@ -150,6 +173,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     list:       () => ipcRenderer.invoke('printer:list'),
     getDefault: () => ipcRenderer.invoke('printer:get-default'),
+    describeQueue: name => ipcRenderer.invoke('printer:describe-queue', name),
     getPaperSizes: () => ipcRenderer.invoke('printer:get-paper-sizes'),
     setDefault: (name) => ipcRenderer.invoke('printer:set-default', name),
     print:      (htmlContent, options) => ipcRenderer.invoke('printer:print', htmlContent, options),
@@ -235,6 +259,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     disable: (name) => ipcRenderer.invoke('connectors:disable', { name })
   },
   cashDrawer: {
+    afterSale: (id) => ipcRenderer.invoke('cashDrawer:after-sale', id),
+    manual: () => ipcRenderer.invoke('cashDrawer:manual'),
     loadConfig:     () => ipcRenderer.invoke('cashDrawer:load-config'),
     saveConfig:     (config) => ipcRenderer.invoke('cashDrawer:save-config', config),
     openViaPrinter: (printerName, pin) => ipcRenderer.invoke('cashDrawer:open-via-printer', printerName, pin)
@@ -378,6 +404,7 @@ contextBridge.exposeInMainWorld('electron', {
   getBackupConfig: () => ipcRenderer.invoke('backup:get-config'),
   runBackupNow: (force) => ipcRenderer.invoke('backup:run-now', force),
   listBackups: () => ipcRenderer.invoke('backup:list'),
+  exportReceiptComparison: number => ipcRenderer.invoke('backup:compare-receipt', number),
   restoreBackup: (folderPath, options) => ipcRenderer.invoke('backup:restore', folderPath, options),
   deleteBackup: (folderPath) => ipcRenderer.invoke('backup:delete', folderPath),
   getBackupHistory: () => ipcRenderer.invoke('backup:get-history'),

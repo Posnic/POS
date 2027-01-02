@@ -110,11 +110,11 @@ test('THE GATE IS WIRED IN, before the line is built', () => {
   const call = source.indexOf('PosnicPro.sales._needsTodaysPrice(params)');
   assert.notStrictEqual(call, -1, 'nothing asks whether the dish needs a price');
 
-  const addLine = source.indexOf('addSalesLineItems: function (params) {');
-  assert.ok(call > addLine, 'the gate is outside addSalesLineItems');
+  const addLine = source.indexOf('addSalesLineItems: function');
+  assert.ok(addLine >= 0 && call > addLine, 'the gate is outside addSalesLineItems');
 
   const after = source.slice(call, call + 200);
-  assert.match(after, /askTodaysPrice\(params\)/, 'the gate does not ask anything');
+  assert.match(after, /askTodaysPrice\(params, stillCurrent\)/, 'the price prompt must preserve the ticket guard');
   assert.match(after, /return;/, 'the gate asks and then adds the line anyway');
 });
 

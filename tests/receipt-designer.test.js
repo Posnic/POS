@@ -426,7 +426,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     for (const format of ['58', '80']) {
         const output = $('<div>').html(engine.render(sale, format, false));
         assert.equal(output.find('tbody td').first().text(), 'Cup <em>large</em> × 2');
-        assert.equal(output.find('tbody td').last().text(), '$ 24.00');
+        assert.equal(output.find('tbody td').last().text(), '$24.00');
         assert.equal(output.find('.rd-line-detail,em').length, 0);
         assert.equal(output.find('th').first().text(), 'Item × Qty');
         const detail = $('<div>').html(engine.render({ ...sale, items: [{ ...sale.items[0], hsn_code: '1234', item_discount_percentage: 10 }] }, format, false));
@@ -440,7 +440,7 @@ test('compact thermal items omit the unit-price line without losing amounts, dis
     }
     delete design.layouts['80'].blocks.find(b => b.type === 'items').itemLayout;
     sale.receipt_designs = contract.normalize(JSON.parse(JSON.stringify(design)));
-    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$ 12.00/);
+    assert.match($('<div>').html(engine.render(sale, '80', false)).find('.rd-line-detail').text(), /2 ea × \$12.00/);
     dom.window.close();
 });
 
@@ -1268,7 +1268,7 @@ test('UK receipts label the saved registration number as VAT, including legacy G
   assert.doesNotMatch(output.text(),/GSTIN/);
  }
  assert.equal(contract.taxRegistrationLabel({country:'India'}),'GSTIN');
- assert.equal(contract.taxRegistrationLabel({country:'US'}),'Tax ID');
+ assert.equal(contract.taxRegistrationLabel({country:'US'}),"Seller's Permit");
  assert.equal(contract.taxRegistrationLabel({},'GB'),'VAT No.');
  dom.window.close();
 });
@@ -1362,7 +1362,7 @@ test('four-inch fixed columns give HSN its own column and keep quantity totals a
     assert.equal(output.find('.rd-hsn').last().text(), '');
     assert.equal(output.find('.rd-total-quantity td').first().attr('colspan'), '3');
     assert.equal(output.find('.rd-total-quantity .rd-number').text(), '3');
-    assert.equal(output.find('col').toArray().reduce((sum, el) => sum + parseFloat(el.style.width), 0), 100);
+    assert.equal(output.find('.rd-fit-columns col').length, 5);
     for (const format of ['58', '80']) {
         const narrow = $('<div>').html(engine.render(sale, format, false));
         assert.equal(narrow.find('thead th').length, 4);
@@ -1609,6 +1609,34 @@ test('payment method preference survives save and reload independently per forma
     dom.window.close();
 });
 
+test('tax line display is a per-format print choice and never changes the payable total', () => {
+    const { dom, w, $, branch, sale, engine } = setup();
+    sale.receipt_tax_rows = [{ label: 'CGST 2.5%', amount: 1 }, { label: 'SGST 2.5%', amount: 1 }];
+    let sent;
+    w.PosnicPro.put = (request, done) => { sent = JSON.parse(request.data); done({ type: 'success', data: { receipt_designs: sent.receipt_designs } }); };
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    assert.equal($('#rd-tax-display').val(), 'breakdown');
+    $('.rd-block-card').filter((i, e) => $(e).find('.rd-select').text().startsWith('Totals')).find('.rd-select').trigger('click');
+    $('#rd-tax-display').val('hidden').trigger('change');
+    assert.equal($('[data-prop="taxDisplay"]').val(), 'hidden');
+    $('[data-action="save"]').trigger('click');
+    const saved = contract.normalize(sent.receipt_designs);
+    assert.equal(saved.layouts['80'].blocks.find(b => b.type === 'totals').taxDisplay, 'hidden');
+    assert.equal(saved.layouts['112'].blocks.find(b => b.type === 'totals').taxDisplay, 'breakdown');
+    sale.receipt_designs = saved;
+    const hidden = $('<div>').html(engine.render(sale, '80', false)).find('.rd-totals').text();
+    assert.doesNotMatch(hidden, /CGST|SGST|Tax|Subtotal/);
+    assert.match(hidden, /26\.00/);
+    const shown = $('<div>').html(engine.render(sale, '112', false)).find('.rd-totals').text();
+    assert.match(shown, /CGST|SGST/);
+    saved.layouts['80'].blocks.find(b => b.type === 'totals').taxDisplay = 'total';
+    const single = $('<div>').html(engine.render(sale, '80', false)).find('.rd-totals').text();
+    assert.match(single, /Tax/);
+    assert.doesNotMatch(single, /CGST|SGST/);
+    assert.match(single, /26\.00/);
+    dom.window.close();
+});
+
 test('hiding payment method removes cash and card without hiding totals or balance due', () => {
     const { dom, engine, design, sale, $ } = setup();
     Object.assign(sale, { payment_mode: 'Card', partial_check: true, partial_balance: 10, payment_pending: 16 });
@@ -1643,9 +1671,9 @@ test('quote settings hide irrelevant controls and preserve explicit QR dimension
     const { dom, w, $, branch, sale, engine } = setup();
     w.PosnicPro.receiptDesignerEditor.load(branch);
     assert.equal($('.rd-quote-qr-options').prop('hidden'), true);
-    assert.equal($('#rd-quote-list').prop('hidden'), true);
+    assert.equal($('.rd-custom-quotes').prop('hidden'), true);
     $('#rd-quote-source').val('custom').trigger('change');
-    assert.equal($('#rd-quote-list').prop('hidden'), false);
+    assert.equal($('.rd-custom-quotes').prop('hidden'), false);
     sale.receipt_quote = require('../api/src/helpers/receipt-quote').select({ source: 'thirukkural', order: 'sequential', showQr: true }, 'S1');
     for (const size of [18, 22, 26]) {
         sale.receipt_designs.quoteFooter = { source: 'thirukkural', order: 'sequential', quotes: [], qrSizeMm: size };
@@ -1679,5 +1707,492 @@ test('unit follows quantity and quantity totals retain their column while amount
         assert.equal(total.find('.rd-quantity').text(),'2');
         assert.equal(output.find('.rd-field-total_quantity').length,0);
     }
+    dom.window.close();
+});
+
+test('foreign saved receipt layouts suppress HSN while retaining normal country tax labels',()=>{
+  const {dom,w,$,branch,sale,engine,design}=setup();
+  for(const layout of Object.values(design.layouts)) layout.blocks.find(b=>b.type==='items').hsn=true;
+  for(const [country,label] of [['United Kingdom','VAT'],['Hong Kong','Tax'],['Australia','GST'],['United Arab Emirates','VAT']]) {
+    const data={...sale,country,receipt_designs:design,items:[{...sale.items[0],hsncode:'0902',cgst_tax:1,sgst_tax:1}]};
+    for(const format of ['58','112','a4']) {
+      const output=$('<div>').html(engine.render(data,format,false));
+      assert.doesNotMatch(output.text(),/HSN|CGST|SGST/);
+      assert.match(output.text(),new RegExp(label));
+    }
+    w.PosnicPro.receiptDesignerEditor.load({...branch,country,receipt_designs:design});
+    $('[data-action="select"]').first().trigger('click');
+    const items=$('.rd-block-card').filter((_i,node)=>$(node).text().includes('Items')).first();
+    assert.equal(items.length,1,country);
+    items.find('[data-action="select"]').trigger('click');
+    assert.match($('.rd-block-card.is-selected .rd-select').text(),/^Items/);
+    assert.equal($('[data-prop="hsn"]').length,0,country);
+  }
+  w.PosnicPro.receiptDesignerEditor.load({...branch,country:'India',receipt_designs:design});
+  $('.rd-block-card').filter((_i,node)=>$(node).find('.rd-select').text().startsWith('Items')).find('.rd-select').trigger('click');
+  assert.equal($('[data-prop="hsn"]').length,1);
+  dom.window.close();
+});
+
+test('one print save keeps paper edits local and only submits changed shop options', async t => {
+    const {dom,w,$,branch}=setup();
+    t.after(()=>dom.window.close());
+    $('body').append('<div id="document-print-settings"></div><section hidden><div id="receipt-print-behaviour"></div></section>');
+    const sent=[];
+    w.PosnicPro.put=(request,done)=>{sent.push(JSON.parse(request.data));done({type:'success'});};
+    w.eval(read('frontend/static/script/js/core/print-settings.js'));
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    await w.PosnicPro.printSettings.mount({});
+    assert.equal($('#document-print-settings #printall').length,1);
+    const click=async selector=>{ $(selector).trigger('click'); await new Promise(resolve=>setImmediate(resolve)); };
+    $('[data-profile=sales] [data-setting=paper]').val('58mm').trigger('change');
+    await click('[data-print-save]');
+    assert.equal(sent.length,0);
+    assert.equal(w.PosnicPro.printSettings.get('sales')[0].pageSize,'58mm');
+    $('#printall').prop('checked',true).trigger('change');
+    await click('[data-reset-print]');
+    assert.equal($('#printall').prop('checked'),false);
+    $('#printall').prop('checked',true).trigger('change');
+    await click('[data-print-save]');
+    await click('[data-print-save]');
+    assert.deepEqual(sent,[{printall:'true',bill_print_copies:'1'}]);
+});
+
+test('saved bill-level discount prints as Discount in thermal and sheet layouts', () => {
+    const { dom, engine, sale, $ } = setup();
+    for (const format of ['80','a4']) {
+        const text = $('<div>').html(engine.render({...sale, discount:0, sale_extra_discount:1314, round_off:0}, format, false)).text();
+        assert.match(text, /Discount/);
+        assert.match(text, /1,?314/);
+        assert.doesNotMatch(text, /Extra discount|Adjustments|Round Off/i);
+    }
+    dom.window.close();
+});
+
+test('rapid checkouts queue distinct receipts, skip duplicate clicks and survive a failed job', async () => {
+    const { dom, w, engine, sale } = setup();
+    const ids = [], options = { propagateFailure: true, preserveWorkspace: true };
+    let release;
+    w.PosnicPro.resolveReceiptPrinter = () => 'Counter';
+    w.electronAPI = { printer: { print: async (_, opts) => {
+        ids.push(opts.receiptLog.saleId);
+        if (ids.length === 1) await new Promise(resolve => { release = resolve; });
+        if (ids.length === 2) throw new Error('Paper out');
+        return { success: true };
+    } } };
+    const send = id => engine.printSale({ ...sale, sales_id: id }, '80', false, options);
+    const first = send('A'), second = assert.rejects(send('B'), /Paper out/);
+    const duplicate = send('B'), third = send('C');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(ids, ['A']);
+    release();
+    await Promise.all([first, second, duplicate, third]);
+    assert.deepEqual(ids, ['A', 'B', 'C']);
+    dom.window.close();
+});
+
+test('fast rolls align headers, numbers and totals without dropping long descriptions', () => {
+    const { dom, engine } = setup();
+    try {
+        for (const [paper, width] of [['58',32],['80',45],['112',69]]) {
+            const name = 'Very long item name with size and description for display on a thermal receipt';
+            const html = `<article class="rd-document" data-receipt-design="${paper}">
+              <section style="text-align:center"><h1>SHOP</h1></section>
+              <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead>
+              <tbody><tr><td>Rice<div class="rd-line-detail">2 × $6</div></td><td>2</td><td>$12.00</td></tr>
+              <tr><td>${name}</td><td>100</td><td>$1,200.00</td></tr></tbody></table>
+              <div class="rd-total-row"><span>Total</span><span>$ 1,212.00</span></div></article>`;
+            const lines = engine.fastLines(html);
+            assert.equal(lines[0].indexOf('SHOP'), Math.floor((width - 4) / 2));
+            for (const end of ['Amount','$12.00','$1,200.00','$1,212.00']) {
+                assert.equal(lines.find(l => l.endsWith(end)).length, width);
+            }
+            assert.equal(lines.find(l => l.startsWith('Rice')).indexOf('2'), lines[1].indexOf('Qty') + 2);
+            assert.ok(lines.join(' ').includes(name));
+            assert.ok(lines.includes('2 x $6'));
+            assert.ok(lines.every(l => l.length <= width));
+            const bytes = require('../src/receipt-fast').renderFastReceipt(lines,paper);
+            assert.ok(bytes.includes(Buffer.from(lines.at(-1))));
+        }
+    } finally { dom.window.close(); }
+});
+
+test('receipt names restore encoded angle brackets once as printable text', () => {
+    const {dom, engine, sale, $} = setup();
+    try {
+        sale.items[0].item_name = 'Wrap &lt;silver&gt; & "gold" &lt;em&gt; &amp;lt;';
+        for (const size of ['58','80','112','a4']) {
+            const cell = $('<div>').html(engine.render(sale, size, false)).find('tbody td').first();
+            assert.ok(cell.text().startsWith('Wrap <silver> & "gold" <em> &amp;lt;'));
+            assert.equal(cell.find('silver,em').length,0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('large thermal type keeps the dollar tight and reserves separate rate and quantity columns', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        const layout = design.layouts['80'];
+        layout.fontSize = 16;
+        Object.assign(layout.blocks.find(b => b.type === 'items'), {itemLayout:'columns', fontSize:14});
+        sale.currency_type = '$ ';
+        const output = $('<div>').html(engine.render(sale, '80', false));
+        assert.equal(output.find('.rd-grand-total span').last().text(),'$26.00');
+        assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em/);
+        const widths = output.find('col').toArray().map(col => parseInt(col.style.width,10));
+        assert.equal(widths.reduce((a,b) => a+b),100);
+        assert.equal(widths.at(-2),14);
+        sale.currency_type = 'USD';
+        assert.match(engine.render(sale, '80', false), /USD 26\.00/);
+    } finally { dom.window.close(); }
+});
+
+test('Fast preserves designer typography and requires ink and an end marker before dispatch', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        const calls = [];
+        const pixels = new Uint8Array(384 * 4 * 4).fill(255);
+        let svg;
+        w.Image = class { async decode() { svg = decodeURIComponent(this.src); } };
+        w.HTMLCanvasElement.prototype.getContext = () => ({
+            drawImage() {}, fillRect() {}, getImageData: () => ({data:pixels})
+        });
+        w.electronAPI = { printer: { print: async (_, options) => { calls.push(options); return {success:true}; } } };
+        const html = '<style>.rd-document{font:16px/1.25 monospace}</style>' +
+            '<article class="rd-document" data-receipt-design="58"><p style="font-size:14px">Cash</p></article>';
+        const print = () => engine.print(html, '58', {sample:true,target:{name:'Till',copies:1,printMode:'fast'}});
+        for (const x of [0,192,383]) pixels[(384*2+x)*4+1] = 0;
+        await print();
+        assert.equal(calls[0].fastReceiptDesign,null);
+        pixels.fill(0,0,3);
+        await print();
+        assert.match(svg,/16px\/1\.25 monospace/);
+        assert.match(svg,/font-size:14px/);
+        const slip = calls[1].fastReceiptDesign;
+        assert.equal(slip.width,384);
+        assert.equal(slip.height,2);
+        assert.equal(Buffer.from(slip.data,'base64')[0],128);
+        pixels[384*2*4+1] = 255;
+        await print();
+        assert.equal(calls[2].fastReceiptDesign,null);
+        assert.equal(calls.length,3);
+    } finally { dom.window.close(); }
+});
+
+test('thermal totals follow Bold text in the rendered design and fast text output', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    try {
+        for (const size of ['58', '80', '112']) {
+            const layout = design.layouts[size];
+            layout.blocks = layout.blocks.filter(b => b.type === 'totals');
+            for (const bold of [false, true]) {
+                layout.blocks[0].bold = bold;
+                const html = engine.render(sale, size, false);
+                const output = $('<div>').html(html);
+                assert.match(output.find('style').text(), /rd-grand-total\{font-size:1em;font-weight:inherit;/);
+                assert.equal(output.find('.rd-block-totals')[0].style.fontWeight, bold ? 'bold' : '');
+                const rows = [];
+                const lines = engine.fastLines(html, rows);
+                const total = lines.findIndex(line => line.includes('26.00'));
+                assert.ok(total >= 0);
+                assert.equal(rows.includes(total), bold);
+            }
+        }
+    } finally { dom.window.close(); }
+});
+
+test('fast emphasis follows the design and never guesses from the product name', async () => {
+    const { dom, w, engine } = setup();
+    try {
+        let sent;
+        w.electronAPI = { printer: { print: async (_, options) => { sent = options; return {success:true}; } } };
+        const html = '<article class="rd-document" data-receipt-design="80"><h1>Shop</h1>' +
+            '<table><thead><tr><th>Item</th><th>Amount</th></tr></thead>' +
+            '<tbody><tr><td>TOTAL</td><td>5.00</td></tr></tbody></table>' +
+            '<section class="rd-block-totals" style="font-weight:bold"><div class="rd-total-row rd-grand-total"><span>Sum</span><span>5.00</span></div></section></article>';
+        await engine.print(html, '80', { sample: true, target: {name:'Counter', copies:1, printMode:'fast'} });
+        assert.deepEqual(Array.from(sent.fastReceiptBoldRows), [0,1,4]);
+        assert.equal(sent.fastReceiptLines[3].trim().split(/\s+/)[0], 'TOTAL');
+    } finally { dom.window.close(); }
+});
+
+test('a four-inch driver uses the wide header, preserves its paper and skips blank branch names', async () => {
+    const { w, dom, $, engine, sale, design } = setup();
+    const jobs = [];
+    const target = { name:'Counter', pageSize:'100mm', printMode:'driver', copies:1 };
+    w.PosnicPro.printSettings = { ready:async()=>{}, get:()=>[target], saleFormat:()=>target.pageSize };
+    w.electronAPI = { printer:{print:async(html, options)=>{ jobs.push({html,options}); return { success:true }; }} };
+    sale.branch_name = '   ';
+    sale.store_name = 'மாதிரி & Co';
+    design.layouts['80'].blocks.find(b=>b.type==='store').showName = false;
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs.length,1);
+    const {html,options} = jobs[0];
+    assert.equal(options.pageSize,'100mm');
+    assert.equal(options.fitReceipt,true);
+    assert.equal(options.thermalRaster,false);
+    assert.equal($('<div>').html(html).find('.rd-store h1').text(),sale.store_name);
+    assert.match(html,/data-receipt-design="112"/);
+    const store = design.layouts['112'].blocks.find(b=>b.type==='store');
+    store.showName = false;
+    assert.doesNotMatch(engine.render(sale,'112',false),/மாதிரி/);
+    target.printMode = 'exact';
+    await engine.printSale(sale,'standard',false,{preserveWorkspace:true,propagateFailure:true});
+    assert.equal(jobs[1].options.pageSize,'80mm');
+    assert.equal(jobs[1].options.thermalRaster,true);
+    dom.window.close();
+});
+
+test('four-inch numbered unit rows reclaim empty space and wrap names within the configured limit', () => {
+    const { dom, engine, sale, design, $ } = setup();
+    const items = { type: 'items', itemLayout: 'columns', showRowNumbers: true, showUnit: true, nameMaxChars: 20 };
+    design.layouts['112'].blocks = [items];
+    sale.items[0].item_name = 'Reusable travel cup';
+    for (const hsn of [false, true]) {
+        items.hsn = hsn;
+        const output = $('<div>').html(engine.render(sale, '112', false));
+        assert.equal(output.find('.rd-item-wrap').first().text(), 'Reusable travel cup');
+        assert.equal(output.find('.rd-fit-columns col').length, hsn ? 7 : 6);
+        assert.equal(output.find('col[style]').length, 0);
+        assert.match(output.find('style').text(), /rd-fit-columns\{table-layout:auto/);
+        assert.equal($('<div>').html(engine.render(sale, '80', false)).find('.rd-fit-columns').length, 0);
+    }
+    items.nameMaxChars = 12;
+    assert.equal($('<div>').html(engine.render(sale, '112', false)).find('.rd-item-wrap').first().text(), 'Reusable tr…');
+    dom.window.close();
+});
+
+test('designer keeps MRP next to quantity and only the saving below the total', () => {
+    const { dom, $, sale, engine } = setup();
+    try {
+        for (const format of ['58', '80', '112', 'a4']) {
+            const data = { ...sale, print_savings: true, items_total: 1800, items: [{ ...sale.items[0], item_name: 'Oxford shirt', receipt_mrp: 1000, total_amount: 1800 }] };
+            const root = $('<div>').html(engine.render(data, format, true));
+            assert.equal(root.find('th.rd-quantity').next().text(), 'MRP');
+            assert.equal(root.find('th.rd-quantity').next().next().text(), 'Price');
+            assert.equal(root.find('.rd-mrp').text(), '1000.00');
+            assert.equal(root.find('.rd-price').text(), '900.00');
+            assert.equal(root.text().split('Oxford shirt').length, 2);
+            assert.match(root.find('.receipt-savings').text(), /You saved.*200\.00/);
+            assert.equal(root.find('.receipt-savings table').length, 0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('amount styles persist independently per roll, override block bold, and reset', () => {
+    const { dom, w, $, branch, engine, sale } = setup();
+    try {
+        let saved;
+        w.PosnicPro.put = (request, done) => {
+            saved = contract.normalize(JSON.parse(request.data).receipt_designs);
+            done({ type: 'success', data: { receipt_designs: saved } });
+        };
+        function edit(data) {
+            w.PosnicPro.receiptDesignerEditor.load(data);
+            $('.rd-block-card').filter((i, e) => $(e).find('.rd-select').text().startsWith('Totals')).find('.rd-select').trigger('click');
+        }
+        const prop = key => $('[data-prop="' + key + '"]');
+        edit(branch);
+        prop('bold').prop('checked', true).trigger('change');
+        prop('subtotalWeight').val('black').trigger('change');
+        prop('grandTotalWeight').val('normal').trigger('change');
+        prop('subtotalSize').val('12').trigger('change');
+        prop('grandTotalSize').val('15').trigger('change');
+        $('[data-action="save"]').trigger('click');
+        assert.equal(saved.layouts['58'].blocks.find(b => b.type === 'totals').grandTotalWeight, undefined);
+        edit({ ...branch, receipt_designs: saved });
+        assert.equal(prop('grandTotalSize').val(), '15');
+        assert.equal(prop('grandTotalWeight').val(), 'normal');
+        const html = engine.render({ ...sale, receipt_designs: saved }, '80', false);
+        const output = $('<div>').html(html);
+        assert.equal(output.find('.rd-grand-total')[0].style.fontWeight, '400');
+        assert.equal(output.find('.rd-grand-total')[0].style.fontSize, '15px');
+        assert.equal(output.find('.rd-total-row')[0].style.fontWeight, '900');
+        output.find('img,svg,canvas').remove();
+        const rows = [], lines = engine.fastLines(output.html(), rows);
+        const index = lines.findIndex(line => line.includes('26.00'));
+        assert.ok(index >= 0 && !rows.includes(index));
+        assert.ok(rows.includes(lines.findIndex(line => line.startsWith('Subtotal'))));
+        prop('grandTotalSize').val('').trigger('change');
+        prop('grandTotalWeight').val('').trigger('change');
+        $('[data-action="save"]').trigger('click');
+        const block = saved.layouts['80'].blocks.find(b => b.type === 'totals');
+        assert.equal(block.grandTotalSize, undefined);
+        assert.equal(block.grandTotalWeight, undefined);
+        block.grandTotalSize = 99;
+        assert.throws(() => contract.normalize(saved), /size/);
+        delete block.grandTotalSize;
+        block.grandTotalWeight = 'invalid';
+        assert.throws(() => contract.normalize(saved), /weight/);
+    } finally { dom.window.close(); }
+});
+
+test('mobile receipt item comments are escaped and private text never renders', () => {
+    const { dom, engine, sale, $ } = setup();
+    try {
+        sale.items[0].receipt_item_note = 'Gift <bag>';
+        sale.items[0].staffNote = 'PRIVATE948';
+        for (const format of ['58', '80']) {
+            const view = $('<div>').html(engine.render(sale, format, false));
+            assert.match(view.text(), /Gift <bag>/);
+            assert.doesNotMatch(view.text(), /PRIVATE948/);
+            assert.equal(view.find('bag').length, 0);
+        }
+    } finally { dom.window.close(); }
+});
+
+test('Sales History distinguishes a queued receipt from failure without retrying or clearing the sale', async () => {
+    const { dom, w, engine, sale } = setup();
+    const alerts = [];
+    let submitted = 0, completed = 0;
+    w.PosnicPro.alert = (type, text) => alerts.push([type, text]);
+    w.PosnicPro.afterPrint = () => { completed++; };
+    w.PosnicPro.resolveReceiptPrinter = () => 'Counter';
+    const queued = { success: false, pending: true, status: 'Queued', error: 'Queued' };
+    w.electronAPI = { printer: { print: async () => { submitted++; return queued; } } };
+    try {
+        assert.equal(await engine.printSale(sale, '80'), queued);
+        assert.deepEqual(alerts, [['info', 'Queued']]);
+        assert.equal(submitted, 1);
+        assert.equal(completed, 0);
+        w.electronAPI.printer.print = async () => ({ success: false, error: 'Printer unavailable' });
+        await engine.printSale(sale, '80');
+        assert.deepEqual(alerts[1], ['error', 'Printer unavailable']);
+        w.electronAPI.printer.print = async () => ({ ...queued, error: 'Submission outcome uncertain' });
+        assert.equal((await engine.printSale(sale, '80')).pending, true);
+        assert.deepEqual(alerts[2], ['warning', 'Submission outcome uncertain']);
+        assert.equal(completed, 0);
+    } finally { dom.window.close(); }
+});
+
+test('designed receipt includes the additional discount rate with the amount', () => {
+    const { dom, engine, sale } = setup();
+    Object.assign(sale, { extra_discount: 16.6666666667, extra_discount_type: 'percent', sale_extra_discount: 200,
+        items_subtotal: 1200, items_total: 1000, tax: 0 });
+    for (const layout of ['58', '80', 'a4']) {
+        const html = engine.render(sale, layout, true);
+        assert.match(html, /16\.67%/);
+        assert.match(html, /200\.00/);
+        const combined = engine.render({ ...sale, receipt_discount: 250 }, layout, true);
+        assert.match(combined, /50\.00/);
+        assert.match(combined, /16\.67%.*200\.00/);
+    }
+    dom.window.close();
+});
+
+test('58 and 80 mm item columns wrap long names without overriding saved limits', () => {
+    const { dom, engine, design, sale, $ } = setup();
+    const name = 'Everyday notebook with hard cover';
+    sale.items[0].item_name = name;
+    for (const format of ['58', '80']) {
+        const block = design.layouts[format].blocks.find(b => b.type === 'items');
+        Object.assign(block, { itemLayout: 'columns', fontSize: format === '58' ? 9 : 11, showUnit: true, showRowNumbers: true, nameMaxChars: 80 });
+        const render = () => $('<div>').html(engine.render(sale, format, false));
+        const output = render();
+        assert.equal(output.find('.rd-item-fixed').first().text(), name);
+        assert.equal(output.find('.rd-narrow-columns col:not([style])').length, 6);
+        assert.match(output.find('style').text(), /\.rd-item-fixed\{white-space:normal;overflow-wrap:anywhere;/);
+        assert.equal(output.find('tbody tr').first().children().last().text(), '24.00');
+        block.nameMaxChars = 12;
+        assert.equal(render().find('.rd-item-fixed').first().text(), 'Everyday no…');
+    }
+    dom.window.close();
+});
+
+test('quote manager applies numbered multiline rows, cancels edits and persists fixed selection', () => {
+    const { dom, w, $, branch } = setup();
+    let sent;
+    w.PosnicPro.put = (request, done) => { sent = JSON.parse(request.data); done({ type: 'success', data: sent }); };
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    $('#rd-quote-source').val('custom').trigger('change');
+    $('#rd-manage-quotes').trigger('click');
+    const popup = () => $('.rd-quotes-dialog');
+    popup().find('textarea').val('First\nsecond line').trigger('input');
+    popup().find('[data-q="add"]').trigger('click');
+    popup().find('textarea').last().val('Other quote').trigger('input');
+    popup().find('[data-q="up"]').last().trigger('click');
+    assert.equal(popup().find('textarea').first().val(), 'Other quote');
+    popup().find('[data-q="apply"]').trigger('click');
+    assert.equal(popup().length, 0);
+    assert.equal($('#rd-quote-count').text(), '2 / 200 quotes');
+    $('#rd-manage-quotes').trigger('click');
+    popup().find('[data-q="remove"]').first().trigger('click');
+    popup().find('[data-q="cancel"]').first().trigger('click');
+    assert.equal($('#rd-quote-count').text(), '2 / 200 quotes');
+    $('#rd-quote-order').val('fixed').trigger('change');
+    $('#rd-quote-number').val('2').trigger('change');
+    $('[data-action="save"]').trigger('click');
+    assert.deepEqual(sent.receipt_designs.quoteFooter.quotes, ['Other quote', 'First\nsecond line']);
+    assert.equal(sent.receipt_designs.quoteFooter.selectedNumber, 2);
+    w.PosnicPro.receiptDesignerEditor.load({ ...branch, receipt_designs: sent.receipt_designs });
+    assert.equal($('#rd-quote-number').val(), '2');
+    assert.equal($('.rd-fixed-quote').prop('hidden'), false);
+    $('#rd-manage-quotes').trigger('click');
+    popup().find('[data-q="add"]').trigger('click');
+    popup().find('[data-q="apply"]').trigger('click');
+    assert.match(popup().find('[role="alert"]').text(), /Enter a quote/);
+    popup().find('[data-q="remove"]').last().trigger('click');
+    popup().find('[data-q="remove"]').first().trigger('click');
+    popup().find('[data-q="apply"]').trigger('click');
+    assert.equal($('#rd-quote-number').val(), '1');
+    $('[data-action="undo"]').trigger('click');
+    assert.equal($('#rd-quote-count').text(), '2 / 200 quotes');
+    assert.equal($('#rd-quote-number').val(), '2');
+    dom.window.close();
+});
+
+test('fixed quote contract rejects invalid numbers and keeps old policies unchanged', () => {
+    const { dom, design } = setup();
+    const old = { source: 'custom', order: 'sequential', quotes: ['One', 'Two'] };
+    design.quoteFooter = old;
+    assert.deepEqual(contract.normalize(design).quoteFooter, old);
+    for (const selectedNumber of [0, 3, 1.2, '1', undefined]) {
+        design.quoteFooter = { ...old, order: 'fixed', selectedNumber };
+        assert.throws(() => contract.normalize(design), /quote number/);
+    }
+    design.quoteFooter = { ...old, order: 'fixed', selectedNumber: 2 };
+    assert.equal(contract.normalize(design).quoteFooter.selectedNumber, 2);
+    dom.window.close();
+});
+
+test('fixed Kural preview ignores stale responses and uses the selected verse and QR', async () => {
+    const { dom, w, $, branch, design } = setup();
+    const requests = [];
+    w.PosnicPro.post = (req, done) => requests.push({ req, done });
+    design.quoteFooter = { source: 'thirukkural', order: 'fixed', selectedNumber: 51, quotes: [], showQr: true };
+    w.PosnicPro.receiptDesignerEditor.load({ ...branch, receipt_designs: design });
+    assert.equal(requests[0].req.url, 'setting/receiptQuotePreview');
+    assert.equal(JSON.parse(requests[0].req.data).number, 51);
+    $('#rd-quote-number').val('52').trigger('change');
+    const select = require('../api/src/helpers/receipt-quote').select;
+    requests[1].done({ type: 'success', data: select({ ...design.quoteFooter, selectedNumber: 52 }, 'S1') });
+    requests[0].done({ type: 'success', data: select(design.quoteFooter, 'S1') });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const verse = require('../api/src/data/thirukkural/verses.json')[51];
+    const preview = $('<div>').html($('.rd-preview-page iframe').attr('srcdoc'));
+    assert.equal(preview.find('.rd-quote').text(), verse.lines.join('\n'));
+    assert.equal(preview.find('.rd-quote-qr').attr('src'), require('../api/src/data/thirukkural/qr.json')[51]);
+    dom.window.close();
+});
+test('receipt quote manager keeps the last row editable and restores focus after Escape', () => {
+    const { dom, w, $, branch } = setup();
+    w.PosnicPro.receiptDesignerEditor.load(branch);
+    $('#rd-quote-source').val('custom').trigger('change');
+    const trigger = $('#rd-manage-quotes');
+    trigger.trigger('focus').trigger('click');
+    const popup = $('.rd-quotes-dialog');
+    popup.find('[data-q="remove"]').trigger('click');
+    const field = popup.find('textarea');
+    assert.equal(field.length, 1);
+    popup.find('[data-q="apply"]').trigger('click');
+    assert.equal(w.document.activeElement, field[0]);
+    assert.equal(field.attr('aria-invalid'), 'true');
+    field.val('Draft').trigger('input');
+    assert.equal(field.attr('aria-invalid'), undefined);
+    assert.equal(popup.find('[role="alert"]').text(), '');
+    popup[0].dispatchEvent(new w.Event('cancel', { cancelable: true }));
+    assert.equal($('.rd-quotes-dialog').length, 0);
+    assert.equal(w.document.activeElement, trigger[0]);
+    assert.equal($('#rd-quote-count').text(), '0 / 200 quotes');
     dom.window.close();
 });

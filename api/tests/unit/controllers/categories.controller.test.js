@@ -28,6 +28,12 @@ jest.mock('../../../src/services/category.service', () =>
   }))
 );
 
+// Branch-sharing authorization and distribution are covered by integration tests.
+jest.mock('../../../src/services/category-sharing', () => ({
+  prepare: jest.fn().mockResolvedValue({ targets: [] }),
+  distribute: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock('../../../src/models/branch.model', () => ({
   findById: jest.fn(),
   findOne: jest.fn(),
@@ -138,6 +144,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   svc = {
+    repository: { findById: jest.fn().mockResolvedValue({ name: 'Original category' }) },
     getAllCategories: jest.fn(),
     getCategoryById: jest.fn(),
     createCategory: jest.fn(),
@@ -417,7 +424,7 @@ describe('create', () => {
 
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', data: createdCat() })
+      expect.objectContaining({ type: 'success', data: { ...createdCat(), branch_results: [] } })
     );
   });
 
@@ -480,7 +487,8 @@ describe('create', () => {
         discount_percentage: 0,
         is_active: true,
         sort_order: 0,
-      })
+      }),
+      expect.objectContaining({ username: 'admin', branch_id: VALID_ID, license: VALID_ID })
     );
   });
 
@@ -494,7 +502,8 @@ describe('create', () => {
     await controller.create(mockReq({ body: { name: 'Snacks' } }), res, jest.fn());
 
     expect(svc.createCategory).toHaveBeenCalledWith(
-      expect.objectContaining({ created_by: 'admin' })
+      expect.objectContaining({ created_by: 'admin' }),
+      expect.objectContaining({ username: 'admin', branch_id: VALID_ID, license: VALID_ID })
     );
   });
 
@@ -547,7 +556,8 @@ describe('create', () => {
         branch_id: expect.objectContaining({}),
         branch_name: 'Main Branch',
         license: expect.objectContaining({}),
-      })
+      }),
+      expect.objectContaining({ username: 'admin', branch_id: VALID_ID, license: VALID_ID })
     );
     const category = svc.createCategory.mock.calls[0][0];
     expect(category.branch_id.toString()).toBe(VALID_ID);
@@ -575,7 +585,7 @@ describe('update', () => {
 
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', data: updatedCat() })
+      expect.objectContaining({ type: 'success', data: { ...updatedCat(), branch_results: [] } })
     );
   });
 

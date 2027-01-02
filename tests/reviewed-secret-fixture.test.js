@@ -13,3 +13,14 @@ test('reviewed fixture cannot downgrade high-signal credential rules', () => {
   for (const rule of ['private key block', 'GitHub token', 'AWS access key id', 'connection string with credentials'])
     assert.equal(isReviewedFixture(rule, 'synthetic-only', fixture), false);
 });
+test('stock ledger prefix is reviewed only in the two historical cancellation blobs', () => {
+  const path = ['api/src/services/hold-cancellation.js'];
+  const rule = 'secret-shaped assignment';
+  for (const sha of ['f10540395e8e58ce8f99bbff2de8043b842a6cb7', '827c05ecf25d18e85603e02e29902329497bd11b']) {
+    assert.equal(isReviewedFixture(rule, 'cancel_hold_', path, sha), true);
+    assert.equal(isReviewedFixture(rule, 'cancel_hold_', [], sha), false);
+    assert.equal(isReviewedFixture(rule, 'another-value', path, sha), false);
+    assert.equal(isReviewedFixture('GitHub token', 'cancel_hold_', path, sha), false);
+  }
+  assert.equal(isReviewedFixture(rule, 'cancel_hold_', path, 'unknown'), false);
+});

@@ -11,7 +11,7 @@ const end = source.indexOf('\n};', start) + 3;
 function boot(allowDelete, confirm = () => false) {
   const dom = new JSDOM('<div class="loader-product"></div><div id="sales_new_productList"></div><div id="sales_new_categoryList"></div>');
   const $ = require('jquery')(dom.window);
-  const PosnicPro = {
+  const PosnicPro = { authority: require('./helpers/ui-authority'),
     local: { get: k => ({ usertype: 'super_admin', allow_sale_hard_delete: String(allowDelete), currencySign: '₹' })[k] },
     sales: { parkedAgo: () => ({ text: '1 minute', exact: 'Now', stale: false }) },
     get: (_, done) => done({ data: JSON.stringify([{ sales_document_id: 'abc123', customer_name: '<script>bad</script>', total_amount: 70, number_of_items: 1 }]) }),
@@ -91,7 +91,7 @@ test('parked completion invokes the receipt printer only when the saved print op
   const { PosnicPro } = boot(false);
   const calls = [];
   PosnicPro.sales.view = { printSale: (...args) => calls.push(args) };
-  const begin = source.indexOf('                    if ((isKotPaymentOnlyFlow || completingParkedSale)');
+  const begin = source.search(/                    if \(\(isKotPaymentOnlyFlow \|\| completingParkedSale\) &&\r?\n/);
   const finish = source.indexOf('                    if (PosnicPro.sales.recentSaleAction', begin);
   assert.ok(begin > 0 && finish > begin);
   for (const print of [true, 'true', false, 'false', undefined]) {

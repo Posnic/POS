@@ -59,23 +59,23 @@ test('an install already on a derived port moves back when it can', () => {
 });
 
 test('the move is recorded, so it happens once', () => {
-  assert.match(ports, /fs\.writeFileSync\(file, JSON\.stringify\(moved/, 'the new port is not saved');
+  assert.match(ports, /savePorts\(file, moved\)/, 'the new port is not saved');
 });
 
 test('a busy 5555 leaves an existing install exactly where it was', () => {
   /* The migration is an improvement, never a requirement. If the port is
      taken, the till keeps the port it has been working on. */
-  const block = ports.slice(ports.indexOf('if (saved && saved.mongoPort'));
+  const block = ports.slice(ports.indexOf('if (saved && validPort(saved.mongoPort)'));
   assert.match(block, /return \{ \.\.\.saved, reused: true \};/, 'a busy port strands the install');
 });
 
-test('Mongo is left where it is', () => {
+test('discovery migration never moves Mongo to the application discovery port', () => {
   /*
    * Nothing outside this machine looks for it, and its data directory is bound
    * to the port it was created with. Moving it would be risk for no gain.
    */
   const block = ports.slice(
-    ports.indexOf('if (saved && saved.mongoPort'),
+    ports.indexOf('if (saved && validPort(saved.mongoPort)'),
     ports.indexOf('const wantMongo')
   );
   assert.ok(!/mongoPort:\s*DISCOVERY_PORT/.test(block), 'the database port is being moved too');

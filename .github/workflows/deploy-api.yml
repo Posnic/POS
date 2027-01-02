@@ -1,24 +1,24 @@
-# Deploys the API to the Lightsail web instance - ONLY when files under api/
-# change. Runs on push to main (maintainers) with repo variable
-# DEPLOY_ENABLED=true and secrets DEPLOY_SSH_KEY / DEPLOY_HOST / DEPLOY_USER.
 name: Deploy api (Lightsail)
 
 on:
+  # Surface relevant main changes in Actions. The deployment job skips every push.
   push:
     branches: [main]
     paths:
       - "api/**"
-      # The API serves /menu and /order from these, so a change to either is
-      # a change to what customers see. Without them a menu-only commit
-      # passes CI, merges, and the workflow never even starts.
       - "menu/**"
       - "order/**"
-      # And the workflow itself, the way deploy-frontend.yml already does.
-      # A change to HOW the API deploys otherwise sits unused until some
-      # unrelated api/ commit happens to carry it out - so the one commit
-      # that most needs proving is the one that never runs.
       - ".github/workflows/deploy-api.yml"
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-api-${{ github.event_name }}
+  cancel-in-progress: false
 
 # Least privilege for GITHUB_TOKEN.
 #
@@ -30,10 +30,22 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: vars.DEPLOY_ENABLED == 'true'
+    environment: posnic-production-approval
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify the approved main revision
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Setup SSH
         run: |
           mkdir -p ~/.ssh
@@ -44,6 +56,12 @@ jobs:
       # own env file from apps/tenants/env/, which is outside this directory
       # and so is never touched. The old destination (~/apps/api) matched
       # nothing on the server, so this workflow used to deploy into thin air.
+      - name: Recheck main immediately before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Sync api folder
         run: |
           rsync -az --delete \

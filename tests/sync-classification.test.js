@@ -85,6 +85,13 @@ test('a synced collection names its scope; a local one gives its reason', () => 
   }
 });
 
+test('a parked sale travels without the originating till stock receipt', () => {
+  assert.strictEqual(decisions.synced.sales, 'branch');
+  assert.ok(decisions.local_only._local_parked_stock);
+  assert.ok(!Object.hasOwn(decisions.synced, '_local_parked_stock'));
+  assert.ok(!Object.hasOwn(decisions.undecided, '_local_parked_stock'));
+});
+
 test('the restaurant tables sync, and the tombstone collection with them', () => {
   assert.strictEqual(decisions.synced.tableorder, 'branch');
   assert.strictEqual(decisions.synced.recycle_bin, 'branch', 'deletes travel through recycle_bin; without it every delete is undone by the other side');

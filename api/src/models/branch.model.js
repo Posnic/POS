@@ -1,3 +1,6 @@
+const registerLinkId = require('../utils/register-link');
+const { isReplica } = require('../utils/register-authority');
+const accountAuthority = require('../utils/account-authority');
 const { searchPattern } = require('../utils/safe-search');
 const { Schema, Types } = require('mongoose');
 const onlineOrdering = require('../utils/online-ordering');
@@ -23,6 +26,7 @@ const path = require('path');
 const branchSchema = new Schema(
   {
     mobile_pos: { type: Schema.Types.Mixed },
+    spoilage_approver_ids: [{ type: Schema.Types.ObjectId }],
     branch_upi_id: { type: String },
     branch_upi_name: { type: String },
     restaurant_require_guests: { type: Boolean, default: false },
@@ -30,6 +34,7 @@ const branchSchema = new Schema(
     captain_table_cleaning: { type: Boolean, default: false },
     captain_payments: { type: Schema.Types.Mixed },
     captain_attendance: { type: Schema.Types.Mixed },
+    sales_team_enable: { type: Boolean, default: false },
     module_mobile_pos_enable: { type: Boolean },
     module_billing_outlets_enable: { type: Boolean },
     payment_settings: { type: Schema.Types.Mixed },
@@ -56,6 +61,7 @@ const branchSchema = new Schema(
     currency_text: { type: String },
     currency_value: { type: Array, default: [] },
     currency: { type: String },
+    number_format: { type: String, enum: ['auto', 'international', 'indian'], default: 'auto' },
     time_zone: { type: String, default: 'Asia/Calcutta' },
     branch_gstin_number: { type: String },
     from_mail: { type: String },
@@ -97,9 +103,13 @@ const branchSchema = new Schema(
     // Settings fields
     auto_sms: { type: Boolean, default: false },
     sales_sms: { type: Boolean, default: false },
+    whatsapp_auto_receipt: { type: Boolean, default: false },
     whatsapp_receipt: { type: Boolean, default: false },
     whatsapp_device_id: { type: String, default: '' },
     item_stock_default: { type: String, enum: ['always_available', 'track_quantities'] },
+    catalogue_apply_all_branches: { type: Boolean, default: false },
+    catalogue_policy: { type: Schema.Types.Mixed },
+    catalogue_sharing_error: { type: String },
     inventory_policy: {
       enabled: { type: Boolean, default: true },
       approvalActions: {
@@ -111,6 +121,7 @@ const branchSchema = new Schema(
     stock_management: { type: Boolean, default: false },
     stock_management_log: { type: Boolean, default: false },
     sale_inline_editor: { type: Boolean, default: false },
+    sale_redirect_seconds: { type: Number, min: 0, max: 300 },
     printall: { type: Boolean, default: false },
     enable_notification_reminders: { type: Boolean, default: false },
     enable_email_reminders: { type: Boolean, default: false },
@@ -241,6 +252,11 @@ const branchSchema = new Schema(
      * See utils/bill-number.js.
      */
     sales_exact_numeric_codes: { type: Boolean, default: false },
+    sales_ask_quantity: { type: Boolean, default: false },
+    quick_sale_name: { type: String },
+    quick_sale_method: { type: String },
+    sales_save_quick_items: { type: Boolean, default: false },
+    sales_customer_fields: { type: Array, default: null },
     sales_search_fields: { type: Array, default: null },
     sales_search_display_fields: { type: Array, default: null },
     bill_number_reset: { type: String, default: '' },
@@ -383,10 +399,16 @@ class BranchModel {
       sales_mail: { type: 'String', select: true },
       sales_prefix: { type: 'String', select: true },
       sales_exact_numeric_codes: { type: 'Boolean', select: true, defaultValue: false },
+      sales_ask_quantity: { type: 'Boolean', select: true, defaultValue: false },
+      quick_sale_name: { type: 'String', select: true },
+      quick_sale_method: { type: 'String', select: true },
+      sales_save_quick_items: { type: 'Boolean', select: true, defaultValue: false },
+      sales_customer_fields: { type: 'Array', select: true },
       sales_search_fields: { type: 'Array', select: true },
       sales_search_display_fields: { type: 'Array', select: true },
       bill_number_reset: { type: 'String', select: true },
       bill_number_fy_start_month: { type: 'Number', select: true },
+      whatsapp_auto_receipt: { type: 'Boolean', select: true },
       sales_sms: { type: 'String', select: true },
       auto_sms: { type: 'String', select: true },
       server_dateformat: { type: 'String', select: true },
@@ -399,6 +421,7 @@ class BranchModel {
       ssl_tls_type: { type: 'String', select: true },
       state: { type: 'String', select: true },
       sale_inline_editor: { type: 'String', select: true },
+      sale_redirect_seconds: { type: 'Number', select: true },
       stock_management: { type: 'String', select: true },
       stock_management_log: { type: 'String', select: true },
       store_address: { type: 'String', select: true },
@@ -416,6 +439,7 @@ class BranchModel {
       textlocal_sender: { type: 'String', select: true },
       theme: { type: 'String', select: true },
       time_format: { type: 'String', select: true, defaultValue: 'enable' },
+      number_format: { type: 'String', select: true, defaultValue: 'auto' },
       time_zone: { type: 'String', select: true, defaultValue: 'Asia/Calcutta' },
       timeIntervalSetting: { type: 'String', select: true },
       to_mail: { type: 'String', select: true },
@@ -483,7 +507,9 @@ class BranchModel {
 
       const extraFilter = {
         $and: [
-          { _id: { $in: branchIds } },
+          ...(require('../utils/account-authority').installationOwner(user)
+            ? []
+            : [{ _id: { $in: branchIds } }]),
           { license: context.license ? new Types.ObjectId(context.license) : null },
         ],
       };
@@ -592,35 +618,8 @@ class BranchModel {
         };
       }
 
-      // PHP lines 878-885: Check for open register in cashregister collection
-      let openRegister = null;
-      if (user && user._id && user.license) {
-        const db = this.model.db;
-        const cashregisterCollection = db.collection('cashregister');
-
-        const openRegDoc = await cashregisterCollection.findOne({
-          current_user_id: new Types.ObjectId(user._id),
-          branch_id: new Types.ObjectId(branchId),
-          register_status: 'Opened',
-          license: new Types.ObjectId(user.license),
-        });
-
-        // PHP lines 921-928: Include open register if found
-        if (openRegDoc) {
-          openRegister = {
-            cash_register_id: openRegDoc._id.toString(),
-            register_id: openRegDoc.register_id ? openRegDoc.register_id.toString() : '',
-            register_name: openRegDoc.register_name || '',
-            register_status: openRegDoc.register_status || '',
-            // Reading the register list must not transfer a till's lock. A
-            // different (or legacy) device needs an explicit Open/Resume.
-            resume_required: !deviceId || openRegDoc.lock_device_id !== deviceId,
-          };
-        }
-      }
-
       // PHP lines 887-913: Get register list from branch
-      const branch = await this.model.findById(branchId).lean();
+      const branch = await this.model.findOne({ _id: branchId, license: user?.license }).lean();
       if (!branch) {
         return {
           status: false,
@@ -647,76 +646,115 @@ class BranchModel {
        * only learned that by trying. Annotating the list up front lets the
        * selection screen say "in use by Priya" beside the name and lets the
        * register page show a live overview, instead of a dead end at submit.
-       * Best-effort: a lookup failure serves the plain list, never no list.
+       * Use this same snapshot for startup so the list and restored lock agree.
        */
       if (user && user.license) {
-        try {
-          const openSessions = await this.model.db
-            .collection('cashregister')
-            .find(
-              {
-                branch_id: new Types.ObjectId(branchId),
-                register_status: 'Opened',
-                license: new Types.ObjectId(user.license),
+        const openSessions = await this.model.db
+          .collection('cashregister')
+          .find(
+            {
+              branch_id: new Types.ObjectId(branchId),
+              register_status: 'Opened',
+              license: new Types.ObjectId(user.license),
+            },
+            {
+              projection: {
+                register_id: 1,
+                current_user: 1,
+                current_user_id: 1,
+                register_opendate: 1,
+                lock_device_id: 1,
+                '_syncMeta.src': 1,
               },
-              {
-                projection: {
-                  register_id: 1,
-                  current_user: 1,
-                  current_user_id: 1,
-                  register_opendate: 1,
-                  lock_device_id: 1,
-                },
-              }
-            )
-            .toArray();
-          const byRegister = new Map(openSessions.map((s) => [String(s.register_id || ''), s]));
-          for (const row of registerData) {
-            const open = byRegister.get(String(row.register_id));
-            if (open) {
-              row.in_use = true;
-              row.in_use_by = open.current_user || '';
-              row.in_use_by_me = user._id
+            }
+          )
+          .toArray();
+        const byRegister = new Map();
+        const conflicts = new Set();
+        for (const session of openSessions) {
+          const key = String(session.register_id || '');
+          if (byRegister.has(key)) conflicts.add(key);
+          else byRegister.set(key, session);
+        }
+        for (const row of registerData) {
+          const open = byRegister.get(String(row.register_id));
+          if (open) {
+            row.in_use = true;
+            if (isReplica(open)) row.read_only = true;
+            row.in_use_by = open.current_user || '';
+            row.in_use_by_me =
+              !isReplica(open) && !conflicts.has(row.register_id) && user._id
                 ? String(open.current_user_id || '') === String(user._id)
                 : false;
-              row.open_since = open.register_opendate || null;
-              row.resume_required = !deviceId || open.lock_device_id !== deviceId;
-            } else {
-              row.in_use = false;
-            }
+            if (row.in_use_by_me && open._id) row.resume_session_id = String(open._id);
+            row.open_since = open.register_opendate || null;
+            row.resume_required = !deviceId || open.lock_device_id !== deviceId;
+          } else {
+            row.in_use = false;
           }
-        } catch (annotateErr) {
-          console.error('register open-state annotation skipped:', annotateErr.message);
         }
       }
 
-      // A user with linked registers (user form -> Choose Register) is offered
-      // only those; an empty link list means no restriction. Admin-type
-      // accounts are never restricted, and any lookup problem - or links that
-      // match nothing (e.g. stale ids) - falls back to the full list rather
-      // than presenting a till with no registers at all.
+      // Resolve links before choosing a session. An empty assignment list
+      // means unrestricted. Never restore a removed or unassigned register.
+      const managed = Boolean(process.env.POSNIC_MANAGED_PROFILE);
       let offered = registerData;
-      if (user && user._id) {
-        try {
-          const type = String(user.usertype || '').toLowerCase();
-          const unrestricted = ['owner', 'admin', 'super_admin', 'manager', 'store_manager'];
-          if (!unrestricted.includes(type)) {
-            const userDoc = await this.model.db
-              .collection('users')
-              .findOne({ _id: new Types.ObjectId(user._id) }, { projection: { registers: 1 } });
-            const links = Array.isArray(userDoc?.registers) ? userDoc.registers : [];
-            if (links.length) {
-              const allowed = new Set(
-                links.map((r) => String(r.register_id?.$oid || r.register_id || r.id || r))
-              );
-              const filtered = registerData.filter((r) => allowed.has(String(r.register_id)));
-              if (filtered.length) offered = filtered;
-            }
-          }
-        } catch (filterErr) {
-          console.error('register link filter skipped:', filterErr.message);
+      if (
+        managed &&
+        (!user?._id ||
+          !user.license ||
+          branch.disabled === true ||
+          branch.activate === false ||
+          branch.isActive === false ||
+          branch.is_active === false)
+      ) {
+        offered = [];
+      } else if (
+        user?._id &&
+        user.license &&
+        (managed || !accountAuthority.storeManagerType(String(user.usertype || '').toLowerCase()))
+      ) {
+        const actor = await this.model.db.collection('users').findOne(
+          {
+            _id: new Types.ObjectId(user._id),
+            license: new Types.ObjectId(user.license),
+            ...(managed
+              ? {
+                  ...require('../utils/tenant-context').activeAssignment(user.license),
+                  activate: true,
+                  'branch_access.branch_id': { $in: [branch._id, String(branch._id)] },
+                }
+              : {}),
+          },
+          { projection: { registers: 1 } }
+        );
+        if (!actor || (actor.registers != null && !Array.isArray(actor.registers))) {
+          offered = [];
+        } else if (actor.registers?.length) {
+          const allowed = new Set(actor.registers.map(registerLinkId));
+          offered = registerData.filter((row) => allowed.has(row.register_id));
         }
       }
+      if (managed && offered.length) {
+        offered = await require('../utils/managed-profile').assignedRegisters(
+          this.model.db,
+          branchId,
+          offered
+        );
+      }
+      const enabled = branch.cash_register_enable !== false;
+      const mine = enabled ? offered.filter((row) => row.resume_session_id) : [];
+      const local = mine.filter((row) => !row.resume_required);
+      const selected = local.length === 1 ? local[0] : mine.length === 1 ? mine[0] : null;
+      const openRegister = selected
+        ? {
+            cash_register_id: selected.resume_session_id,
+            register_id: selected.register_id,
+            register_name: selected.register_name,
+            register_status: 'Opened',
+            resume_required: selected.resume_required,
+          }
+        : null;
 
       // PHP lines 915-933: Return data with open_register
       // cash_register_enable rides along so the LOGIN flow can honour the
@@ -724,8 +762,9 @@ class BranchModel {
       // populated yet on a fresh browser at that point.
       return {
         status: true,
-        cash_register_enable: branch.cash_register_enable !== false,
+        cash_register_enable: enabled,
         data: {
+          cash_register_enable: enabled,
           register_data: offered,
           open_register: openRegister,
         },
@@ -746,7 +785,7 @@ class BranchModel {
    * @param {string} id
    * @returns {Promise<Object>}
    */
-  async getBranchDetails(id) {
+  async getBranchDetails(id, companyScope) {
     try {
       if (!id || !Types.ObjectId.isValid(id)) {
         return {
@@ -756,7 +795,7 @@ class BranchModel {
         };
       }
 
-      const branch = await this.model.findById(id).lean();
+      const branch = await this.model.findOne({ _id: id, ...companyScope }).lean();
 
       if (!branch) {
         return {
@@ -876,6 +915,7 @@ class BranchModel {
       withDefaults.cash_register_enable = withDefaults.cash_register_enable ?? true;
       // Tips are hospitality-only: off until a shop asks. The roster follows
       // the shifts pattern: on unless the shop turned it off.
+      withDefaults.sales_team_enable = withDefaults.sales_team_enable ?? false;
       withDefaults.staff_tips_enable = withDefaults.staff_tips_enable ?? false;
       withDefaults.staff_roster_enable = withDefaults.staff_roster_enable ?? true;
 
@@ -1244,6 +1284,7 @@ class BranchModel {
         table_order_limit: 1,
         restaurant_require_guests: false,
         staff_shifts_enable: true,
+        sales_team_enable: false,
         staff_tips_enable: false,
         staff_roster_enable: true,
         cash_register_enable: true,
@@ -1364,7 +1405,8 @@ class BranchModel {
           'utf8'
         );
         const taxValue = JSON.parse(countriesJson);
-        const countryData = taxValue.countries.find((c) => c.value === data.country);
+        const selectedCountry = require('../utils/branch-country')({ country: data.country });
+        const countryData = taxValue.countries.find((c) => c.sortname === selectedCountry);
 
         if (countryData) {
           sortname = countryData.sortname;
@@ -1537,44 +1579,25 @@ class BranchModel {
         return { status: false, message: 'Branch id is required' };
       }
 
-      // Process registers. A register that already exists on the branch KEEPS
-      // its register_id (matched by name) - regenerating ids on every edit
-      // would orphan user links and historical cashregister sessions that
-      // reference them. Only genuinely new names get a new id. If the current
-      // registers can't be read, fall back to minting ids (legacy behaviour)
-      // rather than failing the update.
-      let currentRegisters = [];
-      try {
-        const existing = await this.model
-          .findOne({
-            _id: id,
-            ...require('../utils/record-scope').scope(
-              { licenseId: user.license || user.license_id },
-              false
-            ),
-          })
-          .select('register')
-          .lean();
-        currentRegisters = (existing && existing.register) || [];
-      } catch (lookupErr) {
-        currentRegisters = [];
-      }
-      const existingByName = new Map(
-        currentRegisters
-          .filter((r) => r && r.register_name)
-          .map((r) => [String(r.register_name).trim(), r.register_id])
-      );
-      const registers = [];
+      const filter = {
+        _id: id,
+        ...require('../utils/record-scope').scope(
+          { licenseId: user.license || user.license_id },
+          false
+        ),
+      };
+      const registerUpdate = {};
       if (Array.isArray(data.register)) {
-        data.register.forEach((regName) => {
-          if (regName) {
-            const name = String(regName).trim();
-            registers.push({
-              register_id: existingByName.get(name) || new Types.ObjectId(),
-              register_name: name,
-            });
-          }
-        });
+        const existing = await this.model.findOne(filter).select('register').lean();
+        if (!existing) return { status: false, message: 'Branch not found' };
+        const edit = require('../utils/branch-register-edit').editRegisters(
+          existing,
+          data,
+          () => new Types.ObjectId()
+        );
+        if (!edit.status) return edit;
+        registerUpdate.register = edit.register;
+        filter.register = edit.match;
       }
 
       const updateData = {
@@ -1586,33 +1609,24 @@ class BranchModel {
         store_address: data.address?.trim(),
         store_email: data.email?.trim(),
         store_telephone: data.phone?.trim(),
-        register: registers,
-
-        // Settings that might be passed or preserved
-        stock_management: data.stock_management || false,
-        stock_management_log: data.stock_management_log || false,
-        sale_inline_editor: data.sale_inline_editor || false,
+        ...registerUpdate,
 
         updated_by_id: user._id,
         updated_by: user.username,
         updated_date: new Date(),
       };
 
+      // A register-only save must not reset settings managed by another form.
+      for (const key of ['stock_management', 'stock_management_log', 'sale_inline_editor']) {
+        if (data[key] !== undefined) updateData[key] = data[key] || false;
+      }
+
       const branch = await this.model
-        .findOneAndUpdate(
-          {
-            _id: id,
-            ...require('../utils/record-scope').scope(
-              { licenseId: user.license || user.license_id },
-              false
-            ),
-          },
-          { $set: updateData },
-          { new: true, runValidators: true }
-        )
+        .findOneAndUpdate(filter, { $set: updateData }, { new: true, runValidators: true })
         .lean();
 
       if (!branch) {
+        if (registerUpdate.register) return require('../utils/branch-register-edit').conflict();
         return { status: false, message: 'Branch not found' };
       }
 
@@ -2022,6 +2036,7 @@ class BranchModel {
       const db = this.model.db;
       const branchId = new Types.ObjectId(branchDetails.id);
       const updateData = {
+        updated_date: new Date(),
         branch_name: branchDetails.branch_name,
         store_address: branchDetails.store_address,
         store_email: branchDetails.store_email,
@@ -2046,32 +2061,33 @@ class BranchModel {
       const itemsCollection = db.collection('items');
       await itemsCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 545: CustomerModel::updateCustomerModel($branchDetails)
       const customersCollection = db.collection('customers');
       await customersCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 546: ExpensesModel::updateExpensesModel($branchDetails)
       const expensesCollection = db.collection('expenses');
       await expensesCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 547: SupplierModel::updateSupplierModel($branchDetails)
       const suppliersCollection = db.collection('suppliers');
       await suppliersCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       // PHP line 548: BaseModel::updateBackupModel($branchDetails)
       const recycleBinCollection = db.collection('recycle_bin');
+      // Preserve the original deletion timestamp when relabelling a tombstone.
       await recycleBinCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
         { $set: { branch_name: branchDetails.branch_name } }
@@ -2081,7 +2097,7 @@ class BranchModel {
       const categoriesCollection = db.collection('categories');
       await categoriesCollection.updateMany(
         { branch_id: branchId, license: new Types.ObjectId(license) },
-        { $set: { branch_name: branchDetails.branch_name } }
+        { $set: { branch_name: branchDetails.branch_name, updated_date: new Date() } }
       );
 
       console.log(`Updated branch name in all collections for branch ${branchId}`);

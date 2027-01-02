@@ -382,10 +382,13 @@ class ShiftRepository {
           user_id,
         });
         for (const sch of schedules.data || []) {
-          const key = String(sch.user_id);
+          const key = sch.user_id
+            ? String(sch.user_id)
+            : 'person:' + String(sch.person_id || sch._id);
           if (!byUser.has(key)) {
             byUser.set(key, {
               user_id: sch.user_id,
+              ...(sch.person_id ? { person_id: sch.person_id } : {}),
               user_name: sch.user_name || null,
               shifts: 0,
               open_shifts: 0,
@@ -472,10 +475,12 @@ class ShiftRepository {
    *   minutes, note }. Split shifts are simply two entries on the same day.
    * The labour report overlays these as scheduled-vs-actual.
    */
-  async addSchedule({ user_id, user_name, date, start, end, note } = {}) {
+  async addSchedule({ user_id, user_name, person_id, date, start, end, note } = {}) {
     try {
       const uid = toId(user_id);
-      if (!uid) return { status: false, statusCode: 400, message: 'A valid user_id is required' };
+      const person = toId(person_id);
+      if (!uid && !person)
+        return { status: false, statusCode: 400, message: 'A valid user_id is required' };
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
         return { status: false, statusCode: 400, message: 'date must be YYYY-MM-DD' };
       }
@@ -494,6 +499,7 @@ class ShiftRepository {
         license: this._license(),
         branch_id: this._branch(),
         user_id: uid,
+        ...(person ? { person_id: person } : {}),
         user_name: user_name ? String(user_name).trim() : null,
         date: String(date),
         start: String(start),
@@ -508,6 +514,61 @@ class ShiftRepository {
     } catch (error) {
       return { status: false, data: null, message: error.message };
     }
+  }
+
+  // Scope both the shift and its current employee. Cached display names and
+  // free-text notes can outlive a reassignment and must stay out of this view.
+  async staffingRows(scope, clocked, filter, coverage) {
+    const collection = await this.model.getCollection(clocked ? 'shifts' : 'shift_schedules');
+    // Match by employee identity and outlet. Two matches already mean the
+    // timecard needs review. Filter before pagination so gaps cannot be hidden.
+    const comparison = coverage
+      ? [
+          {
+            $lookup: {
+              from: 'shifts',
+              localField: 'user_id',
+              foreignField: 'user_id',
+              pipeline: [
+                { $match: { ...scope, ...coverage.filter } },
+                { $limit: 2 },
+                { $project: { _id: 0, clock_in: 1 } },
+              ],
+              as: 'cards',
+            },
+          },
+          ...(coverage.missing ? [{ $match: { 'cards.0': { $exists: false } } }] : []),
+        ]
+      : [];
+    return collection
+      .aggregate([
+        { $match: { ...filter, ...scope } },
+        { $lookup: { from: 'users', localField: 'user_id', foreignField: '_id', as: 'employee' } },
+        { $unwind: '$employee' },
+        {
+          $match: {
+            'employee.license': scope.license,
+            'employee.branch_access.branch_id': scope.branch_id,
+            'employee.activate': { $ne: false },
+            'employee.isActive': { $ne: false },
+            'employee.del_status': { $nin: [true, 1, '1'] },
+            'employee.is_deleted': { $ne: true },
+            'employee.status': { $nin: ['inactive', 'deleted', 'suspended', 'pending'] },
+          },
+        },
+        ...comparison,
+        { $sort: { [clocked ? 'clock_in' : 'start']: 1, _id: 1 } },
+        { $limit: 101 },
+        {
+          $project: {
+            _id: 0,
+            name: '$employee.username',
+            ...(coverage ? { cards: 1 } : {}),
+            ...(clocked ? { clock_in: 1 } : { start: 1, end: 1 }),
+          },
+        },
+      ])
+      .toArray();
   }
 
   async listSchedules({ from, to, user_id } = {}) {

@@ -58,7 +58,11 @@ async function applyFencedStockEffect(db, scope, effect) {
     if (receipt.sequence !== stream.sequence) return null;
     if (receipt.digest !== digest) fail('stock_operation_conflict');
     if (!effect.reverseOf || receipt.reversed || !receipt.applied)
-      return { applied: receipt.applied, operationId: effect.operationId };
+      return {
+        applied: receipt.applied,
+        operationId: effect.operationId,
+        ...(receipt.nonStock ? { nonStock: true } : {}),
+      };
     return null;
   };
   const before = receiptOf(await collection.findOne(base, { projection: { [field]: 1 } }));
@@ -71,11 +75,18 @@ async function applyFencedStockEffect(db, scope, effect) {
     fail('stock_reversal_unfunded');
   const scaled = { $multiply: ['$available_quantity', 1000] },
     rounded = { $round: [scaled, 0] };
+  // Preserve allocation and replay receipts for one-off lines without moving
+  // inventory. Compensation must follow the original decision even after edits.
+  const nonStock = effect.reverseOf ? !!before.nonStock : { $eq: ['$item_status', 'instant'] };
   const permitted =
     effect.deltaMilli > 0
       ? true
       : {
-          $or: [{ $eq: ['$negative_stock', true] }, { $gte: [rounded, -effect.deltaMilli] }],
+          $or: [
+            nonStock,
+            { $eq: ['$negative_stock', true] },
+            { $gte: [rounded, -effect.deltaMilli] },
+          ],
         };
   const fence = effect.reverseOf
     ? {
@@ -112,8 +123,13 @@ async function applyFencedStockEffect(db, scope, effect) {
       ...(effect.reverseOf
         ? {}
         : {
-            track_inventory: { $in: [true, 'true'] },
-            item_status: { $in: ['regular', 'active'] },
+            $or: [
+              {
+                track_inventory: { $in: [true, 'true'] },
+                item_status: { $in: ['regular', 'active'] },
+              },
+              { track_inventory: false, item_status: 'instant' },
+            ],
             del_status: { $nin: [1, '1', true] },
           }),
       available_quantity: { $type: 'number' },
@@ -127,10 +143,12 @@ async function applyFencedStockEffect(db, scope, effect) {
     [
       {
         $set: {
-          updated_date: { $cond: [permitted, '$$NOW', '$updated_date'] },
+          updated_date: {
+            $cond: [{ $and: [permitted, { $not: [nonStock] }] }, '$$NOW', '$updated_date'],
+          },
           available_quantity: {
             $cond: [
-              permitted,
+              { $and: [permitted, { $not: [nonStock] }] },
               { $divide: [{ $add: [rounded, effect.deltaMilli] }, 1000] },
               '$available_quantity',
             ],
@@ -142,6 +160,7 @@ async function applyFencedStockEffect(db, scope, effect) {
                   sequence: stream.sequence,
                   digest: { $literal: digest },
                   applied: permitted,
+                  nonStock,
                   reversed: false,
                 },
               }),

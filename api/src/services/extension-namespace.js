@@ -81,6 +81,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
     actorId = String(objectId(actor?.userId));
   const command = json(input?.command, 64 * 1024);
   authorize(descriptor, command, actor);
+  if (dependencies.authorizeCommand) await dependencies.authorizeCommand(command);
   if (
     !/^[a-zA-Z0-9:_-]{16,160}$/.test(input?.requestKey || '') ||
     !Number.isSafeInteger(input?.expectedRevision) ||
@@ -154,7 +155,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
         command,
         actor: json(actor),
         operationId,
-        context: json(prepared),
+        context: json({ ...prepared, serverTime: new Date().toISOString() }),
       })
     );
     if (
@@ -208,6 +209,7 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
       }
     }
     const sequence = sequenceFloor + 1;
+    if (dependencies.authorizeCommand) await dependencies.authorizeCommand(command);
     if (!Number.isSafeInteger(sequence)) fail('extension_sequence_exhausted');
     const locked = await namespaces.updateOne(
       {

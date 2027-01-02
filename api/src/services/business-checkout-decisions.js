@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { ObjectId } = require('mongodb');
 const { active } = require('./business-access');
 const { version } = require('../utils/auth-version');
@@ -30,7 +31,7 @@ function createCheckoutDecisions(db, { now = Date.now, transport } = {}) {
       !active(user, now()) ||
       version(user) !== version(authenticatedUser) ||
       !user.branch_access?.some((entry) => String(entry.branch_id) === String(context.branchId)) ||
-      (!['admin', 'super_admin'].includes(user.usertype || user.role) &&
+      (!accountAuthority.adminType(user.usertype || user.role) &&
         resolveAccess(user).sales?.write !== true)
     )
       fail('cashier_access_denied', 403);

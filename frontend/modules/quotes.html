@@ -7,16 +7,11 @@
                     <div class="col-auto">
                         <h4 class="page-title break_title mb-0"><lang class="lang_quotes_title">Quotes</lang></h4>
                     </div>
-                    <!-- The filter bar sits on the header's own line, between the
-                         title and the buttons: one strip of controls rather than a
-                         block that pushes the list down the page. -->
-                    <div class="col">
-                        <div class="lf-panel" id="quotes_filter_panel" style="display:none;"></div>
-                    </div>
+
                     <!-- New belongs in the page header with every other list
                          screen (customers, items), not as a green block inside
                          the list itself. Same markup, same class, same place. -->
-                    <div class="col-auto text-right">
+                    <div class="col-auto text-right ml-auto lf-actions">
                         <div class="widgetbar">
                             <!-- Filter lives here, next to New: the panel stays
                                  closed until asked for, and this button carries
@@ -33,6 +28,9 @@
                                 <lang class="lang_addvariant_title">New</lang>
                             </a>
                         </div>
+                    </div>
+                    <div class="col-12 lf-toolbar-slot">
+                        <div class="lf-panel" id="quotes_filter_panel" style="display:none;"></div>
                     </div>
                 </div>
             </div>
@@ -71,7 +69,7 @@
                             <h5 class="mb-0" id="qe_title"><lang class="lang_new_quotation">New quotation</lang></h5>
                             <div>
                                 <button type="button" class="btn btn-sm btn-secondary-rgba" onclick="PosnicPro.quotes.edCancel();"><lang class="lang_cancel_title">Cancel</lang></button>
-                                <button type="button" class="btn btn-sm btn-primary" onclick="PosnicPro.quotes.edSave();"><lang class="lang_save_quotation">Save quotation</lang></button>
+                                <button type="button" class="btn btn-sm btn-primary" id="qe_save" onclick="PosnicPro.quotes.edSave();"><lang class="lang_save_quotation">Save quotation</lang></button>
                             </div>
                         </div>
                         <div class="row">
@@ -84,7 +82,7 @@
                                         <div class="col-md-6 mb-2"><input type="text" id="qe_cust_name" class="form-control form-control-sm" maxlength="120" placeholder="Customer name" data-t-placeholder="lang_customer_name"></div>
                                         <div class="col-md-6 mb-2"><input type="text" id="qe_cust_phone" class="form-control form-control-sm" maxlength="20" placeholder="Phone" data-t-placeholder="lang_phone_title"></div>
                                         <div class="col-md-6 mb-2"><input type="email" id="qe_cust_email" class="form-control form-control-sm" maxlength="120" placeholder="Email" data-t-placeholder="lang_email_title"></div>
-                                        <div class="col-md-6 mb-2"><input type="text" id="qe_cust_gstin" class="form-control form-control-sm" maxlength="20" placeholder="GSTIN / Tax ID" data-t-placeholder="lang_gstin_tax_id"></div>
+                                        <div class="col-md-6 mb-2"><input type="text" id="qe_cust_gstin" class="form-control form-control-sm" maxlength="20" placeholder="Tax ID" data-t-placeholder="lang_tax_id"></div>
                                         <div class="col-12 mb-2"><input type="text" id="qe_cust_address" class="form-control form-control-sm" maxlength="300" placeholder="Address" data-t-placeholder="lang_address_title"></div>
                                     </div>
                                 </div>
@@ -147,8 +145,8 @@
                                         </div>
                                     </div>
                                     <div class="q-label"><lang class="lang_payment_details_2">Payment details</lang></div>
-                                    <input type="text" id="qe_payment" class="form-control form-control-sm mb-1" maxlength="60" placeholder="Method - e.g. Bank transfer / UPI / Cash" data-t-placeholder="lang_method_e_g_bank_transfer_upi_cash">
-                                    <textarea id="qe_bank" class="form-control form-control-sm mb-2" rows="2" maxlength="500" placeholder="Bank details - account name, number, IFSC" data-t-placeholder="lang_bank_details_account_name_number_ifsc"></textarea>
+                                    <input type="text" id="qe_payment" class="form-control form-control-sm mb-1" maxlength="60" placeholder="Payment method" data-t-placeholder="lang_payment_method">
+                                    <textarea id="qe_bank" class="form-control form-control-sm mb-2" rows="2" maxlength="500" placeholder="Bank account and routing details" data-t-placeholder="lang_bank_account_routing_details"></textarea>
                                     <div class="q-label"><lang class="lang_terms">Terms</lang></div>
                                     <textarea id="qe_terms" class="form-control form-control-sm mb-2" rows="2" maxlength="1500"></textarea>
                                     <div class="q-label"><lang class="lang_notes_printed_on_the_quote">Notes (printed on the quote)</lang></div>

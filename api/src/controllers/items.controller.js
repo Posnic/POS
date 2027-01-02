@@ -1,4 +1,5 @@
 // src/controllers/items_controller.js
+const { moduleAccessAllowed } = require('../utils/access-resolver');
 const BaseController = require('./base.controller');
 const { currentSecret } = require('../db/tenant-context');
 const ItemService = require('../services/item.service');
@@ -62,6 +63,31 @@ class ItemsController extends BaseController {
       set: () => {},
     });
     this.service = new ItemService();
+  }
+
+  async linkedVariants(req, res) {
+    try {
+      const context = await this.ensureContext(req);
+      const allowed = req.user?.branch_access;
+      if (
+        !context.branchId ||
+        !context.licenseId ||
+        !this.checkPermission('item', 'read', req.user) ||
+        !this.checkPermission('item', 'write', req.user) ||
+        (Array.isArray(allowed) &&
+          allowed.length &&
+          !allowed.some((b) => String(b.branch_id || b) === String(context.branchId)))
+      )
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      const data = await require('../services/linked-variants')(
+        this.service.repository,
+        req.body || {},
+        { ...context, user: req.user }
+      );
+      return this.success(res, data, 'Linked variants');
+    } catch (error) {
+      return this.error(res, error.message || 'Check the variant file.', 400);
+    }
   }
 
   async printableMenu(req, res) {
@@ -303,6 +329,7 @@ class ItemsController extends BaseController {
         price_asc: { selling_price: 1, _id: -1 },
         cost_desc: { company_price: -1, _id: -1 },
         cost_asc: { company_price: 1, _id: -1 },
+        created_desc: { created_date: -1, _id: -1 },
         stock_asc: { available_quantity: 1, _id: -1 },
         stock_desc: { available_quantity: -1, _id: -1 },
       };
@@ -317,6 +344,7 @@ class ItemsController extends BaseController {
         licenseId,
         filters,
         options,
+        includeSummary: req.query.include_summary === 'true',
         labelPricing: req.query.label_pricing === 'true',
       });
 
@@ -348,8 +376,7 @@ class ItemsController extends BaseController {
     try {
       await this.ensureContext(req);
 
-      const userAccess = req.user?.access?.item?.read;
-      if (userAccess === false) {
+      if (!moduleAccessAllowed(req.user, 'item', 'read')) {
         return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
 
@@ -358,7 +385,14 @@ class ItemsController extends BaseController {
       const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 5;
       const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 
-      const notificationRaw = req.query.notificationrange ?? req.query.notificationRange;
+      // The linked Assist report uses the persisted outlet threshold.
+      // A cached browser preference must not change its fallback.
+      const belowReorderPoint = req.query.reorder === 'below';
+      const atReorderPoint = req.query.reorder === 'at';
+      const notificationRaw =
+        belowReorderPoint || atReorderPoint
+          ? null
+          : (req.query.notificationrange ?? req.query.notificationRange);
       const notificationRange =
         notificationRaw !== undefined && notificationRaw !== null
           ? parseInt(notificationRaw, 10)
@@ -385,6 +419,8 @@ class ItemsController extends BaseController {
         {
           branchId,
           licenseId,
+          belowReorderPoint,
+          atReorderPoint,
         }
       );
 
@@ -450,7 +486,14 @@ class ItemsController extends BaseController {
   async getFamily(req, res) {
     try {
       await this.ensureContext(req);
+      if (
+        !this.checkPermission('item', 'read', req.user) ||
+        !this.model?.branchId ||
+        !this.model?.licenseId
+      )
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       const result = await this.service.repository.getFamily(req.query.group_id, {
+        branchId: this.model.branchId,
         licenseId: this.model?.licenseId || null,
       });
       if (result && result.status) return this.success(res, result.data, result.message);
@@ -544,6 +587,8 @@ class ItemsController extends BaseController {
    */
   async edit(req, res) {
     try {
+      if (!this.checkPermission('item', 'write', req.user))
+        return this.error(res, 'Item write permission is required.', 403);
       await this.ensureContext(req);
 
       const id = req.params.id;
@@ -622,7 +667,7 @@ class ItemsController extends BaseController {
 
       const result = await this.service.createInstantItem({
         data: payload,
-        context,
+        context: { ...context, quickSaleEntry: true },
       });
 
       if (result && result.status === true && result.data) {
@@ -810,6 +855,9 @@ class ItemsController extends BaseController {
   async itemSearchTable(req, res) {
     try {
       await this.ensureContext(req);
+      // Match the existing Catalog Display plan toggle. Legacy sessions may omit it.
+      if (req.user?.access?.plan?.read === false)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
 
       const limit = parseInt(req.query.limit) > 0 ? parseInt(req.query.limit) : 52;
       const page = parseInt(req.query.page) > 0 ? parseInt(req.query.page) : 1;
@@ -822,6 +870,10 @@ class ItemsController extends BaseController {
         {
           startingPrice,
           endingPrice,
+          itemId: req.query.item_id,
+          search: typeof req.query.search === 'string' ? req.query.search.trim() : '',
+          includeCurrency: req.query.includeCurrency === 'true',
+          displayPrices: req.query.display_prices === 'true',
           filterValue: filter,
           options,
         },
@@ -1136,6 +1188,13 @@ class ItemsController extends BaseController {
       if (!branchId || !licenseId) {
         return this.error(res, 'Branch context is required', 400);
       }
+      const db = req.db || (await require('../models/base.model').getDb());
+      const branch = await db.collection('branches').findOne({
+        _id: toObjectId(branchId),
+        license: toObjectId(licenseId),
+      });
+      if (require('../utils/branch-country')(branch || {}) !== 'IN')
+        return this.error(res, 'GST readiness is available only for Indian branches.', 403);
       const items = await this.service.listForGstReadiness({ branchId, licenseId });
       const result = scanItems(items || []);
       return this.success(res, result, 'GST readiness scan complete');
@@ -1264,6 +1323,9 @@ class ItemsController extends BaseController {
   async getCustomerSearchItemsAjaxList(req, res) {
     try {
       await this.ensureContext(req);
+      // Match the existing Catalog Display plan toggle. Legacy sessions may omit it.
+      if (req.user?.access?.plan?.read === false)
+        return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       const query = req.query.query || '';
 
       const response = await this.service.getCustomerSearchItems(query, {
@@ -1459,6 +1521,7 @@ class ItemsController extends BaseController {
       const InstallService = require('../services/install.service');
       const installer = new InstallService();
       const result = await installer.reseedDemoData({
+        keepExisting: req.body?.keepExisting === true,
         branchId: this.model?.branchId || null,
         licenseId: this.model?.licenseId || null,
         user: req.user,
@@ -1495,6 +1558,7 @@ class ItemsController extends BaseController {
       await this.ensureContext(req);
       const { listDemoPacks } = require('../../utils/demoData');
       const packs = listDemoPacks();
+      let signupTrade = null;
 
       /*
        * Plus the website's per-currency trades, when this shop's currency has
@@ -1510,8 +1574,9 @@ class ItemsController extends BaseController {
           .collection('branches')
           .findOne(
             { _id: new OIDC(String(this.model.branchId)) },
-            { projection: { currency_value: 1, country: 1 } }
+            { projection: { currency_value: 1, country: 1, business_type: 1, businessType: 1 } }
           );
+        signupTrade = br?.business_type || br?.businessType;
         const cur =
           br && Array.isArray(br.currency_value) && br.currency_value[0]
             ? br.currency_value[0].currency_text
@@ -1547,6 +1612,14 @@ class ItemsController extends BaseController {
         current = null;
       }
 
+      // Prefer the loaded pack. For a fresh shop, preselect its signup trade.
+      // Resolve aliases such as fashion_boutique using the same catalogue as setup.
+      const preferred = current || signupTrade;
+      if (preferred && !packs.some((p) => p.key === preferred)) {
+        const { getDemoDataByType } = require('../../utils/demoData');
+        const catalogue = getDemoDataByType(preferred);
+        current = packs.find((p) => getDemoDataByType(p.key) === catalogue)?.key || null;
+      } else if (preferred) current = preferred;
       return this.success(res, { packs, current }, 'success');
     } catch (error) {
       console.error('Error in listDemoPacks:', error);
@@ -1580,6 +1653,10 @@ class ItemsController extends BaseController {
 
   async purgeDemoData(req, res) {
     try {
+      const clearRelatedSales = req.body?.clear_related_sales === true;
+      if (clearRelatedSales && !this.checkPermission('sales', 'delete', req.user)) {
+        return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+      }
       if (req.user?.access?.item?.delete === false) {
         return this.sendError(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
@@ -1588,6 +1665,7 @@ class ItemsController extends BaseController {
         branchId: this.model?.branchId || null,
         licenseId: this.model?.licenseId || null,
         user: req.user,
+        clearRelatedSales,
       });
       if (!result.status) return this.sendError(res, result.message, 400);
       return this.success(res, result.data, result.message);
@@ -1766,7 +1844,9 @@ class ItemsController extends BaseController {
       if (
         !this.checkPermission(
           'item',
-          ['list', 'status', 'download', 'branches'].includes(action) ? 'read' : 'write',
+          ['list', 'status', 'download', 'branches', 'pricePreference'].includes(action)
+            ? 'read'
+            : 'write',
           req.user
         )
       )
@@ -1781,9 +1861,39 @@ class ItemsController extends BaseController {
       const b = req.body;
       let data;
       switch (action) {
+        case 'expand':
+          data = await service.expandRows(c, b);
+          break;
         case 'prepare':
           data = await service.prepare(c, b);
           break;
+        case 'pricePreference':
+          data = {
+            allBranches:
+              (
+                await (await require('../models/base.model').getDb()).collection('users').findOne(
+                  {
+                    _id: new (require('mongodb').ObjectId)(c.userId),
+                    license: new (require('mongodb').ObjectId)(c.licenseId),
+                  },
+                  { projection: { price_all_branches: 1 } }
+                )
+              )?.price_all_branches !== false,
+          };
+          break;
+        case 'savePricePreference': {
+          if (typeof b.allBranches !== 'boolean') throw new Error('Invalid branch preference');
+          const db = await require('../models/base.model').getDb();
+          const { ObjectId } = require('mongodb');
+          await db
+            .collection('users')
+            .updateOne(
+              { _id: new ObjectId(c.userId), license: new ObjectId(c.licenseId) },
+              { $set: { price_all_branches: b.allBranches, updated_date: new Date() } }
+            );
+          data = { allBranches: b.allBranches };
+          break;
+        }
         case 'branches':
           data = c.branches;
           break;
@@ -2012,7 +2122,10 @@ class ItemsController extends BaseController {
    */
   async bulkUpdateStock(req, res) {
     try {
-      if (req.user?.access?.item?.write === false) {
+      if (
+        req.user?.access?.item?.write === false ||
+        !this.checkPermission('item', 'write', req.user)
+      ) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
       await this.ensureContext(req);
@@ -2331,9 +2444,33 @@ class ItemsController extends BaseController {
    * sets, Loss/Damage subtract; every change lands in stocklogs with the
    * reason as its process.
    */
+  async repairStockJournal(req, res) {
+    if (req.user?.access?.item?.write === false || !this.checkPermission('item', 'write', req.user))
+      return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
+    try {
+      await this.setRequestContext(req);
+      const { branchId, licenseId } = req.tenantContext;
+      const { recoverAdjustmentJournals } = require('../repositories/stock-adjustment-journal');
+      const recovered = await recoverAdjustmentJournals(req.db, {
+        branch_id: branchId,
+        license: licenseId,
+      });
+      return this.success(res, { recovered }, 'Stock journal is up to date.');
+    } catch {
+      return this.error(
+        res,
+        'Stock journal repair could not finish. Retry the repair when the journal is available.',
+        503
+      );
+    }
+  }
+
   async stockAdjustment(req, res) {
     try {
-      if (req.user?.access?.item?.write === false) {
+      if (
+        req.user?.access?.item?.write === false ||
+        !this.checkPermission('item', 'write', req.user)
+      ) {
         return this.error(res, ERROR_MESSAGES.UNAUTHORIZED, 403);
       }
       await this.setRequestContext(req);
@@ -2351,7 +2488,8 @@ class ItemsController extends BaseController {
           userName: req.user?.username || req.user?.email || '',
         }
       );
-      if (!result.status) return this.error(res, result.message || 'Adjustment failed', 400);
+      if (!result.status)
+        return this.error(res, result.message || 'Adjustment failed', result.statusCode || 400);
       return this.success(res, result.data, result.message);
     } catch (error) {
       console.error('Error in stockAdjustment:', error);
@@ -2937,7 +3075,7 @@ class ItemsController extends BaseController {
 
       /* available(), not availability(). It answers a boolean; the shape the
          screen reads is built here. */
-      const available = await ai.available(context);
+      const available = await ai.available(context, undefined, 'item_description');
       return this.success(res, { available: available === true });
     } catch (error) {
       console.error('[ai] aiAvailability failed, so the button will stay hidden:', error);
@@ -2993,18 +3131,17 @@ class ItemsController extends BaseController {
 
   async aiSpend(req, res) {
     try {
-      await this.ensureContext(req);
-      const context = {
-        branchId: this.model?.branchId || req.query?.branch_id || null,
-        licenseId: this.model?.licenseId || null,
-      };
-      if (!context.branchId) return this.success(res, { features: [] });
+      res.set('Cache-Control', 'private, no-store');
+      const { branchId, licenseId } = await this.ensureContext(req);
+      const context = { branchId, licenseId };
 
-      const [spend, currency, settings] = await Promise.all([
-        budget.spentThisMonth(context),
-        budget.currencyOf(context),
-        ai.settingsFor(context),
+      const [snapshot, settings] = await Promise.all([
+        budget.monthlySnapshot(context),
+        ai.settingsFor(context, 'voice_order_live'),
       ]);
+      const { spend, currency, month, pending, voice, used, requests } = snapshot;
+      const limit = settings.cap ? Math.round(Number(settings.cap) * 100) : 0;
+      const room = limit * 1e6 - Math.round(used * 1e8);
       const features = Object.entries(spend.byFeature || {})
         .sort((a, b) => b[1] - a[1])
         .map(([feature, minor]) => {
@@ -3021,9 +3158,22 @@ class ItemsController extends BaseController {
       return this.success(res, {
         features,
         total: (spend.total / 100).toFixed(2),
+        budget: {
+          ...(requests ? { unconfirmed_requests: requests } : {}),
+          month,
+          pending,
+          unconfirmed_voice: voice,
+          counted: used,
+          recorded: Math.round(spend.total * 1e6) / 1e8,
+          remaining: limit ? Math.max(0, room) / 1e8 : null,
+          exhausted: Boolean(limit && room <= 0),
+        },
+        managed_calls: spend.managedCalls,
+        legacy_calls: spend.legacyCalls,
         currency: { code: currency.code, symbol: currency.symbol },
         cap: settings.cap ? Number(settings.cap).toFixed(2) : null,
         voice: {
+          unconfirmed: voice,
           per_minute: (budget.voiceMinuteMinor(settings.model, currency.rate) / 100).toFixed(2),
         },
         approximate: true,
@@ -3031,7 +3181,7 @@ class ItemsController extends BaseController {
     } catch (error) {
       console.error('Error in aiSpend:', error);
       /* A meter that cannot be read is not a broken settings page. */
-      return this.success(res, { features: [] });
+      return this.success(res, { unavailable: true, features: [] });
     }
   }
 }

@@ -481,3 +481,27 @@ test('browser language detection keeps Chinese scripts and language aliases dist
   }
   dom.window.close();
 });
+
+test('Receive Stock wording stays on the assigned form and falls back on branch change', () => {
+  const { registry, resolveBundle } = require('../api/src/services/wording-profiles');
+  const labels = registry();
+  const key = 'posnic.lang_receive_stock_supplier_invoice_number';
+  assert.ok(labels.has(key));
+  const state = { schemaVersion: 1, assignments: { shop: { en: { profileId: 'p', revisionId: 'r' } } },
+    profiles: [{ id: 'p', revisions: [{ id: 'r', locale: 'en', overrides: { [key]: 'Challan No.' } }] }] };
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/receivings_write.html'), 'utf8');
+  const label = html.match(/<label for="receiving_supplier_invoice_number">.*?<\/label>/)[0];
+  const dom = page(label + '<lang class="lang_supplier_invoice_number">Supplier invoice number</lang>');
+  const { PosnicPro } = loadI18n(dom, { lang_supplier_invoice_number: 'Supplier invoice number' });
+  let branch = 'shop';
+  PosnicPro.wording = { values: () => resolveBundle(state, branch, 'en', labels).values };
+  const [form, register] = dom.window.document.querySelectorAll('lang');
+  PosnicPro.i18n.apply();
+  assert.equal(form.textContent, 'Challan No.');
+  assert.equal(register.textContent, 'Supplier invoice number');
+  branch = 'other';
+  PosnicPro.i18n.restore();
+  PosnicPro.i18n.apply(form);
+  assert.equal(form.textContent, 'Supplier invoice number');
+  dom.window.close();
+});

@@ -92,8 +92,17 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
   }
   const descriptor = {
     id: metadata.id,
+    desktopConnector: require('../../../src/extension-desktop-connector').declaration(
+      metadata.desktopConnector
+    ),
+    packageDirectory: root,
+    accessPolicy: require('../../../src/extension-access-policy').normalize(
+      metadata.accessPolicy,
+      metadata
+    ),
     version: metadata.version,
     initialState,
+    search: require('./extension-search').contribution(metadata.contributes?.search),
     commands: metadata.commands,
     connectorOperations: require('./extension-connector').connectorOperations(
       metadata.connectorOperations
@@ -106,6 +115,11 @@ function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capa
       metadata.commands
     ),
     requiredCapabilities: metadata.requiredCapabilities,
+    entityContributions: require('./extension-entity-contributions').declarations(
+      metadata.contributes?.entities,
+      Boolean(view),
+      require('../../../src/extension-access-policy').normalize(metadata.accessPolicy, metadata)
+    ),
     displayName:
       typeof metadata.displayName === 'string' ? metadata.displayName.slice(0, 100) : metadata.id,
     ...(view ? { view } : {}),

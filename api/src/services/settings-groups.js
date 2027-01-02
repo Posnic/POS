@@ -21,6 +21,7 @@
 const FEATURES = [
   // module on/off - the list setting.model calls TOGGLES
   'staff_shifts_enable',
+  'sales_team_enable',
   'staff_tips_enable',
   'staff_roster_enable',
   'cash_register_enable',
@@ -33,7 +34,7 @@ const FEATURES = [
      neighbours, so a shop that never touched it is not switched off by our
      silence. See services/ai.service.js. */
   'ai_enabled',
-  // Ask Posnic is opt-in, independent of AI used by other modules.
+  // AI Assist is opt-in, independent of AI used by other modules.
   'ask_posnic_enabled',
   'module_messaging_enable',
   /* The parent: whether this shop sells anywhere but the counter at all. */
@@ -45,6 +46,7 @@ const FEATURES = [
      adding Zomato is a row rather than a release. */
   'module_online_ordering_enable',
   'module_kiosk_enable',
+  'module_ai_assist_enable',
   'module_captain_enable',
   'module_mobile_pos_enable',
   'module_billing_outlets_enable',
@@ -101,6 +103,7 @@ const PREFERENCES = [
   'print_url',
   'print_logoimg',
   'print_sale_notes',
+  'print_savings',
   'receipt_barcode',
   'customer_print',
   'roundOff',
@@ -119,8 +122,13 @@ const PREFERENCES = [
   'default_supplier',
   'default_tax',
   'sales_prefix',
+  'sales_customer_fields',
   'sales_search_fields',
   'sales_exact_numeric_codes',
+  'sales_ask_quantity',
+  'sales_save_quick_items',
+  'quick_sale_name',
+  'quick_sale_method',
   'sales_search_display_fields',
   /* When the bill number starts again at one, and whether the year is printed
      on it. CGST Rule 46(b) makes the financial year the unit of uniqueness in
@@ -169,6 +177,7 @@ const PREFERENCES = [
      nothing and pays nobody. See services/ai.service.js. */
   'ai_provider',
   'ai_model',
+  'ai_workflow_model',
   /* A monthly ceiling on what AI may spend, in the shop's own currency,
      enforced before each call. The money is the shop's - we charge nothing
      for AI and the key is theirs - so this is a promise to them rather than

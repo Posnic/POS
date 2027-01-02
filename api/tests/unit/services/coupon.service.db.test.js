@@ -17,6 +17,7 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$eq' in qv) return String(dv) === String(qv.$eq);
       if ('$ne' in qv)
         return String(dv) !== String(qv.$ne) && !(dv === undefined && qv.$ne === true);
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
@@ -42,6 +43,7 @@ function makeCollection(seed = []) {
   });
   return {
     _docs: docs,
+    createIndex: jest.fn().mockResolvedValue('single_use_coupon_sale'),
     async findOne(q) {
       return docs.find((d) => matches(d, q)) || null;
     },
@@ -153,6 +155,22 @@ describe('CouponService.validate (DB)', () => {
     expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
   });
 
+  test('a saved single-use sale blocks reuse even before the ledger is available', async () => {
+    const coupons = makeCollection([baseCoupon({ usage_limit: 1 })]);
+    const sales = makeCollection([{ license: 'lic-test', single_use_coupon: COUPON_ID }]);
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ coupons, sales }));
+    const r = await svc.validate('SAVE10', { billTotal: 500 });
+    expect(r.valid).toBe(false);
+    expect(r.message).toBe(MESSAGES.USAGE_LIMIT);
+    expect(sales.createIndex).toHaveBeenCalledWith(
+      { license: 1, single_use_coupon: 1 },
+      expect.objectContaining({
+        unique: true,
+        partialFilterExpression: { single_use_coupon: { $type: 'string' } },
+      })
+    );
+  });
+
   test('a voided redemption frees the use back up', async () => {
     const coupons = makeCollection([baseCoupon({ usage_limit: 1 })]);
     const redemptions = makeCollection([
@@ -251,6 +269,8 @@ describe('CouponService.reverse (DB)', () => {
     expect(r.data.reversed).toBe(1);
     expect(redemptions._docs[0].voided).toBe(true);
     expect(coupons._docs[0].times_used).toBe(0);
+    expect((await svc.reverse(SALE_ID)).data.reversed).toBe(0);
+    expect(coupons._docs[0].times_used).toBe(0);
   });
 
   test('does nothing when the sale used no coupon', async () => {
@@ -262,4 +282,43 @@ describe('CouponService.reverse (DB)', () => {
     const r = await svc.reverse(SALE_ID);
     expect(r.data.reversed).toBe(0);
   });
+});
+
+test('a branch offer is checked at validation and redemption', async () => {
+  const branchId = String(new ObjectId()),
+    other = String(new ObjectId());
+  const coupons = makeCollection([baseCoupon({ branch_id: new ObjectId(branchId) })]);
+  const redemptions = makeCollection([]);
+  const original = BaseModel.getDb,
+    prior = BaseModel.license;
+  BaseModel.license = 'lic-test';
+  BaseModel.getDb = jest
+    .fn()
+    .mockResolvedValue(makeDb({ coupons, coupon_redemptions: redemptions }));
+  try {
+    const service = new CouponService();
+    expect((await service.validate('SAVE10', { branchId, billTotal: 100 })).valid).toBe(true);
+    for (const branch of [undefined, other]) {
+      expect((await service.validate('SAVE10', { branchId: branch, billTotal: 100 })).valid).toBe(
+        false
+      );
+      expect(
+        (
+          await service.apply('SAVE10', {
+            ctx: { branchId: branch },
+            saleId: SALE_ID,
+            discount: 10,
+          })
+        ).status
+      ).toBe(false);
+    }
+    expect(redemptions._docs).toHaveLength(0);
+    expect(
+      (await service.apply('SAVE10', { ctx: { branchId }, saleId: SALE_ID, discount: 10 })).status
+    ).toBe(true);
+    expect(redemptions._docs).toHaveLength(1);
+  } finally {
+    BaseModel.getDb = original;
+    BaseModel.license = prior;
+  }
 });

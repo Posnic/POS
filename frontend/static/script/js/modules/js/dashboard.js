@@ -116,9 +116,9 @@ PosnicPro.dashboard = {
         let endAll = moment().endOf('day');
         let labelAll = 'All Time';
         $(".show-calendar").removeClass("gst_calender");
-        $('.daterange-timepicker-all span').html('<span>' + labelAll + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="top" data-original-title="' + startAll.format('YYYY/MM/DD h:mm A') + ' - ' + endAll.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
-        $('.daterange-timepicker-all').val(startAll.format('YYYY/MM/DD h:mm A') + ' - ' + endAll.format('YYYY/MM/DD h:mm A'));
-        $('.daterange-timepicker-all').daterangepicker({
+        $('.daterange-timepicker-all:not(.report-period) span').html('<span>' + labelAll + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="top" data-original-title="' + startAll.format('YYYY/MM/DD h:mm A') + ' - ' + endAll.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
+        $('.daterange-timepicker-all:not(.report-period)').val(startAll.format('YYYY/MM/DD h:mm A') + ' - ' + endAll.format('YYYY/MM/DD h:mm A'));
+        $('.daterange-timepicker-all:not(.report-period)').daterangepicker({
             showDropdowns: true,
             alwaysShowCalendars: true,
             autoApply: false,
@@ -150,15 +150,15 @@ PosnicPro.dashboard = {
             opens: 'right'
         });
 
-        $('.daterange-timepicker-all').on('apply.daterangepicker', function (ev, pickerAll) {
+        $('.daterange-timepicker-all:not(.report-period)').on('apply.daterangepicker', function (ev, pickerAll) {
             if (listAllItem !== "Custom" && !applyAllClicked) {
                 pickerAll.show();
                 applyAllClicked = false;
             } else {
                 pickerAll.hide();
                 applyAllClicked = false;
-                $('.daterange-timepicker-all span').html('<span>' + $('.ranges ul li.active').data('range-key') + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="bottom" data-original-title="' + pickerAll.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerAll.endDate.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
-                $('.daterange-timepicker-all').val(pickerAll.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerAll.endDate.format('YYYY/MM/DD h:mm A'));
+                $('.daterange-timepicker-all:not(.report-period) span').html('<span>' + $('.ranges ul li.active').data('range-key') + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="bottom" data-original-title="' + pickerAll.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerAll.endDate.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
+                $('.daterange-timepicker-all:not(.report-period)').val(pickerAll.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerAll.endDate.format('YYYY/MM/DD h:mm A'));
             }
 
         });
@@ -167,172 +167,61 @@ PosnicPro.dashboard = {
             applyAllClicked = true;
         });
 
-        let listAllItemreport, applyAllClickedreport = false;
-        let startAllReport = moment().startOf('day');
-        let endAllReport = moment().endOf('day');
-        let labelAllReport = 'Today';
-        $(".show-calendar").removeClass("gst_calender");
-        $('#view_sale_report_daterange span').html('<span>' + labelAllReport + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="top" data-original-title="' + startAllReport.format('YYYY/MM/DD h:mm A') + ' - ' + endAllReport.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
-        $('#view_sale_report_daterange').val(startAllReport.format('YYYY/MM/DD h:mm A') + ' - ' + endAllReport.format('YYYY/MM/DD h:mm A'));
-            $('#view_sale_report_daterange').daterangepicker({
-                showDropdowns: true,
-                alwaysShowCalendars: true,
-                autoApply: false,
-                autoUpdateInput: false,
-                autoclose: false,
-                timePicker: true, 
-                applyButtonClasses: "btn-success allTimedatePickerApplyClasses",
-                locale: {
-                    format: 'YYYY/MM/DD h:mm A',
-                    applyLabel: "Choose",
-                    cancelLabel: "Close",
-                    customRangeLabel: "Custom"
-                },
-                startDate: moment().startOf('day'),
-                endDate: moment().endOf('day'),
-                maxDate: moment().endOf('day'),
-                ranges: {
-                    'Today': [moment().startOf('day'), moment().endOf('day')],
-                    'Yesterday': [moment().subtract(1, 'days').startOf('day'), moment().subtract(1, 'days').endOf('day')],
-                    'This Month': [moment().startOf('month').startOf('day'), moment().endOf('month').endOf('day')],
-                    'This Year': [moment().startOf('year').startOf('day'), moment().endOf('day')]
-                },
-                opens: 'right'
-            });
-        
-            $('#view_sale_report_daterange').on('apply.daterangepicker', function (ev, pickerAll) {
-                if (listAllItemreport !== "Custom" && !applyAllClickedreport) {
-                    pickerAll.show();
-                    applyAllClickedreport = false;
-                } else {
-                    pickerAll.hide();
-                    applyAllClickedreport = false;
-                    $('#view_sale_report_daterange span').html(
-                        '<span>' + $('.ranges ul li.active').data('range-key') +
-                        '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="bottom" data-original-title="' +
-                        pickerAll.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerAll.endDate.format('YYYY/MM/DD h:mm A') +
-                        '"><i class="feather icon-help-circle setfeather_font"></i></span>'
-                    );
-                    $('#view_sale_report_daterange').val(
-                        pickerAll.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerAll.endDate.format('YYYY/MM/DD h:mm A')
-                    );
+        $('.report-period').each(function () {
+            var period = $(this);
+            var existing = period.data('daterangepicker');
+            var register = period.hasClass('view_register_report_daterange');
+            if (existing && !register) return;
+            // The register API interprets these calendar labels in the outlet
+            // zone. Use that date even when the terminal has crossed midnight.
+            var zone = register && PosnicPro.timeZone();
+            var day = zone && moment.tz && moment.tz.zone(zone)
+                ? moment(moment.tz(zone).format('YYYY-MM-DD'), 'YYYY-MM-DD') : moment();
+            var start = day.clone().startOf('day'), end = day.clone().endOf('day');
+            if (existing && existing.maxDate.isSame(end, 'day')) return;
+            var ranges = {
+                'Today':[start,end],
+                'Yesterday':[start.clone().subtract(1,'day'),end.clone().subtract(1,'day')],
+                'Last 7 Days':[start.clone().subtract(6,'days'),end],
+                'Last 90 Days':[start.clone().subtract(89,'days'),end],
+                'This Month':[start.clone().startOf('month'),end],
+                'Last Month':[start.clone().subtract(1,'month').startOf('month'),end.clone().subtract(1,'month').endOf('month')],
+                'This Year':[start.clone().startOf('year'),end],
+                'Last Year':[start.clone().subtract(1,'year').add(1,'day'),end],
+                'Last 3 years':[start.clone().subtract(3,'years').add(1,'day'),end],
+                'All Time':[moment('1970-01-01').startOf('day'),end]
+            };
+            if (existing) {
+                // Keep the existing listeners and any explicit custom interval.
+                existing.maxDate = end;
+                existing.ranges = ranges;
+                var chosen = period.data('reportPeriod');
+                if (Object.prototype.hasOwnProperty.call(ranges, chosen)) {
+                    existing.setStartDate(ranges[chosen][0]);
+                    existing.setEndDate(ranges[chosen][1]);
+                    paint(chosen, existing);
                 }
-            });
-        
-            $(".allTimedatePickerApplyClasses").click(function () {
-                applyAllClickedreport = true;
-            });
-        
-        // Daily Sale Report daterangepicker
-        let listDailyItem, applyDailyClicked = false;
-        let startDaily = moment().startOf('day');
-        let endDaily = moment().endOf('day');
-        let labelDaily = 'Today';
-        $('#view_dailysale_report_daterange span').html('<span>' + labelDaily + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="top" data-original-title="' + startDaily.format('YYYY/MM/DD h:mm A') + ' - ' + endDaily.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
-        $('#view_dailysale_report_daterange').val(startDaily.format('YYYY/MM/DD h:mm A') + ' - ' + endDaily.format('YYYY/MM/DD h:mm A'));
-        $('#view_dailysale_report_daterange').daterangepicker({
-            showDropdowns: true,
-            alwaysShowCalendars: true,
-            autoApply: false,
-            autoUpdateInput: false,
-            autoclose: false,
-            timePicker: true,
-            applyButtonClasses: "btn-success dailyDatePickerApplyClasses",
-            locale: {
-                format: 'YYYY/MM/DD h:mm A',
-                applyLabel: "Choose",
-                cancelLabel: "Close",
-                customRangeLabel: "Custom"
-            },
-            startDate: moment().startOf('day'),
-            endDate: moment().endOf('day'),
-            maxDate: moment().endOf('day'),
-            ranges: {
-                'Today': [moment().startOf('day'), moment().endOf('day')],
-                'Yesterday': [moment().subtract(1, 'days').startOf('day'), moment().subtract(1, 'days').endOf('day')],
-                'This Month': [moment().startOf('month').startOf('day'), moment().endOf('month').endOf('day')],
-                'This Year': [moment().startOf('year').startOf('day'), moment().endOf('day')]
-            },
-            opens: 'right'
-        });
-
-        $('#view_dailysale_report_daterange').on('apply.daterangepicker', function (ev, pickerDaily) {
-            if (listDailyItem !== "Custom" && !applyDailyClicked) {
-                pickerDaily.show();
-                applyDailyClicked = false;
-            } else {
-                pickerDaily.hide();
-                applyDailyClicked = false;
-                $('#view_dailysale_report_daterange span').html(
-                    '<span>' + $('.ranges ul li.active').data('range-key') +
-                    '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="bottom" data-original-title="' +
-                    pickerDaily.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerDaily.endDate.format('YYYY/MM/DD h:mm A') +
-                    '"><i class="feather icon-help-circle setfeather_font"></i></span>'
-                );
-                $('#view_dailysale_report_daterange').val(
-                    pickerDaily.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerDaily.endDate.format('YYYY/MM/DD h:mm A')
-                );
+                return;
             }
-        });
-
-        $(".dailyDatePickerApplyClasses").click(function () {
-            applyDailyClicked = true;
-        });
-
-        // KOT Report daterangepicker
-        let listKotItem, applyKotClicked = false;
-        let startKot = moment().startOf('day');
-        let endKot = moment().endOf('day');
-        let labelKot = 'Today';
-        $('#view_kot_report_daterange span').html('<span>' + labelKot + '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="top" data-original-title="' + startKot.format('YYYY/MM/DD h:mm A') + ' - ' + endKot.format('YYYY/MM/DD h:mm A') + '"><i class="feather icon-help-circle setfeather_font"></i></span>');
-        $('#view_kot_report_daterange').val(startKot.format('YYYY/MM/DD h:mm A') + ' - ' + endKot.format('YYYY/MM/DD h:mm A'));
-        $('#view_kot_report_daterange').daterangepicker({
-            showDropdowns: true,
-            alwaysShowCalendars: true,
-            autoApply: false,
-            autoUpdateInput: false,
-            autoclose: false,
-            timePicker: true,
-            applyButtonClasses: "btn-success kotDatePickerApplyClasses",
-            locale: {
-                format: 'YYYY/MM/DD h:mm A',
-                applyLabel: "Choose",
-                cancelLabel: "Close",
-                customRangeLabel: "Custom"
-            },
-            startDate: moment().startOf('day'),
-            endDate: moment().endOf('day'),
-            maxDate: moment().endOf('day'),
-            ranges: {
-                'Today': [moment().startOf('day'), moment().endOf('day')],
-                'Yesterday': [moment().subtract(1, 'days').startOf('day'), moment().subtract(1, 'days').endOf('day')],
-                'This Month': [moment().startOf('month').startOf('day'), moment().endOf('month').endOf('day')],
-                'This Year': [moment().startOf('year').startOf('day'), moment().endOf('day')]
-            },
-            opens: 'right'
-        });
-
-        $('#view_kot_report_daterange').on('apply.daterangepicker', function (ev, pickerKot) {
-            if (listKotItem !== "Custom" && !applyKotClicked) {
-                pickerKot.show();
-                applyKotClicked = false;
-            } else {
-                pickerKot.hide();
-                applyKotClicked = false;
-                $('#view_kot_report_daterange span').html(
-                    '<span>' + $('.ranges ul li.active').data('range-key') +
-                    '</span>&nbsp;&nbsp;<span data-toggle="tooltip" data-placement="bottom" data-original-title="' +
-                    pickerKot.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerKot.endDate.format('YYYY/MM/DD h:mm A') +
-                    '"><i class="feather icon-help-circle setfeather_font"></i></span>'
-                );
-                $('#view_kot_report_daterange').val(
-                    pickerKot.startDate.format('YYYY/MM/DD h:mm A') + ' - ' + pickerKot.endDate.format('YYYY/MM/DD h:mm A')
-                );
+            period.daterangepicker({startDate:start,endDate:end,maxDate:end,showDropdowns:true,
+                timePicker:true,autoUpdateInput:false,opens:'right',ranges:ranges,
+                locale:{format:'YYYY/MM/DD h:mm A',customRangeLabel:'Custom range'}});
+            function paint(label, picker) {
+                var interval = picker.startDate.format('YYYY/MM/DD h:mm A')+' - '+picker.endDate.format('YYYY/MM/DD h:mm A');
+                var caption = label === 'Custom range' ? interval : label;
+                period.val(interval).data('reportPeriod',caption);
+                period.children('span').empty().append($('<span>').text(caption),
+                    $('<span data-toggle="tooltip">').attr('data-original-title',interval));
+                period.triggerHandler('reportPeriodChanged');
             }
-        });
-
-        $(".kotDatePickerApplyClasses").click(function () {
-            applyKotClicked = true;
+            var picker = period.data('daterangepicker');
+            period.on('apply.daterangepicker',function(e,p) { paint(p.chosenLabel || 'Custom range',p); });
+            period.on('reportClear',function() {
+                picker.setStartDate(picker.ranges['All Time'][0]); picker.setEndDate(picker.ranges['All Time'][1]);
+                picker.chosenLabel = 'All Time';
+                period.trigger('apply.daterangepicker',[picker]);
+            });
+            paint('Today',picker);
         });
 
     },
@@ -574,10 +463,7 @@ PosnicPro.dashboard = {
         PosnicPro.get(params, function (response) {
             if (response.type !== 'success') { return; }
             var d = response.data || {};
-            var cur = PosnicPro.local.get('currencySign') || '';
-            var money = function (v) {
-                return cur + ' ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            };
+            var money = PosnicPro.dashboard.money;
             var period = filter || 'month';
 
             $('#profit_revenue').text(money(d.revenue));
@@ -593,6 +479,7 @@ PosnicPro.dashboard = {
             $('#profit_period_label').text('(' + period + ')');
             $('#profit_sales_count').text((d.sales_count || 0) + ' sale' + (d.sales_count === 1 ? '' : 's'));
             $('#profit_cashflow_note').text(
+                (d.damage_loss ? 'Damaged returns reduced net profit by ' + money(d.damage_loss) + '.' : '') +
                 ' Stock bought this ' + period + ': ' + money(d.purchases) +
                 '. Cash in minus out: ' + money(d.cash_flow) + '.'
             );
@@ -601,9 +488,12 @@ PosnicPro.dashboard = {
 
     // Currency comes from the shop's own setting, never a hard-coded symbol -
     // an INR shop must never see a dollar sign, least of all if the API fails.
-    money: function (v) {
+    money: function (v, branchLocale) {
         var cur = PosnicPro.local.get('currencySign') || '';
-        return cur + ' ' + (Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        var locale = branchLocale !== undefined ? branchLocale : window.PosnicReceiptDesign.numberLocale({
+            number_format: PosnicPro.local.get('branch_number_format_' + PosnicPro.local.get('branch_id_set'))
+        }, PosnicPro.local.get('country_setting'));
+        return cur + ' ' + (Number(v) || 0).toLocaleString(locale || 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     },
 
     /*
@@ -680,13 +570,14 @@ PosnicPro.dashboard = {
                 return;
             }
             var d = response.data;
-            var m = PosnicPro.dashboard.money;
+            var m = function (v) { return PosnicPro.dashboard.money(v, d.numberLocale); };
             var k = d.kpis;
             if (k) {
                 $('#kpi_sales').html(m(k.total_sales));
                 $('#kpi_purchase').html(m(k.total_purchase));
                 $('#kpi_expenses').html(m(k.total_expenses));
                 $('#kpi_tax').html(m(k.total_tax));
+                $('#kpi-upi-tile').prop('hidden', !(k.show_upi === true || Number(k.total_upi)));
                 $('#kpi_upi').html(m(k.total_upi));
                 $('#kpi_cash').html(m(k.total_cash));
                 $('#kpi_card').html(m(k.total_card));
@@ -696,8 +587,8 @@ PosnicPro.dashboard = {
                 $(PosnicPro.dashboard.KPI_IDS).html('&mdash;');
             }
 
-            PosnicPro.dashboard.renderBestSellers(d.topItems || []);
-            PosnicPro.dashboard.renderProfit(d.profit, filter);
+            PosnicPro.dashboard.renderBestSellers(d.topItems || [], m);
+            PosnicPro.dashboard.renderProfit(d.profit, filter, m);
             finish(true);
             // Let the layout settle, then match the empty dues card to Best Sellers.
             setTimeout(function () { PosnicPro.dashboard.syncDuesHeight(); }, 60);
@@ -708,7 +599,7 @@ PosnicPro.dashboard = {
         });
     },
 
-    renderBestSellers: function (items) {
+    renderBestSellers: function (items, money = PosnicPro.dashboard.money) {
         var esc = function (v) { return $('<div>').text(v == null ? '' : v).html(); };
         var tbody = $('#tblBestSellingProducts tbody');
         if (!tbody.length) { return; }
@@ -719,7 +610,7 @@ PosnicPro.dashboard = {
         var html = '';
         for (var i = 0; i < items.length; i++) {
             var it = items[i];
-            html += '<tr><td>' + (i + 1) + '</td><td>' + esc(it.item_name) + '</td><td>' + (it.total_qty || 0) + '</td><td>' + PosnicPro.dashboard.money(it.total_amount) + '</td></tr>';
+            html += '<tr><td>' + (i + 1) + '</td><td>' + esc(it.item_name) + '</td><td>' + (it.total_qty || 0) + '</td><td>' + money(it.total_amount) + '</td></tr>';
         }
         tbody.html(html);
     },
@@ -727,10 +618,9 @@ PosnicPro.dashboard = {
     /* renderPaymentMix removed with the chart purge - no caller and no
        #apex-circle-chart container anywhere in the markup. */
 
-    renderProfit: function (profit, filter) {
+    renderProfit: function (profit, filter, money = PosnicPro.dashboard.money) {
         if (!$('#profit_net').length) { return; } // hidden for non-financial users
         if (!profit) { return; }
-        var money = PosnicPro.dashboard.money;
         $('#profit_revenue').html(money(profit.revenue));
         $('#profit_cogs').html(money(profit.cogs));
         $('#profit_gross').html(money(profit.gross_profit));
@@ -749,7 +639,8 @@ PosnicPro.dashboard = {
             var net = Number(profit.net_profit) || 0;
             netEl.attr('title', '').html(money(net)).addClass(net >= 0 ? 'text-success' : 'text-danger');
             $('#profit_gross').attr('title', '').html(money(profit.gross_profit));
-            $('#profit_cashflow_note').text(' Stock bought this ' + (filter || 'period') + ': ' + money(profit.purchases) + '. Cash in minus out: ' + money(profit.cash_flow) + '.');
+            $('#profit_cashflow_note').text((profit.damage_loss ? 'Damaged returns reduced net profit by ' + money(profit.damage_loss) + '.' : '') +
+                ' Stock bought this ' + (filter || 'period') + ': ' + money(profit.purchases) + '. Cash in minus out: ' + money(profit.cash_flow) + '.');
         } else {
             // Profit that cannot be worked out honestly is shown as N/A, never as
             // a number - a missing purchase price must never read as a real loss.
@@ -806,6 +697,12 @@ $(document).ready(function () {
 /* Type sizes and spacing a language needs, settled here rather than by
    loading a different page. Tamil runs long in the sidebar and report tabs. */
 function posnicLanguageStyling(code) {
+    var link = document.getElementById('languagelink');
+    if (link) link.dataset.languageCode = code.split('-')[0];
+    document.querySelectorAll('#change_language a[data-code]').forEach(function (row) {
+        if (row.dataset.code === code) row.setAttribute('aria-current', 'true');
+        else row.removeAttribute('aria-current');
+    });
     $('.report_tab_font').toggleClass('tamil_font14', code === 'ta');
     $('.vertical-menu').toggleClass('tamil_verticalmenu', code === 'ta');
     $('.top_sales_tamil').toggleClass('card_tamil_padding', code === 'ta');
@@ -844,7 +741,7 @@ function posnicLanguageStyling(code) {
 (function showAccountLink() {
     var item = document.getElementById('posnic_account_item');
     if (!item || typeof fetch !== 'function') return;
-    if (PosnicPro.local.get('usertype') !== 'super_admin') return;
+    if (!PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) return;
 
     /*
      * API_URL, not a relative path. This page is served from /public, so
@@ -877,7 +774,7 @@ function posnicLanguageStyling(code) {
         .then(function (list) {
             if (!Array.isArray(list) || !list.length) return;
             menu.innerHTML = '<div class="px-3 py-2"><input type="search" class="form-control form-control-sm" data-language-search></div>'
-                + '<div data-language-options style="max-height:55vh;overflow-y:auto">' + list.map(function (l) {
+                + '<div data-language-options>' + list.map(function (l) {
                 /*
                  * An unreviewed language says so. "beta" is the one word every
                  * script here reads, and the tooltip carries the number a
@@ -903,7 +800,7 @@ function posnicLanguageStyling(code) {
                     + '<i class="flag flag-icon-' + (l.flag || 'us') + ' flag-icon-squared"></i> '
                     + '<bdi>' + l.name + '</bdi>' + note
                     + (typeof l.coverage === 'number' ? ' <small class="text-muted">' + l.coverage + '%</small>' : '') + '</a>';
-            }).join('') + '</div><p class="px-3 py-2 mb-0" data-language-empty hidden></p>';
+            }).join('') + '</div><p class="px-3 py-2 mb-0" data-language-empty role="status" hidden></p>';
             var search = menu.querySelector('[data-language-search]');
             search.placeholder = PosnicPro.i18n.t('lang_search_languages', 'Search languages');
             search.setAttribute('aria-label', search.placeholder);
@@ -916,8 +813,48 @@ function posnicLanguageStyling(code) {
                 return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
             }
             search.addEventListener('click', function (event) { event.stopPropagation(); });
-            search.addEventListener('keydown', function (event) {
-                if (event.key !== 'Escape') event.stopPropagation();
+            var trigger = document.getElementById('languagelink');
+            var options = menu.querySelector('[data-language-options]');
+            var rows = Array.from(options.querySelectorAll('a[data-code]'));
+            function resetSearch() {
+                search.value = '';
+                search.dispatchEvent(new Event('input'));
+                options.scrollTop = 0;
+            }
+            function openPicker() {
+                resetSearch();
+                search.focus();
+            }
+            if (trigger && window.jQuery) {
+                $(trigger.parentNode).on('shown.bs.dropdown', openPicker)
+                    .on('hidden.bs.dropdown', resetSearch);
+            }
+            menu.addEventListener('keydown', function (event) {
+                if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+                if (!['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key)) return;
+                event.stopPropagation();
+                event.preventDefault();
+                if (event.key === 'Escape') {
+                    if (trigger && menu.classList.contains('show')) {
+                        trigger.click();
+                        trigger.focus();
+                    }
+                    return;
+                }
+                var matches = rows.filter(function (row) { return row.style.display !== 'none'; });
+                if (!matches.length) return;
+                var index = matches.indexOf(event.target);
+                if (event.key === 'Enter') {
+                    if (!event.repeat) matches[Math.max(0, index)].click();
+                    return;
+                }
+                if (event.key === 'ArrowUp' && index === 0) {
+                    search.focus();
+                    return;
+                }
+                var next = event.key === 'ArrowUp' ? (index < 0 ? matches.length - 1 : index - 1)
+                    : Math.min(index + 1, matches.length - 1);
+                matches[next].focus();
             });
             search.addEventListener('input', function () {
                 var query = foldLanguage(search.value.trim());
@@ -930,6 +867,8 @@ function posnicLanguageStyling(code) {
                 });
                 empty.hidden = shown !== 0;
             });
+
+            if (menu.classList.contains('show')) openPicker();
 
             /* The label and the type sizes follow the SETTLED language - after
                the first-run detection in PosnicPro.i18n has had its say. */
@@ -970,7 +909,13 @@ $('#change_language').on('click', 'a', function () {
      */
     var code = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/.test(nav_id) ? nav_id
         : (/^([a-z]{2})_/.test(nav_id) ? nav_id.slice(0, 2) : 'en');
-    PosnicPro.i18n.change(code).then(function () { posnicLanguageStyling(code); });
+    document.getElementById('languagelink').focus();
+    PosnicPro.i18n.change(code).then(function () {
+        posnicLanguageStyling(code);
+        // Switching direction can move a toolbar control under a stationary
+        // pointer. Bootstrap caches the displayed title until mouseleave.
+        if ($.fn.tooltip) $('.topbar [data-toggle="tooltip"][aria-describedby]').tooltip('hide');
+    });
 });
 jQuery(document).ready(function () {
     console.log('WORKING');
@@ -1113,36 +1058,34 @@ PosnicPro.dashboard.demoKindLabel = function (kind) {
     return kind;
 };
 PosnicPro.dashboard.loadDemoCard = function () {
-    /* Kept for a month, not for ever: somebody who meant to clear them and
-       was interrupted by a customer at the counter should be asked again. */
-    var quiet = PosnicPro.local.get('demo_card_kept');
-    if (quiet && (Date.now() - Number(quiet)) < 30 * 24 * 60 * 60 * 1000) { return; }
-    PosnicPro.demoSamples.load(function (status) {
-        if (!status || !status.on || !(Number(status.total) > 0)) {
-            $('#demo_data_card').hide();
-            PosnicPro.demoSamples.paint();
-            return;
-        }
-        var counts = status.counts || {};
-        var html = PosnicPro.dashboard.DEMO_KINDS.map(function (kind) {
-            var n = Number(counts[kind]) || 0;
-            if (!n) { return ''; }
-            return '<span class="demo-count"><strong>' + n + '</strong> '
-                + PosnicPro.escapeHtml(PosnicPro.dashboard.demoKindLabel(kind)) + '</span>';
-        }).join('');
-        $('#demo_data_card_counts').html(html);
-        $('#demo_data_card').show();
-        /* The card and the line say the same thing; only one of them at a time. */
+    PosnicPro.demoSamples.load(function () {
         PosnicPro.demoSamples.paint();
     });
+};
+PosnicPro.dashboard.renderDemoCard = function (status) {
+    if (!status || !status.on || !(Number(status.total) > 0)) {
+        $('#demo_data_card').hide();
+        return;
+    }
+    if (!PosnicPro.demoSamples.showable()) {
+        $('#demo_data_card').hide();
+        return;
+    }
+    var counts = status.counts || {};
+    var html = PosnicPro.dashboard.DEMO_KINDS.map(function (kind) {
+        var n = Number(counts[kind]) || 0;
+        if (!n) { return ''; }
+        return '<span class="demo-count"><strong>' + n + '</strong> '
+            + PosnicPro.escapeHtml(PosnicPro.dashboard.demoKindLabel(kind)) + '</span>';
+    }).join('');
+    $('#demo_data_card_counts').html(html);
+    $('#demo_data_card').show();
 };
 $(document).on('click', '#demo_card_remove', function () {
     PosnicPro.demoSamples.remove();
 });
 $(document).on('click', '#demo_card_keep', function () {
-    PosnicPro.local.set('demo_card_kept', String(Date.now()));
-    $('#demo_data_card').hide();
-    PosnicPro.demoSamples.paint();
+    PosnicPro.demoSamples.keep();
 });
 
 $(document).ready(function () {

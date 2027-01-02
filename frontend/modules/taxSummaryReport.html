@@ -13,6 +13,19 @@
     <!-- Start Contentbar : totals per tax rate over a period - the filing
          shape. Sums what sales stored; recomputes nothing. -->
     <div class="contentbar">
+        <details id="gst-papers" hidden class="card p-3 mb-3">
+            <summary><lang class="lang_review_title">Review</lang> · <lang class="lang_gst_paper_names">GSTR-1 / GSTR-2B / GSTR-3B</lang></summary>
+            <div class="row my-2">
+                <label class="col-md-4"><lang class="lang_month">Month</lang><input type="month" id="gst-period" class="form-control"></label>
+                <label class="col-md-8"><lang class="lang_import">Import</lang> · <lang class="lang_gst_statement_name">GSTR-2B</lang><input type="file" id="gst-statement" class="form-control" accept=".json,application/json"></label>
+            </div>
+            <label hidden id="gst-outlets"><input type="checkbox" id="gst-registration-wide"> <lang class="lang_report_all">All</lang> <lang class="lang_branches">branches</lang> · <lang class="lang_gstin">GSTIN</lang></label>
+            <button id="gst-prepare" class="btn btn-primary" type="button"><lang class="lang_check">Check</lang></button>
+            <button id="gst-year" class="btn btn-outline-primary" type="button"><span id="gst-fiscal-label"></span> · <lang class="lang_summary">Summary</lang></button>
+            <button id="gst-download" hidden class="btn btn-outline-primary" type="button"><lang class="lang_download">Download</lang></button>
+            <div id="gst-messages" class="mt-2" role="status"></div>
+            <div id="gst-tables" class="mt-2"></div>
+        </details>
         <div class="row">
             <div class="col-md-12 col-lg-12 col-xl-12 m-t-10">
                 <div class="card m-b-30">
@@ -35,6 +48,21 @@
                                 </button>
                             </div>
                         </div>
+                        <section aria-labelledby="tax-pack-title" class="mb-4">
+                            <h5 id="tax-pack-title"><lang class="lang_tax_report">Tax Report</lang></h5>
+                            <label hidden id="tax-pack-outlets"><input type="checkbox" id="tax-registration-wide"> <lang class="lang_report_all">All</lang> <lang class="lang_branches">branches</lang> · <lang class="lang_gstin">GSTIN</lang></label>
+                            <div id="tax-pack-status" role="status" class="mb-2"></div>
+                            <div id="tax-pack" hidden>
+                                <div class="d-flex flex-wrap mb-2">
+                                    <button type="button" class="btn btn-outline-primary mr-2 mb-2" id="tax-pack-review"><lang class="lang_review_title">Review</lang></button>
+                                    <button type="button" class="btn btn-primary mr-2 mb-2" data-tax-pack="xlsx"><lang class="lang_download_excel">Download Excel</lang></button>
+                                    <button type="button" class="btn btn-outline-primary mb-2" data-tax-pack="pdf"><lang class="lang_download_pdf">Download PDF</lang></button>
+                                </div>
+                                <div id="tax-pack-progress" role="status"></div>
+                                <div id="tax-pack-tables"></div>
+                            </div>
+                        </section>
+                        <h5><lang class="lang_sales_summary">Sales Summary</lang></h5>
                         <div class="table-responsive">
                             <table class="table table-borderless m-sticky-first" cellspacing="0" width="100%">
                                 <thead>

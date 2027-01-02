@@ -1,7 +1,7 @@
 'use strict';
 // Decimal quantity contract: thousandths of the configured selling unit;
 // prices and results remain integer minor currency units.
-function lineAmounts(line) {
+function lineAmounts(line, deduction = 0) {
   const scale = line.quantityScale === 1000 ? 1000 : 1;
   const units = Math.round(line.quantity * scale);
   if (
@@ -15,7 +15,9 @@ function lineAmounts(line) {
     line.taxBps > 10000
   )
     throw Error('Invalid price or quantity.');
-  const raw = BigInt(line.price) * BigInt(units);
+  let raw = BigInt(line.price) * BigInt(units) - BigInt(deduction) * BigInt(scale);
+  if (raw * 2n < -BigInt(scale)) throw Error('Invalid discount.');
+  if (raw < 0n) raw = 0n;
   const round = (n, d) => Number((n * 2n + d) / (d * 2n));
   const base = round(raw, BigInt(scale));
   const tax = round(
@@ -26,4 +28,9 @@ function lineAmounts(line) {
   if (!Number.isSafeInteger(amount)) throw Error('Sale amount is too large.');
   return { amount, tax };
 }
-module.exports = { lineAmounts };
+function validReturnQuantity(value, scale = 1) {
+  if (!Number.isFinite(value) || (scale !== 1 && scale !== 1000)) return false;
+  const units = Math.round(value * scale);
+  return Number.isSafeInteger(units) && units > 0 && units / scale === value;
+}
+module.exports = { lineAmounts, validReturnQuantity };

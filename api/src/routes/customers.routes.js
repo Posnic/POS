@@ -157,7 +157,7 @@ router.post(
 
 // GET /api/customers/tier/:tier - Get customers by loyalty tier
 router.get(
-  '/tier/:tier',
+  ['/filter/tier/:tier', '/tier/:tier'],
   asyncHandler(async (req, res) => {
     customersController.setRequestContext(req);
     return await customersController.getCustomersByTier(req, res);

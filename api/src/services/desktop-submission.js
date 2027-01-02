@@ -15,17 +15,9 @@ function identity(scope, actor, payload) {
   );
 }
 async function lookup(db, scope, actor, payload) {
-  const saved = await db.collection('sales').findOne({
-    license: scope.license,
-    branch_id: scope.branchId,
-    idempotency_key: identity(scope, actor, payload),
-  });
-  if (saved && saved.submission_payload_hash !== fingerprint(payload))
-    fail('Resolve the previous submission before sending changes.', 409);
-  return saved;
-}
-async function prepare(db, scope, actor, payload, document) {
   const request = identity(scope, actor, payload);
+  // The replay check runs before prepare, including on the first sale.
+  // Match the partial index predicate explicitly so MongoDB can use it.
   await ensureIndexOnce(
     db.collection('sales'),
     { license: 1, idempotency_key: 1 },
@@ -35,6 +27,17 @@ async function prepare(db, scope, actor, payload, document) {
       name: 'unique_idempotency_key_per_license',
     }
   );
+  const saved = await db.collection('sales').findOne({
+    license: scope.license,
+    branch_id: scope.branchId,
+    idempotency_key: { $eq: request, $type: 'string' },
+  });
+  if (saved && saved.submission_payload_hash !== fingerprint(payload))
+    fail('Resolve the previous submission before sending changes.', 409);
+  return saved;
+}
+async function prepare(db, scope, actor, payload, document) {
+  const request = identity(scope, actor, payload);
   const saved = await lookup(db, scope, actor, payload);
   if (saved) return saved;
   document.idempotency_key = request;

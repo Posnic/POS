@@ -1,0 +1,81 @@
+const assert=require('node:assert/strict');
+
+// Control the order of otherwise ordinary lookup replies without creating people.
+module.exports=async function customerKeys(page){
+    const press=key=>page.keyboard.press(key);
+    const input='#customer-picker input';
+    const active=()=>page.evaluate(()=>document.activeElement.matches('#customer-picker input'));
+    const find=async()=>{
+        await page.keyboard.down('Alt');await press('c');await page.keyboard.up('Alt');
+        await page.waitForSelector(input,{visible:true,timeout:5000});
+    };
+    // Cancelling quick creation should leave the scanner ready, or return
+    // to the existing lookup without losing its query.
+    await page.focus('#product-query');
+    await press('F3');
+    await page.waitForSelector('#new-name',{visible:true,timeout:5000});
+    await press('Escape');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    await find();
+    await page.keyboard.sendCharacter('Pending customer');
+    await press('F3');
+    await page.waitForSelector('#new-name',{visible:true,timeout:5000});
+    assert.equal(await page.$eval('#new-name',el=>el.value),'Pending customer');
+    await press('Escape');
+    assert.equal(await active(),true);
+    assert.equal(await page.$eval(input,el=>el.value),'Pending customer');
+    await press('Escape');
+    assert.equal(await page.evaluate(()=>document.querySelector('#customer-picker').open),false);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    console.log('F3 cancellation restored scanner and customer search');
+    const path='/customers/getCustomersAjaxList';
+    const pending=new Map();
+    await page.setRequestInterception(true);
+    page.on('request',request=>{
+        const url=new URL(request.url());
+        if(url.pathname!==path)return request.continue();
+        pending.set(url.searchParams.get('query'),request);
+    });
+    const query=async text=>{
+        await page.keyboard.down('Control');await press('a');await page.keyboard.up('Control');
+        await page.keyboard.sendCharacter(text);
+        await press('Enter');
+        const deadline=Date.now()+5000;
+        while(!pending.has(text)){
+            if(Date.now()>deadline)throw Error('No customer request for '+text);
+            await new Promise(resolve=>setTimeout(resolve,10));
+        }
+    };
+    const reply=async(text,...names)=>{
+        const request=pending.get(text);
+        const response=page.waitForResponse(r=>r.request()===request,{timeout:5000});
+        const suggestions=names.map((name,index)=>({name,id:String(index+1).padStart(24,'0')}));
+        await request.respond({status:200,contentType:'application/json',body:JSON.stringify({suggestions})});
+        await (await response).text();
+    };
+    const original=await page.$eval('#choose-customer',e=>e.textContent);
+    await find();
+    await query('older');await query('current');
+    await reply('current','Current A','Current B');
+    await page.waitForFunction(()=>document.querySelectorAll('#customer-picker div button').length===2);
+    await reply('older','Older');
+    assert.ok(await active());
+    assert.deepEqual(await page.$$eval('#customer-picker div button',els=>els.map(e=>e.textContent)),['Current A','Current B']);
+    await query('empty');await reply('empty');
+    await page.waitForFunction(()=>document.querySelector('#customer-picker div').textContent==='No matching customers');
+    await query('paused');
+    await press('Tab');
+    await reply('paused','Paused');
+    await page.waitForSelector('#customer-picker div button',{visible:true,timeout:5000});
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),original);
+    await press('Escape');
+    await page.waitForSelector('#customer-picker',{hidden:true});
+    await find();
+    await query('single');
+    await press('Enter');
+    await reply('single','Selected');
+    await page.waitForSelector('#customer-picker',{hidden:true,timeout:5000});
+    assert.equal(await page.$eval('#choose-customer',e=>e.textContent),'Selected');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'product-query');
+    console.log('Customer lookup stale, multiple, empty, blur and explicit unique Enter passed');
+};

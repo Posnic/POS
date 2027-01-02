@@ -1,0 +1,861 @@
+import { previewMessage } from './invoice-message.mjs';
+import { offerDecision } from './quote-decision.mjs';
+import { offerInvoiceDetails, offerQuoteDetails } from './invoice-details.mjs';
+import { offerInvoicePayment } from './invoice-payment.mjs';
+
+// A historical quote number can identify multiple documents.
+export function mountDocumentBrowser(root,{invoices=false,branchCountry,client,on,t,money,amounts,locale,signal,receipt,startSale}) {
+    const open=document.createElement('button');
+    const kind=invoices?'invoice':'quote';
+    open.id='saved-'+kind+'s';
+    open.textContent=invoices?t('lang_invoices_title','Invoices'):t('lang_quotes_title','Quotes');
+    open.setAttribute('aria-haspopup','dialog');
+    root.querySelector('.cart-heading').append(open);
+    const panel=document.createElement('dialog');
+    panel.id=kind+'-browser';
+    panel.setAttribute('aria-labelledby',kind+'s-heading');
+    panel.innerHTML=`
+        <div class="qb-head"><button type="button" hidden></button>
+            <h2 tabindex="-1" id="${kind}s-heading"></h2><button type="button"></button></div>
+        <form>
+            <label><span></span><input type="search" enterkeyhint="search" maxlength="80" autocomplete="off" id="${kind}-query"></label>
+            <button type="submit" class="primary"></button>
+            <details><summary></summary><div>
+                <label><span></span><select name="state"></select></label>
+                <label><span></span><select name="sort"></select></label>
+                <label><span></span><input type="date" name="from"></label>
+                <label><span></span><input type="date" name="to"></label>
+            </div></details><button type="reset"></button>
+        </form>
+        <div class="qb-summary" hidden></div>
+        <div role="status"></div><div role="alert"></div>
+        <button id="${kind}-retry" hidden></button>
+        <div class="qb-rows"></div><div class="qb-detail" hidden></div>
+        <footer hidden><button></button><span dir="ltr"></span><button></button></footer>`;
+    root.append(panel);
+    const get=s=>panel.querySelector(s);
+    const [back,close]=panel.querySelectorAll('.qb-head button');
+    const [prev,next]=panel.querySelectorAll('footer button');
+    const form=get('form'), fields=form.elements, input=get('input[type=search]');
+    const heading=get('h2'), alert=get('[role=alert]'), status=get('[role=status]');
+    const list=get('.qb-rows'), detail=get('.qb-detail'), footer=get('footer'),retry=get('#'+kind+'-retry');
+    const invoiceStates={
+        collecting:t('lang_invoice_check_payment','Check payment status'),
+        pending:t('lang_invoice_pending_status','Checking sale status'),
+        draft:t('lang_draft_proforma','Draft (proforma)'),cancelled:t('lang_cancelled','Cancelled'),
+        paid:t('lang_paid','Paid'),partial:t('lang_partially_paid_2','Partially paid'),unpaid:t('lang_unpaid','Unpaid')
+    };
+    const totals=get('.qb-summary');
+    const labels=invoices?{...invoiceStates,owed:t('lang_owed','Owed'),overdue:t('lang_overdue','Overdue')}:{
+        open:t('lang_open','Open'),draft:t('lang_draft_quotation','Draft quotation'),
+        sent:t('lang_sent_2','Sent'),accepted:t('lang_accepted','Accepted'),
+        declined:t('lang_declined','Declined'),invoiced:t('lang_invoiced','Invoiced'),
+        converted:t('lang_converted','Converted'),cancelled:t('lang_cancelled','Cancelled')
+    };
+    const sorts={
+        recent:t('lang_newest_first','Newest first'),total_desc:t('lang_highest_amount_first','Highest amount first'),
+        total_asc:t('lang_lowest_amount_first','Lowest amount first'),...(invoices?{
+            balance_desc:t('lang_largest_balance_first','Largest balance first'),
+            due_asc:t('lang_due_soonest_first','Due: soonest first'),due_desc:t('lang_due_latest_first','Due: latest first')
+        }:{valid_asc:t('lang_valid_till_soonest','Valid till: soonest'),
+        valid_desc:t('lang_valid_till_latest','Valid till: latest')})
+    };
+    const addOptions=(el,choices)=>Object.entries(choices).forEach(([v,label])=>el.add(new Option(label,v)));
+    addOptions(fields.state,{'':t('lang_all_statuses','All statuses'),...labels});
+    addOptions(fields.sort,sorts);
+    const captions=[invoices?(client.buyers?t('lang_search_customer_or_invoice','Search customer or invoice #'):t('lang_invoice_2','Invoice #')):
+        client.buyers?t('lang_modern_quote_query','Quote number or customer'):t('lang_modern_quote_number','Quote number'),
+        t('lang_status_title','Status'),t('lang_sort','Sort'),t('lang_from_date','From date'),t('lang_to_date','To date')];
+    form.querySelectorAll('label span').forEach((el,i)=>{el.textContent=captions[i];});
+    const source=node('div','');
+    source.hidden=true;
+    source.className='qb-source';
+    source.setAttribute('role','group');
+    source.setAttribute('aria-label',t('lang_source','Source'));
+    let origin='local';
+    const copiesLabel=t('lang_document_copies','Synced copies (read-only)');
+    for(const [value,text] of Object.entries({local:t('lang_desktop_installation','This installation'),copies:copiesLabel})){
+        const choice=node('button',text);
+        choice.type='button';
+        choice.dataset.source=value;
+        choice.setAttribute('aria-pressed',String(value===origin));
+        source.append(choice);
+    }
+    form.before(source);
+    let hasCopies=false;
+    const copies=()=>origin==='copies';
+    const check=t('lang_business_check_status','Check status');
+    const updated=t('lang_last_updated','Last updated');
+    const copyStates={'':t('lang_all_statuses','All statuses'),...labels,processing:check};
+    for(const key of ['pending','collecting','owed','overdue'])delete copyStates[key];
+    const localFilters={};
+    function configureSource(){
+        const remote=copies();
+        input.labels[0].querySelector('span').textContent=remote?
+            (invoices?t('lang_invoice_2','Invoice #'):t('lang_modern_quote_number','Quote number')):captions[0];
+        fields.state.replaceChildren();
+        fields.sort.replaceChildren();
+        addOptions(fields.state,remote?copyStates:{'':t('lang_all_statuses','All statuses'),...labels});
+        addOptions(fields.sort,remote?{recent:updated,total_desc:sorts.total_desc,total_asc:sorts.total_asc}:sorts);
+        const saved=localFilters[origin];
+        input.value=saved?.search || '';
+        for(const key of ['state','sort','from','to'])fields[key].value=saved?.[key] || (key==='sort'?'recent':'');
+    }
+    get('[type=submit]').textContent=t('lang_search','Search');
+    get('[type=reset]').textContent=t('lang_clear_filters','Clear filters');
+    get('summary').textContent=t('lang_filter','Filter');
+    prev.textContent=t('lang_previous','Previous');
+    next.textContent=t('lang_next','Next');
+    close.textContent=t('lang_close_title','Close');
+    back.textContent=t('lang_back_title','Back');
+    retry.textContent=t('lang_retry','Retry');
+    const number=new Intl.NumberFormat(locale,{maximumFractionDigits:3});
+    const date=new Intl.DateTimeFormat(locale,{dateStyle:'medium'});
+    const validity=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'});
+    const when=(value,formatter=date)=>value && Number.isFinite(Date.parse(value)) ? formatter.format(new Date(value)):'—';
+    const amount=n=>Number.isFinite(n)?money(n):'—';
+    function node(tag,text){
+        const el=document.createElement(tag);
+        el.textContent=text;
+        return el;
+    }
+    function state(q){
+        if(q.copy && q.status==='processing')return check;
+        if(invoices || q.linked){
+            const label=Object.hasOwn(invoiceStates,q.status)?invoiceStates[q.status]:'—';
+            return q.overdue?label+' · '+t('lang_overdue','Overdue'):label;
+        }
+        if(q.status==='pending')return invoiceStates.pending;
+        if(['open','sent','draft'].includes(q.status) && q.elapsed)
+            return labels[q.status]+' · '+t('lang_expired','Expired');
+        return Object.hasOwn(labels,q.status)?labels[q.status]:'—';
+    }
+    const buyer=q=>!q.copy && client.buyers?(q.buyer || t('lang_walk_in_customer','Walk-in customer')):'';
+    const valid=t('lang_valid_till','Valid till');
+    let generation=0,page=1,selected,scroll=0,again,timer;
+    function begin(){
+        totals.hidden=true;
+        retry.hidden=true;
+        retry.textContent=t('lang_retry','Retry');
+        alert.textContent='';
+        status.textContent=t('lang_loading_3','Loading…');
+        return ++generation;
+    }
+    const live=id=>id===generation && panel.open && !signal.aborted;
+    function failed(error,action){
+        status.textContent='';
+        alert.textContent=invoices?(error.status===404?t('lang_invoice_not_found','Invoice not found'):
+            t('lang_modern_invoice_failed','Could not load invoices. Check your connection and access.')):
+            error.status===404?t('lang_quote_not_found','Quote not found'):
+            t('lang_modern_quotes_failed','Could not load quotes. Check your connection and access.');
+        again=action;
+        retry.hidden=false;
+        retry.focus();
+    }
+    function showList(){
+        ++generation;
+        parentQuote=undefined;
+        heading.textContent=open.textContent;
+        detail.hidden=back.hidden=retry.hidden=true;
+        detail.replaceChildren();
+        detail.hidden=true;
+        form.hidden=list.hidden=false;
+        source.hidden=!hasCopies;
+        totals.hidden=copies() || !invoices || !list.childElementCount;
+        footer.hidden=!list.childElementCount;
+        alert.textContent=status.textContent='';
+    }
+    let refresh=false;
+    let parentQuote;
+    async function returnToList(){
+        if(parentQuote){
+            const id=parentQuote;
+            await showDocument(id);
+            if(panel.open)detail.querySelector('#linked-invoice')?.focus();
+            return;
+        }
+        showList();
+        if(refresh){
+            refresh=false;
+            const id=selected?.dataset.id;
+            await load(page);
+            if(!panel.open || form.hidden || !retry.hidden)return;
+            selected=Array.from(list.children).find(el=>el.dataset.id===id);
+            if(!selected){input.focus();return;}
+        }
+        list.scrollTop=scroll;
+        selected?.focus({preventScroll:true});
+    }
+    function invoiceLink(id,reference){
+        const button=node('button',t('lang_modern_linked_invoice','Linked invoice')+' · ');
+        const code=node('bdi',reference);
+        code.dir='ltr';
+        button.id='linked-invoice';
+        button.append(code);
+        button.onclick=()=>showDocument(id,true);
+        detail.append(button);
+    }
+    function offerDraft(q){
+        if(q.invoice)invoiceLink(q.id,q.invoice);
+        if(!q.revision)return;
+        const action=node('button',t('lang_modern_create_draft','Create draft invoice'));
+        action.id='quote-invoice';
+        const note=node('p',t('lang_modern_draft_effect','This links the quote to a draft. No payment is taken and stock stays unchanged.'));
+        if(q.elapsed){
+            note.prepend(node('strong',t('lang_modern_quote_elapsed','The validity date has passed. Check the agreed price.')),' ');
+        }
+        note.id='quote-effect';
+        action.setAttribute('aria-describedby',note.id);
+        detail.append(note,action);
+        action.onclick=async ()=>{
+            if(action.disabled)return;
+            action.disabled=back.disabled=close.disabled=true;
+            const request=begin();
+            refresh=true;
+            try{
+                const number=await client.convert(q.id,q.revision);
+                if(!live(request))return;
+                note.remove();
+                action.remove();
+                status.textContent='';
+                invoiceLink(q.id,number);
+                detail.querySelector('strong').textContent=[state({status:'invoiced'}),buyer(q)].filter(Boolean).join(' · ');
+                back.disabled=false;
+                get('#linked-invoice').focus();
+            }catch(error){
+                if(!live(request))return;
+                status.textContent='';
+                alert.textContent=error.uncertain?
+                    t('lang_modern_check_draft','Could not confirm the draft. Reload the quote to check its status.'):
+                    t('lang_modern_review_draft','Draft not confirmed. Reload and check the quote and existing invoices.');
+                note.remove();
+                action.remove();
+                retry.textContent=t('lang_reload','Reload');
+                again=()=>showDocument(q.id);
+                retry.hidden=false;
+                retry.focus();
+            }finally{
+                back.disabled=close.disabled=false;
+            }
+        };
+    }
+    function offerDraftRemoval(q,permanent){
+        const title=permanent?t('lang_invoice_delete_draft','Delete draft'):t('lang_invoice_cancel_draft','Cancel invoice');
+        const openCancel=node('button',title);
+        openCancel.id=permanent?'invoice-delete-draft':'invoice-cancel-draft';
+        detail.append(openCancel);
+        openCancel.onclick=()=>{
+            const review=node('div','');
+            review.className='invoice-payment';
+            const keep=node('button',t('lang_invoice_keep','Keep draft'));
+            const confirm=node('button',title);
+            keep.id='invoice-keep-draft';
+            confirm.id=permanent?'invoice-confirm-delete':'invoice-confirm-cancel';
+            if(permanent)confirm.textContent=t('lang_invoice_delete_confirm','Delete permanently');
+            const hint=node('p',permanent?
+                t('lang_invoice_delete_effect','This permanently removes the draft. To keep a record, cancel the invoice instead. Shared copies may still be available.'):
+                q.linkedQuote?
+                t('lang_invoice_keep_link','The cancelled draft stays linked to the quote. This cannot be undone.'):
+                t('lang_invoice_cancel_effect','The cancelled draft stays in your records. This cannot be undone.'));
+            hint.id=permanent?'invoice-delete-effect':'invoice-cancel-effect';
+            confirm.setAttribute('aria-describedby',hint.id);
+            const reason=node('input','');
+            reason.id='invoice-cancel-note';
+            reason.maxLength=200;
+            reason.dir='auto';
+            const label=node('label',t('lang_invoice_cancel_note','Reason saved on the invoice (optional)'));
+            label.append(reason);
+            review.append(node('strong',title+' · '+amount(q.total)),hint);
+            if(!permanent)review.append(label);
+            review.append(keep,confirm);
+            detail.replaceChildren(detail.firstElementChild,review);
+            const leave=async()=>{
+                await showDocument(q.id);
+                get('#'+openCancel.id)?.focus();
+            };
+            keep.onclick=leave;
+            confirm.onclick=async()=>{
+                if(back.disabled || !panel.open)return;
+                back.disabled=close.disabled=true;
+                const request=begin();
+                refresh=true;
+                detail.replaceChildren();
+                try{
+                    if(permanent){
+                        await client.deleteDraft(q.id,q.reviewedAt);
+                        if(!live(request))return;
+                        if(page>1 && list.childElementCount===1)page--;
+                        await returnToList();
+                        if(panel.open && !form.hidden && retry.hidden){
+                            status.textContent=[q.number,t('lang_invoice_delete_done','Draft deleted.'),status.textContent].filter(Boolean).join(' ');
+                        }
+                        return;
+                    }
+                    await client.cancelDraft(q.id,q.reviewedAt,reason.value);
+                    if(!live(request))return;
+                    await showDocument(q.id);
+                    if(panel.open && !detail.hidden && retry.hidden)heading.focus();
+                }catch{
+                    if(!live(request))return;
+                    status.textContent='';
+                    alert.textContent=permanent?
+                        t('lang_invoice_delete_reload','Deletion not confirmed. Reload the list and check the draft before continuing.'):
+                        t('lang_invoice_cancel_reload','Cancellation not confirmed. Reload to check the invoice status.');
+                    retry.textContent=t('lang_reload','Reload');
+                    again=permanent?returnToList:()=>showDocument(q.id);
+                    retry.hidden=false;
+                    retry.focus();
+                }finally{
+                    back.disabled=close.disabled=false;
+                }
+            };
+            keep.focus();
+        };
+    }
+    function offerIssue(q){
+        const action=node('button',q.checkIssue?t('lang_invoice_check_sale','Check sale status'):
+            t('lang_issue_invoice','Issue invoice'));
+        const hint=node('p',q.checkIssue?t('lang_invoice_check_hint','Check for a saved sale before continuing. This will not create another sale.'):
+            t('lang_invoice_issue_effect','Issuing creates an unpaid sale and updates stock. No payment is recorded.'));
+        hint.id='invoice-issue-effect';
+        action.setAttribute('aria-describedby',hint.id);
+        action.id=q.checkIssue?'invoice-check-sale':'invoice-issue';
+        if(q.due)detail.append(node('p',t('lang_due_date','Due date')+' · '+when(q.due,validity)));
+        detail.append(hint,action);
+        action.onclick=()=>{
+            if(q.checkIssue)return recordInvoice(q.id,{checkOnly:true},true);
+            const cancel=node('button',t('lang_cancel','Cancel'));
+            const confirm=node('button',t('lang_invoice_confirm_issue','Confirm issue'));
+            cancel.id='invoice-cancel-issue';
+            confirm.id='invoice-confirm-issue';
+            confirm.className='primary';
+            confirm.setAttribute('aria-describedby',hint.id);
+            const review=node('div','');
+            review.className='invoice-payment';
+            const total=node('strong',t('lang_total_title','Total')+' · '+amount(q.total));
+            review.append(total,hint,cancel,confirm);
+            detail.replaceChildren(detail.firstElementChild,review);
+            cancel.onclick=()=>showDocument(q.id);
+            confirm.onclick=()=>recordInvoice(q.id,{checkOnly:false,reviewedAt:q.reviewedAt,reviewedTotal:q.total},true);
+            cancel.focus();
+        };
+    }
+    async function recordInvoice(id,payment,issuing=false){
+        if(back.disabled || !panel.open)return;
+        back.disabled=close.disabled=true;
+        const request=begin();
+        refresh=true;
+        detail.hidden=true;
+        detail.replaceChildren();
+        try{
+            const result=await (issuing?client.issue(id,payment):client.record(id,payment));
+            if(!live(request))return;
+            await showDocument(id);
+            if(panel.open && !detail.hidden && retry.hidden){
+                status.textContent=issuing?(result.pending?'':t('lang_invoice_issued','Invoice issued')):
+                    t('lang_invoice_recorded','Payment recorded')+' · '+amount(result.received);
+                heading.focus();
+            }
+        }catch(error){
+            if(!live(request))return;
+            status.textContent='';
+            const uncertain=!error.status || error.status>=500 || error.status===408;
+            if(issuing){
+                const code=error.response?.code;
+                alert.textContent=code==='CREDIT_LIMIT'?t('lang_invoice_credit_block','Credit limit exceeded. Review the customer account before issuing.'):
+                    code==='INVOICE_PERMISSION'?t('lang_invoice_authorized','An authorized operator must review the invoice prices and discounts.'):
+                    code==='INVOICE_TOTAL'?t('lang_invoice_total_changed','The sale total differs from this draft. Review the prices and rounding before issuing.'):
+                    t('lang_invoice_issue_reload','Issue not confirmed. Reload and check the invoice before continuing.');
+                retry.textContent=t('lang_reload','Reload');
+                again=()=>showDocument(id);
+            }else{
+                alert.textContent=uncertain?t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.'):
+                t('lang_invoice_review_again','Payment not confirmed. Reload and check the invoice before continuing.');
+                retry.textContent=uncertain && !payment.checkOnly?t('lang_invoice_check_payment','Check payment status'):t('lang_reload','Reload');
+                again=uncertain && !payment.checkOnly?()=>recordInvoice(id,{request_id:payment.request_id,checkOnly:true}):()=>showDocument(id);
+            }
+            retry.hidden=false;
+            retry.focus();
+        }finally{
+            back.disabled=close.disabled=false;
+        }
+    }
+    function offerLinkedSale(q){
+        const sale=q.linkedSale;
+        const group=node('div','');
+        group.className='invoice-linked-sale';
+        const title=node('strong',t('lang_invoice_linked_sale','Linked sale'));
+        if(sale.number)title.append(' ',node('bdi',sale.number));
+        group.append(title);
+        if(sale.changed){
+            const note=node('p',t('lang_invoice_refresh_needed','The sale has changed. Refresh the invoice before collecting payment or sharing it.'));
+            note.id='invoice-refresh-needed';
+            const figures=node('dl','');
+            for(const [label,value] of [
+                [t('lang_sale_total','Sale total'),sale.total],
+                [t('lang_paid','Paid'),sale.paid],
+                [t('lang_balance_due_2','Balance due'),sale.balance]
+            ])figures.append(node('dt',label),node('dd',amount(value)));
+            group.append(note,figures);
+        }
+        const actions=node('div','');
+        actions.className='invoice-previews';
+        if(sale.refresh){
+            const button=node('button',t('lang_invoice_refresh_sale','Refresh from sale'));
+            button.id='invoice-refresh-sale';
+            button.onclick=async()=>{
+                if(back.disabled || !panel.open)return;
+                refresh=true;
+                back.disabled=close.disabled=true;
+                const request=begin();
+                detail.hidden=true;
+                try{
+                    await client.refreshSale(q.id);
+                    if(!live(request))return;
+                    await showDocument(q.id);
+                    if(panel.open && !detail.hidden && retry.hidden && !get('#invoice-refresh-needed')){
+                        status.textContent=t('lang_invoice_refreshed','Invoice refreshed from sale.');
+                        heading.focus();
+                    }
+                }catch(error){
+                    if(!live(request))return;
+                    // Reload only. Never repeat a command after a lost response.
+                    failed(error,()=>showDocument(q.id));
+                    retry.textContent=t('lang_reload','Reload');
+                    alert.textContent=t('lang_invoice_refresh_failed','Refresh not confirmed. Reload and check the sale before continuing.');
+                }finally{back.disabled=close.disabled=false;}
+            };
+            actions.append(button);
+        }
+        if(receipt && sale.receiptId){
+            receipt.offer({_id:sale.receiptId,sale_number:sale.number},actions);
+            const view=actions.lastElementChild;
+            view.id='invoice-sale-receipt';
+            view.textContent=t('lang_invoice_view_sale','View sale receipt');
+        }
+        group.append(actions);
+        detail.append(group);
+    }
+    async function showDocument(id,linked=false){
+        const remote=id.startsWith(kind+'s:');
+        parentQuote=linked?id:undefined;
+        detail.replaceChildren();
+        form.hidden=list.hidden=footer.hidden=true;
+        source.hidden=true;
+        back.hidden=false;
+        heading.textContent=invoices?open.textContent:linked?t('lang_modern_linked_invoice','Linked invoice'):t('lang_quotation_2','Quotation');
+        back.focus();
+        const request=begin();
+        try{
+            const q=await client.read(remote?{id,copies:true}:linked?{id,linked:true}:{id});
+            if(!live(request))return;
+            if(remote){
+                if(!q.copy || q.id!==id)throw Error();
+                heading.textContent=q.number;
+                detail.append(node('small',copiesLabel),node('h3',state(q)),node('strong',amount(q.total)),
+                    node('p',updated+' · '+when(q.changed,stamp)),
+                    node('p',t('lang_document_copy_warning','This copy may be out of date. Open the original to make changes.')));
+                detail.hidden=false;
+                detail.scrollTop=0;
+                status.textContent='';
+                refresh=true;
+                heading.focus();
+                return;
+            }
+            if(q.id!==id || Boolean(q.linked)!==linked || !Array.isArray(q.items))throw Error();
+            heading.textContent=q.number;
+            const current=state(q);
+            const info=node('strong',[linked||invoices?t('lang_invoice','INVOICE'):'',current,buyer(q)].filter(Boolean).join(' · '));
+            const dates=node('p',when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):''));
+            const lines=node('dl','');
+            const row=(name,value,extra)=>{
+                const term=node('dt',name);
+                if(extra)term.append(node('small',extra));
+                lines.append(term,node('dd',amount(value)));
+            };
+            for(const item of q.items){
+                const notes=[number.format(item.qty)+' × '+amount(item.price),item.description];
+                if(item.discount)notes.push(t('lang_line_discount','Line discount')+' '+amount(item.discount));
+                if(item.tax && item.taxType)notes.push((item.taxType==='exclusive'?
+                    t('lang_invoice_tax_added','Tax added'):t('lang_invoice_tax_included','Tax included'))+' '+amount(item.tax));
+                row(item.name,item.total,notes.filter(Boolean).join(' · '));
+            }
+            if(q.discount || q.charges?.length)row(t('lang_subtotal','Subtotal'),q.subtotal);
+            if(q.discount)row(invoices||linked?t('lang_invoice_discount','Invoice discount'):t('lang_quote_discount','Quote discount'),-q.discount);
+            for(const c of q.charges || [])row(c.name,c.amount);
+            row(t('lang_total_title','Total'),q.total);
+            detail.replaceChildren(info,dates,lines);
+            if(q.tax)detail.append(node('p',t('lang_tax_amount','Tax Amount')+' '+amount(q.tax)));
+            if(!linked && !invoices){
+                if(q.saleRevision && startSale){
+                    const convert=node('button',t('lang_convert_to_sale','Convert to sale'));
+                    convert.id='quote-to-sale';
+                    convert.className='primary';
+                    convert.setAttribute('aria-haspopup','dialog');
+                    detail.append(convert);
+                    const active=()=>live(request) && convert.isConnected;
+                    on(convert,'click',async()=>{
+                        if(convert.disabled)return;
+                        alert.textContent='';
+                        convert.disabled=true;
+                        try{
+                            await startSale(q,active,()=>panel.close());
+                        }catch(error){
+                            if(!active())return;
+                            if(error.status===409){
+                                alert.textContent=error.response?.data?.code==='quote_amount'
+                                    ? t('lang_quote_legacy_total','The saved total or tax differs from the item breakdown. Review this quote in Classic.')
+                                    : t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.');
+                                again=()=>showDocument(id);
+                                retry.textContent=t('lang_reload','Reload');
+                                retry.hidden=false;
+                                convert.hidden=true;
+                                retry.focus();
+                            }else alert.textContent=error.response?.data?.code==='quote_unit'
+                                ? t('lang_invoice_unit_required','Requires a selling unit. Use New Sale.') : error.message;
+                        }finally{
+                            if(active() && !convert.hidden){
+                                convert.disabled=false;
+                                if(!root.querySelector('#cash[open],#discount-approval[open],.seller-picker[open]'))convert.focus();
+                            }
+                        }
+                    });
+                }
+                if(q.quoteDetails)offerQuoteDetails({
+                    q,t,node,detail,signal,amount,locale,products:client.products,save:client.edit,
+                    loadSection:async section=>{
+                        const request=begin();
+                        detail.hidden=true;
+                        try{
+                            const result=await client.read({id,section,reviewedAt:q.reviewedAt});
+                            if(!live(request))return;
+                            if(result.id!==id || !result.fields)throw Error();
+                            status.textContent='';
+                            detail.hidden=false;
+                            return result.fields;
+                        }catch(error){
+                            if(!live(request))return;
+                            failed(error,()=>showDocument(id));
+                            retry.textContent=t('lang_reload','Reload');
+                            alert.textContent=t('lang_quote_section_reload','Reload the quote to check for changes before editing.');
+                        }
+                    },
+                    refresh:async (saved,section)=>{
+                        refresh=true;
+                        await showDocument(id);
+                        if(!panel.open || !retry.hidden)return;
+                        if(saved)status.textContent=t('lang_modern_quote_saved','Quotation saved');
+                        get('#edit-quote-'+(section||'details'))?.focus();
+                    }
+                });
+                if(q.checkSale){
+                    const check=node('button',t('lang_invoice_check_sale','Check sale status'));
+                    check.id='quote-check-sale';
+                    const warning=t('lang_invoice_pending_payment','Payment confirmation pending. Do not collect again.');
+                    const reminder=node('p',warning);
+                    detail.append(reminder,check);
+                    check.onclick=async ()=>{
+                        if(!live(request) || check.disabled)return;
+                        check.disabled=true;
+                        try{
+                            await client.decide(id,undefined,'check-sale');
+                            if(!live(request))return;
+                            refresh=true;
+                            await showDocument(id);
+                        }catch{
+                            if(!live(request))return;
+                            reminder.hidden=true;
+                            alert.textContent=warning;
+                            check.disabled=false;
+                            check.focus();
+                        }
+                    };
+                }
+                if(q.decisionRevision)offerDecision({
+                    detail,q,node,t,signal,buyer:buyer(q),state:current,amount:amount(q.total),
+                    validity:q.valid?valid+' '+when(q.valid,validity):'',
+                    submit:async decision=>{
+                        if(!live(request) || back.disabled)return;
+                        const attempt=begin();
+                        refresh=true;
+                        back.disabled=close.disabled=true;
+                        detail.hidden=true;
+                        status.textContent=t('lang_saving','Saving ...');
+                        try{
+                            if(decision==='delete')await client.deleteQuote(q.id,q.decisionRevision);
+                            else await client.decide(q.id,q.decisionRevision,decision);
+                        }catch(error){
+                            if(!live(attempt))return;
+                            if(decision==='delete'){
+                                failed(error,returnToList);
+                                retry.textContent=t('lang_reload','Reload');
+                                alert.textContent=t('lang_quote_delete_reload','Deletion not confirmed. Reload the list and check the quote before continuing.');
+                                return;
+                            }
+                            failed(error,()=>showDocument(id));
+                            retry.textContent=t('lang_reload','Reload');
+                            alert.textContent=error.status===409?
+                                t('lang_quote_decision_changed','This quote changed. Reload it before recording a decision.'):
+                                t('lang_quote_decision_unknown','Decision not confirmed. Reload to check the current status.');
+                            return;
+                        }finally{
+                            back.disabled=close.disabled=false;
+                        }
+                        if(!live(attempt))return;
+                        if(decision==='delete'){
+                            if(page>1 && list.childElementCount===1)page--;
+                            await returnToList();
+                            if(panel.open && !form.hidden && retry.hidden)
+                                status.textContent=[q.number,t('lang_quote_delete_done','Quote deleted.'),status.textContent].filter(Boolean).join(' ');
+                        }else await showDocument(id);
+                    }
+                });
+                offerDraft(q);
+            }
+            else if(Number.isFinite(q.balance)){
+                if(Number.isFinite(q.saleTotal) && q.saleTotal!==q.total)row(t('lang_sale_total','Sale total'),q.saleTotal);
+                row(t('lang_paid','Paid'),q.paid);
+                row(q.linkedSale?.changed?t('lang_invoice_saved_balance','Previous invoice balance'):t('lang_balance_due_2','Balance due'),q.balance);
+                if(q.due && q.balance>0)detail.append(node('p',
+                    (q.overdue?t('lang_overdue','Overdue'):t('lang_due_date','Due date'))+' · '+when(q.due,validity)));
+            }
+            if(invoices && q.linkedSale)offerLinkedSale(q);
+            if(!linked && q.paperRevision){
+                const paper=node('button',invoices?t('lang_invoice_preview_pdf','Preview invoice PDF'):
+                    t('lang_quote_preview_pdf','Preview quotation PDF'));
+                paper.id=invoices?'invoice-preview-pdf':'quote-preview-pdf';
+                paper.setAttribute('aria-haspopup','dialog');
+                const message=node('button',invoices?t('lang_invoice_message_preview','Preview invoice message'):
+                    t('lang_preview','Preview')+' · '+t('lang_message','Message'));
+                message.id=invoices?'invoice-preview-message':'quote-preview-message';
+                message.setAttribute('aria-haspopup','dialog');
+                const previews=node('div','');
+                previews.className='invoice-previews';
+                previews.append(paper);
+                if(invoices || q.canMessage)previews.append(message);
+                detail.append(previews);
+                message.onclick=()=>{
+                    alert.textContent='';
+                    previewMessage({q,client,panel,message,t,node,signal,quotation:!invoices});
+                };
+                paper.onclick=async()=>{
+                    if(paper.disabled)return;
+                    paper.disabled=true;
+                    alert.textContent='';
+                    try{
+                        const module=await import('./invoice-paper.mjs');
+                        if(paper.isConnected && panel.open)await module.previewDocument({
+                            q,client,panel,paper,t,node,signal,amount,quotation:!invoices,
+                            reload:async()=>{
+                                if(!live(request))return;
+                                refresh=true;
+                                await showDocument(id);
+                                if(panel.open && retry.hidden)get('#quote-preview-pdf')?.focus();
+                            }
+                        });
+                    }catch(e){
+                        if(paper.isConnected)alert.textContent=e.status===409?
+                            (invoices?t('lang_invoice_paper_changed','Invoice changed. Reopen it before printing.'):
+                                t('lang_quote_paper_changed','Quotation changed. Reopen it before printing.')):
+                            t('lang_document_prepare_failed','Could not prepare the document. Check print settings and try again.');
+                    }finally{paper.disabled=false;}
+                };
+            }
+            if(invoices && q.reviewedAt && q.details)offerInvoiceDetails({
+                q,t,node,detail,signal,amount,locale,products:client.products,customerMatches:client.customerMatches,save:client.edit,refresh:async (saved,items,buyer)=>{
+                    refresh=true;
+                    await showDocument(id);
+                    if(!panel.open || !retry.hidden)return;
+                    if(saved)status.textContent=items?t('lang_invoice_items_saved','Invoice items saved'):
+                        t('lang_invoice_details_saved','Invoice details saved');
+                    get(buyer?'#edit-invoice-buyer':items?'#edit-invoice-items':'#edit-invoice-details')?.focus();
+                }
+            });
+            if(invoices && (q.reviewedAt || q.checkIssue))offerIssue(q);
+            if(invoices && q.reviewedAt){
+                offerDraftRemoval(q,false);
+                if(q.canDelete)offerDraftRemoval(q,true);
+            }
+            if(q.reason){
+                const reason=node('p',q.reason);
+                reason.dir='auto';
+                detail.append(node('strong',t('lang_invoice_cancel_reason','Cancellation reason')),reason);
+            }
+            if(invoices && (q.collectible || q.check))offerInvoicePayment({
+                q,detail,branchCountry,t,amount,amounts,node,record:payment=>recordInvoice(id,payment)
+            });
+            status.textContent='';
+            detail.hidden=false;
+            detail.scrollTop=0;
+            heading.focus();
+        }catch(error){
+            if(!live(request))return;
+            if(remote)refresh=true;
+            failed(error,()=>showDocument(id,linked));
+            if(linked)alert.textContent=t('lang_invoice_link_unavailable','Linked invoice unavailable. Check the invoice list before continuing.');
+        }
+    }
+    const stamp=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'});
+    function result(q){
+        const button=node('button','');
+        const ref=node('bdi',q.number);
+        ref.dir='ltr';
+        button.append(ref,node('strong',amount(q.total)),
+            node('span',[buyer(q),state(q)].filter(Boolean).join(' · ')),
+            node('small',q.copy?updated+' · '+when(q.changed,stamp):when(q.created)+(q.valid?' · '+valid+' '+when(q.valid,validity):'')));
+        if(invoices && q.balance>0){
+            button.append(node('b',t('lang_balance_due_2','Balance due')+' · '+amount(q.balance)),
+                node('small',q.due?t('lang_due_date','Due date')+' · '+when(q.due,validity):''));
+        }
+        button.dataset.id=q.id;
+        return button;
+    }
+    async function load(target=1,focus=false){
+        clearTimeout(timer);
+        const request=begin();
+        const filters=[fields.from.value,fields.to.value,fields.state.value,fields.sort.value!=='recent'].filter(Boolean).length;
+        get('summary').textContent=t('lang_filter','Filter')+(filters?' ('+number.format(filters)+')':'');
+        list.replaceChildren();
+        footer.hidden=true;
+        const from=fields.from.value,to=fields.to.value;
+        if(from && to && from>to){
+            status.textContent='';
+            alert.textContent=t('lang_modern_quote_range','Choose an end date on or after the start date.');
+            get('details').open=true;
+            fields.to.focus();
+            return;
+        }
+        try{
+            const query={page:target,search:input.value.trim().replace(/^#/,''),status:fields.state.value,sort:fields.sort.value};
+            if(from)query.from=new Date(from+'T00:00:00').toISOString();
+            if(to)query.to=new Date(to+'T23:59:59.999').toISOString();
+            if(copies())query.copies=true;
+            const {rows,meta}=await client.read(query);
+            if(!live(request))return;
+            hasCopies=copies() || meta.hasCopies===true;
+            source.hidden=!hasCopies;
+            page=meta.page;
+            list.replaceChildren(...rows.map(result));
+            if(!copies() && invoices && rows.length){
+                const summary=meta.totals;
+                totals.replaceChildren(...['owed','overdue'].map(key=>{
+                    const group=node('button',labels[key]+' ('+number.format(summary[key+'_count'])+')');
+                    group.dataset.filter=key;
+                    group.setAttribute('aria-pressed',String(fields.state.value===key));
+                    group.append(node('strong',amount(summary[key+'_total'])));
+                    return group;
+                }));
+                totals.hidden=false;
+            }
+            list.scrollTop=0;
+            prev.disabled=page===1;
+            next.disabled=!meta.hasMore;
+            footer.hidden=!rows.length && page===1;
+            get('footer span').textContent=number.format(page)+(meta.pages?' / '+number.format(meta.pages):'');
+            status.textContent=rows.length?'':invoices?t('lang_modern_invoices_empty','No matching invoices.'):t('lang_modern_quotes_empty','No matching quotes.');
+            if(focus)(list.firstElementChild || input).focus();
+        }catch(error){if(live(request))failed(error,()=>load(target,true));}
+    }
+    on(totals,'click',event=>{
+        const key=event.target.closest('button')?.dataset.filter;
+        if(!key)return;
+        fields.state.value=fields.state.value===key?'':key;
+        get('details').open=false;
+        load(1,true);
+    });
+    on(open,'click',()=>{
+        showList();
+        panel.showModal();
+        input.focus();
+        load(page);
+    });
+    on(close,'click',()=>panel.close());
+    on(back,'click',returnToList);
+    // Navigate one level per keypress, even after repeated native close
+    // requests would stop being cancellable.
+    on(panel,'keydown',event=>{
+        if(event.key!=='Escape' || event.defaultPrevented || back.hidden)return;
+        event.preventDefault();
+        if(!back.disabled && !event.repeat){
+            const keep=get('#invoice-keep-draft');
+            if(keep)keep.click();
+            else returnToList();
+        }
+    });
+    on(panel,'cancel',e=>{if(back.disabled)e.preventDefault();else if(!back.hidden){e.preventDefault();returnToList();}});
+    on(panel,'close',()=>{
+        generation++;
+        list.replaceChildren();
+        detail.replaceChildren();
+        selected=again=undefined;
+        open.focus();
+    });
+    on(retry,'click',()=>again?.());
+    on(form,'submit',e=>{
+        e.preventDefault();
+        if(!fields.from.value || !fields.to.value || fields.from.value<=fields.to.value)get('details').open=false;
+        load(1,true);
+    });
+    on(form,'reset',event=>{
+        event.preventDefault();
+        input.value=fields.from.value=fields.to.value='';
+        fields.state.value='';
+        fields.sort.value='recent';
+        get('details').open=false;
+        input.focus();
+        load();
+    });
+    on(source,'click',event=>{
+        const value=event.target.closest('button')?.dataset.source;
+        if(!value || value===origin)return;
+        localFilters[origin]={search:input.value,state:fields.state.value,sort:fields.sort.value,
+            from:fields.from.value,to:fields.to.value,page};
+        origin=value;
+        for(const button of source.children)button.setAttribute('aria-pressed',String(button.dataset.source===origin));
+        configureSource();
+        get('details').open=false;
+        load(localFilters[origin]?.page || 1);
+    });
+    on(form,'change',e=>{if(e.target!==input)load();});
+    on(input,'keydown',e=>{
+        if(e.key==='ArrowDown' && list.firstElementChild){
+            e.preventDefault();
+            list.firstElementChild.focus();
+        }
+    });
+    on(list,'keydown',e=>{
+        if(e.key!=='ArrowDown' && e.key!=='ArrowUp')return;
+        e.preventDefault();
+        const button=e.target.closest('button');
+        if(button)(e.key==='ArrowDown'?button.nextElementSibling:(button.previousElementSibling || input))?.focus();
+    });
+    on(input,'input',()=>{
+        ++generation;
+        list.replaceChildren();
+        totals.hidden=footer.hidden=retry.hidden=true;
+        status.textContent=alert.textContent='';
+        clearTimeout(timer);
+        timer=setTimeout(()=>{if(panel.open&&!form.hidden)load();},250);
+    });
+    on(panel,'close',()=>clearTimeout(timer));
+    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    on(prev,'click',()=>load(page-1,true));
+    on(next,'click',()=>load(page+1,true));
+    on(list,'click',e=>{
+        const item=e.target.closest('button[data-id]');
+        if(!item)return;
+        selected=item;
+        scroll=list.scrollTop;
+        showDocument(item.dataset.id);
+    });
+    return {
+        button:open,
+        show(id){
+            if(panel.open || signal.aborted || open.disabled)return;
+            showList();
+            panel.showModal();
+            refresh=true;
+            showDocument(id);
+        }
+    };
+}

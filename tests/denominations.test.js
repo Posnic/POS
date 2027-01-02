@@ -32,12 +32,11 @@ function loadDenominations() {
   assert.notStrictEqual(from, -1, 'defaultDenominations is gone');
   const body = salesRaw.slice(from, salesRaw.indexOf('\n};', from) + 3);
 
-  /* The table lives at module scope, so it is evaluated alongside the
-     function - and shared between calls, which is exactly what makes the
-     copy-on-return worth asserting. */
-  const tableAt = salesRaw.indexOf('var POSNIC_DENOMINATION_SETS = {');
-  assert.notStrictEqual(tableAt, -1, 'the denomination table is gone');
-  const table = salesRaw.slice(tableAt, salesRaw.indexOf('\n};', tableAt) + 3);
+  const table = read('frontend', 'static', 'script', 'js', 'modules', 'js', 'cash-denominations.js');
+  assert.ok(table.includes('var POSNIC_DENOMINATION_SETS = {'));
+  for (const asset of ['pages_css_js_map.json', 'modern/keyboard-sale.html', 'gulpfile.js/index.js']) {
+    assert.ok(read('frontend', asset).includes('cash-denominations.js'), asset);
+  }
 
   const store = {};
   const scope = { local: { get: (k) => store[k] || '' }, sales: {} };
@@ -49,7 +48,7 @@ function loadDenominations() {
   };
 }
 
-function loadStatus() {
+function loadStatus(currencyDigits = 2) {
   const from = salesRaw.indexOf('    showTenderStatus: function (tendered, billAmount) {');
   assert.notStrictEqual(from, -1, 'showTenderStatus is gone');
   let depth = 0;
@@ -77,7 +76,7 @@ function loadStatus() {
     () => el,
     /* i18n answers with the English it is given, exactly as the real t()
        does before a language pack has loaded. */
-    { local: { get: () => '₹' }, i18n: { t: (key, english) => english } },
+    { sales: { currencyDigits }, local: { get: () => '₹' }, i18n: { t: (key, english) => english } },
   );
   return (tendered, bill) => {
     state.text = '';
@@ -123,6 +122,12 @@ test('a rounding difference is not called a shortfall', () => {
   /* Half a paisa under is arithmetic, not an unpaid bill. */
   const status = loadStatus();
   assert.ok(status(5262.645, 5262.65).cls.includes('is-exact'));
+});
+
+test('one fils short or over is visible at three decimals', () => {
+  const status = loadStatus(3);
+  assert.match(status(40.124, 40.125).text, /0\.001 still to pay/);
+  assert.match(status(40.126, 40.125).text, /0\.001 change/);
 });
 
 test('nothing counted yet says nothing', () => {

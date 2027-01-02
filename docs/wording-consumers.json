@@ -638,7 +638,7 @@
         "lang_print_document",
         "lang_print_driver_route",
         "lang_print_exact_route",
-        "lang_print_fast_route",
+        "lang_print_fast_design_route",
         "lang_print_load_failed",
         "lang_print_mode",
         "lang_print_mode_driver",

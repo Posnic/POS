@@ -13,7 +13,10 @@
  *   { username, password: { v, alg, iv, tag, ct }, enc: 1 }
  *
  * The key lives beside it in .credential-key.json, wrapped by the operating
- * system's keystore where there is one. Deliberately its own file rather than a
+ * system's keystore where there is one. Windows additionally retains the same
+ * key with password-independent machine protection and a private file ACL;
+ * see docs/local-database-credential-failure.md for the security boundary.
+ * Deliberately its own file rather than a
  * field in .local-secrets.json: that file is owned by main.js and read during
  * startup, and two writers on one file is a race waiting to happen.
  *
@@ -53,27 +56,86 @@ function keyPath(baseDir) {
  */
 function getOrCreateKey(baseDir, safeStorage) {
   const file = keyPath(baseDir);
+  // Explicitly injected keystores belong to tests/other callers. Production
+  // Windows installs retain an independent machine-protected key, ACL-limited
+  // to the original SID and SYSTEM, so a Windows password reset is irrelevant.
+  let nativeStorage = safeStorage === undefined;
+  if (!nativeStorage) {
+    try { nativeStorage = require('electron').safeStorage === safeStorage; } catch { /* injected test keystore */ }
+  }
+  const windows = process.platform === 'win32' && nativeStorage
+    ? require('./windows-database-key') : null;
+  if (windows) {
+    try {
+      const existing = windows.read(baseDir);
+      if (existing) return existing;
+    } catch (error) {
+      throw new lc.DecryptionFailed('the Windows database key is unavailable', error);
+    }
+  }
 
-  if (fs.existsSync(file)) {
+  function readExisting(allowMissing) {
     let descriptor;
     try {
       descriptor = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (error) {
+      if (allowMissing && error.code === 'ENOENT') return null;
       throw new lc.DecryptionFailed('the key file is unreadable', error);
     }
-    return lc.unprotectKey(descriptor, safeStorage);
+    const key = lc.unprotectKey(descriptor, safeStorage);
+    if (windows) {
+      // Migrate the same key; never rotate a database password or business data.
+      // On policy/permission failure leave the readable legacy key untouched.
+      try { windows.create(baseDir, key); }
+      catch { console.warn('[credentials] Windows password-independent protection could not be enabled; existing protection retained.'); }
+    }
+    return key;
   }
 
+  const existing = readExisting(true);
+  if (existing !== null) return existing;
   const key = lc.newKey();
   const descriptor = lc.protectKey(key, safeStorage);
   fs.mkdirSync(baseDir, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(descriptor), { mode: 0o600 });
+  // Publish a complete descriptor without replacing another process's key.
+  // rename() can clobber a winner, and opening the final name exposes an empty file.
+  const temp = file + '.' + require('node:crypto').randomUUID() + '.tmp';
+  const bytes = JSON.stringify(descriptor);
+  const fd = fs.openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.linkSync(temp, file);
+    } catch (error) {
+      if (error.code === 'EEXIST') return readExisting(false);
+      // Some removable volumes do not support hard links. Keep exclusive
+      // creation there and fail closed if another writer is still busy.
+      if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM'].includes(error.code)) throw error;
+      try {
+        fs.writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
+      } catch (fallback) {
+        if (fallback.code === 'EEXIST') return readExisting(false);
+        throw fallback;
+      }
+    }
+  } finally {
+    fs.unlinkSync(temp);
+  }
+  if (windows) {
+    try { windows.create(baseDir, key); }
+    catch { console.warn('[credentials] Windows password-independent protection could not be enabled; existing protection retained.'); }
+  }
   return key;
 }
 
 /** Has this install got a key yet? Used to decide whether reading can succeed. */
 function hasKey(baseDir) {
-  return fs.existsSync(keyPath(baseDir));
+  return fs.existsSync(keyPath(baseDir)) || (process.platform === 'win32' && fs.existsSync(path.join(baseDir, '.database-key.windows.json')));
 }
 
 /**
@@ -100,6 +162,12 @@ function read(candidatePaths, baseDir, safeStorage) {
       return { ...raw, path: file, wasPlaintext: true };
     }
 
+    // Reading an existing encrypted installation must never invent a key.
+    // Preserve the missing-key evidence for recovery instead of writing a
+    // replacement which cannot possibly decrypt this credential.
+    if (!hasKey(baseDir)) {
+      throw new lc.DecryptionFailed('the database encryption key is missing');
+    }
     const key = getOrCreateKey(baseDir, safeStorage);
     const out = { ...raw, path: file, wasPlaintext: false };
     for (const field of ENCRYPTED_FIELDS) {
@@ -131,6 +199,7 @@ function buildUri({ username, password }, previousUri) {
        credentials used `localhost`, which can resolve to ::1 first on Linux;
        normalize those records as they are read so upgrades recover too. */
     if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+    if (url.hostname === '127.0.0.1' && process.env.POSNIC_RESOLVED_MONGO_PORT) url.port = process.env.POSNIC_RESOLVED_MONGO_PORT;
     url.username = encodeURIComponent(username);
     url.password = encodeURIComponent(password);
     return url.toString();

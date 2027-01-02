@@ -175,7 +175,11 @@ describe('RegisterRepository', () => {
       branchName: 'Main Branch',
       timeZone: 'Asia/Kolkata',
       loggedUserId: FAKE_USER,
-      getCollection: jest.fn().mockResolvedValue(col),
+      getCollection: jest
+        .fn()
+        .mockImplementation(async (name) =>
+          name === 'users' ? { findOne: async () => ({ usertype: 'admin' }) } : col
+        ),
       getSelectFields: jest.fn().mockReturnValue({}),
     };
 
@@ -369,13 +373,91 @@ describe('RegisterRepository', () => {
   });
 
   describe('registeraddInsert', () => {
+    test('rejects non-scalar opening identities before looking up a shift', async () => {
+      for (const field of ['branchId', 'licenseId', 'user', 'register_Id']) {
+        const invalid = { value: FAKE_ID };
+        const data = { register_Id: FAKE_ID };
+        const original = modelMock[field];
+        if (field === 'register_Id') data.register_Id = invalid;
+        else modelMock[field] = field === 'user' ? { _id: invalid } : invalid;
+        expect((await repo.registeraddInsert(data)).statusCode).toBe(403);
+        modelMock[field] = original;
+      }
+      expect(col.findOne).not.toHaveBeenCalled();
+    });
+    test.each([
+      [2, '12.50', 12.5],
+      [0, '0.00', 0],
+      [0, '100', 100],
+      [3, '1.234', 1.234],
+      [4, '0.0001', 0.0001],
+      [0, '1.5', null],
+      [2, '0.005', null],
+      [2, '900719925474099.99', null],
+      [2, '-35', null],
+      [2, '1e3', null],
+      [2, '', null],
+      [2, [35], null],
+    ])(
+      'stores exact opening amounts only (%i digits, %p)',
+      async (currencyDigits, raw, expected) => {
+        modelMock.getCollection = jest.fn(async (name) =>
+          name === 'users'
+            ? { findOne: async () => ({ usertype: 'cashier' }) }
+            : name === 'branches'
+              ? {
+                  findOne: async () => ({
+                    currencyDigits,
+                    register: [{ register_id: FAKE_ID, register_name: 'Main' }],
+                  }),
+                }
+              : col
+        );
+        const result = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: raw });
+        if (expected === null) {
+          expect(result.statusCode).toBe(400);
+          expect(result.data).toEqual({ field: 'opening_float', digits: currencyDigits });
+          expect(col.insertOne).not.toHaveBeenCalled();
+        } else {
+          expect(result.status).toBe(true);
+          expect(col.insertOne.mock.calls[0][0].opening_float).toBe(expected);
+        }
+      }
+    );
     test('creates new register', async () => {
-      col.findOne.mockResolvedValue(null);
-      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      modelMock.getCollection = jest.fn(async (name) =>
+        name === 'users'
+          ? { findOne: async () => ({ usertype: 'cashier' }) }
+          : name === 'branches'
+            ? {
+                findOne: async () => ({
+                  register: [{ register_id: FAKE_ID, register_name: 'Main' }],
+                }),
+              }
+            : col
+      );
       const r = await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: '100' });
       expect(r.status).toBe(true);
       expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_OPENED);
       expect(col.insertOne).toHaveBeenCalled();
+    });
+    test('rejects unlisted registers and another cashier’s assigned till', async () => {
+      for (const restricted of [true, false]) {
+        modelMock.getCollection = jest.fn(async (name) =>
+          name === 'cashregister'
+            ? col
+            : {
+                findOne: async () =>
+                  name === 'users'
+                    ? { registers: restricted ? [FAKE_REG] : [] }
+                    : { register: [{ register_id: restricted ? FAKE_ID : FAKE_REG }] },
+              }
+        );
+        expect(
+          (await repo.registeraddInsert({ register_Id: FAKE_ID, opening_float: 0 })).statusCode
+        ).toBe(403);
+      }
+      expect(col.insertOne).not.toHaveBeenCalled();
     });
     test('updates existing opened register', async () => {
       col.findOne.mockResolvedValue({ _id: FAKE_ID, register_status: 'Opened' });
@@ -392,7 +474,7 @@ describe('RegisterRepository', () => {
   });
 
   describe('registerUpdateList', () => {
-    test('updates register name and opening_float', async () => {
+    test('updates the name without changing the recorded opening float', async () => {
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerUpdateList({
         cash_register_id: FAKE_ID,
@@ -401,7 +483,8 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(r.data.register_name).toBe('New Name');
-      expect(r.data.opening_float).toBe(150.5);
+      expect(r.data).not.toHaveProperty('opening_float');
+      expect(col.updateOne.mock.calls[0][1].$set).not.toHaveProperty('opening_float');
     });
     test('returns error for invalid id', async () => {
       ObjectId.isValid.mockReturnValueOnce(false);
@@ -431,9 +514,11 @@ describe('RegisterRepository', () => {
 
   describe('registerInOutDetail', () => {
     test('pushes cash detail', async () => {
+      col.findOne.mockResolvedValue({ opening_float: 100 });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerInOutDetail({
         cash_register_id: FAKE_ID,
+        movement_id: 'test-movement-01',
         in_amount: '50',
         out_amount: '20',
         in_description: 'Deposit',
@@ -454,12 +539,17 @@ describe('RegisterRepository', () => {
   });
 
   describe('deleteCashInOut', () => {
-    test('unsets and pulls entry', async () => {
+    test('appends one reversal without deleting the original', async () => {
+      col.findOne.mockResolvedValue({ cashInOutDetail: [{ cashin_amount: 10 }] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
-      const r = await repo.deleteCashInOut({ register_id: FAKE_ID, index: 0 });
+      const r = await repo.deleteCashInOut({
+        register_id: FAKE_ID,
+        index: 0,
+        reason: 'Duplicate entry',
+      });
       expect(r.status).toBe(true);
-      expect(r.message).toBe(SUCCESS_MESSAGES.REGISTER_CASH_ENTRY_DELETED);
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(r.data.cashout_amount).toBe(10);
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
@@ -469,7 +559,18 @@ describe('RegisterRepository', () => {
   });
 
   describe('registercloseUpdate', () => {
+    const owner = { current_user_id: FAKE_USER, lock_device_id: 'unknown' };
+    test('an unbalanced split keeps the session open', async () => {
+      col.findOne.mockResolvedValue({
+        ...owner,
+        register_sales: [{ multi_payment: { cash: 1 }, register_amount: 2 }],
+      });
+      expect((await repo.registercloseUpdate({ cash_register_id: FAKE_ID })).statusCode).toBe(409);
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
     test('closes register', async () => {
+      col.findOne.mockResolvedValue({ ...owner, _id: FAKE_ID });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registercloseUpdate({ cash_register_id: FAKE_ID });
       expect(r.status).toBe(true);
@@ -479,6 +580,7 @@ describe('RegisterRepository', () => {
 
     test('persists expected/counted/over_short from the session at close', async () => {
       col.findOne.mockResolvedValue({
+        ...owner,
         _id: FAKE_ID,
         register_status: REGISTER_STATUS.OPENED,
         opening_float: '100',
@@ -499,8 +601,36 @@ describe('RegisterRepository', () => {
       expect(r.data.over_short).toBe(-10);
     });
 
+    test('legacy sessions retain hundredths and custom tender labels remain distinct', async () => {
+      const session = {
+        register_status: 'Opened',
+        register_sales: [
+          { register_paymentmode: 'Cash', register_amount: '1.005' },
+          { register_paymentmode: 'Cash', register_amount: '-0.005' },
+          { register_paymentmode: 'Gift card', register_amount: 7 },
+          { register_paymentmode: 'Giftcard', register_amount: 8 },
+        ],
+      };
+      col.findOne.mockResolvedValue(session);
+      modelMock.getCollection = jest.fn().mockResolvedValue(col);
+      const opened = await repo.cashRegisterOpenManualModel(FAKE_ID);
+      expect(opened.data.paymentTally).toEqual({ Cash: 1, 'Gift card': 7, Giftcard: 8 });
+      expect(repo._expectedCashAtClose(session)).toBe(1);
+    });
+
+    test('a register cannot report a total from entries with a different currency precision', () => {
+      expect(() =>
+        repo._expectedCashAtClose({
+          currencyCode: 'KWD',
+          currencyDigits: 3,
+          register_sales: [{ register_paymentmode: 'Cash', register_amount: 3, currencyDigits: 2 }],
+        })
+      ).toThrow('Precision mismatch');
+    });
+
     test('a blind close (nothing counted) stores expected with null counted', async () => {
       col.findOne.mockResolvedValue({
+        ...owner,
         _id: FAKE_ID,
         register_status: REGISTER_STATUS.OPENED,
         opening_float: 100,
@@ -629,7 +759,7 @@ describe('RegisterRepository', () => {
 
   describe('registerCountedAmount', () => {
     test('pushes new counted amount', async () => {
-      col.findOne.mockResolvedValue(null);
+      col.findOne.mockResolvedValue({ countedAmount: [] });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -644,7 +774,10 @@ describe('RegisterRepository', () => {
       );
     });
     test('updates existing counted amount', async () => {
-      col.findOne.mockResolvedValue({ _id: FAKE_ID });
+      col.findOne.mockResolvedValue({
+        _id: FAKE_ID,
+        countedAmount: [{ paymenttype: 'cash', value: 2 }],
+      });
       modelMock.getCollection = jest.fn().mockResolvedValue(col);
       const r = await repo.registerCountedAmount({
         register_row_Id: FAKE_ID,
@@ -653,8 +786,12 @@ describe('RegisterRepository', () => {
       });
       expect(r.status).toBe(true);
       expect(col.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: expect.anything(), 'countedAmount.paymenttype': 'Cash' }),
-        expect.objectContaining({ $set: expect.any(Object) })
+        expect.objectContaining({
+          _id: expect.anything(),
+          register_status: 'Opened',
+          countedAmount: [{ paymenttype: 'cash', value: 2 }],
+        }),
+        { $currentDate: { updated_date: true }, $set: { 'countedAmount.0.value': 500 } }
       );
     });
     test('returns error on exception', async () => {
@@ -687,6 +824,25 @@ describe('RegisterRepository', () => {
   });
 
   describe('registerSaleDetailsPage', () => {
+    test.each([
+      ['JPY', 0, 10, 9, -1],
+      ['INR', 2, 10.05, 10, -0.05],
+      ['KWD', 3, 10.005, 10, -0.005],
+    ])(
+      'reports %s at its saved precision',
+      async (currencyCode, currencyDigits, expected, counted, difference) => {
+        col.findOne.mockResolvedValue({
+          currencyCode,
+          currencyDigits,
+          opening_float: expected,
+          countedAmount: [{ paymenttype: 'Cash', value: counted }],
+        });
+        const result = await repo.registerSaleDetailsPage({ id: FAKE_ID }, {});
+        expect(result.reconciliation.digits).toBe(currencyDigits);
+        expect(result.paymentTally['cash-difference-amount']).toBe(difference);
+      }
+    );
+
     test('returns paginated sales', async () => {
       const reg = {
         _id: FAKE_ID,
@@ -768,8 +924,10 @@ describe('RegisterRepository', () => {
         denomination_values: [100, 200],
       });
       expect(r.status).toBe(true);
-      expect(r.message).toBe('Cash added successfully');
-      expect(col.updateOne).toHaveBeenCalledTimes(2);
+      expect(r.message).toBe('Saved');
+      expect(col.updateOne).toHaveBeenCalledTimes(1);
+      expect(r.data.cashfield[0]).toEqual([100]);
+      expect(r.data.cashfield[1]).toEqual([200]);
     });
     test('returns error on exception', async () => {
       modelMock.getCollection = jest.fn().mockRejectedValue(new Error('fail'));
@@ -867,7 +1025,15 @@ describe('RegisterRepository', () => {
       expect(r.message).toBe(SUCCESS_MESSAGES.CHANGES_RETRIEVED);
       expect(col.updateOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          'register_sales.sale_id': expect.anything(),
+          register_status: 'Opened',
+          register_sales: {
+            $elemMatch: {
+              $or: [
+                { sales_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+                { sale_id: { $in: [expect.anything(), String(FAKE_ID)] } },
+              ],
+            },
+          },
           license: FAKE_LICENSE,
         }),
         expect.objectContaining({ $set: expect.any(Object) })
@@ -899,6 +1065,61 @@ describe('RegisterRepository', () => {
       current_user: 'Priya',
       lock_device_id: 'device-A',
       lock_acquired_at: new Date('2026-08-18T00:00:00Z'),
+    });
+
+    test('losing a legacy lock race refuses the sale', async () => {
+      col.findOne.mockResolvedValue({ ...openSession(FAKE_USER), lock_device_id: null });
+      col.updateOne.mockResolvedValue({ matchedCount: 0 });
+      expect((await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-B')).status).toBe(false);
+    });
+
+    test('a close during resume cannot return a closed session', async () => {
+      col.findOne.mockResolvedValue(openSession(FAKE_USER));
+      col.updateOne.mockResolvedValue({ matchedCount: 0 });
+      expect((await repo.registeraddInsert({ register_Id: FAKE_REG })).statusCode).toBe(409);
+    });
+
+    test('a stale resume cannot open a replacement or take over a newer shift', async () => {
+      for (const row of [null, openSession(FAKE_USER)]) {
+        col.findOne.mockResolvedValue(row);
+        const result = await repo.registeraddInsert({
+          register_Id: FAKE_REG,
+          resume_session_id: FAKE_REG,
+        });
+        expect(result.statusCode).toBe(409);
+      }
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
+    test('duplicate sessions preventing index creation block unprotected inserts', async () => {
+      col.createIndex.mockRejectedValue({ code: 11000 });
+      expect((await repo.registeraddInsert({ register_Id: FAKE_REG })).statusCode).toBe(409);
+      expect(col.insertOne).not.toHaveBeenCalled();
+    });
+
+    test('managed tills must still have a prepared assignment before resuming or opening', async () => {
+      const prior = process.env.POSNIC_MANAGED_PROFILE;
+      const check = jest
+        .spyOn(require('../../../src/utils/managed-profile'), 'register')
+        .mockResolvedValue(false);
+      process.env.POSNIC_MANAGED_PROFILE = 'training';
+      try {
+        col.findOne.mockResolvedValue(openSession(FAKE_USER));
+        const resumed = await repo.validateSessionOwner(FAKE_ID, FAKE_USER, 'device-A');
+        expect(resumed.status).toBe(false);
+        const opened = await repo.registeraddInsert({
+          register_Id: FAKE_REG,
+          lock_device_id: 'device-A',
+        });
+        expect(opened.statusCode).toBe(403);
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(col.updateOne).not.toHaveBeenCalled();
+      } finally {
+        check.mockRestore();
+        if (prior === undefined) delete process.env.POSNIC_MANAGED_PROFILE;
+        else process.env.POSNIC_MANAGED_PROFILE = prior;
+      }
     });
 
     test('the current device can save without changing the session', async () => {

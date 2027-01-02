@@ -362,7 +362,7 @@ test('Core Settings exact numeric toggle survives reload and controls real Sales
   const settings = new SettingsRepository();
   const branchReader = new Branch.BranchModel();
   branchReader.model = {
-    findById: (id) => ({lean: () => db.collection('branches').findOne({_id: new ObjectId(String(id))})}),
+    findOne: ({_id, ...scope}) => ({lean: () => db.collection('branches').findOne({...scope, _id: new ObjectId(String(_id))})}),
   };
   await db.collection('branches').updateOne({_id:ctx.branchId}, {$set:{online_ordering:{store_id:'TEST'}}});
   for (const itemid of ['11','110','111']) {
@@ -373,6 +373,13 @@ test('Core Settings exact numeric toggle survives reload and controls real Sales
   expect((await reload()).sales_exact_numeric_codes).toBe(false);
   expect(await search()).toEqual(['11','110','111']);
   // Include an existing grouped override: a legacy-only write would leave Sales stale.
+  expect((await reload()).sales_ask_quantity).toBe(false);
+  expect((await model.updateCommonSettings({sales_ask_quantity:true})).status).toBe(true);
+  expect((await reload()).sales_ask_quantity).toBe(true);
+  expect((await model.updateCommonSettings({sales_ask_quantity:'false'})).status).toBe(false);
+  expect((await reload()).sales_ask_quantity).toBe(true);
+  expect((await model.updateCommonSettings({sales_ask_quantity:false})).status).toBe(true);
+  expect((await reload()).sales_ask_quantity).toBe(false);
   await settings.saveGroup('preferences',{sales_exact_numeric_codes:false},ctx);
   expect((await model.updateCommonSettings({sales_exact_numeric_codes:true})).status).toBe(true);
   expect((await reload()).sales_exact_numeric_codes).toBe(true);
@@ -405,4 +412,17 @@ test('availability hides primary and alternate duplicates from desktop sales but
   req.body = { id: 'desktop-restore-001', changes: [{ itemId: String(b._id), available: true, revision: 'desktop-hide-001' }] };
   await availability.change(req);
   expect((await scan()).length).toBe(2);
+});
+
+test('admin re-import preserves existing centre access and advances sync timestamps', async () => {
+  const centre = new ObjectId();
+  const old = new Date('2020-01-01T00:00:00Z');
+  const item = await seed({ branch_access: [{branch_id:ctx.branchId},{branch_id:centre}], updated_date:old, image:'keep.png' });
+  const result = await repo.importItems([csv({selling_price:9})],ctx);
+  expect(result.status).toBe(true);
+  const saved=await db.collection('items').findOne({_id:item._id});
+  expect(saved.branch_access.map(x=>String(x.branch_id))).toEqual([String(ctx.branchId),String(centre)]);
+  expect(saved.updated_date.getTime()).toBeGreaterThan(old.getTime());
+  expect(saved.image).toBe('keep.png');
+  expect(saved.selling_price).toBe(9);
 });

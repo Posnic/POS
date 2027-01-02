@@ -84,34 +84,137 @@ test('a public installer upgrade retains the downloaded agent when it has no bun
 });
 
 // Exercise the real main-process connection helper with an asynchronous manager.
-function connection(start, refreshCaptainDiscovery = async () => {}) {
+function connection(start, refreshCaptainDiscovery = async () => {}, prepare = () => {}) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-  const helper = main.slice(main.indexOf('let cloudConnectionBusy ='), main.indexOf("ipcMain.handle('cloud:resume'"));
+  const helper = main.slice(main.indexOf('let cloudConnectionBusy ='), main.indexOf("ipcMain.handle('cloud:activate'"));
   const manager = { stop() {}, start };
-  const sandbox = { fs: { existsSync: () => false, readFileSync: () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }, writeFileSync() {}, chmodSync() {} }, validateActivation, path, app: { getPath: () => 'test' },
-    __dirname: path.join(__dirname, '../src'), process: { env: {} }, console: { log() {}, warn() {} }, CLOUD_CONFIG_FILE: 'test.json', syncAgentManager: manager,
-    WEBSITE_API: 'https://www.posnic.com', AbortSignal,
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-pair-'));
+  const sandbox = { fs, JSON, validateActivation, path, app: { getPath: () => profile },
+    __dirname: path.join(__dirname, '../src'), process: { env: {} }, console: { log() {}, warn() {} }, CLOUD_CONFIG_FILE: path.join(profile,'posnic-cloud.json'), syncAgentManager: manager,
+    WEBSITE_API: 'https://www.posnic.com', AbortSignal, profiles: { findConnection: () => null },
     fetch: async () => ({ ok: true, json: async () => ({ tenantDb: 'shop', branchIds: [] }) }),
-    require: (name) => name.endsWith('supplier-email-index') ? { migrateSupplierEmailIndex: async () => {} } : name === 'mongodb' ? { MongoClient: class {
+    require: (name) => name === './cloud-local-mongo' ? { cloudLocalMongoUri: () => 'mongodb://127.0.0.1:47017' } : name.endsWith('supplier-email-index') ? { migrateSupplierEmailIndex: async () => {} } : name === 'mongodb' ? { MongoClient: class {
       async connect() {} async close() {}
       db() { return { collection: () => ({ find: () => ({ toArray: async () => [] }), countDocuments: async () => 0 }) }; }
-    } } : require(name === './cloud-shop-identity' ? '../src/cloud-shop-identity' : name),
+    } } : require(['./cloud-shop-identity', './replica-enrolment'].includes(name) ? '../src/' + name.slice(2) : name),
     createMenu() {}, tray: null, refreshBrand: async () => {}, refreshLimits: async () => {}, refreshCaptainDiscovery };
+  const handlers = {};
+  sandbox.ipcMain = { handle: (key, fn) => { handlers[key] = fn; } };
+  const activation = { deviceToken: 'a'.repeat(64), deviceId: 'device' };
+  const inspect = prepare(sandbox, profile, activation, handlers);
   vm.runInNewContext(helper, sandbox);
-  return sandbox.connectCloudDevice({ deviceToken: 'a'.repeat(64), deviceId: 'device' }, 'https://cloud.example');
+  return sandbox.connectCloudDevice(activation, 'https://cloud.example')
+    .finally(async () => {
+      try { await inspect?.(); }
+      finally { fs.rmSync(profile, {recursive:true,force:true}); }
+    });
 }
+
+test('a managed first download resumes after interruption between binding and config publication', async () => {
+  let handlers, profile, occupied = false, revision = 1, starts = 0;
+  const branch = 'a'.repeat(24);
+  const policy = {version:1,revision,deviceType:'connected_desktop',mode:'selected',operating:[branch],offline:[branch],registers:[]};
+  const result = await connection(async () => { starts++; return false; }, undefined, (sandbox, dir, activation, ipc) => {
+    handlers = ipc;
+    profile = dir;
+    activation.devicePolicy = policy;
+    sandbox.emptyReplica = async () => !occupied;
+    sandbox.fetch = async () => ({ok:true,json:async () => ({tenantDb:'shop',branchIds:[branch],devicePolicy:{...policy,revision}})});
+    sandbox.fs = Object.create(fs);
+    sandbox.fs.renameSync = (source, target) => {
+      if (target === sandbox.CLOUD_CONFIG_FILE) {
+        delete sandbox.fs.renameSync;
+        throw Object.assign(new Error('file busy'), {code:'EBUSY'});
+      }
+      fs.renameSync(source, target);
+    };
+    return async () => {
+      assert.equal(starts, 0);
+      assert.equal(fs.existsSync(sandbox.CLOUD_CONFIG_FILE), false);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'cloud-shop-identity.json'))).managed, true);
+      const resume = handlers['cloud:resume'];
+      occupied = true;
+      assert.equal((await resume()).code, 'LOCAL_SHOP_CONFLICT');
+      occupied = false;
+      revision++;
+      assert.equal((await resume()).code, 'LOCAL_SHOP_CONFLICT');
+      assert.equal(starts, 0);
+      assert.equal(fs.existsSync(sandbox.CLOUD_CONFIG_FILE), false);
+      revision--;
+      assert.equal((await resume()).canResume, true);
+      assert.equal(starts, 1);
+      assert.deepEqual(JSON.parse(fs.readFileSync(sandbox.CLOUD_CONFIG_FILE)).devicePolicy, policy);
+      assert.deepEqual(fs.readdirSync(profile).sort(), ['cloud-shop-identity.json','posnic-cloud.json']);
+    };
+  });
+  assert.equal(result.canResume, true);
+  assert.equal(result.ok, false);
+});
+
+for (const reconnect of [false, true]) {
+  test(`interrupted config write preserves ${reconnect ? 'the last working connection' : 'an empty first-download profile'}`, async () => {
+    let observed;
+    const previous = JSON.stringify({deviceId:'device',localDb:'PosnicPro'});
+    await assert.rejects(connection(() => assert.fail('must not start'), undefined, (sandbox, profile) => {
+      const identity = path.join(profile, 'cloud-shop-identity.json');
+      const config = sandbox.CLOUD_CONFIG_FILE;
+      if (reconnect) {
+        fs.writeFileSync(identity, JSON.stringify({tenantDb:'shop'}));
+        fs.writeFileSync(config, previous);
+      }
+      sandbox.fs = Object.create(fs);
+      sandbox.fs.writeFileSync = (target, data, options) => {
+        if (typeof data !== 'string' || !data.includes('"localDb"')) return fs.writeFileSync(target, data, options);
+        fs.writeFileSync(target, data.slice(0, 3), options);
+        throw Object.assign(new Error('disk full'), {code:'ENOSPC'});
+      };
+      return () => {
+        observed = {
+          files: fs.readdirSync(profile).sort(),
+          config: fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : null
+        };
+      };
+    }), {code:'ENOSPC'});
+    assert.deepEqual(observed, {
+      files: reconnect ? ['cloud-shop-identity.json','posnic-cloud.json'] : [],
+      config: reconnect ? previous : null
+    });
+  });
+}
+
+test('a failed config replacement keeps the previous connection and removes the staged copy', async () => {
+  const previous = JSON.stringify({deviceId:'device',localDb:'PosnicPro'});
+  await assert.rejects(connection(() => assert.fail('must not start'), undefined, (sandbox, profile) => {
+    const config = sandbox.CLOUD_CONFIG_FILE;
+    fs.writeFileSync(path.join(profile, 'cloud-shop-identity.json'), JSON.stringify({tenantDb:'shop'}));
+    fs.writeFileSync(config, previous);
+    sandbox.fs = Object.create(fs);
+    sandbox.fs.renameSync = (source, destination) => {
+      assert.equal(path.dirname(source), profile);
+      assert.equal(destination, config);
+      assert.equal(JSON.parse(fs.readFileSync(source)).deviceId, 'device');
+      throw Object.assign(new Error('file busy'), {code:'EBUSY'});
+    };
+    return () => {
+      assert.equal(fs.readFileSync(config, 'utf8'), previous);
+      assert.deepEqual(fs.readdirSync(profile).sort(), ['cloud-shop-identity.json','posnic-cloud.json']);
+    };
+  }), {code:'EBUSY'});
+});
 
 test('activation awaits startup and refuses async false', async () => {
   const result = await connection(async () => false);
   assert.equal(result.ok, false);
 });
 
-test('activation does not succeed before the component has started', async () => {
+test('activation does not succeed before the component has started', { timeout: 10000 }, async () => {
+  let started;
+  const starting = new Promise((resolve) => { started = resolve; });
   let finish;
   let complete = false;
   let refreshes = 0;
-  const result = connection(() => new Promise((resolve) => { finish = resolve; }), async () => { refreshes++; }).then((r) => { complete = true; return r; });
-  while (!finish) await new Promise((resolve) => setImmediate(resolve));
+  const result = connection(() => new Promise((resolve) => { finish = resolve; started(); }), async () => { refreshes++; }).then((r) => { complete = true; return r; });
+  await Promise.race([starting, result]);
   assert.equal(complete, false);
   assert.equal(refreshes, 0);
   finish(true);
@@ -226,9 +329,50 @@ for (const reply of [null, { deviceToken: {}, deviceId: 'device' }, { deviceToke
 
 test('loopback development servers remain available', () => assert.equal(cloudServerUrl('http://127.0.0.1:8080/'), 'http://127.0.0.1:8080'));
 
+test('wizard drops stale progress and refuses a stale completion during register review', async t => {
+  const sync = { initialProgress: { localDocs: 1, cloudDocs: 2, percent: 50 } };
+  let checks = 0;
+  const harness = wizard(t, { status: async () => ({ sync }), checkData: async () => { checks++; } });
+  const el = id => harness.document.getElementById(id);
+  await harness.run(async () => ({ ok: true }));
+  await harness.tick(2000);
+  assert.match(el('cloudProgressSub').textContent, /1 of 2/);
+  sync.initialProgress = { localDocs: 2, cloudDocs: 1, percent: 100 };
+  await harness.tick(2000);
+  assert.equal(el('cloudProgressSub').textContent, '');
+  assert.doesNotMatch(el('cloudProgressText').textContent, /100%|50%/);
+  assert.notEqual(el('cloudProgBar').style.width, '100%');
+  sync.registerConflict = { incompatible: true };
+  sync.initialSyncComplete = true;
+  await harness.tick(2000);
+  assert.equal(checks, 0);
+  assert.match(el('cloudError').textContent, /update the sync service/);
+  assert.equal(el('cloudConnectBtn').disabled, false);
+  assert.equal(el('cloudBackBtn').disabled, false);
+});
+
 test('new cloud account continues directly to shop setup after initial sync', async t => {
   const harness = wizard(t, { status: async () => ({ sync: { initialSyncComplete: true } }), checkData: async () => ({ ok: true, users: 0 }) });
   await harness.run(async () => ({ ok: true }), true);
   await harness.tick(2000);
   assert.deepEqual(harness.sections, ['stepQuick']);
+});
+
+test('a partial managed profile cannot be overwritten by a fresh sign-in', async () => {
+  const old = JSON.stringify({deviceId:'training',devicePolicy:{revision:4}});
+  for (const suffix of ['', '.pending']) {
+    let starts = 0;
+    let unchanged;
+    const result = await connection(async () => { starts++; return true; }, undefined, sandbox => {
+      const name = sandbox.CLOUD_CONFIG_FILE + suffix;
+      fs.writeFileSync(name,old);
+      return () => {
+        unchanged = fs.readFileSync(name,'utf8') === old &&
+          !fs.existsSync(path.join(path.dirname(name),'cloud-shop-identity.json'));
+      };
+    });
+    assert.equal(result.code,'LOCAL_SHOP_CONFLICT');
+    assert.equal(starts,0);
+    assert.equal(unchanged,true);
+  }
 });

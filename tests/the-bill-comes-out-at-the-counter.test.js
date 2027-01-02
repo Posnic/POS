@@ -144,6 +144,19 @@ test('the job is closed only AFTER the paper came out', async () => {
   assert.ok(closedAt > claimedAt, 'it closed a job it had not claimed');
 });
 
+test('addressed jobs acknowledge the attempt without transmitting local driver details', async () => {
+  const calls = fakeApi([]);
+  const bills = new BillManager(fakeHardware(), { branchId: 'b1' });
+  await bills._finish('https://example.invalid/api', 'test', 'job-1', false, 'QA printer: offline at /private/device', 2);
+  await bills._finish('https://example.invalid/api', 'test', 'job-2', false, 'QA printer: error at /private/device', 3);
+  await bills._finish('https://example.invalid/api', 'test', 'job-3', false, 'QA printer: out of paper', 1);
+  assert.deepEqual(printedBad(calls).map((call) => call.body), [
+    { id: 'job-1', ok: false, attempt: 2, error: 'The printer is offline. Check its connection.' },
+    { id: 'job-2', ok: false, attempt: 3, error: 'Printing failed. Check the receipt log on this till.' },
+    { id: 'job-3', ok: false, attempt: 1, error: 'Load paper in the receipt printer.' },
+  ]);
+});
+
 test('the reason a bill did not print travels back with the failure', async () => {
   /*
    * "The bill did not come out" with nothing attached is a support call that

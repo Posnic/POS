@@ -382,6 +382,22 @@ describe('getJSONState', () => {
 // getDefaultCustomer
 // =============================================================================
 describe('getDefaultCustomer', () => {
+  test('checkout resolves the current request branch before any cached default', async () => {
+    mockModel.getDefaultCustomer.mockResolvedValue(ok({ customer_id: 'current' }));
+    await ctrl.getDefaultCustomer(
+      mockReq({
+        query: { checkout: '1', data: { customer: 'old' } },
+        tenantContext: { branchId: 'active', licenseId: 'shop' },
+        session: { branch_id: 'old-branch' },
+      }),
+      mockRes()
+    );
+    expect(mockModel.setContext).toHaveBeenCalledWith(
+      expect.objectContaining({ branchId: 'active' })
+    );
+    expect(mockModel.getDefaultCustomer).toHaveBeenCalledWith('old', { checkout: true });
+  });
+
   test('200 with customer data on success', async () => {
     mockModel.getDefaultCustomer.mockResolvedValue(ok({ customer_id: 'c1' }));
     const res = mockRes();
@@ -2239,6 +2255,28 @@ describe('saveWhatsAppReceipt', () => {
     mockModel.saveWhatsAppReceiptModel.mockResolvedValue(ok({}, 'Saved'));
   });
 
+  test('enabling automatic delivery needs permission to send WhatsApp', async () => {
+    const res = mockRes();
+    const req = mockReq({
+      user: { ...adminUser, role: 'cashier' },
+      body: { whatsapp_auto_receipt: 1 },
+    });
+    await ctrl.saveWhatsAppReceipt(req, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockModel.saveWhatsAppReceiptModel).not.toHaveBeenCalled();
+  });
+
+  test('the owner can enable automatic delivery independently of manual sharing', async () => {
+    const res = mockRes();
+    const req = mockReq({
+      user: { ...adminUser, role: 'super_admin' },
+      body: { whatsapp_auto_receipt: 1 },
+    });
+    await ctrl.saveWhatsAppReceipt(req, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mockModel.saveWhatsAppReceiptModel).toHaveBeenCalledWith({ whatsapp_auto_receipt: 1 });
+  });
+
   test('200 on success when user is present in request', async () => {
     const res = mockRes();
     await ctrl.saveWhatsAppReceipt(mockReq({ body: { message: 'Your receipt...' } }), res);
@@ -2412,5 +2450,35 @@ describe('deleteAllSelectedCollection', () => {
     const res = mockRes();
     await ctrl.deleteAllSelectedCollection(mockReq({ body: {} }), res);
     expect(res.status).toHaveBeenCalledWith(500);
+  });
+});
+
+test('a cashier cannot configure checkout fields through the common form', async () => {
+  const res = mockRes();
+  const user = { usertype: 'cashier', access: { customer: { write: true } } };
+  await ctrl.updateCommonSettings(mockReq({ user, body: { sales_customer_fields: [] } }), res);
+  expect(res.status).toHaveBeenCalledWith(403);
+});
+
+describe('receipt quote preview', () => {
+  test.each([0, 1331, 1.5, 'bad', null, true, '51', [51]])(
+    'rejects invalid Kural number %s',
+    async (number) => {
+      const res = mockRes();
+      await ctrl.previewReceiptQuote(mockReq({ body: { number } }), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+    }
+  );
+  test('returns the chosen verse and matching QR from the offline library', async () => {
+    const res = mockRes();
+    await ctrl.previewReceiptQuote(mockReq({ body: { number: 51 } }), res);
+    expect(res.json.mock.calls[0][0]).toMatchObject({
+      type: 'success',
+      data: {
+        number: 51,
+        url: 'https://www.posnic.com/tools/thirukural/51',
+      },
+    });
+    expect(res.json.mock.calls[0][0].data.qr).toMatch(/^data:image\/png;base64,/);
   });
 });

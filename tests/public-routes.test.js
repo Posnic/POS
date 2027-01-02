@@ -53,6 +53,10 @@ function openRoutes(file) {
  * what strangers may do to a shop's data, so it should take a code review.
  */
 const ALLOWED_ANONYMOUS = {
+  // Login screens and their static scripts contain no account data. Actions
+  // authenticate the dedicated credential in the service before any operation.
+  'maintenance.routes.js': ['/panel', '/panel.js', '/actions/:action'],
+  'branch-administration.routes.js': ['/panel', '/panel.js', '/actions/:action'],
   'business-access.routes.js': [
     // HTTPS-only metadata and rate-limited authorization entry points.
     // Approval verifies browser-bound consent, origin and active credentials;
@@ -85,12 +89,19 @@ const ALLOWED_ANONYMOUS = {
     // Discovery proof returns only a nonce MAC for an unexpired random grant,
     // never account, catalogue or device data. All selling routes use protect.
     '/pair', '/enrolment-proof',
+    // A returning phone must verify the till before sending its session.
+    // Rate-limited random handle and nonce, with only a signed status in reply.
+    // The authenticated /till-trust route issues the handle and key.
+    '/till-proof',
   ],
   'recovery.routes.js': [
     // Installation-wide capability only, without account lookup; reset proves
     // ownership with a one-use 128-bit code, with its own persistent limiter.
     // Code generation/status stay behind protect and owner checks.
     '/options', '/reset',
+    // Rate-limited prelogin status only. Uses the already-bound device agent;
+    // accepts no account, shop address or credential and returns no user data.
+    '/refresh-cloud',
   ],
   'users.routes.js': [
     // Invisible to this sweep for months: the file is single-quoted and the

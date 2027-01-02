@@ -27,8 +27,33 @@ before(async () => {
   client = await MongoClient.connect(mongo.getUri());
 });
 after(async () => {
-  await client?.close();
-  await mongo?.stop();
+  try {
+    // Windows can take longer than the harness timeout to release thousands
+    // of WiredTiger files. Ask this fixture's standalone server to flush first.
+    const child = mongo?.instanceInfo?.instance?.mongodProcess;
+    if (process.platform === 'win32' && client && child && child.exitCode === null) {
+      const closed = require('node:events').once(child, 'close', {
+        signal: AbortSignal.timeout(120000),
+      });
+      const [, [code]] = await Promise.all([
+        client.db('admin').command({ shutdown: 1 }).catch((error) => {
+          // Successful shutdown closes the connection before sending a reply.
+          if (error.name !== 'MongoNetworkError') throw error;
+        }),
+        closed,
+      ]);
+      assert.equal(code, 0);
+      // A graceful Windows shutdown exits before stop() can clear the child handle.
+      // Release only this fixture's confirmed closed process, never a replacement.
+      const instance = mongo.instanceInfo.instance;
+      if (instance.mongodProcess === child && child.exitCode === 0) {
+        instance.mongodProcess = undefined;
+      }
+    }
+  } finally {
+    await client?.close();
+    await mongo?.stop();
+  }
 });
 async function fixture(count = 103) {
   const db = client.db('snapshot_' + new ObjectId());
@@ -3058,4 +3083,92 @@ test('negotiated Android stock pushes use the stock channel without exposing inv
   assert.deepEqual(f.sends, [
     ['ExpoPushToken[syntheticstocktoken]', f.eventId, 'ta', 'business-stock'],
   ]);
+});
+
+test('stock observation and owner valuation wait for the adjustment journal', async () => {
+  const { owner } = require('../src/services/owner');
+  const { saveAdjustmentJournal } = require('../src/repositories/stock-adjustment-journal');
+  const f = await fixture(2);
+  const [rice, other] = f.rows;
+  const { license, branch_id: branchId } = rice;
+  const user = { _id: new ObjectId(), license };
+  const branch = { id: String(branchId), currency: 'GBP', currencyDigits: 2, timezone: 'UTC' };
+  const context = { businessId: String(license), branches: [branch], capabilities: ['stock.read'] };
+  await f.db.collection('owner_grants').insertOne({
+    license,
+    userId: user._id,
+    branchId: branch.id,
+    companyId: 'Training',
+    currency: 'GBP',
+    actions: ['stock', 'cost'],
+    verified: true,
+    expiresAt: new Date(Date.now() + 60000),
+  });
+  const items = f.db.collection('items');
+  const filter = { _id: rice._id, license, branch_id: branchId };
+  const journal = {
+    operationId: new ObjectId(),
+    branch_id: branchId,
+    view_item_id: rice._id,
+    opening_balance: '4',
+    closing_balance: '1',
+    count: '-3',
+    stocklog: true,
+  };
+  await items.updateOne(filter, { $set: { itemid: 'RICE', pending_stock_journals: [journal] } });
+  await items.updateOne({ _id: other._id }, { $set: { itemid: 'RICE', available_quantity: 7 } });
+  await f.db.collection('owner_variants').insertOne({
+    license,
+    companyId: 'Training',
+    currency: 'GBP',
+    simple: true,
+    sku: 'RICE',
+    unit: 'kg',
+    costMinor: 250,
+    items: [rice._id],
+  });
+  const lookup = async () => {
+    const result = await owner(f.db, { user }, context, 'stock', {
+      branchId: branch.id,
+      q: 'RICE',
+    });
+    assert.equal(result.items.length, 2);
+    assert.equal(result.items.find((x) => x.itemId === String(other._id)).valueMinor, undefined);
+    return result.items.find((x) => x.itemId === String(rice._id));
+  };
+  const pending = await lookup();
+  assert.equal(pending.onHand, null);
+  assert.equal(pending.valueMinor, undefined);
+  const { summary, facts } = await f.scan();
+  assert.equal(summary.coverage.unavailableItems, 1);
+  assert.equal(summary.coverage.verifiedItems, 1);
+  assert.equal(summary.lowItemCount, 0);
+  assert.deepEqual(
+    facts.map((x) => x.itemId),
+    [String(other._id)]
+  );
+  for (const page of await f.pages()) await f.send(page);
+  assert.equal((await f.get(rice._id)).status, 'unknown');
+  const BaseModel = require('../src/models/base.model');
+  const previous = BaseModel.mongoClient;
+  BaseModel.mongoClient = client;
+  try {
+    await saveAdjustmentJournal(f.db, items, filter, journal, { journalLicense: license });
+    // A repair retried after a lost response must not produce a second movement.
+    await saveAdjustmentJournal(f.db, items, filter, journal, { journalLicense: license });
+  } finally {
+    BaseModel.mongoClient = previous;
+  }
+  f.advance();
+  for (const page of await f.pages()) await f.send(page);
+  assert.equal((await f.get(rice._id)).status, 'low');
+  const posted = await lookup();
+  assert.equal(posted.onHand, 1);
+  assert.equal(posted.valueMinor, 250);
+  const history = await owner(f.db, { user }, context, 'movements', {
+    branchId: branch.id,
+    itemId: String(rice._id),
+  });
+  assert.equal(history.movements.length, 1);
+  assert.equal(history.movements[0].delta, '-3');
 });

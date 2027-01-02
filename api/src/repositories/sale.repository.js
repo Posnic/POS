@@ -1,5 +1,6 @@
 const { recordedUserName } = require('../utils/recorded-user-name');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
+const { stockBalance, stockBalanceExpression } = require('../helpers/selling-units');
 const pricingAuthority = require('../services/pricing-authority');
 const Money = require('../utils/currency');
 const serviceLine = require('../utils/service-line');
@@ -181,8 +182,15 @@ const toNumberSafe = (value, fallback = 0) => {
 
 const roundQty = (value) => Math.round(toNumberSafe(value, 0) * 1000) / 1000;
 
+function recordedReturnLineTotal(line) {
+  const value = line.total_amount ?? line.total ?? line.items_total;
+  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value))
+    ? Number(value)
+    : toNumberSafe(line.item_quantity) * toNumberSafe(line.item_price);
+}
+
 const normalizeReturnItemKey = (item = {}) =>
-  String(item.item_id || item.item || item.id || item._id || '');
+  String(item.line_id || item.item_id || item.item || item.id || item._id || '');
 
 const addQtyToMap = (map, key, qty) => {
   if (!key) return;
@@ -286,10 +294,91 @@ class SalesRepository {
     return this.defaultModel;
   }
 
-  async create(data, { SaleModel } = {}) {
+  async finishMovementRepair(sale, scope) {
+    const db = await BaseModel.getDb();
+    const sales = db.collection('sales');
+    const filter = {
+      ...scope,
+      _id: sale._id,
+      sales_id: sale.sales_id,
+      created_by_id: sale.created_by_id,
+      sales_total: sale.sales_total,
+      payment_status: sale.payment_status,
+      sale_process: sale.sale_process,
+      items_return_total: sale.items_return_total ?? null,
+      refund_reconciliation_pending: { $ne: true },
+      payment_correction_pending: { $ne: true },
+      is_deleted: { $nin: [true, 1, '1'] },
+    };
+    const result = await sales.updateOne(
+      { ...filter, assist_posting_pending: true },
+      require('../services/checkout-audit').finishPosting(filter, sale, true)
+    );
+    if (result.modifiedCount === 1) return true;
+    return Boolean(
+      await sales.findOne(
+        {
+          ...filter,
+          assist_posting_pending: { $exists: false },
+          assist_stock_repaired_at: { $exists: true },
+        },
+        { projection: { _id: 1 } }
+      )
+    );
+  }
+
+  async create(data, { SaleModel, reservedSaleId } = {}) {
     const Model = this.getModel(SaleModel);
-    const doc = new Model({ ...data, origin: require('../utils/sale-origin').stamp(data) });
-    await doc.save();
+    const doc = new Model({
+      ...(reservedSaleId ? { _id: reservedSaleId } : {}),
+      ...data,
+      origin: require('../utils/sale-origin').stamp(data),
+    });
+    try {
+      await doc.save();
+    } catch (error) {
+      // Only reconcile a fresh checkout attempt. A competing receipt with the
+      // same transaction key must never run this attempt's stock posting.
+      if (
+        data._id ||
+        !doc._id ||
+        !doc.license ||
+        !doc.branch_id ||
+        !/^assist-(cash|hold)-[a-f0-9]{24}$/.test(doc.billing_transaction_id || '') ||
+        error.code === 11000 ||
+        error instanceof mongoose.Error.ValidationError
+      )
+        throw error;
+      let saved;
+      try {
+        saved = await Model.collection.findOne(
+          {
+            _id: doc._id,
+            license: doc.license,
+            branch_id: doc.branch_id,
+            billing_transaction_id: doc.billing_transaction_id,
+            sales_id: doc.sales_id,
+            sales_total: doc.sales_total,
+            payment_status: doc.payment_status,
+          },
+          { readPreference: 'primary', readConcern: { level: 'majority' } }
+        );
+      } catch (lookupError) {
+        throw Object.assign(
+          new Error('Checkout verification unavailable', { cause: lookupError }),
+          { checkoutUncertain: true }
+        );
+      }
+      if (saved) return Model.hydrate(saved);
+      if (
+        /Network|Timeout|WriteConcern/.test(error.name) ||
+        error.hasErrorLabel?.('RetryableWriteError')
+      )
+        throw Object.assign(new Error('Checkout outcome unknown', { cause: error }), {
+          checkoutUncertain: true,
+        });
+      throw error;
+    }
     return doc;
   }
 
@@ -298,7 +387,7 @@ class SalesRepository {
     return Model.paginate(filter, options);
   }
 
-  async getLegacyDetails(id, { SaleModel, snapshot } = {}) {
+  async getLegacyDetails(id, { SaleModel, snapshot, sessionDates } = {}) {
     try {
       if (!id || !mongoose.Types.ObjectId.isValid(id)) {
         return { status: false, data: null, message: 'Invalid sale id' };
@@ -317,7 +406,19 @@ class SalesRepository {
         ...(BaseModel.currentBranch ? { branch_id: BaseModel.currentBranch } : {}),
       };
 
+      if (sessionDates) filter.date = sessionDates;
       let saleDoc = snapshot || (await salesCollection.findOne(filter));
+      if (
+        sessionDates &&
+        (!saleDoc ||
+          !(
+            saleDoc.date instanceof Date &&
+            saleDoc.date >= sessionDates.$gte &&
+            saleDoc.date <= sessionDates.$lte
+          ))
+      ) {
+        return { status: false, data: null, message: 'Sale not found' };
+      }
 
       // Fallback for deleted sales: if the sale is not present in the live
       // `sales` collection, try to load a backup copy from the
@@ -343,6 +444,7 @@ class SalesRepository {
       }
 
       const doc = { ...saleDoc };
+      doc.receipt_discount = require('../helpers/bill-payload').receiptDiscount(doc, doc);
       // Preserve exact transferred amounts before legacy display normalization
       // changes line aliases or derives totals from unit prices.
       const transferredBill = saleDoc.captain_transfer_allocation
@@ -539,6 +641,7 @@ class SalesRepository {
 
       doc.customer_print = customer_print;
       doc.print_logoimg = print_logoimg;
+      doc.print_savings = branchDoc?.print_savings === true;
       doc.print_sale_notes = print_sale_notes;
       doc.receipt_barcode = receipt_barcode;
       // Read the saved footer for every print, including an explicit removal.
@@ -1323,6 +1426,7 @@ class SalesRepository {
       if (normalized && typeof normalized === 'object') {
         // Display dates lose precision during normalization; edits need the exact revision.
         const revisionDate = new Date(saleDoc.updated_date || saleDoc.created_date || 0);
+        if (saleDoc.salesperson_credit) normalized.salesperson_credit = saleDoc.salesperson_credit;
         normalized.order_revision = Number.isFinite(revisionDate.getTime())
           ? revisionDate.toISOString()
           : null;
@@ -1659,15 +1763,58 @@ class SalesRepository {
           }
         }
       }
+      if (['PartialReturn', 'FullReturn'].includes(saleDoc.sale_process) && !transferredBill) {
+        for (const [source, targets] of [
+          ['items_total', ['sales_total', 'total']],
+          ['items_subtotal', ['sales_sub_total', 'subtotal']],
+        ]) {
+          const value = saleDoc[source];
+          if (value != null && value !== '' && Number.isFinite(Number(value))) {
+            for (const target of targets) normalized[target] = Number(value);
+          }
+        }
+      }
+
+      // Older extension credit receipts used the partial label even before collection.
+      // Derive the display from the remaining balance without rewriting the ledger.
+      if (
+        saleDoc.external_sale?.paymentBasis === 'customer-credit' &&
+        /^(unpaid|partial[l]?y paid|paid)$/i.test(saleDoc.payment_status) &&
+        Number.isFinite(saleDoc.payment_pending) &&
+        Number.isFinite(saleDoc.sales_total) &&
+        saleDoc.payment_pending >= 0 &&
+        saleDoc.payment_pending <= saleDoc.sales_total
+      ) {
+        if (
+          saleDoc.invoice_payment_pending &&
+          saleDoc.invoice_payment_receipts?.some(
+            (entry) => entry.directCredit && entry.requestId === saleDoc.invoice_payment_pending
+          )
+        )
+          normalized.credit_payment_resume = saleDoc.invoice_payment_pending;
+        normalized.credit_payment_revision = saleDoc.invoice_payment_receipts?.length || 0;
+        const due = saleDoc.payment_pending;
+        normalized.paid_amount = Math.round((saleDoc.sales_total - due) * 100) / 100;
+        normalized.payment_status =
+          due === 0 ? 'Paid' : normalized.paid_amount > 0 ? 'Partialy Paid' : 'Unpaid';
+        if (normalized.status === saleDoc.payment_status)
+          normalized.status = normalized.payment_status;
+      }
 
       normalized.restaurant_details = require('../helpers/restaurant-sale-details')(
         saleDoc,
         BaseModel.currentTimeZone
       );
       if (transferredBill) normalized.transferred_bill = transferredBill;
+      // Older bills without a snapshot use the same precision as the server-rendered lines.
+      if (!(saleDoc.currencyCode || saleDoc.currency_code)) {
+        normalized.receipt_currency_digits = Money.policy(branchDoc || {}).currencyDigits;
+      }
       normalized.receipt_line_rows =
         transferredBill?.items ||
         require('../helpers/bill-payload').itemLines(saleDoc, branchDoc || {});
+      normalized.number_format = branchDoc?.number_format || 'auto';
+      normalized.branch_country = require('../helpers/receipt-design').countryCode(branchDoc);
       normalized.receipt_tax_rows =
         transferredBill?.taxes ||
         require('../helpers/bill-payload').taxRows(saleDoc, branchDoc || {});
@@ -1683,10 +1830,15 @@ class SalesRepository {
     }
   }
 
-  async deleteSales(ids, { SaleModel, requireRecycleBackup = false } = {}) {
+  async deleteSales(
+    ids,
+    { SaleModel, requireRecycleBackup = false, strictCleanup = false, expectedHold = false } = {}
+  ) {
+    const scopedId = (value) => (strictCleanup ? { $in: [value, String(value)] } : value);
     const captainEdits = [];
     let deletionStarted = false;
     let deletionCompleted = false;
+    const releases = new Map();
     try {
       if (!Array.isArray(ids) || ids.length === 0) {
         return { status: false, data: null, message: 'No IDs provided' };
@@ -1721,11 +1873,39 @@ class SalesRepository {
       const paymentCandidates = await salesCollection
         .find({
           _id: { $in: objectIds },
-          ...(BaseModel.license ? { license: BaseModel.license } : {}),
-          ...(BaseModel.currentBranch ? { branch_id: BaseModel.currentBranch } : {}),
+          ...(BaseModel.license ? { license: scopedId(BaseModel.license) } : {}),
+          ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
         })
         .toArray();
+      // A previous attempt or sync may have retained a snapshot while the sale
+      // is still live. Never overwrite it or replay a possibly partial stock
+      // adjustment. Check the entire selection before marking any row deleted.
+      if (requireRecycleBackup && paymentCandidates.length) {
+        const existing = await db.collection('recycle_bin').findOne(
+          {
+            _id: { $in: paymentCandidates.map((sale) => sale._id) },
+            document_name: 'sales',
+            ...(BaseModel.license ? { license: scopedId(BaseModel.license) } : {}),
+            ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
+          },
+          { projection: { _id: 1 } }
+        );
+        if (existing) {
+          return {
+            status: false,
+            statusCode: 409,
+            data: null,
+            message:
+              'A selected sale already has a Recycle Bin record. Check payments and stock before retrying.',
+          };
+        }
+      }
       for (const sale of paymentCandidates) {
+        if (sale.external_sale)
+          throw Object.assign(
+            new Error('Marketplace sales must be adjusted through their extension, not deleted.'),
+            { statusCode: 409 }
+          );
         if (sale.captain_payment_plan && sale.payment_status === 'Paid' && objectIds.length !== 1)
           throw Object.assign(
             new Error(
@@ -1742,40 +1922,48 @@ class SalesRepository {
         captainEdits.push(deletion);
       }
 
-      // Write change logs for each sale id (PHP BaseModel::changeLog parity)
-      for (const oid of objectIds) {
-        try {
-          await base.changeLog('sales', BaseModel.loggedUser, oid, 'delete');
-        } catch (e) {
-          // changeLog is non-throwing by design; ignore failures.
-        }
-      }
-
-      const licenseFilter = BaseModel.license ? { license: BaseModel.license } : {};
+      const licenseFilter = BaseModel.license ? { license: scopedId(BaseModel.license) } : {};
 
       const salesFilter = {
         _id: { $in: objectIds },
         ...licenseFilter,
+        external_sale: { $exists: false },
         $or: [
           { captain_payment_plan: { $exists: false } },
           ...captainEdits.filter((entry) => entry.filter).map((entry) => entry.filter),
         ],
-        ...(BaseModel.currentBranch ? { branch_id: BaseModel.currentBranch } : {}),
+        ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
       };
 
       const salesDocs = await salesCollection.find(salesFilter).toArray();
-      if (requireRecycleBackup) {
+      if (expectedHold && (salesDocs.length !== 1 || salesDocs[0].sale_process !== 'Hold')) {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'The parked sale changed. Refresh sales.',
+        };
+      }
+      // Check every local reservation before claiming any or creating backups.
+      const parked = require('../services/parked-stock');
+      const claims = new Map();
+      for (const doc of salesDocs) {
+        const claim = await parked.prepare(db, doc);
+        if (claim) claims.set(String(doc._id), claim);
+      }
+      if (requireRecycleBackup || strictCleanup) {
         for (const doc of salesDocs) {
           const retained = { ...doc };
           delete retained.captain_edit_token;
           delete retained.captain_edit_until;
           const backup = await BaseModel.deletedDocumentBackup('sales', retained, {
-            requireRetention: true,
+            requireRetention: requireRecycleBackup,
           });
           if (!backup || backup.status !== true) {
             throw Object.assign(
               new Error(
-                'Sale was not deleted because its Recycle Bin backup could not be saved. Check that Recycle Bin is enabled and retry.'
+                backup?.message === 'Enable Recycle Bin before deleting sales'
+                  ? backup.message
+                  : 'Sale was not deleted. The Recycle Bin backup failed. Ask an administrator to check storage and the existing backups.'
               ),
               { statusCode: 409 }
             );
@@ -1783,24 +1971,67 @@ class SalesRepository {
         }
       }
 
-      // Clean register_sales references in cashregister collection
+      for (const [saleId, claim] of claims) releases.set(saleId, await claim());
+      // Write change logs for each sale id (PHP BaseModel::changeLog parity)
+      for (const { _id: oid } of salesDocs) {
+        try {
+          await base.changeLog('sales', BaseModel.loggedUser, oid, 'delete');
+        } catch (e) {
+          // changeLog is non-throwing by design; ignore failures.
+        }
+      }
+
+      // Mark before side effects. A failed clean-start deletion must never
+      // restore stock twice on retry, even after restarting the app.
+      if (strictCleanup) {
+        for (const doc of salesDocs) {
+          if (doc.demo_cleanup_pending)
+            throw new Error('An interrupted demo sale cleanup needs review before retrying.');
+          const claimed = await salesCollection.updateOne(
+            {
+              _id: doc._id,
+              branch_id: doc.branch_id,
+              license: doc.license,
+              updated_date: doc.updated_date,
+              demo_cleanup_pending: { $exists: false },
+            },
+            { $set: { demo_cleanup_pending: true, updated_date: new Date() } }
+          );
+          if (!claimed.matchedCount)
+            throw new Error('The sale changed during demo cleanup. Refresh and retry.');
+        }
+      }
+      const referenceIds = salesDocs.flatMap(({ _id }) =>
+        strictCleanup ? [_id, String(_id)] : [_id]
+      );
+      // Deleting an invoice does not move money. Keep posted tenders for
+      // both active and historical sessions, including legacy records.
+      // Only clean loose references in uninitialized register placeholders.
       deletionStarted = true;
       try {
         await cashRegisterCollection.updateMany(
           {
-            'register_sales.sales_id': { $in: objectIds },
+            'register_sales.sales_id': { $in: referenceIds },
+            register_id: { $exists: false },
+            register_status: { $exists: false },
+            register_opendate: { $exists: false },
+            register_closedate: { $exists: false },
+            opening_float: { $exists: false },
+            closing_tenders: { $exists: false },
             ...licenseFilter,
+            ...(BaseModel.currentBranch ? { branch_id: scopedId(BaseModel.currentBranch) } : {}),
           },
           {
+            ...(strictCleanup ? { $set: { updated_date: new Date() } } : {}),
             $pull: {
               register_sales: {
-                sales_id: { $in: objectIds },
+                sales_id: { $in: referenceIds },
               },
             },
           }
         );
       } catch (e) {
-        if (captainEdits.some((entry) => entry.filter)) throw e;
+        if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
         // Do not block delete flow on register cleanup issues
         console.error('Error cleaning cashregister for deleted sales:', e);
       }
@@ -1821,7 +2052,7 @@ class SalesRepository {
         if (partialCheck && customerId) {
           try {
             const txFilter = {
-              sale_id: saleId,
+              sale_id: strictCleanup ? { $in: [saleId, String(saleId)] } : saleId,
               customer_id: customerId,
             };
             if (branchId) {
@@ -1833,7 +2064,9 @@ class SalesRepository {
 
             const txDocs = await transactionCollection.find(txFilter).toArray();
             for (const tx of txDocs) {
-              await BaseModel.deletedDocumentBackup('transaction', tx);
+              const retained = await BaseModel.deletedDocumentBackup('transaction', tx);
+              if (strictCleanup && !retained?.status)
+                throw new Error('Could not retain the payment deletion record.');
             }
 
             await transactionCollection.deleteMany(txFilter);
@@ -1896,24 +2129,29 @@ class SalesRepository {
             }
 
             await customersCollection.updateOne(customerFilter, {
-              $set: { balance: totalWalletAmount },
+              $set: {
+                balance: totalWalletAmount,
+                ...(strictCleanup ? { updated_date: new Date() } : {}),
+              },
             });
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error updating customer wallet during sale delete:', e);
           }
         }
 
         // Backup sales document to recycle_bin
         try {
-          if (!requireRecycleBackup) await BaseModel.deletedDocumentBackup('sales', doc);
+          if (!requireRecycleBackup && !strictCleanup)
+            await BaseModel.deletedDocumentBackup('sales', doc);
         } catch (e) {
           console.error('Error backing up deleted sale document:', e);
         }
 
-        // Restore stock quantities and write stock logs (skip Hold sales)
+        // Only restore verified reserved units for a parked cart.
+        const reserved = releases.get(String(doc._id));
         const saleProcess = doc.sale_process || null;
-        if (saleProcess && String(saleProcess).toLowerCase() === 'hold') {
+        if (!reserved && saleProcess && String(saleProcess).toLowerCase() === 'hold') {
           continue;
         }
 
@@ -1932,14 +2170,14 @@ class SalesRepository {
               _id: normalizedBranchId,
             });
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error loading branch settings for sale delete stock log:', e);
           }
         }
 
         const stockLogStatus = [true, 'true'].includes(branchSettings?.stock_management_log);
 
-        const items = Array.isArray(doc.items) ? doc.items : [];
+        const items = reserved || (Array.isArray(doc.items) ? doc.items : []);
         const salesIdentifier = doc.sales_id || doc.invoice_number || (saleId && saleId.toString());
 
         for (const item of items) {
@@ -1977,17 +2215,28 @@ class SalesRepository {
               itemFilter.license = { $eq: licenseId };
             }
 
-            const itemDoc = await itemsCollection.findOne(itemFilter);
-            if (!itemDoc || ![true, 'true'].includes(itemDoc.track_inventory)) continue;
-
+            if (reserved) Object.assign(itemFilter, parked.itemScope(branchForStock));
+            // Capture the balance at the instant of this movement. A separate
+            // lookup can become stale while another receipt changes the SKU.
+            const itemDoc = await itemsCollection.findOneAndUpdate(
+              { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
+              [
+                {
+                  $set: {
+                    available_quantity: stockBalanceExpression(
+                      { $ifNull: ['$available_quantity', 0] },
+                      itemQty
+                    ),
+                    updated_date: now,
+                  },
+                },
+              ],
+              { returnDocument: 'before', includeResultMetadata: false }
+            );
+            if (!itemDoc && reserved) throw new Error('Reserved item unavailable');
+            if (!itemDoc) continue;
             const openingBalance = Number(itemDoc.available_quantity || 0);
-            const availableQuantity = openingBalance + itemQty;
-
-            // Restore tracked stock even when the optional stock log is disabled.
-            await itemsCollection.updateOne(itemFilter, {
-              $inc: { available_quantity: itemQty },
-              $set: { updated_date: now },
-            });
+            const availableQuantity = stockBalance(openingBalance, itemQty);
             if (stockLogStatus) {
               const countStr = String(itemQty);
 
@@ -2008,11 +2257,14 @@ class SalesRepository {
                 changed_by_userid: BaseModel.loggedUser,
                 changed_by: BaseModel.loggedUserName || 'System',
               });
-              if (captainEdits.some((entry) => entry.filter) && stockLog?.status === false)
+              if (
+                (reserved || strictCleanup || captainEdits.some((entry) => entry.filter)) &&
+                stockLog?.status === false
+              )
                 throw new Error('Stock log could not be saved during deletion.');
             }
           } catch (e) {
-            if (captainEdits.some((entry) => entry.filter)) throw e;
+            if (reserved || strictCleanup || captainEdits.some((entry) => entry.filter)) throw e;
             console.error('Error restoring stock for deleted sale item:', e);
           }
         }
@@ -2030,7 +2282,9 @@ class SalesRepository {
       };
     } catch (error) {
       console.error('Error in deleteSaleCollectionData:', error);
-      const needsReview = deletionStarted && captainEdits.some((entry) => entry.filter);
+      const needsReview =
+        deletionStarted &&
+        (releases.size || strictCleanup || captainEdits.some((entry) => entry.filter));
       return {
         status: false,
         statusCode: needsReview ? 409 : error.statusCode || error.status || 500,
@@ -2081,6 +2335,10 @@ class SalesRepository {
 
   async save(sale) {
     if (!sale) return null;
+    if (!sale.isNew && sale.external_sale)
+      throw Object.assign(new Error('Marketplace sales require an extension adjustment.'), {
+        status: 409,
+      });
     if (!sale.isNew && typeof sale.$where !== 'function') {
       if (sale.captain_payment_plan) {
         await require('../services/captain-payment-guard').mutable(await BaseModel.getDb(), sale);
@@ -2094,6 +2352,7 @@ class SalesRepository {
         : (sale.seating_capacity_revision ?? { $exists: false });
       sale.$where = {
         ...(sale.$where || {}),
+        external_sale: { $exists: false },
         captain_payment_plan: { $exists: false },
         seating_capacity_revision: expectedCapacity,
       };
@@ -2110,6 +2369,7 @@ class SalesRepository {
         {
           _id: new mongoose.Types.ObjectId(saleId),
           license: BaseModel.license,
+          external_sale: { $exists: false },
         },
         {
           $set: {
@@ -2225,42 +2485,52 @@ class SalesRepository {
         },
         {
           $group: {
-            _id: { user_id: '$user_id', user_name: '$user_name', sale_id: '$_id' },
-            profit: {
-              $sum: {
-                $subtract: [
-                  {
-                    $subtract: ['$sales_total_num', { $add: ['$tax_num'] }],
-                  },
-                  '$company_price_total_num',
-                ],
-              },
-            },
+            _id: { user_id: '$user_id', sale_id: '$_id' },
+            user_name: { $first: '$user_name' },
+            tax: { $first: '$tax_num' },
+            cost: { $sum: '$company_price_total_num' },
             sales_total: { $first: reportSaleTotal() },
             refund_total: { $first: '$items_return_total' },
           },
         },
         {
           $group: {
-            _id: { user_id: '$_id.user_id', user_name: '$_id.user_name' },
-            profit: { $sum: '$profit' },
+            _id: { user_id: '$_id.user_id' },
+            user_name: { $last: '$user_name' },
+            profit: { $sum: { $subtract: ['$sales_total', { $add: ['$tax', '$cost'] }] } },
             sales_total: { $sum: '$sales_total' },
             sales_avg: { $avg: '$sales_total' },
             refund_total: { $sum: '$refund_total' },
             sales_count: { $sum: 1 },
           },
         },
-        { $sort: { sales_total: -1 } },
-        { $skip: skip },
-        { $limit: limit },
+        {
+          $facet: {
+            rows: [
+              { $sort: { sales_total: -1, '_id.user_id': 1 } },
+              { $skip: skip },
+              { $limit: limit },
+            ],
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  employees: { $sum: 1 },
+                  sales: { $sum: '$sales_count' },
+                  amount: { $sum: '$sales_total' },
+                },
+              },
+            ],
+          },
+        },
       ];
-
-      const salesList = await salesCollection.aggregate(pipeline, { allowDiskUse: true }).toArray();
-
+      const [report] = await salesCollection.aggregate(pipeline, { allowDiskUse: true }).toArray();
+      const summary = report.totals[0] || { employees: 0, sales: 0, amount: 0 };
+      const salesList = report.rows;
       const list = salesList.map((doc) => {
         const id = doc._id || {};
         return {
-          user_name: id.user_name,
+          user_name: doc.user_name,
           user_id: id.user_id,
           sales_payment: round(doc.sales_total || 0, 2),
           refund_payment: round(doc.refund_total || 0, 2),
@@ -2270,21 +2540,12 @@ class SalesRepository {
         };
       });
 
-      const countPipeline = [
-        { $match: filters },
-        {
-          $group: {
-            _id: { user_id: '$user_id' },
-          },
-        },
-      ];
-
-      const salesCountList = await salesCollection.aggregate(countPipeline).toArray();
-      const total = salesCountList.length;
+      const total = summary.employees;
 
       return {
         status: true,
         list,
+        summary: { sales: summary.sales, amount: round(summary.amount, 2) },
         pagination: {
           page,
           limit,
@@ -2429,16 +2690,17 @@ class SalesRepository {
         sale_process: { $in: ['PartialReturn', 'FullReturn'] },
       });
 
-      const dateAndLicense = {
-        updated_date: { $gte: fromDate, $lte: toDate },
-      };
-      if (BaseModel.license) {
-        dateAndLicense.license = BaseModel.license;
+      if (!mongoose.Types.ObjectId.isValid(data.license)) throw Error('Missing license');
+      andConditions.push({ license: new mongoose.Types.ObjectId(String(data.license)) });
+      if (data.customer) {
+        if (!mongoose.Types.ObjectId.isValid(data.customer)) throw Error('Invalid customer');
+        andConditions.push({
+          customer_id: {
+            $in: [String(data.customer), new mongoose.Types.ObjectId(String(data.customer))],
+          },
+        });
       }
-      andConditions.push(dateAndLicense);
-
       const filters = { $and: andConditions };
-
       const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
       const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
       const skip = Math.max(0, (page - 1) * limit);
@@ -2446,61 +2708,78 @@ class SalesRepository {
       const db = await BaseModel.getDb();
       const salesCollection = db.collection('sales');
 
-      const pipeline = [
+      const stages = [
         { $match: filters },
         { $unwind: '$items_return' },
         { $unwind: '$items_return.returnArray' },
-        { $unwind: '$items_return.returnArray.returnValue' },
+        { $set: { event: '$items_return.returnArray' } },
         {
-          $group: {
-            _id: {
-              id: '$_id',
-              date: '$updated_date',
-              sales_id: '$sales_id',
-              customer_name: '$customer_name',
-              payment_mode: '$payment_mode',
-              return_value: '$items_return_total',
+          $set: {
+            eventDate: {
+              $convert: {
+                input: {
+                  $ifNull: [
+                    '$event.returnDate',
+                    { $arrayElemAt: ['$event.returnValue.return_date', 0] },
+                  ],
+                },
+                to: 'date',
+                onError: null,
+                onNull: null,
+              },
             },
-            count: { $sum: 1 },
           },
         },
-        { $sort: { '_id.return_value': -1 } },
-        { $skip: skip },
-        { $limit: limit },
+        { $match: { eventDate: { $gte: fromDate, $lte: toDate } } },
       ];
-
-      const aggResults = await salesCollection.aggregate(pipeline).toArray();
-
-      const list = (aggResults || []).map((doc) => {
-        const id = doc._id || {};
-        const rawDate = id.date;
-        const formattedDate = rawDate ? formatDate(rawDate) : null;
-        const returnTotal = typeof id.return_value === 'number' ? id.return_value : 0;
-
-        return {
-          date: formattedDate,
-          id: id.id,
-          sale_id: id.sales_id,
-          customer_name: id.customer_name,
-          payment_mode: id.payment_mode,
-          return: round(returnTotal || 0, 2),
-          count: doc.count || 0,
-        };
+      if (data.search) {
+        const literal = new RegExp(data.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        stages.push({
+          $match: {
+            $or: ['sales_id', 'customer_name', 'event.returnId', 'event.returnValue.return_id'].map(
+              (k) => ({ [k]: literal })
+            ),
+          },
+        });
+      }
+      stages.push({
+        $project: {
+          sale_id: '$sales_id',
+          customer_name: 1,
+          payment_mode: 1,
+          date: '$eventDate',
+          ref: '$event.returnId',
+          count: { $size: { $ifNull: ['$event.returnValue', []] } },
+          amount: {
+            $ifNull: ['$event.itemsTotalAmount', { $sum: '$event.returnValue.total_amount' }],
+          },
+        },
       });
-
-      const countPipeline = [
-        { $match: filters },
-        {
-          $group: {
-            _id: { sales_id: '$sales_id' },
+      const sort =
+        options.sort === 'new'
+          ? { date: -1, _id: -1, ref: 1 }
+          : { amount: -1, date: -1, _id: -1, ref: 1 };
+      const [result] = await salesCollection
+        .aggregate([
+          ...stages,
+          {
+            $facet: {
+              list: [{ $sort: sort }, { $skip: skip }, { $limit: limit }],
+              counts: [{ $count: 'total' }],
+            },
           },
-        },
-        { $count: 'total' },
-      ];
-
-      const countDocs = await salesCollection.aggregate(countPipeline).toArray();
-      const total = (countDocs[0] && countDocs[0].total) || 0;
-
+        ])
+        .toArray();
+      const list = result.list.map((row) => ({
+        id: row._id,
+        sale_id: row.sale_id,
+        customer_name: row.customer_name,
+        payment_mode: row.payment_mode,
+        date: formatDate(row.date),
+        return: round(row.amount || 0, 2),
+        count: row.count,
+      }));
+      const total = result.counts[0]?.total || 0;
       return {
         status: true,
         list,
@@ -2586,13 +2865,32 @@ class SalesRepository {
             },
           },
         },
-        { $sort: { total_amount: -1 } },
-        { $skip: skip },
-        { $limit: limit },
+        {
+          $facet: {
+            rows: [
+              { $sort: { total_amount: -1, '_id.item_id': 1 } },
+              { $skip: skip },
+              { $limit: limit },
+            ],
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  products: { $sum: 1 },
+                  quantity: { $sum: '$item_quantity' },
+                  amount: { $sum: '$total_amount' },
+                },
+              },
+            ],
+          },
+        },
       ];
 
-      const aggResults = await salesCollection.aggregate(pipeline).toArray();
-
+      const [report = {}] = await salesCollection
+        .aggregate(pipeline, { allowDiskUse: true })
+        .toArray();
+      const summary = report.totals?.[0] || { products: 0, quantity: 0, amount: 0 };
+      const aggResults = report.rows || [];
       const list = [];
       const customDetails = {
         sales_id: null,
@@ -2624,267 +2922,11 @@ class SalesRepository {
         }
       }
 
-      const countPipeline = [
-        { $unwind: '$items_return' },
-        { $unwind: '$items_return.returnArray' },
-        { $unwind: '$items_return.returnArray.returnValue' },
-        { $match: filters },
-        {
-          $group: {
-            _id: {
-              item_id: '$items_return.returnArray.returnValue.item_id',
-            },
-          },
-        },
-        { $count: 'total' },
-      ];
-
-      const countDocs = await salesCollection.aggregate(countPipeline).toArray();
-      const total = (countDocs[0] && countDocs[0].total) || 0;
-
-      return {
-        status: true,
-        custom_details: customDetails,
-        total,
-        current_page: page,
-        total_pages: limit ? Math.ceil(total / limit) : 0,
-        per_page: limit,
-        list,
-      };
-    } catch (error) {
-      console.error('Error in returnProductReportPage:', error);
-      return {
-        status: false,
-        data: null,
-        message: error.message,
-      };
-    }
-  }
-
-  async pendingProductReportPage(data = {}, options = {}, { SaleModel } = {}) {
-    try {
-      const rawBranch = data.branchid;
-      const branchIds = Array.isArray(rawBranch) ? rawBranch : rawBranch ? [rawBranch] : [];
-
-      const branchObjectIds = branchIds
-        .filter((id) => mongoose.Types.ObjectId.isValid(id))
-        .map((id) => new mongoose.Types.ObjectId(id));
-
-      const andConditions = [];
-      if (branchObjectIds.length) {
-        andConditions.push({ branch_id: { $in: branchObjectIds } });
-      }
-
-      if (data.sales_id && mongoose.Types.ObjectId.isValid(data.sales_id)) {
-        andConditions.push({ _id: new mongoose.Types.ObjectId(data.sales_id) });
-      }
-
-      if (BaseModel.license) {
-        andConditions.push({ license: BaseModel.license });
-      }
-
-      const filters = andConditions.length ? { $and: andConditions } : {};
-
-      const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : BaseModel.limit;
-      const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
-      const skip = Math.max(0, (page - 1) * limit);
-
-      const db = await BaseModel.getDb();
-      const salesCollection = db.collection('sales');
-
-      const pipeline = [
-        { $unwind: '$items' },
-        { $match: filters },
-        {
-          $group: {
-            _id: {
-              sales_id: '$sales_id',
-              item_id: '$items.item_id',
-              item_name: '$items.item_name',
-              customer_name: '$customer_name',
-              customer_phone: '$customer_phone',
-              customer_email: '$customer_email',
-              customer_address: '$customer_address',
-              user_name: '$user_name',
-              branch_name: '$branch_name',
-            },
-            item_quantity: { $sum: '$items.item_quantity' },
-            total_amount: { $sum: '$items.total_amount' },
-          },
-        },
-        { $sort: { total_amount: -1 } },
-        { $skip: skip },
-        { $limit: limit },
-      ];
-
-      const aggResults = await salesCollection.aggregate(pipeline).toArray();
-
-      const list = [];
-      const customDetails = {
-        sales_id: null,
-        customer_name: null,
-        customer_phone: null,
-        customer_email: null,
-        customer_address: null,
-        user_name: null,
-        branch_name: null,
-      };
-
-      for (const doc of aggResults) {
-        const id = doc._id || {};
-        list.push({
-          _id: id.item_id ? id.item_id.toString() : '',
-          name: id.item_name || '',
-          total_amount: round(doc.total_amount || 0, 2),
-          item_quantity: round(doc.item_quantity || 0, 2),
-        });
-
-        if (!customDetails.sales_id && id.sales_id) {
-          customDetails.sales_id = id.sales_id;
-          customDetails.customer_name = id.customer_name || '';
-          customDetails.customer_phone = id.customer_phone || '';
-          customDetails.customer_email = id.customer_email || '';
-          customDetails.customer_address = id.customer_address || '';
-          customDetails.user_name = id.user_name || '';
-          customDetails.branch_name = id.branch_name || '';
-        }
-      }
-
-      const countPipeline = [
-        { $unwind: '$items' },
-        { $match: filters },
-        {
-          $group: {
-            _id: { item_id: '$items.item_id' },
-          },
-        },
-        { $count: 'total' },
-      ];
-
-      const countDocs = await salesCollection.aggregate(countPipeline).toArray();
-      const total = (countDocs[0] && countDocs[0].total) || 0;
-
-      return {
-        status: true,
-        custom_details: customDetails,
-        total,
-        current_page: page,
-        total_pages: limit ? Math.ceil(total / limit) : 0,
-        per_page: limit,
-        list,
-      };
-    } catch (error) {
-      console.error('Error in pendingProductReportPage:', error);
-      return {
-        status: false,
-        data: null,
-        message: error.message,
-      };
-    }
-  }
-
-  async productBasedReportPage(data, options, { SaleModel } = {}) {
-    try {
-      const timeZone = BaseModel.currentTimeZone || 'Asia/Kolkata';
-      const fromTs = BaseModel.startingDate
-        ? BaseModel.startingDate(data.starting_date, timeZone)
-        : Date.parse(data.starting_date || '') || 0;
-      const toTs = BaseModel.endingDate
-        ? BaseModel.endingDate(data.ending_date, timeZone)
-        : Date.parse(data.ending_date || '') || Date.now();
-
-      const fromDate = new Date(fromTs || 0);
-      const toDate = new Date(toTs || Date.now());
-
-      const branchIds = Array.isArray(data.branchid) ? data.branchid : [];
-      const branchObjectIds = branchIds
-        .filter((id) => mongoose.Types.ObjectId.isValid(id))
-        .map((id) => new mongoose.Types.ObjectId(id));
-
-      const matchFilter = {
-        branch_id: { $in: branchObjectIds },
-        sale_process: { $in: ['PartialReturn', 'FullReturn'] },
-        updated_date: { $gte: fromDate, $lte: toDate },
-      };
-
-      if (BaseModel.license) {
-        matchFilter.license = BaseModel.license;
-      }
-
-      const limit = parseInt(options.limit, 10) > 0 ? parseInt(options.limit, 10) : 5;
-      const page = parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
-      const skip = Math.max(0, (page - 1) * limit);
-
-      const db = await BaseModel.getDb();
-      const salesCollection = db.collection('sales');
-
-      const basePipeline = [
-        { $match: matchFilter },
-        { $unwind: '$items_return' },
-        { $unwind: '$items_return.returnArray' },
-        { $unwind: '$items_return.returnArray.returnValue' },
-      ];
-
-      const aggregationPipeline = [
-        ...basePipeline,
-        {
-          $group: {
-            _id: {
-              item_id: '$items_return.returnArray.returnValue.item_id',
-              item_name: '$items_return.returnArray.returnValue.item_name',
-              supplier_id: '$items_return.returnArray.returnValue.supplier_id',
-              supplier_name: '$items_return.returnArray.returnValue.supplier_name',
-              return_id: '$items_return.returnArray.returnValue.return_id',
-              return_date: '$items_return.returnArray.returnValue.return_date',
-            },
-            total_amount: {
-              $sum: '$items_return.returnArray.returnValue.total_amount',
-            },
-            item_quantity: {
-              $sum: '$items_return.returnArray.returnValue.item_quantity',
-            },
-          },
-        },
-        { $sort: { '_id.return_date': -1, total_amount: -1 } },
-        { $skip: skip },
-        { $limit: limit },
-      ];
-
-      const aggResults = await salesCollection.aggregate(aggregationPipeline).toArray();
-
-      const list = (aggResults || []).map((doc) => {
-        const id = doc._id || {};
-        return {
-          supplier_id: id.supplier_id ? id.supplier_id.toString() : '',
-          name: id.item_name || '',
-          supplier_name: id.supplier_name || '',
-          return_id: id.return_id || '',
-          return_date: id.return_date ? formatDate(id.return_date) : null,
-          total_amount: round(doc.total_amount || 0, 2),
-          item_quantity: round(doc.item_quantity || 0, 2),
-        };
-      });
-
-      const countPipeline = [
-        ...basePipeline,
-        {
-          $group: {
-            _id: {
-              item_id: '$items_return.returnArray.returnValue.item_id',
-              supplier_id: '$items_return.returnArray.returnValue.supplier_id',
-              return_id: '$items_return.returnArray.returnValue.return_id',
-            },
-          },
-        },
-        { $count: 'total' },
-      ];
-
-      const countDocs = await salesCollection.aggregate(countPipeline).toArray();
-      const total = (countDocs[0] && countDocs[0].total) || 0;
-
+      const total = summary.products;
       return {
         status: true,
         list,
+        summary: { quantity: summary.quantity, amount: round(summary.amount, 2) },
         pagination: {
           page,
           limit,
@@ -4290,6 +4332,7 @@ class SalesRepository {
           'captain_transfer_allocation.currencyDigits': 1,
           multi_payment: 1,
           items_total: 1,
+          payment_status: 1,
           partial_balance: 1,
           payment_pending: 1,
           items_return_total: 1,
@@ -4319,8 +4362,17 @@ class SalesRepository {
 
       for (const doc of docs) {
         const saleTotal = Number(doc.items_total || 0);
-        const partialBalance = Number(doc.partial_balance || 0);
         const paymentPending = Number(doc.payment_pending || 0);
+        // Checkout also stores the full tender in partial_balance for paid sales.
+        // Legacy rows without a status need both a collection and a remaining balance.
+        const status = String(doc.payment_status || '')
+          .trim()
+          .toLowerCase();
+        const collected = Number(doc.partial_balance || 0);
+        const partialBalance =
+          paymentPending > 0 && collected > 0 && !['paid', 'completed', 'unpaid'].includes(status)
+            ? collected
+            : 0;
         const refundTotal = Number(doc.items_return_total || 0);
 
         let multiPaymentArr = null;
@@ -4968,8 +5020,31 @@ class SalesRepository {
     }
   }
 
-  async returnSalesOrder(payload = {}, { SaleModel, deviceId } = {}) {
+  async returnSalesOrder(
+    payload = {},
+    {
+      SaleModel,
+      deviceId,
+      preview: review = false,
+      expectedRefund,
+      expectedVersion,
+      mobileReviewId,
+      reviewDevice,
+      tillReturnRequestId,
+      recordRefundAudit,
+      beforeRefund,
+      reviewExpires,
+      conflictRetries = 0,
+    } = {}
+  ) {
+    const preview = review || payload?.preview;
+    if (preview && preview !== true && preview !== 'true') {
+      return { status: false, statusCode: 400, message: 'Invalid refund preview request' };
+    }
     let returnLockContext = null;
+    let refundSession;
+    const incompleteRefund =
+      'This receipt has an unfinished refund. Check its stock movements and register totals before issuing another refund.';
     const releaseReturnLock = async () => {
       if (!returnLockContext) return;
       const { salesCollection, saleObjectId, licenseFilter, signature, token } = returnLockContext;
@@ -5045,6 +5120,17 @@ class SalesRepository {
         };
       }
 
+      if (saleDocument.refund_reconciliation_pending) {
+        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
+      }
+      if (saleDocument.external_sale)
+        return {
+          status: false,
+          data: null,
+          message:
+            'Use the marketplace extension to record the refund and physical return separately.',
+        };
+
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
 
@@ -5069,8 +5155,25 @@ class SalesRepository {
 
       const licenseId = saleDocument.license || BaseModel.license || null;
 
-      const items = Array.isArray(payload.items) ? payload.items : [];
-      const returnItems = Array.isArray(payload.items_return) ? payload.items_return : [];
+      let items, returnItems;
+      try {
+        const { reconcile } = require('../utils/order-line');
+        const saved = saleDocument.items || [];
+        items = reconcile(Array.isArray(payload.items) ? payload.items : [], saved);
+        returnItems = reconcile(
+          Array.isArray(payload.items_return) ? payload.items_return : [],
+          saved
+        );
+      } catch (error) {
+        if (
+          error.message !== 'invalid_order_line' &&
+          error.message !== 'order_line_product_changed'
+        ) {
+          throw error;
+        }
+        // Existing server message key. The till translates this exact text.
+        return { status: false, statusCode: 409, data: null, message: 'Invalid item' };
+      }
       const now = new Date();
 
       if (!returnItems.length) {
@@ -5086,7 +5189,51 @@ class SalesRepository {
         ? saleDocument.return_refund_transactions
         : [];
 
-      if (existingReturnTransactions.some((entry) => entry?.signature === returnSignature)) {
+      // New tills identify the exact return history displayed for this operation.
+      // Older tills retain content-based duplicate detection.
+      if (
+        tillReturnRequestId &&
+        existingReturnTransactions.some((entry) => entry.till_request_id === tillReturnRequestId)
+      ) {
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'Check the saved refund before continuing.',
+        };
+      }
+      const expectedCount = payload.expected_return_count;
+      const versioned = expectedCount !== undefined;
+      const priorCount = Array.isArray(saleDocument.items_return)
+        ? saleDocument.items_return.length
+        : 0;
+      if (
+        versioned &&
+        (!Number.isSafeInteger(expectedCount) || expectedCount < 0 || expectedCount !== priorCount)
+      ) {
+        return {
+          status: false,
+          statusCode: 409,
+          data: null,
+          message: 'Return history changed. Reopen the receipt and review the remaining items.',
+        };
+      }
+      // Older tills sent zero discounts as price, percent or no type. Keep
+      // writing the original signature and recognize all three stored forms.
+      const legacySignatures = new Set([returnSignature]);
+      if (!versioned && Number(payload.extra_discount ?? 0) === 0) {
+        for (const type of ['price', 'percent', '']) {
+          legacySignatures.add(
+            buildReturnSignature(saleObjectId, returnItems, {
+              ...payload,
+              extra_discount_type: type,
+            })
+          );
+        }
+      }
+      if (
+        !versioned &&
+        existingReturnTransactions.some((entry) => legacySignatures.has(entry?.signature))
+      ) {
         return {
           status: false,
           statusCode: 409,
@@ -5095,68 +5242,189 @@ class SalesRepository {
         };
       }
 
-      const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
-      const lockToken = new MongooseObjectId().toHexString();
-      const lockResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          payment_correction_pending: { $exists: false },
-          $and: [
-            {
-              $or: [
-                { return_refund_lock: { $exists: false } },
-                { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
-                { 'return_refund_lock.signature': returnSignature },
-              ],
-            },
-            {
-              $or: [
-                { return_refund_transactions: { $exists: false } },
-                {
-                  return_refund_transactions: {
-                    $not: { $elemMatch: { signature: returnSignature } },
-                  },
-                },
-              ],
-            },
-          ],
-        },
-        {
-          $set: {
-            return_refund_lock: {
-              token: lockToken,
-              signature: returnSignature,
-              locked_at: now,
-              locked_by: BaseModel.loggedUser || null,
-              locked_by_name: BaseModel.loggedUserName || 'System',
-            },
-          },
-        }
-      );
-
-      if (!lockResult.modifiedCount) {
+      if (!branchSettings)
         return {
           status: false,
-          statusCode: 409,
           data: null,
-          message: 'Refund is already processing or already completed for this sale',
+          message: 'Branch settings unavailable. Refresh before returning stock.',
         };
+      require('../utils/correction-window').assertAllowed({
+        branch: branchSettings,
+        key: 'sales_return_days',
+        record: saleDocument,
+      });
+
+      const lockExpiry = new Date(now.getTime() - 2 * 60 * 1000);
+      const lockToken = new MongooseObjectId().toHexString();
+      // A reviewed Assist return can race an outlet transfer, withdrawal or
+      // correction. Keep both writes conditional on the original receipt.
+      const reviewedSale = expectedVersion
+        ? [
+            activeTenantFilter(),
+            require('../services/ai-assist-recorded-sales').recordedSales(),
+            {
+              payment_correction_pending: { $exists: false },
+              refund_reconciliation_pending: { $exists: false },
+            },
+            require('../utils/refund-version').writeFilter(saleDocument),
+          ]
+        : [];
+      const changed = () =>
+        Object.assign(new Error('Review the return again before confirming.'), { statusCode: 409 });
+      if (mobileReviewId !== undefined) {
+        if (
+          preview ||
+          !versioned ||
+          typeof mobileReviewId !== 'string' ||
+          !/^[a-f0-9]{24}$/.test(mobileReviewId) ||
+          !reviewDevice ||
+          !Number.isFinite(expectedRefund) ||
+          expectedRefund <= 0 ||
+          !(reviewExpires instanceof Date && reviewExpires.getTime() > Date.now()) ||
+          typeof beforeRefund !== 'function' ||
+          !BaseModel.loggedUser ||
+          !BaseModel.license ||
+          !BaseModel.currentBranch ||
+          String(saleDocument.user_id) !== String(BaseModel.loggedUser) ||
+          require('../utils/refund-version').version(saleDocument) !== expectedVersion ||
+          !['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase())
+        )
+          return { status: false, statusCode: 409, data: null, message: changed().message };
+        reviewedSale.push({
+          user_id: saleDocument.user_id,
+          'return_refund_transactions.mobile_review_id': { $ne: mobileReviewId },
+          $expr: { $gt: [reviewExpires, '$$NOW'] },
+        });
+      }
+      const checkRefundAccess = async () => {
+        try {
+          if ((await beforeRefund()) === false)
+            throw Object.assign(new Error('Refund access changed.'), { statusCode: 403 });
+          if (mobileReviewId !== undefined) {
+            // The approval token is supplied after claiming the immutable selection.
+            const selection = { ...payload };
+            delete selection.approval_token;
+            // Bind every review lookup to the persisted receipt and authenticated scope.
+            const receiptId = (saved, active) => {
+              const hex = String(saved);
+              if (!/^[a-f0-9]{24}$/.test(hex) || hex !== String(active)) throw changed();
+              return new MongooseObjectId(hex);
+            };
+            const claimed = await db.collection('mobile_return_reviews').findOne({
+              _id: new MongooseObjectId(mobileReviewId),
+              license: receiptId(saleDocument.license, BaseModel.license),
+              branchId: receiptId(saleDocument.branch_id, BaseModel.currentBranch),
+              userId: receiptId(saleDocument.user_id, BaseModel.loggedUser),
+              state: 'processing',
+              expires: { $gt: new Date() },
+            });
+            // Compare the submitted selection as data, outside the database filter.
+            const { isDeepStrictEqual } = require('node:util');
+            if (
+              !claimed ||
+              !isDeepStrictEqual(claimed.device, reviewDevice) ||
+              claimed.amount !== expectedRefund ||
+              claimed.version !== expectedVersion ||
+              !isDeepStrictEqual(claimed.expires, reviewExpires) ||
+              !isDeepStrictEqual(claimed.payload, selection)
+            ) {
+              throw changed();
+            }
+          }
+        } catch (error) {
+          if (![403, 409].includes(error.statusCode)) throw error;
+          await releaseReturnLock();
+          return {
+            status: false,
+            statusCode: error.statusCode,
+            data: null,
+            message: error.message,
+          };
+        }
+      };
+      // Match again when acquiring the lock and when posting the refund.
+      // Receipts created before the first return may lack items_return.
+      const historyGuard = versioned
+        ? priorCount === 0
+          ? { $or: [{ items_return: { $exists: false } }, { items_return: { $size: 0 } }] }
+          : { items_return: { $size: priorCount } }
+        : { 'return_refund_transactions.signature': { $nin: [...legacySignatures] } };
+      if (!preview) {
+        const denied = beforeRefund && (await checkRefundAccess());
+        if (denied) return denied;
+        const lockResult = await salesCollection.updateOne(
+          {
+            _id: saleObjectId,
+            ...licenseFilter,
+            // Do not start a refund after the reviewed deadline, including on
+            // transaction retries. A successful lock can finish its settlement.
+            ...(reviewExpires ? { $expr: { $gt: [reviewExpires, '$$NOW'] } } : {}),
+            payment_correction_pending: { $exists: false },
+            refund_reconciliation_pending: { $exists: false },
+            $and: [
+              ...reviewedSale,
+              {
+                $or: [
+                  { return_refund_lock: { $exists: false } },
+                  { 'return_refund_lock.locked_at': { $lt: lockExpiry } },
+                ],
+              },
+              historyGuard,
+            ],
+          },
+          {
+            $set: {
+              return_refund_lock: {
+                token: lockToken,
+                signature: returnSignature,
+                locked_at: now,
+                locked_by: BaseModel.loggedUser || null,
+                locked_by_name: BaseModel.loggedUserName || 'System',
+              },
+            },
+          }
+        );
+
+        if (!lockResult.modifiedCount) {
+          const conflict = { status: false, statusCode: 409, data: null };
+          if (reviewExpires && reviewExpires <= new Date())
+            return {
+              ...conflict,
+              message: 'This review expired. Check Sales History before retrying.',
+            };
+          return {
+            ...conflict,
+            message: expectedVersion
+              ? 'This bill is unavailable for refund. Review Sales History.'
+              : 'Refund is already processing or already completed for this sale',
+          };
+        }
+
+        returnLockContext = {
+          salesCollection,
+          saleObjectId,
+          licenseFilter,
+          signature: returnSignature,
+          token: lockToken,
+        };
+
+        saleDocument =
+          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
       }
 
-      returnLockContext = {
-        salesCollection,
-        saleObjectId,
-        licenseFilter,
-        signature: returnSignature,
-        token: lockToken,
-      };
-
-      saleDocument =
-        (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
-
+      const { currencyDigits } = require('../utils/currency').snapshot(saleDocument);
       const remainingQtyByItem = new Map();
-      for (const item of Array.isArray(saleDocument.items) ? saleDocument.items : []) {
+      const savedLines = Array.isArray(saleDocument.items) ? saleDocument.items : [];
+      const mobileBill =
+        (preview || mobileReviewId) &&
+        /^mobile:[a-f0-9]{64}$/.test(saleDocument.billing_transaction_id);
+      const originalSaleItems = mobileBill
+        ? require('../utils/mobile-quick-line').identify(
+            saleDocument.billing_transaction_id.slice(7),
+            savedLines
+          )
+        : savedLines;
+      for (const item of originalSaleItems) {
         addQtyToMap(remainingQtyByItem, normalizeReturnItemKey(item), item.item_quantity);
       }
 
@@ -5223,141 +5491,138 @@ class SalesRepository {
         firstNonEmptyFromArray(items, 'discount_description') ||
         (typeof payload.discount_description === 'string' ? payload.discount_description : null);
 
-      const originalSaleItems = Array.isArray(saleDocument.items) ? saleDocument.items : [];
-
+      // The receipt owns its remaining lines, including historical prices, tax and
+      // units. A partial return subtracts only the recorded share being refunded.
       const itemsSale = [];
-
-      for (const item of items) {
-        const rawItemId = item.item_id || item.item || item.id;
-        if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
+      // Keep the paid line's tax amounts conserved across successive returns.
+      function allocatedTax(line, quantity, remaining = false) {
+        const result = {};
+        for (const key of ['tax_amount', 'igst_tax', 'cgst_tax', 'sgst_tax']) {
+          if (line?.[key] == null) continue;
+          const value = toNumberSafe(line[key]);
+          const precision = key === 'tax_amount' ? currencyDigits : 4;
+          const share = round((value * quantity) / Number(line.item_quantity), precision);
+          result[key] = remaining ? round(value - share, precision) : share;
+        }
+        return result;
+      }
+      for (const line of originalSaleItems) {
+        const returnedQty = incomingReturnQtyByItem.get(normalizeReturnItemKey(line)) || 0;
+        if (!returnedQty) {
+          itemsSale.push({ ...line, total_amount: recordedReturnLineTotal(line) });
           continue;
         }
-
-        const itemObjectId = new MongooseObjectId(String(rawItemId));
-        const itemFilter = {
-          _id: itemObjectId,
-          ...(licenseId ? { license: licenseId } : {}),
-        };
-
-        const itemDoc = await itemsCollection.findOne(itemFilter);
-        if (!itemDoc) {
-          continue;
-        }
-
-        const qty = toNumberSafe(item.item_quantity, 0);
-        if (!qty || qty <= 0) {
-          continue;
-        }
-
-        const price = toNumberSafe(item.item_price, 0);
-        const totalAmount = toNumberSafe(item.total_amount, qty * price);
-        const companyPrice = qty * toNumberSafe(itemDoc.company_price, 0);
-
-        const taxType =
-          item.tax_type === 'Exc' || item.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
-
-        let taxRaw = item.tax;
-        if (typeof taxRaw === 'string') {
-          // The hyphen is last in the class, so it is a literal and needs no escape.
-          const cleaned = taxRaw.replace(/[^0-9.-]/g, '');
-          taxRaw = cleaned;
-        }
-
-        let taxValue = toNumberSafe(taxRaw, 0);
-        if (!taxValue && typeof itemDoc.tax === 'number') {
-          taxValue = toNumberSafe(itemDoc.tax, 0);
-        }
-
-        const igst = toNumberSafe(item.igst_tax, 0);
-        const cgst = toNumberSafe(item.cgst_tax, 0);
-        const sgst = toNumberSafe(item.sgst_tax, 0);
-
-        const taxAmount = igst > 0 ? igst : cgst > 0 ? cgst * 2 : 0;
-
-        const discountAmount = toNumberSafe(item.item_discount, 0);
-        const discountPercentage =
-          discountAmount > 0 ? 0 : toNumberSafe(item.item_discount_percentage, 0);
-
-        const availableQty = toNumberSafe(item.item_available_quantity, 0);
-
+        const originalQty = toNumberSafe(line.item_quantity);
+        const remainingQty = roundQty(originalQty - returnedQty);
+        if (remainingQty <= 0) continue;
+        const gross = recordedReturnLineTotal(line);
+        const returnedGross = round((gross * returnedQty) / originalQty, currencyDigits);
         itemsSale.push({
-          item_status: 'Add',
-          return: false,
-          item_name: item.item_name,
-          ...itemText.snapshot(item.translations ? item : itemDoc),
-          item_sku: itemDoc.itemid || itemDoc.sku || '',
-          item_price: price,
-          item_discount: discountAmount,
-          item_discount_percentage: discountPercentage,
-          item_quantity: qty,
-          item_available_quantity: availableQty,
-          item_id: rawItemId,
-          total_amount: totalAmount,
-          barcode_id: itemDoc.barcode_id,
-          company_price_total: companyPrice,
-          category_id: itemDoc.category_id,
-          category_name: itemDoc.category_name,
-          supplier_id: itemDoc.supplier_id,
-          supplier_name: itemDoc.supplier_name,
-          tax: taxValue,
-          tax_name: itemDoc.tax_name,
-          tax_amount: taxAmount,
-          tax_type: taxType,
-          igst_tax: igst,
-          cgst_tax: cgst,
-          sgst_tax: sgst,
-          tax_fields: itemDoc.tax_fields,
-          item_unit:
-            (
-              originalSaleItems.find(
-                (line) => String(line.item_id || line.item) === String(rawItemId)
-              ) || {}
-            ).item_unit ||
-            item.item_unit ||
-            'qty',
-          unit_conversion: (
-            originalSaleItems.find(
-              (line) => String(line.item_id || line.item) === String(rawItemId)
-            ) || {}
-          ).unit_conversion,
+          ...line,
+          item_quantity: remainingQty,
+          ...allocatedTax(line, returnedQty, true),
+          total_amount: round(gross - returnedGross, currencyDigits),
+          ...(line.company_price_total != null
+            ? {
+                company_price_total:
+                  (toNumberSafe(line.company_price_total) * remainingQty) / originalQty,
+              }
+            : {}),
         });
       }
 
+      // Use the persisted refund identity for both the receipt and its lines.
+      // Separate returns can happen in the same clock tick on different tills.
+      const returnObjId = new MongooseObjectId();
+      const returnId = 'RFS' + returnObjId.toHexString();
       const itemsReturn = [];
+      const effects = [];
       let itemsTotalAmount = 0;
 
+      const available = { $ifNull: ['$available_quantity', 0] };
+      const balanceInput = { $cond: [{ $eq: [available, ''] }, 0, available] };
       const returnFlag = true;
       const process = 'Return';
 
       for (const item of returnItems) {
+        // Quick sale lines have a receipt identity but no catalogue item.
+        // Only trust an instant line on the persisted mobile bill.
         const rawItemId = item.item_id || item.item || item.id;
-        if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
-          continue;
-        }
+        const originalLine = originalSaleItems.find(
+          (line) =>
+            line &&
+            normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
+            String(line.item_id || line.item || line.itemId || '') === String(rawItemId || '')
+        );
+        const counterAmount =
+          originalLine?.item_status === 'instant' &&
+          originalLine.track_inventory === false &&
+          String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license);
+        const instant =
+          counterAmount ||
+          (!rawItemId &&
+            mobileBill &&
+            originalLine?.item_status === 'instant' &&
+            /^[a-f0-9]{24}$/.test(originalLine.line_id));
+        if (!instant && (!rawItemId || !MongooseObjectId.isValid(String(rawItemId)))) continue;
 
-        const itemObjectId = new MongooseObjectId(String(rawItemId));
-        const itemFilter = {
-          _id: itemObjectId,
-          ...(licenseId ? { license: licenseId } : {}),
-        };
-
-        const itemDoc = await itemsCollection.findOne(itemFilter);
+        const itemFilter = instant
+          ? null
+          : {
+              _id: new MongooseObjectId(String(rawItemId)),
+              ...(licenseId ? { license: licenseId } : {}),
+            };
+        // Validate every returned line before persisting the receipt or restocking any SKU.
+        const [itemDoc] = instant
+          ? [{ track_inventory: false }]
+          : await itemsCollection
+              .aggregate([
+                { $match: itemFilter },
+                {
+                  $set: {
+                    returnOpeningBalance: {
+                      $convert: { input: balanceInput, to: 'double', onError: null },
+                    },
+                  },
+                },
+              ])
+              .toArray();
         if (!itemDoc) {
-          continue;
+          throw Object.assign(
+            new Error(
+              'A returned item is missing from the catalog. Review the receipt before retrying.'
+            ),
+            { status: 409 }
+          );
+        }
+        if (
+          (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') &&
+          !Number.isFinite(itemDoc.returnOpeningBalance)
+        ) {
+          throw Object.assign(
+            new Error(
+              'Correct the stock balance for ' +
+                (itemDoc.name || rawItemId) +
+                ' before retrying this return.'
+            ),
+            { status: 409 }
+          );
         }
 
         const qty = toNumberSafe(item.item_quantity, 0);
-        const price = toNumberSafe(item.item_price, 0);
-        const totalAmount = toNumberSafe(item.total_amount, qty * price);
-
-        const companyPrice = qty * toNumberSafe(itemDoc.company_price, 0);
-
-        const originalLine =
-          originalSaleItems.find((line) => {
-            if (!line || typeof line !== 'object') return false;
-            const srcId = line.item_id || line.item || line.itemId;
-            return srcId && String(srcId) === String(rawItemId);
-          }) || null;
+        const originalQty = toNumberSafe(originalLine?.item_quantity);
+        const price = toNumberSafe(originalLine?.item_price ?? item.item_price);
+        // Paid line totals include line-level discounts and tax. Allocate the
+        // remaining recorded value in proportion to the quantity coming back.
+        const totalAmount =
+          originalQty > 0
+            ? round((recordedReturnLineTotal(originalLine) * qty) / originalQty, currencyDigits)
+            : toNumberSafe(item.total_amount ?? qty * price);
+        const companyPrice =
+          originalQty > 0 && Number.isFinite(Number(originalLine?.company_price_total))
+            ? (qty * Number(originalLine.company_price_total)) / originalQty
+            : require('../helpers/selling-units').stockQuantity(originalLine || item, qty) *
+              toNumberSafe(itemDoc.company_price, 0);
 
         const discountAmountRaw = toNumberSafe(originalLine && originalLine.item_discount, 0);
         const discountPercentageRaw = toNumberSafe(
@@ -5367,44 +5632,45 @@ class SalesRepository {
         const discountAmount = discountAmountRaw > 0 ? discountAmountRaw : 0;
         const discountPercentage = discountAmountRaw === 0 ? discountPercentageRaw : 0;
 
-        const taxType =
-          item.tax_type === 'Exc' || item.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
-
-        const taxSource = originalLine
-          ? (originalLine.tax ?? originalLine.tax_rate ?? originalLine.item_tax_rate)
-          : undefined;
-
-        const payloadIgst = toNumberSafe(item.igst_tax, 0);
-        const payloadCgst = toNumberSafe(item.cgst_tax, 0);
-        const payloadSgst = toNumberSafe(item.sgst_tax, 0);
-
-        const baseIgst = toNumberSafe(originalLine && originalLine.igst_tax, 0);
-        const baseCgst = toNumberSafe(originalLine && originalLine.cgst_tax, 0);
-        const baseSgst = toNumberSafe(originalLine && originalLine.sgst_tax, 0);
-
-        const igst = payloadIgst > 0 ? payloadIgst : baseIgst;
-        const cgst = payloadCgst > 0 ? payloadCgst : baseCgst;
-        const sgst = payloadSgst > 0 ? payloadSgst : baseSgst;
-
-        const taxAmount =
-          igst > 0
-            ? igst
-            : cgst > 0
-              ? cgst * 2
-              : toNumberSafe(originalLine && originalLine.tax_amount, 0);
+        const storedTaxType = originalLine?.tax_type ?? item.tax_type;
+        const taxType = ['exc', 'exclusive'].includes(String(storedTaxType).toLowerCase())
+          ? 'exclusive'
+          : 'inclusive';
+        const taxSource =
+          originalLine?.tax ?? originalLine?.tax_rate ?? originalLine?.item_tax_rate;
+        const components = allocatedTax(originalLine, qty);
+        const igst = components.igst_tax || 0,
+          cgst = components.cgst_tax || 0,
+          sgst = components.sgst_tax || 0;
+        const taxAmount = components.tax_amount ?? (igst || cgst + sgst);
         const taxValue = toNumberSafe(taxSource, 0);
 
-        const returnPrefixId = `RFS${formatDate(now, {
-          year: '2-digit',
-          month: '2-digit',
-          day: '2-digit',
-        }).replace(/[^0-9]/g, '')}${Math.floor(Math.random() * 1e4)}`;
+        // Only a server-held Assist review can change the native restock policy.
+        const damaged =
+          (preview || expectedRefund !== undefined) && item.refund_condition === 'damaged';
+        const tracked = itemDoc.track_inventory === true || itemDoc.track_inventory === 'true';
+        const restock =
+          tracked && !damaged
+            ? require('../helpers/selling-units').stockQuantity(originalLine || item, qty)
+            : 0;
+        effects.push({ key: normalizeReturnItemKey(item), tracked, restock, damaged });
 
         itemsReturn.push({
           unit_conversion: originalLine && originalLine.unit_conversion,
           item_status: process,
+          ...(damaged
+            ? {
+                refund_condition: 'damaged',
+                restocked_quantity: 0,
+                ...(!(
+                  originalQty > 0 &&
+                  Number(originalLine?.company_price_total) > 0 &&
+                  Number.isFinite(Number(originalLine.company_price_total))
+                ) && { cost_unverified: true }),
+              }
+            : {}),
           return: returnFlag,
-          item_name: item.item_name,
+          item_name: originalLine?.item_name || item.item_name,
           item_sku:
             (originalLine && (originalLine.item_sku || originalLine.item_code)) ||
             itemDoc.itemid ||
@@ -5414,7 +5680,8 @@ class SalesRepository {
           item_discount: discountAmount,
           item_discount_percentage: discountPercentage,
           item_quantity: qty,
-          item_id: rawItemId,
+          ...require('../utils/order-line').identity(item),
+          item_id: instant && !counterAmount ? '' : rawItemId,
           total_amount: totalAmount,
           barcode_id: itemDoc.barcode_id,
           company_price_total: companyPrice,
@@ -5423,44 +5690,245 @@ class SalesRepository {
           supplier_id: itemDoc.supplier_id,
           supplier_name: itemDoc.supplier_name,
           tax: taxValue,
-          tax_name: itemDoc.tax_name,
+          tax_name: originalLine?.tax_name ?? itemDoc.tax_name,
           tax_amount: taxAmount,
           tax_type: taxType,
-          return_id: returnPrefixId,
+          return_id: returnId,
           return_date: now,
           igst_tax: igst,
           cgst_tax: cgst,
           sgst_tax: sgst,
-          tax_fields: itemDoc.tax_fields,
+          tax_fields: originalLine?.tax_fields ?? itemDoc.tax_fields,
           item_unit: (originalLine && originalLine.item_unit) || item.item_unit || 'qty',
         });
 
         itemsTotalAmount += totalAmount;
       }
 
-      const extraDiscountRaw =
-        payload.extra_discount !== undefined && payload.extra_discount !== null
-          ? Number(payload.extra_discount)
-          : 0;
-      let extraDiscount = Number.isFinite(extraDiscountRaw) ? extraDiscountRaw : 0;
-
-      let itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
-
-      if (payload.extra_discount_type === 'percent') {
-        const discAmt = (itemsTotalAmount * extraDiscount) / 100;
-        itemsTotMinusExtraDisc = itemsTotalAmount - discAmt;
-        extraDiscount = discAmt;
+      const invoiceDiscountType = String(saleDocument.extra_discount_type || '')
+        .trim()
+        .toLowerCase();
+      const invoicePercentage = ['percent', 'percentage'].includes(invoiceDiscountType);
+      const invoiceAmount = ['amount', 'flat', 'price', 'fixed'].includes(invoiceDiscountType);
+      const returnDiscountType = invoicePercentage
+        ? 'percent'
+        : invoiceAmount
+          ? 'amount'
+          : payload.extra_discount_type;
+      const discountValue = toNumberSafe(
+        invoicePercentage || invoiceAmount ? saleDocument.extra_discount : payload.extra_discount,
+        0
+      );
+      let extraDiscount =
+        returnDiscountType === 'percent' ? (itemsTotalAmount * discountValue) / 100 : discountValue;
+      let originalBillDiscount;
+      if ((invoiceAmount || invoicePercentage) && discountValue > 0) {
+        const lineTotal = (sum, line) => sum + recordedReturnLineTotal(line);
+        let previouslyReturned = 0;
+        let allocatedDiscount = 0;
+        for (const block of saleDocument.items_return || []) {
+          const history = block?.returnArray;
+          previouslyReturned += (history?.returnValue || []).reduce(lineTotal, 0);
+          allocatedDiscount += toNumberSafe(history?.extraDiscount, 0);
+        }
+        const originalTotal = previouslyReturned + saleDocument.items.reduce(lineTotal, 0);
+        const percentageDiscountAt = (gross) => {
+          // Checkout rounds the payable amount. At a half cent, rounding the discount differs.
+          const net = require('../services/sale-header').round2(
+            gross - gross * (discountValue / 100),
+            currencyDigits
+          );
+          return round(gross - net, currencyDigits);
+        };
+        originalBillDiscount = invoicePercentage
+          ? percentageDiscountAt(originalTotal)
+          : discountValue;
+        // Allocate against cumulative gross value, then carry the remaining cents on the receipt.
+        const returnedGross = previouslyReturned + itemsTotalAmount;
+        const cumulativeDiscount = invoicePercentage
+          ? percentageDiscountAt(returnedGross)
+          : originalTotal > 0
+            ? round((discountValue * returnedGross) / originalTotal, currencyDigits)
+            : 0;
+        extraDiscount = Math.max(
+          0,
+          Math.min(itemsTotalAmount, round(cumulativeDiscount - allocatedDiscount, currencyDigits))
+        );
       }
-
+      const itemsTotMinusExtraDisc = itemsTotalAmount - extraDiscount;
+      const promotionValue =
+        toNumberSafe(saleDocument.coupon_discount_value, 0) +
+        toNumberSafe(saleDocument.loyalty_redeem_value, 0);
+      let remainingPaidTotal;
+      const couponRefund = CouponService.refund(
+        saleDocument,
+        previouslyReturnedQtyByItem,
+        incomingReturnQtyByItem
+      );
       const roundOffCheck = payload.round_off_check === true;
-      const roundOffValue = roundOffCheck
-        ? round(itemsTotMinusExtraDisc) - itemsTotMinusExtraDisc
-        : 0;
-      const returnItemsTotalAmount = roundOffCheck
+      let returnItemsTotalAmount = roundOffCheck
         ? round(itemsTotMinusExtraDisc)
         : itemsTotMinusExtraDisc;
+      const sumLines = (lines) =>
+        lines.reduce((sum, line) => sum + recordedReturnLineTotal(line), 0);
+      const history = (saleDocument.items_return || []).map((block) => block?.returnArray);
+      const priorGross = history.reduce(
+        (sum, entry) => sum + sumLines(entry?.returnValue || []),
+        0
+      );
+      const originalGross = priorGross + sumLines(originalSaleItems);
+      const netMerchandise = round(
+        originalGross -
+          (originalBillDiscount || 0) -
+          promotionValue +
+          toNumberSafe(saleDocument.sales_round_off, 0),
+        currencyDigits
+      );
+      const recordedTotal = toNumberSafe(saleDocument.sales_total, 0);
+      // Older checkouts omitted promotional fields. When the saved tender
+      // independently confirms a lower total, honour that payment on returns.
+      const tender = saleDocument.multi_payment;
+      const hasTender =
+        tender &&
+        !Array.isArray(tender) &&
+        typeof tender === 'object' &&
+        Object.keys(tender).length > 0;
+      const tenderTotal =
+        hasTender &&
+        round(
+          Object.values(tender).reduce((sum, amount) => sum + toNumberSafe(amount, 0), 0),
+          currencyDigits
+        );
+      const hasVerifiedLowerPayment =
+        saleDocument.sales_total != null &&
+        hasTender &&
+        tenderTotal === recordedTotal &&
+        recordedTotal < netMerchandise;
+      // A rounded checkout can be above or below the sum of its lines.
+      // Allocate that difference across returns using the original receipt.
+      // Weighed lines retain fractions of a minor unit. Reconstructing a
+      // percentage discount from rounded return lines can differ by one unit.
+      const cashMatches =
+        Number.isFinite(saleDocument.cash_received) &&
+        Number.isFinite(saleDocument.change_due) &&
+        round(saleDocument.cash_received - saleDocument.change_due, currencyDigits) ===
+          recordedTotal;
+      const roundingDelta = round(Math.abs(recordedTotal - netMerchandise), currencyDigits);
+      const reconciledCash =
+        cashMatches &&
+        roundingDelta <= 1 / 10 ** currencyDigits &&
+        !saleDocument.delivery_fee &&
+        !saleDocument.charges?.length &&
+        !promotionValue;
+      const receiptRounding = toNumberSafe(saleDocument.sales_round_off, 0);
+      const roundedReceipt =
+        saleDocument.sales_total != null &&
+        ((receiptRounding !== 0 && recordedTotal === netMerchandise) ||
+          (reconciledCash && (roundingDelta > 0 || receiptRounding !== 0)));
+      if (couponRefund) {
+        returnItemsTotalAmount = couponRefund.amount;
+        remainingPaidTotal = couponRefund.remaining;
+      } else if (promotionValue > 0 || hasVerifiedLowerPayment || roundedReceipt) {
+        // Split the paid merchandise amount cumulatively so that separate
+        // visits cannot create extra cash or lose a cent.
+        const priorPaid = history.reduce(
+          (sum, entry) => sum + toNumberSafe(entry?.itemsTotalAmount, 0),
+          0
+        );
+        const paid = Math.max(
+          0,
+          reconciledCash ? recordedTotal : Math.min(netMerchandise, recordedTotal)
+        );
+        const share =
+          originalGross > 0 ? Math.min(1, (priorGross + itemsTotalAmount) / originalGross) : 0;
+        returnItemsTotalAmount = Math.max(
+          0,
+          round(round(paid * share, currencyDigits) - priorPaid, currencyDigits)
+        );
+        remainingPaidTotal = Math.max(
+          0,
+          round(paid - priorPaid - returnItemsTotalAmount, currencyDigits)
+        );
+      } else if (
+        recordedTotal > 0 &&
+        ['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase()) &&
+        netMerchandise === recordedTotal &&
+        (cashMatches || (hasTender && tenderTotal === recordedTotal)) &&
+        !saleDocument.delivery_fee &&
+        !saleDocument.charges?.length &&
+        !roundOffCheck &&
+        history.every(
+          (entry) => Number.isFinite(entry?.itemsTotalAmount) && entry.itemsTotalAmount >= 0
+        )
+      ) {
+        // Rounding the remaining lines again can disagree with the drawer.
+        // Use confirmed refunds for the balance. Only carry a single unit
+        // of rounding into the final refund on a paid merchandise receipt.
+        const refunded = history.reduce((sum, entry) => sum + entry.itemsTotalAmount, 0);
+        const available = Math.max(0, round(recordedTotal - refunded, currencyDigits));
+        const proposed = Math.max(0, round(returnItemsTotalAmount, currencyDigits));
+        const residue = round(available - proposed, currencyDigits);
+        returnItemsTotalAmount =
+          itemsTotalAmount > 0 &&
+          sumLines(itemsSale) === 0 &&
+          Math.abs(residue) <= 1 / 10 ** currencyDigits
+            ? available
+            : Math.min(available, proposed);
+        remainingPaidTotal = round(available - returnItemsTotalAmount, currencyDigits);
+      }
+      const roundOffValue =
+        promotionValue > 0 || hasVerifiedLowerPayment
+          ? 0
+          : round(returnItemsTotalAmount - itemsTotMinusExtraDisc, currencyDigits);
 
-      const returnObjId = new MongooseObjectId();
+      const receiptVersion =
+        preview || expectedVersion
+          ? require('../utils/refund-version').version(saleDocument)
+          : undefined;
+      const changedStock =
+        expectedRefund !== undefined &&
+        returnItems.some(
+          (line, i) =>
+            line.reviewed_restock !== undefined &&
+            (line.reviewed_restock !== effects[i]?.restock ||
+              line.reviewed_tracking !== effects[i]?.tracked)
+        );
+      if (
+        expectedRefund !== undefined &&
+        (changedStock ||
+          round(returnItemsTotalAmount, currencyDigits) !== expectedRefund ||
+          receiptVersion !== expectedVersion ||
+          !['paid', 'completed'].includes(String(saleDocument.payment_status).toLowerCase()))
+      ) {
+        await releaseReturnLock();
+        return {
+          status: false,
+          statusCode: 409,
+          message: 'The refund changed. Preview it again before confirming.',
+        };
+      }
+      if (preview) {
+        return {
+          status: true,
+          data: {
+            currencyDigits,
+            return_amount: round(returnItemsTotalAmount, currencyDigits),
+            expected_return_count: priorCount,
+            receipt_version: receiptVersion,
+            // Use the same line identity and precision as the over-return check.
+            stock_effects: effects,
+            line_balances: Array.from(remainingQtyByItem, ([key, remaining]) => {
+              const returned = previouslyReturnedQtyByItem.get(key) || 0;
+              return { key, remaining, returned, purchased: roundQty(remaining + returned) };
+            }),
+            items: itemsReturn.map((line) => ({
+              name: line.item_name,
+              quantity: line.item_quantity,
+            })),
+          },
+        };
+      }
+
       const returnRegisterId =
         await require('../services/business-return-register').verifiedReturnRegister(db, {
           sessionId: payload.return_register_id,
@@ -5471,59 +5939,134 @@ class SalesRepository {
           at: now,
         });
 
+      if (
+        !returnRegisterId &&
+        branchSettings?.cash_register_enable !== false &&
+        branchSettings?.register?.length
+      )
+        throw Object.assign(new Error('Resume your register before recording this refund'), {
+          status: 409,
+        });
       const itemsReturnData = {
         returnArray: {
           returnObjId,
-          returnId: `RFS${formatDate(now, {
-            year: '2-digit',
-            month: '2-digit',
-            day: '2-digit',
-          }).replace(/[^0-9]/g, '')}${Math.floor(Math.random() * 1e4)}`,
+          returnId,
           returnDate: now,
           ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
           returnValue: itemsReturn,
-          roundOff: round(roundOffValue, 2),
-          itemsTotalAmount: round(returnItemsTotalAmount, 2),
-          extraDiscount: round(Math.abs(extraDiscount), 2),
-          extraDiscountType: payload.extra_discount_type,
+          roundOff: round(roundOffValue, currencyDigits),
+          itemsTotalAmount: round(returnItemsTotalAmount, currencyDigits),
+          extraDiscount: round(Math.abs(extraDiscount), currencyDigits),
+          extraDiscountType: returnDiscountType,
         },
       };
 
-      const pushReturnResult = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-        },
-        require('../services/business-item-origin').withOriginalItemFacts(
-          saleDocument,
+      // The reservation is reversible. Recheck after item and register lookups,
+      // then settle uninterrupted once the first financial write begins.
+      const denied = beforeRefund && (await checkRefundAccess());
+      if (denied) return denied;
+      const topology = db.client?.topology?.description;
+      if (
+        topology?.type === 'Sharded' ||
+        [...(topology?.servers?.values() || [])].some((server) => server.type === 'RSPrimary')
+      ) {
+        refundSession = db.client.startSession();
+        refundSession.startTransaction({ writeConcern: { w: 'majority' } });
+      }
+      const refundOptions = refundSession ? { session: refundSession } : {};
+      const drawer =
+        returnRegisterId &&
+        (await require('../services/business-return-register').reserveRefund(
+          db,
           {
-            $push: {
-              items_return: itemsReturnData,
-              return_refund_transactions: {
-                signature: returnSignature,
-                return_obj_id: returnObjId,
-                return_id: itemsReturnData.returnArray.returnId,
-                amount: round(returnItemsTotalAmount, 2),
-                item_count: itemsReturn.length,
-                created_at: now,
-                ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
-                created_by: BaseModel.loggedUser || null,
-                created_by_name: BaseModel.loggedUserName || 'System',
+            id: returnRegisterId,
+            actor: BaseModel.loggedUser,
+            device: deviceId,
+            invoice: saleDocument,
+            lockToken,
+            returnObjId,
+            returnId,
+            amount: round(returnItemsTotalAmount, currencyDigits),
+            digits: currencyDigits,
+            at: now,
+          },
+          refundOptions
+        ));
+      let drawerTotals;
+      let fullLoyaltyReturn = false;
+      const originalTax = require('../services/tax-reporting/snapshot').originalTaxSnapshot(
+        saleDocument
+      );
+      const pushReturnResult = await salesCollection
+        .updateOne(
+          {
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+            ...historyGuard,
+            ...(reviewedSale.length ? { $and: reviewedSale } : {}),
+          },
+          require('../services/business-item-origin').withOriginalItemFacts(
+            saleDocument,
+            {
+              $set: {
+                ...(originalTax ? { original_tax_snapshot: originalTax } : {}),
+                ...(saleDocument.salesperson_credit &&
+                !saleDocument.salesperson_origin &&
+                !saleDocument.items_return?.length
+                  ? {
+                      salesperson_origin: require('../services/sales-team-report').original(
+                        saleDocument
+                      ),
+                    }
+                  : {}),
+                refund_reconciliation_pending: {
+                  return_id: itemsReturnData.returnArray.returnId,
+                  started_at: now,
+                },
+              },
+              $push: {
+                items_return: itemsReturnData,
+                return_refund_transactions: {
+                  ...(mobileReviewId ? { mobile_review_id: mobileReviewId } : {}),
+                  ...(tillReturnRequestId ? { till_request_id: tillReturnRequestId } : {}),
+                  signature: returnSignature,
+                  return_obj_id: returnObjId,
+                  return_id: itemsReturnData.returnArray.returnId,
+                  amount: round(returnItemsTotalAmount, currencyDigits),
+                  item_count: itemsReturn.length,
+                  created_at: now,
+                  ...(returnRegisterId ? { cashregister_id: returnRegisterId } : {}),
+                  created_by: BaseModel.loggedUser || null,
+                  created_by_name: BaseModel.loggedUserName || 'System',
+                },
               },
             },
-          },
-          now
+            now
+          ),
+          refundOptions
         )
-      );
+        .catch((cause) => {
+          if (refundSession) throw cause;
+          throw Object.assign(
+            new Error(
+              'Refund could not be confirmed. Check the receipt and register before retrying.',
+              { cause }
+            ),
+            { status: 409 }
+          );
+        });
 
       if (!pushReturnResult.modifiedCount) {
+        if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
           status: false,
           statusCode: 409,
           data: null,
-          message: 'Refund could not be saved because another return changed this sale',
+          message: expectedVersion
+            ? 'This bill is unavailable for refund. Review Sales History.'
+            : 'Refund could not be saved because another return changed this sale',
         };
       }
 
@@ -5531,6 +6074,7 @@ class SalesRepository {
         const stockLogsRepository = new StockLogsRepository();
 
         for (const item of returnItems) {
+          if (expectedRefund !== undefined && item.refund_condition === 'damaged') continue;
           const rawItemId = item.item_id || item.item || item.id;
           if (!rawItemId || !MongooseObjectId.isValid(String(rawItemId))) {
             continue;
@@ -5542,16 +6086,18 @@ class SalesRepository {
             ...(licenseId ? { license: licenseId } : {}),
           };
 
-          const itemDoc = await itemsCollection.findOne(itemFilter);
-          if (!itemDoc) {
-            continue;
-          }
-
-          const openingBalance = Number(itemDoc.available_quantity || 0);
           const sourceLine =
             originalSaleItems.find(
-              (line) => String(line.item_id || line.item) === String(rawItemId)
+              (line) =>
+                normalizeReturnItemKey(line) === normalizeReturnItemKey(item) &&
+                String(line.item_id || line.item) === String(rawItemId)
             ) || {};
+          if (
+            sourceLine.item_status === 'instant' &&
+            sourceLine.track_inventory === false &&
+            String(rawItemId) === require('../services/quick-sale').identity(saleDocument.license)
+          )
+            continue;
           const itemQty = require('../helpers/selling-units').stockQuantity(
             sourceLine,
             item.item_quantity || 0
@@ -5560,44 +6106,91 @@ class SalesRepository {
             continue;
           }
 
-          const closingBalance = openingBalance + itemQty;
-
-          // PHP checks: $item_documents['track_inventory'] === true (boolean or string 'true')
-          if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
-            const countStr = String(itemQty);
-
-            await stockLogsRepository.createStockLog({
-              stocklog: true,
-              branch_id: branchId,
-              view_item_id: itemObjectId,
-              item_barcode_id: itemDoc.barcode_id || '',
-              item_name: item.item_name || item.name || itemDoc.name || '',
-              item_quantity: itemQty,
-              process: 'Return Sale',
-              reference: payload.alternative_id || saleDocument.alternative_id || saleObjectId,
-              opening_balance: openingBalance,
-              closing_balance: closingBalance,
-              count: countStr,
-              date: now,
-              action: 'Add',
-              changed_by_userid: BaseModel.loggedUser,
-              changed_by: BaseModel.loggedUserName || 'System',
-            });
-
-            await itemsCollection.updateOne(itemFilter, {
-              $set: {
-                available_quantity: closingBalance,
+          // Other receipts may restock the same SKU while this receipt is locked.
+          // Take the movement's opening balance from the atomic update's pre-image.
+          const openingQuantity = { $toDouble: balanceInput };
+          const itemDoc = await itemsCollection.findOneAndUpdate(
+            { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
+            [
+              {
+                $set: {
+                  available_quantity: stockBalanceExpression(openingQuantity, itemQty),
+                  // Sync reads the item independently of the refund and its stock log.
+                  updated_date: '$$NOW',
+                },
               },
+            ],
+            { returnDocument: 'before', includeResultMetadata: false, ...refundOptions }
+          );
+          if (!itemDoc) continue;
+          const openingBalance = Number(itemDoc.available_quantity || 0);
+          const closingBalance = stockBalance(openingBalance, itemQty);
+          const stockLog = {
+            operationId: new MongooseObjectId().toHexString(),
+            stocklog: true,
+            branch_id: branchId,
+            view_item_id: itemObjectId,
+            item_barcode_id: itemDoc.barcode_id || '',
+            item_name: sourceLine.item_name || itemDoc.name || item.item_name || '',
+            item_quantity: itemQty,
+            process: 'Return Sale',
+            reference: payload.alternative_id || saleDocument.alternative_id || saleObjectId,
+            opening_balance: openingBalance,
+            closing_balance: closingBalance,
+            count: String(itemQty),
+            date: now,
+            action: 'Add',
+            changed_by_userid: BaseModel.loggedUser,
+            changed_by: BaseModel.loggedUserName || 'System',
+          };
+          // An acknowledgement can be lost after the stock log is inserted.
+          // Retry only the idempotent log upsert. The item balance already changed.
+          const writeLog = () =>
+            stockLogsRepository.createStockLog(
+              stockLog,
+              refundSession && { db, session: refundSession }
+            );
+          const logged = await writeLog();
+          if (!logged.status && (refundSession || !(await writeLog()).status))
+            throw new Error('Refund stock movement could not be recorded');
+        }
+      } catch (e) {
+        // Retry only a server-aborted stock write. An ambiguous commit must
+        // never restart the refund, even when the client loses its connection.
+        if (refundSession && e.code === 112 && e.hasErrorLabel?.('TransientTransactionError')) {
+          await refundSession.abortTransaction();
+          await releaseReturnLock();
+          if (conflictRetries < 8) {
+            await refundSession.endSession();
+            refundSession = null;
+            const delay = Math.min(250, 10 * 2 ** conflictRetries);
+            await new Promise((resolve) =>
+              setTimeout(resolve, delay + Math.floor(Math.random() * delay))
+            );
+            return this.returnSalesOrder(payload, {
+              SaleModel,
+              deviceId,
+              preview,
+              expectedRefund,
+              expectedVersion,
+              mobileReviewId,
+              reviewDevice,
+              tillReturnRequestId,
+              recordRefundAudit,
+              beforeRefund,
+              reviewExpires,
+              conflictRetries: conflictRetries + 1,
             });
           }
         }
-      } catch (e) {
         console.error('Error updating stock for return sale:', e);
+        throw Object.assign(new Error(incompleteRefund), { status: 409 });
       }
 
       try {
         saleDocument =
-          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
+          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter }, refundOptions)) ||
+          saleDocument;
 
         const extra_discount = Number(saleDocument.extra_discount || 0);
         let return_extra_discount = 0;
@@ -5745,7 +6338,7 @@ class SalesRepository {
           (sum, row) => sum + Number(row.discount_amount || 0),
           0
         );
-        const return_sale_tax_amount = returnTaxData.reduce(
+        const calculatedReturnTax = returnTaxData.reduce(
           (sum, row) => sum + Number(row.tax_amount || 0),
           0
         );
@@ -5764,7 +6357,7 @@ class SalesRepository {
         }
 
         const base_sale_subtotal = Number(
-          saleDocument.sales_sub_total ?? saleDocument.items_subtotal ?? sale_total_amount
+          saleDocument.items_subtotal ?? saleDocument.sales_sub_total ?? sale_total_amount
         );
         const base_sale_discount = Number(saleDocument.discount || 0);
         const base_sale_tax = Number(saleDocument.tax || 0);
@@ -5778,9 +6371,36 @@ class SalesRepository {
           );
         }
 
-        const sale_subtotal_amount = Math.max(base_sale_subtotal - return_sale_subtotal_amount, 0);
-        const sale_discount_amount = Math.max(base_sale_discount - return_sale_discount_amount, 0);
-        const sale_tax_amount = Math.max(base_sale_tax - return_sale_tax_amount, 0);
+        const sale_subtotal_amount = Math.max(
+          base_sale_subtotal -
+            (return_sale_subtotal_amount - toNumberSafe(saleDocument.items_return_subtotal)),
+          0
+        );
+        const sale_discount_amount = Math.max(
+          base_sale_discount -
+            (return_sale_discount_amount - toNumberSafe(saleDocument.return_discount)),
+          0
+        );
+        // The return lines already split the paid tax in currency units.
+        // Recomputing it from rates on each refund can leave a rounding residue.
+        // Legacy receipts without reconciled line tax still need the rate calculation.
+        const lineTax = (lines) =>
+          round(
+            lines.reduce((sum, line) => sum + Number(line.tax_amount), 0),
+            currencyDigits
+          );
+        const paidTax = round(base_sale_tax, currencyDigits);
+        const previousTax = toNumberSafe(saleDocument.return_tax);
+        const hasPaidAllocation =
+          originalSaleItems.every(
+            (line) => line.tax_amount != null && Number(line.tax_amount) >= 0
+          ) && lineTax(originalSaleItems) === paidTax;
+        const sale_tax_amount = hasPaidAllocation
+          ? lineTax(itemsArray)
+          : Math.max(base_sale_tax - (calculatedReturnTax - previousTax), 0);
+        const return_sale_tax_amount = hasPaidAllocation
+          ? previousTax + (paidTax - sale_tax_amount)
+          : calculatedReturnTax;
 
         let sale_company_amount = itemsArray.reduce((sum, row) => {
           if (!row || typeof row !== 'object') return sum;
@@ -5792,15 +6412,23 @@ class SalesRepository {
           sale_company_amount = 0;
         }
 
-        const updatedRoundOffValue = roundOffCheck
-          ? round(sale_total_amount) - sale_total_amount
-          : 0;
+        const updatedRoundOffValue =
+          roundedReceipt && promotionValue === 0
+            ? receiptRounding - return_round_off
+            : roundOffCheck
+              ? round(sale_total_amount) - sale_total_amount
+              : 0;
         const updatedItemsTotalAmount = roundOffCheck
           ? round(sale_total_amount)
           : sale_total_amount;
 
         let extraDiscSubReturnExtradisc = extra_discount - return_extra_discount;
-        if (payload.extra_discount_type === 'percent') {
+        if (originalBillDiscount !== undefined) {
+          extraDiscSubReturnExtradisc = Math.max(
+            0,
+            round(originalBillDiscount - return_extra_discount, currencyDigits)
+          );
+        } else if (returnDiscountType === 'percent') {
           extraDiscSubReturnExtradisc = sale_total_amount * (extra_discount / 100);
         }
 
@@ -5817,13 +6445,18 @@ class SalesRepository {
           return_sale_amount = return_sale_amount_round;
         }
 
-        const updatedSaleProcess = sale_total_amount > 0 ? 'PartialReturn' : 'FullReturn';
+        // A complimentary or fully discounted line can still be returned to stock.
+        const updatedSaleProcess = itemsArray.some((row) => toNumberSafe(row?.item_quantity) > 0)
+          ? 'PartialReturn'
+          : 'FullReturn';
 
+        fullLoyaltyReturn = updatedSaleProcess === 'FullReturn';
         const finalItemsArray = updatedSaleProcess === 'FullReturn' ? [] : itemsArray;
         const finalNumberOfItems = updatedSaleProcess === 'FullReturn' ? 0 : itemsArray.length || 0;
 
         const updateData = {
           sale_process: updatedSaleProcess,
+          ...(couponRefund ? { coupon_pricing: couponRefund.pricing } : {}),
           gst: branchSettings && branchSettings.indian_gst === 'gst_on' ? 'enable' : 'disable',
           multi_payment:
             saleDocument &&
@@ -5836,14 +6469,16 @@ class SalesRepository {
           updated_by_id: BaseModel.loggedUser,
           items: finalItemsArray,
           number_of_items: finalNumberOfItems,
-          tax: round(sale_tax_amount, 2),
-          discount: round(sale_discount_amount, 2),
-          items_total: round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, 2),
+          tax: round(sale_tax_amount, currencyDigits),
+          discount: round(sale_discount_amount, currencyDigits),
+          items_total:
+            remainingPaidTotal ??
+            round(updatedItemsTotalAmount - extraDiscSubReturnExtradisc, currencyDigits),
           items_subtotal: sale_subtotal_amount,
-          return_tax: round(return_sale_tax_amount, 2),
-          return_discount: round(return_sale_discount_amount, 2),
-          items_return_total: round(return_sale_amount, 2),
-          return_round_off: round(return_round_off, 2),
+          return_tax: round(return_sale_tax_amount, currencyDigits),
+          return_discount: round(return_sale_discount_amount, currencyDigits),
+          items_return_total: round(return_sale_amount, currencyDigits),
+          return_round_off: round(return_round_off, currencyDigits),
           items_return_subtotal: return_sale_subtotal_amount,
           sales_description:
             salesDescriptionFromPayload &&
@@ -5869,13 +6504,13 @@ class SalesRepository {
             salesDescriptionFromPayload.trim() !== ''
               ? salesDescriptionFromPayload
               : saleDocument.notes || saleDocument.sales_description || '',
-          round_off: round(updatedRoundOffValue, 2),
-          sale_extra_discount: round(Math.abs(extraDiscSubReturnExtradisc), 2),
-          return_extra_discount: round(Math.abs(return_extra_discount), 2),
+          round_off: round(updatedRoundOffValue, currencyDigits),
+          sale_extra_discount: round(Math.abs(extraDiscSubReturnExtradisc), currencyDigits),
+          return_extra_discount: round(Math.abs(return_extra_discount), currencyDigits),
           total_companyprice: sale_company_amount,
         };
 
-        await salesCollection.updateOne(
+        const updatedSale = await salesCollection.updateOne(
           {
             _id: saleObjectId,
             ...licenseFilter,
@@ -5883,29 +6518,86 @@ class SalesRepository {
           },
           {
             $set: updateData,
-          }
+          },
+          refundOptions
         );
+        if (!updatedSale.matchedCount) throw new Error('Refund lock lost while updating totals');
 
-        try {
-          const cashregisterCollection = db.collection('cashregister');
-          await cashregisterCollection.updateOne(
-            {
-              'register_sales.sales_id': saleObjectId,
-              ...licenseFilter,
-            },
-            {
-              $set: {
-                'register_sales.$.sale_process': updatedSaleProcess,
-                'register_sales.$.register_amount': sale_total_amount,
-                'register_sales.$.registerItems_return_total': return_sale_amount,
-              },
-            }
-          );
-        } catch (err) {
-          console.error('Error updating cashregister for return sale:', err);
-        }
+        drawerTotals = updateData;
       } catch (aggErr) {
         console.error('Error updating sale aggregates for return:', aggErr);
+        throw Object.assign(new Error(incompleteRefund), { status: 409 });
+      }
+      if (saleDocument.customer_id) {
+        const LoyaltyService = require('../services/loyalty.service');
+        const returnedShare = fullLoyaltyReturn
+          ? 1
+          : originalGross > 0
+            ? (priorGross + itemsTotalAmount) / originalGross
+            : 0;
+        const loyalty = new LoyaltyService();
+        const reconcile = () =>
+          loyalty.reverse(
+            saleObjectId,
+            {
+              userId: BaseModel.loggedUser,
+              userName: BaseModel.loggedUserName,
+            },
+            {
+              returnedShare,
+              returnId: itemsReturnData.returnArray.returnId,
+              session: refundSession,
+            }
+          );
+        try {
+          await reconcile();
+        } catch (error) {
+          if (refundSession) throw error;
+          await reconcile();
+        }
+      }
+      const settled = await salesCollection.updateOne(
+        {
+          _id: saleObjectId,
+          ...licenseFilter,
+          'return_refund_lock.token': lockToken,
+          'refund_reconciliation_pending.return_id': itemsReturnData.returnArray.returnId,
+          ...(drawer && !refundSession
+            ? {
+                return_refund_transactions: {
+                  $elemMatch: {
+                    return_id: returnId,
+                    cashregister_id: returnRegisterId,
+                    created_at: now,
+                  },
+                },
+              }
+            : {}),
+        },
+        {
+          $unset: { refund_reconciliation_pending: '' },
+          ...(drawer && !refundSession
+            ? {
+                $set: {
+                  'return_refund_transactions.$.drawer_settlement': drawer.settlement(drawerTotals),
+                },
+              }
+            : {}),
+        },
+        refundOptions
+      );
+      if (!settled.matchedCount) throw Object.assign(new Error(incompleteRefund), { status: 409 });
+      if (drawer) {
+        try {
+          await drawer.finish(drawerTotals);
+        } catch (error) {
+          if (refundSession) throw error;
+          throw Object.assign(new Error('Refund posting not confirmed', { cause: error }), {
+            status: 409,
+            message:
+              'Refund recorded. Do not refund again. Check the receipt and review the register before closing.',
+          });
+        }
       }
 
       const printFlag =
@@ -5913,6 +6605,33 @@ class SalesRepository {
         payload.print === true ||
         payload.print === 'true' ||
         (branchSettings && branchSettings.printall === true);
+
+      const refundData = {
+        print: printFlag,
+        sale_id: String(returnObjId || saleObjectId),
+        return_id: itemsReturnData.returnArray.returnId,
+        currencyDigits,
+        return_amount: round(returnItemsTotalAmount, currencyDigits),
+        returned_items: itemsReturn.map((item) => ({
+          ...(item.refund_condition
+            ? { condition: item.refund_condition, restocked_quantity: 0 }
+            : {}),
+          item_id: item.item_id,
+          item_name: item.item_name,
+          quantity: item.item_quantity,
+          total_amount: item.total_amount,
+        })),
+        refund_reason:
+          salesDescriptionFromPayload ||
+          paymentDescriptionFromPayload ||
+          discountDescriptionFromPayload ||
+          payload.reason ||
+          '',
+      };
+      if (refundSession) {
+        if (recordRefundAudit) await recordRefundAudit(refundData, { db, session: refundSession });
+        await refundSession.commitTransaction();
+      }
 
       await releaseReturnLock();
 
@@ -5932,35 +6651,31 @@ class SalesRepository {
 
       return {
         status: true,
-        data: {
-          print: printFlag,
-          sale_id: String(returnObjId || saleObjectId),
-          return_id: itemsReturnData.returnArray.returnId,
-          return_amount: round(returnItemsTotalAmount, 2),
-          returned_items: itemsReturn.map((item) => ({
-            item_id: item.item_id,
-            item_name: item.item_name,
-            quantity: item.item_quantity,
-            total_amount: item.total_amount,
-          })),
-          refund_reason:
-            salesDescriptionFromPayload ||
-            paymentDescriptionFromPayload ||
-            discountDescriptionFromPayload ||
-            payload.reason ||
-            '',
-        },
+        auditCommitted: Boolean(refundSession && recordRefundAudit),
+        data: refundData,
         message: 'success',
       };
     } catch (error) {
       console.error('Error in returnSalesOrder:', error);
+      if (refundSession?.inTransaction()) await refundSession.abortTransaction();
       await releaseReturnLock();
       return {
         status: false,
-        ...(error.status === 409 ? { statusCode: 409 } : {}),
+        ...([403, 409].includes(error.statusCode)
+          ? { statusCode: error.statusCode }
+          : error.status === 409
+            ? { statusCode: 409 }
+            : refundSession
+              ? { statusCode: 503 }
+              : {}),
         data: null,
-        message: error.message,
+        message:
+          refundSession && error.message === incompleteRefund
+            ? 'The refund could not be completed. Refresh the receipt and try again.'
+            : error.message,
       };
+    } finally {
+      if (refundSession) await refundSession.endSession();
     }
   }
 
@@ -6101,11 +6816,9 @@ class SalesRepository {
       const returnObjId = new mongoose.Types.ObjectId(id);
 
       const matchStage = {
+        ...activeTenantFilter(),
         'items_return.returnArray.returnObjId': returnObjId,
       };
-      if (BaseModel.license) {
-        matchStage.license = BaseModel.license;
-      }
 
       const pipeline = [
         { $match: matchStage },
@@ -6116,11 +6829,14 @@ class SalesRepository {
         {
           $project: {
             sales_id: '$sales_id',
+            currencyDigits: 1,
+            currency_digits: 1,
             customer_name: '$customer_name',
             customer_phone: '$customer_phone',
             customer_email: '$customer_email',
             customer_address: '$customer_address',
             customer_print: '$customer_print',
+            print_savings: '$print_savings',
             print_sale_notes: '$print_sale_notes',
             sales_description: '$sales_description',
             gst: '$gst',
@@ -6203,7 +6919,9 @@ class SalesRepository {
 
       const tz = BaseModel.currentTimeZone || 'Asia/Kolkata';
 
+      const { currencyDigits } = require('../utils/currency').snapshot(first);
       const custom_data = {
+        currencyDigits,
         sales_id: first.sales_id || '',
         return_id: first.return_id || '',
         date: formatDate(first.return_date || first.date, { timeZone: tz }),
@@ -6212,11 +6930,12 @@ class SalesRepository {
         customer_email: first.customer_email || '',
         customer_address: first.customer_address || '',
         customer_print: typeof first.customer_print === 'boolean' ? first.customer_print : true,
+        print_savings: first.print_savings === true,
         print_sale_notes: first.print_sale_notes === true,
         sales_description: first.sales_description || '',
         gst: first.gst || '',
-        tax: round(numberOrZero(first.return_tax, 0), 2),
-        discount: round(numberOrZero(first.return_discount, 0), 2),
+        tax: round(numberOrZero(first.return_tax, 0), currencyDigits),
+        discount: round(numberOrZero(first.return_discount, 0), currencyDigits),
         payment_mode: first.payment_mode || '',
         receipt_barcode: true,
       };
@@ -6377,8 +7096,8 @@ class SalesRepository {
   async gstOneReportPage(data, { SaleModel } = {}) {
     try {
       // Parse dates
-      const fromDate = new Date(data.starting_date);
-      const toDate = new Date(data.ending_date);
+      const { gstRange, gstDate } = require('../utils/gst-calendar');
+      const [fromDate, toDate] = gstRange(data.starting_date, data.ending_date);
 
       // Get current branch and license from session/context
       // This should be passed from the controller
@@ -6445,9 +7164,7 @@ class SalesRepository {
 
         return {
           item_sales_id: item._id.item_sales_id || '',
-          item_date: item._id.item_date
-            ? new Date(item._id.item_date).toLocaleDateString('en-GB')
-            : '',
+          item_date: item._id.item_date ? gstDate(item._id.item_date) : '',
           item_customer_state: item._id.item_customer_state || '',
           item_customer_gst_number: item._id.item_customer_gst_number || '',
           item_total: Math.round(item._id.total_amount * 100) / 100,
@@ -6464,7 +7181,12 @@ class SalesRepository {
         .aggregate([
           { $unwind: '$items_return' },
           { $unwind: '$items_return.returnArray' },
-          { $unwind: '$items_return.returnArray.returnValue' },
+          {
+            $unwind: {
+              path: '$items_return.returnArray.returnValue',
+              includeArrayIndex: 'returnLine',
+            },
+          },
           { $match: filters },
           {
             $group: {
@@ -6475,7 +7197,13 @@ class SalesRepository {
                 // the credit-note rows printed a placeholder GSTIN; carry
                 // the real one so the 9B table shows the actual customer
                 return_customer_gst_number: '$customer_gst_number',
-                return_id: '$items_return.returnArray.returnValue.return_id',
+                returnLine: '$returnLine',
+                return_id: {
+                  $ifNull: [
+                    '$items_return.returnArray.returnId',
+                    '$items_return.returnArray.returnValue.return_id',
+                  ],
+                },
                 return_date: '$items_return.returnArray.returnValue.return_date',
                 return_tax: '$items_return.returnArray.returnValue.tax',
                 return_subtotal: '$items_return_subtotal',
@@ -6504,13 +7232,9 @@ class SalesRepository {
 
         return {
           return_id: item._id.return_id || '',
-          return_date: item._id.return_date
-            ? new Date(item._id.return_date).toLocaleDateString('en-GB')
-            : '',
+          return_date: item._id.return_date ? gstDate(item._id.return_date) : '',
           return_sales_id: item._id.return_sales_id || '',
-          return_sales_date: item._id.return_sales_date
-            ? new Date(item._id.return_sales_date).toLocaleDateString('en-GB')
-            : '',
+          return_sales_date: item._id.return_sales_date ? gstDate(item._id.return_sales_date) : '',
           return_customer_state: item._id.return_customer_state || '',
           return_customer_gst_number: item._id.return_customer_gst_number || '',
           return_total: Math.round(item._id.return_total * 100) / 100,
@@ -6673,24 +7397,45 @@ class SalesRepository {
       const salesCollection = currentConnection(mongoose.connection).collection('sales');
       const receivingsCollection = currentConnection(mongoose.connection).collection('receivings');
 
-      const monthKey = { year: { $year: '$date' }, month: { $month: '$date' } };
+      const branch = await currentConnection(mongoose.connection)
+        .collection('branches')
+        .findOne(
+          { _id: new ObjectId(branch_id), license: new ObjectId(license) },
+          { projection: { time_zone: 1, currency: 1 } }
+        );
+      const timezone = branch?.time_zone || data.timeZone || process.env.DEFAULT_TIMEZONE || 'UTC';
+      const localDate = { date: '$date', timezone };
+      const monthKey = { year: { $year: localDate }, month: { $month: localDate } };
+      const code = require('../utils/currency-label').currencyCode(branch?.currency);
       const headSums = {
-        igst: { $sum: { $ifNull: ['$items.igst_tax', 0] } },
-        cgst: { $sum: { $ifNull: ['$items.cgst_tax', 0] } },
-        sgst: { $sum: { $ifNull: ['$items.sgst_tax', 0] } },
+        currencies: { $addToSet: { $ifNull: ['$currencyCode', code || ''] } },
+        igst: { $sum: { $toDecimal: { $ifNull: ['$items.igst_tax', 0] } } },
+        cgst: { $sum: { $toDecimal: { $ifNull: ['$items.cgst_tax', 0] } } },
+        sgst: { $sum: { $toDecimal: { $ifNull: ['$items.sgst_tax', 0] } } },
         taxable: { $sum: { $ifNull: ['$items.subtotal', '$items.total_amount'] } },
       };
 
       const scope = {
         branch_id: new ObjectId(branch_id),
         license: new ObjectId(license),
+        is_deleted: { $ne: true },
+        deleted: { $ne: true },
+        training: { $ne: true },
+        is_training: { $ne: true },
         date: { $gte: FromDate, $lte: ToDate },
+        del_status: { $nin: [1, '1', true] },
       };
 
       const [salesRows, purchaseRows] = await Promise.all([
         salesCollection
           .aggregate([
-            { $match: scope },
+            {
+              $match: {
+                ...scope,
+                payment_status: { $ne: 'Cancelled' },
+                sale_process: { $nin: ['FullReturn', 'Cancelled', 'Void'] },
+              },
+            },
             { $unwind: '$items' },
             { $group: { _id: monthKey, ...headSums } },
           ])
@@ -6701,7 +7446,7 @@ class SalesRepository {
               $match: {
                 ...scope,
                 itc_eligible: { $ne: false },
-                receiving_status: { $ne: 'Cancelled' },
+                receiving_status: { $in: ['Received', 'PartialReturn'] },
               },
             },
             { $unwind: '$items' },
@@ -6710,6 +7455,36 @@ class SalesRepository {
           .toArray(),
       ]);
 
+      // Preserve decimal precision until each monthly tax head is rounded.
+      let aggregateMinor = 0;
+      try {
+        for (const row of salesRows.concat(purchaseRows)) {
+          for (const head of ['igst', 'cgst', 'sgst']) {
+            const units = Money.toMinor(String(row[head]), { currencyDigits: 2 });
+            aggregateMinor += Math.abs(units);
+            if (!Number.isSafeInteger(aggregateMinor)) throw new Error('Tax total out of range');
+            row[head] = units / 100;
+          }
+        }
+      } catch {
+        return {
+          status: false,
+          code: 'INVALID_TAX_VALUE',
+          data: null,
+          message: 'Review invalid tax totals on sales and purchases before running this report.',
+        };
+      }
+      const codes = new Set(
+        [code, ...salesRows.concat(purchaseRows).flatMap((row) => row.currencies)].filter(Boolean)
+      );
+      if (codes.size > 1)
+        return {
+          status: false,
+          code: 'TAX_CURRENCY_MISMATCH',
+          data: null,
+          message:
+            'Tax Payable requires a single outlet currency. Check the currency on sales and purchases.',
+        };
       const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
       const months = new Map();
       const bucket = (id) => {
@@ -6750,6 +7525,13 @@ class SalesRepository {
 
       return { status: true, data: { months: rows }, message: 'success' };
     } catch (error) {
+      if (error.codeName === 'ConversionFailure')
+        return {
+          status: false,
+          code: 'INVALID_TAX_VALUE',
+          data: null,
+          message: 'Review invalid tax amounts on sales and purchases before running this report.',
+        };
       console.error('Error in taxPayablePage:', error);
       return { status: false, data: null, message: error.message };
     }
@@ -6781,6 +7563,7 @@ class SalesRepository {
               date: 1,
               supplier_name: 1,
               supplier_gst_number: 1,
+              supplier_invoice_number: 1,
               itc_eligible: 1,
               invoice_total_declared: 1,
               invoice_total_mismatch: 1,
@@ -6829,8 +7612,8 @@ class SalesRepository {
   async gstThreeReportPage(data, { SaleModel } = {}) {
     try {
       const { starting_date, ending_date, branch_id, license, branch_state } = data;
-      const FromDate = new Date(starting_date);
-      const ToDate = new Date(ending_date);
+      const { gstRange } = require('../utils/gst-calendar');
+      const [FromDate, ToDate] = gstRange(starting_date, ending_date);
 
       const salesCollection = currentConnection(mongoose.connection).collection('sales');
       const receivingsCollection = currentConnection(mongoose.connection).collection('receivings');
@@ -6842,7 +7625,9 @@ class SalesRepository {
             date: { $gte: FromDate, $lte: ToDate },
             gst: 'enable',
             'items.tax': { $gt: 0 },
+            payment_status: { $ne: 'Cancelled' },
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6854,13 +7639,11 @@ class SalesRepository {
           { $match: filters },
           {
             $group: {
-              _id: {
-                sales_id: '$sales_id',
-                subtotal_amount: '$items_subtotal',
-                igst_tax: '$items.igst_tax',
-                cgst_tax: '$items.cgst_tax',
-                sgst_tax: '$items.sgst_tax',
-              },
+              _id: null,
+              subtotal_amount: { $sum: '$items.total_amount' },
+              igst_tax: { $sum: '$items.igst_tax' },
+              cgst_tax: { $sum: '$items.cgst_tax' },
+              sgst_tax: { $sum: '$items.sgst_tax' },
               tax: { $sum: '$items.tax' },
               csgst_multiply: {
                 $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] },
@@ -6876,10 +7659,11 @@ class SalesRepository {
       let sale_cgst = 0;
       let sale_sgst = 0;
       for (const c of sales_list) {
-        sale_subamount += Math.round(c._id.subtotal_amount * 100) / 100;
-        sale_cgst += c._id.cgst_tax;
-        sale_igst += c._id.igst_tax;
-        sale_sgst += c._id.sgst_tax;
+        sale_subamount +=
+          Math.round((c.subtotal_amount - c.igst_tax - c.cgst_tax - c.sgst_tax) * 100) / 100;
+        sale_cgst += c.cgst_tax;
+        sale_igst += c.igst_tax;
+        sale_sgst += c.sgst_tax;
       }
 
       // Tax value zero sales
@@ -6890,7 +7674,9 @@ class SalesRepository {
             date: { $gte: FromDate, $lte: ToDate },
             gst: 'enable',
             'items.tax': { $lte: 0 },
+            payment_status: { $ne: 'Cancelled' },
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6901,13 +7687,11 @@ class SalesRepository {
           { $match: tax_filters },
           {
             $group: {
-              _id: {
-                sales_id: '$sales_id',
-                sub_amount: '$items_subtotal',
-                igst_tax: '$items.igst_tax',
-                cgst_tax: '$items.cgst_tax',
-                sgst_tax: '$items.sgst_tax',
-              },
+              _id: null,
+              sub_amount: { $sum: '$items.total_amount' },
+              igst_tax: { $sum: '$items.igst_tax' },
+              cgst_tax: { $sum: '$items.cgst_tax' },
+              sgst_tax: { $sum: '$items.sgst_tax' },
               tax: { $sum: '$items.tax' },
               csgst_multiply: {
                 $sum: { $add: ['$items.cgst_tax', '$items.sgst_tax'] },
@@ -6923,11 +7707,11 @@ class SalesRepository {
       let saletax_cgst = 0;
       let saletax_sgst = 0;
       for (const c of sales_tax_list) {
-        const sales_multiple_value = c._id.igst_tax + c.csgst_multiply;
-        saletax_subamount += Math.round((c._id.sub_amount - sales_multiple_value) * 100) / 100;
-        saletax_cgst += c._id.cgst_tax;
-        saletax_igst += c._id.igst_tax;
-        saletax_sgst += c._id.sgst_tax;
+        const sales_multiple_value = c.igst_tax + c.csgst_multiply;
+        saletax_subamount += Math.round((c.sub_amount - sales_multiple_value) * 100) / 100;
+        saletax_cgst += c.cgst_tax;
+        saletax_igst += c.igst_tax;
+        saletax_sgst += c.sgst_tax;
       }
 
       // Purchase details
@@ -6936,12 +7720,14 @@ class SalesRepository {
           {
             branch_id: new ObjectId(branch_id),
             supplier_gst_type: { $in: ['regular'] },
+            itc_eligible: { $ne: false },
           },
           {
             date: { $gte: FromDate, $lte: ToDate },
             receiving_status: 'Received',
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -6952,11 +7738,10 @@ class SalesRepository {
           { $match: purchase_filters },
           {
             $group: {
-              _id: {
-                igst_tax: '$items.igst_tax',
-                cgst_tax: '$items.cgst_tax',
-                sgst_tax: '$items.sgst_tax',
-              },
+              _id: null,
+              igst_tax: { $sum: '$items.igst_tax' },
+              cgst_tax: { $sum: '$items.cgst_tax' },
+              sgst_tax: { $sum: '$items.sgst_tax' },
             },
           },
           { $sort: { _id: 1 } },
@@ -6967,9 +7752,9 @@ class SalesRepository {
       let purchase_cgst = 0;
       let purchase_sgst = 0;
       for (const c of purchase_list) {
-        purchase_igst += c._id.igst_tax;
-        purchase_cgst += c._id.cgst_tax;
-        purchase_sgst += c._id.sgst_tax;
+        purchase_igst += c.igst_tax;
+        purchase_cgst += c.cgst_tax;
+        purchase_sgst += c.sgst_tax;
       }
 
       // Unregister, Composite interstate sales details
@@ -6984,6 +7769,7 @@ class SalesRepository {
             date: { $gte: FromDate, $lte: ToDate },
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -7028,6 +7814,7 @@ class SalesRepository {
       const inter_purchase_filter = {
         $and: [
           {
+            branch_id: new ObjectId(branch_id),
             supplier_state: { $not: { $eq: branch_state } },
             supplier_gst_type: { $in: ['consumer', 'composite'] },
           },
@@ -7036,6 +7823,7 @@ class SalesRepository {
             receiving_status: 'Received',
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -7072,6 +7860,7 @@ class SalesRepository {
       const intra_filter = {
         $and: [
           {
+            branch_id: new ObjectId(branch_id),
             supplier_state: { $eq: branch_state },
             supplier_gst_type: { $in: ['consumer', 'composite'] },
           },
@@ -7080,6 +7869,7 @@ class SalesRepository {
             receiving_status: 'Received',
             gst: 'enable',
             license: new ObjectId(license),
+            del_status: { $nin: [1, '1', true] },
           },
         ],
       };
@@ -7160,8 +7950,8 @@ class SalesRepository {
    */
   async gstOneReportPageJson(data, { SaleModel } = {}) {
     try {
-      const fromDate = new Date(data.starting_date);
-      const toDate = new Date(data.ending_date);
+      const { gstRange, gstDate } = require('../utils/gst-calendar');
+      const [fromDate, toDate] = gstRange(data.starting_date, data.ending_date);
 
       const branchId = data.branch_id ? new ObjectId(data.branch_id) : null;
       const license = data.license ? new ObjectId(data.license) : null;
@@ -7217,61 +8007,36 @@ class SalesRepository {
         ])
         .toArray();
 
-      const byCtin = new Map();
-      for (const row of rows) {
-        const ctin = String(row._id.ctin || '').trim();
-        const inum = String(row._id.sales_id || '').trim();
-        if (!inum) continue;
-
-        if (!byCtin.has(ctin)) byCtin.set(ctin, new Map());
-        const invoices = byCtin.get(ctin);
-
-        if (!invoices.has(inum)) {
+      const gstOne = require('../services/tax-reporting/b2b').b2b(
+        rows.map((row) => {
+          const ctin = String(row._id.ctin || '').trim();
+          const inum = String(row._id.sales_id || '').trim();
           const d = row.date ? new Date(row.date) : null;
-          const idt =
-            d && !Number.isNaN(d.getTime())
-              ? `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(
-                  2,
-                  '0'
-                )}-${d.getFullYear()}`
-              : '';
-          invoices.set(inum, {
+          const idt = d && !Number.isNaN(d.getTime()) ? gstDate(d).replaceAll('/', '-') : '';
+          const igst = round(Number(row.igst) || 0);
+          const cgst = round(Number(row.cgst) || 0);
+          const sgst = round(Number(row.sgst) || 0);
+
+          return {
+            ctin,
             inum,
             idt,
-            // Invoice value: the sale's own total, not a sum of lines -
-            // charges, round-off and bill-level discounts belong in it.
             val: round(Number(row.invoice_value) || 0),
             pos: row.place_of_supply
               ? gstStateCode('', row.place_of_supply)
               : gstStateCode(ctin, row.customer_state),
-            rchrg: 'N',
-            inv_typ: 'R',
-            itms: [],
-          });
-        }
-
-        const invoice = invoices.get(inum);
-        const igst = round(Number(row.igst) || 0);
-        const cgst = round(Number(row.cgst) || 0);
-        const sgst = round(Number(row.sgst) || 0);
-        invoice.itms.push({
-          num: invoice.itms.length + 1,
-          itm_det: {
-            rt: round(Number(row._id.rate) || 0),
-            // taxable value = what the lines came to, less their tax
-            txval: round((Number(row.items_value) || 0) - (igst + cgst + sgst)),
-            iamt: igst,
-            camt: cgst,
-            samt: sgst,
-            csamt: 0,
-          },
-        });
-      }
-
-      const gstOne = [];
-      for (const [ctin, invoices] of byCtin) {
-        gstOne.push({ ctin, inv: Array.from(invoices.values()) });
-      }
+            detail: {
+              rt: round(Number(row._id.rate) || 0),
+              // taxable value = what the lines came to, less their tax
+              txval: round((Number(row.items_value) || 0) - (igst + cgst + sgst)),
+              iamt: igst,
+              camt: cgst,
+              samt: sgst,
+              csamt: 0,
+            },
+          };
+        })
+      );
 
       return {
         status: true,
@@ -7329,66 +8094,147 @@ class SalesRepository {
 
         // Get sale details first
         const saleDetails = await saleCollection.findOne(saleQuery);
-        if (!saleDetails) continue;
+        if (!saleDetails) throw new Error('Sale unavailable in this outlet.');
         await require('../services/captain-payment-guard').mutable(db, saleDetails);
 
-        // Build update filter (same as query filter)
-        const updateFilter = {
-          _id: new ObjectId(saleData.id),
-          license,
-        };
+        if (data.id && String(saleDetails.customer_id) !== String(data.id))
+          throw new Error('order_changed');
+        const money = require('../utils/currency');
+        const currency = money.snapshot(saleDetails);
+        const amount = Number(saleData.amount);
+        if (
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          money.fromMinor(money.toMinor(amount, currency), currency) !== amount
+        )
+          throw new Error('Enter a valid settlement amount.');
+        let settlement = saleDetails.wallet_settlement;
+        const status = String(saleDetails.payment_status || '')
+          .trim()
+          .toLowerCase();
+        if (!['paid', 'completed'].includes(status)) {
+          if (
+            !['unpaid', 'pending', 'partial', 'partialy paid', 'partially paid'].includes(status) ||
+            !['Add', 'Edit', 'PartialReturn'].includes(saleDetails.sale_process)
+          )
+            throw new Error('order_changed');
+          const paid = money.toMinor(
+            saleDetails.partial_balance ?? saleDetails.paid_amount ?? 0,
+            currency
+          );
+          const due =
+            saleDetails.payment_pending == null
+              ? money.toMinor(
+                  saleDetails.sales_total ?? saleDetails.total ?? saleDetails.items_total,
+                  currency
+                ) - paid
+              : money.toMinor(saleDetails.payment_pending, currency);
+          // Legacy credit receipts may have incorrectly copied the entire
+          // total into partial_balance. Never add a second payment to them.
+          if (status === 'unpaid' && paid !== 0) throw new Error('order_changed');
+          if (
+            money.toMinor(amount, currency) !== due ||
+            money.toMinor(saleData.paidamount ?? 0, currency) !== paid
+          )
+            throw new Error('order_changed');
+          settlement = { amount, at: new Date() };
+          const wallet = money.toMinor(saleDetails.wallet_amount ?? 0, currency);
+          const changed = await saleCollection.updateOne(
+            {
+              ...saleQuery,
+              captain_payment_plan: { $exists: false },
+              payment_status: saleDetails.payment_status ?? null,
+              payment_pending: saleDetails.payment_pending ?? null,
+              partial_balance: saleDetails.partial_balance ?? null,
+              paid_amount: saleDetails.paid_amount ?? null,
+              wallet_amount: saleDetails.wallet_amount ?? null,
+            },
+            {
+              $set: {
+                partial_balance: money.fromMinor(paid + due, currency),
+                payment_pending: 0,
+                payment_status: 'Paid',
+                wallet_amount: money.fromMinor(wallet + due, currency),
+                wallet_settlement: settlement,
+                floor_lifecycle:
+                  saleDetails.floor_lifecycle === true || saleDetails.sale_process === 'KOT',
+                kitchen_required:
+                  saleDetails.kitchen_required === true || saleDetails.sale_process === 'KOT',
+                updated_date: settlement.at,
+                updated_by: loggedUserName,
+                updated_by_id: loggedUserId ? new ObjectId(loggedUserId) : undefined,
+              },
+            }
+          );
+          if (!changed.matchedCount) {
+            const current = await saleCollection.findOne(saleQuery);
+            if (current?.payment_status !== 'Paid' || current.wallet_settlement?.amount !== amount)
+              throw new Error('order_changed');
+            settlement = current.wallet_settlement;
+          }
+        } else if (!settlement) {
+          continue;
+        }
+        if (settlement.amount !== amount) throw new Error('order_changed');
 
-        if (branch_id && ObjectId.isValid(branch_id)) {
-          updateFilter.branch_id = new ObjectId(branch_id);
+        if (saleDetails.payment_status !== 'Paid') {
+          try {
+            const branch = await db
+              .collection('branches')
+              .findOne({ _id: saleDetails.branch_id, license });
+            await require('../services/paid-quick-items').afterPayment(
+              db,
+              {
+                branch,
+                branchId: saleDetails.branch_id,
+                license,
+                userId: loggedUserId,
+              },
+              saleDetails.items
+            );
+          } catch {
+            console.warn('[settlement] Could not check quick item preference.');
+          }
         }
 
-        // A Captain reservation must not be overwritten by legacy settlement.
-        updateFilter.captain_payment_plan = { $exists: false };
-        const settled = await saleCollection.updateMany(updateFilter, {
-          $set: {
-            partial_balance: parseFloat(saleData.amount) + parseFloat(saleData.paidamount || 0),
-            payment_status: 'Paid',
-            floor_lifecycle:
-              saleDetails.floor_lifecycle === true || saleDetails.sale_process === 'KOT',
-            kitchen_required:
-              saleDetails.kitchen_required === true || saleDetails.sale_process === 'KOT',
-            payment_pending: 0.0,
-            updated_date: new Date(),
-            updated_by: loggedUserName,
-            updated_by_id: loggedUserId ? new ObjectId(loggedUserId) : undefined,
-          },
-        });
-
-        if (!settled.matchedCount)
-          throw new Error(require('../services/captain-payment-guard').message);
-
-        // Build transaction filter
+        // Unpaid sales can have no debit row yet. Repairs of the same settlement
+        // use one stable row identity even when two clients retry concurrently.
         const transactionFilter = {
-          sale_id: new ObjectId(saleData.id),
+          sale_id: saleDetails._id,
           license,
+          branch_id: saleDetails.branch_id,
         };
-
-        if (branch_id && ObjectId.isValid(branch_id)) {
-          transactionFilter.branch_id = new ObjectId(branch_id);
+        const own = await transactionCollection.findOne(transactionFilter, {
+          projection: { _id: 1 },
+        });
+        const debitKey = { ...transactionFilter, _id: own?._id ?? saleDetails._id };
+        const debit = {
+          description: 'Edit sale',
+          amount: settlement.amount,
+          type: 'out',
+          pending: 0,
+          updated_date: settlement.at,
+        };
+        const insertDebit = {
+          customer_id:
+            saleDetails.customer_id && ObjectId.isValid(String(saleDetails.customer_id))
+              ? new ObjectId(String(saleDetails.customer_id))
+              : saleDetails.customer_id,
+          customer_name: saleDetails.customer_name,
+          date: settlement.at,
+          created_date: settlement.at,
+        };
+        try {
+          await transactionCollection.updateOne(
+            debitKey,
+            { $set: debit, $setOnInsert: insertDebit },
+            { upsert: true }
+          );
+        } catch (error) {
+          if (error.code !== 11000) throw error;
+          const repaired = await transactionCollection.updateOne(debitKey, { $set: debit });
+          if (!repaired.matchedCount) throw error;
         }
-
-        // Update transaction
-        await transactionCollection.updateOne(transactionFilter, {
-          $set: {
-            description: 'Edit sale',
-            amount: parseFloat(saleData.amount),
-            type: 'out',
-            pending: 0.0,
-            updated_date: new Date(),
-          },
-        });
-
-        // Update wallet amount
-        await saleCollection.updateOne(updateFilter, {
-          $set: {
-            wallet_amount: (saleDetails.wallet_amount || 0) + parseFloat(saleData.amount),
-          },
-        });
 
         /* A settled sale that came from an invoice tells the invoice it is
            paid (INVOICING_MODULE_DESIGN) - fire-safe, after the sale's own
@@ -8640,7 +9486,14 @@ class SalesRepository {
 
   async createOnlineOrder(
     data,
-    { SaleModel, staffOrder = false, seatingProtocol = false, paperOrder = null } = {}
+    {
+      SaleModel,
+      staffOrder = false,
+      seatingProtocol = false,
+      reviewCoupon = false,
+      paperOrder = null,
+      trustedCheckout = false,
+    } = {}
   ) {
     try {
       const db = await BaseModel.getDb();
@@ -8707,6 +9560,70 @@ class SalesRepository {
         : { 'online_ordering.store_id': branch };
       if (BaseModel.license) branchSelector.license = BaseModel.license;
       const branchDoc = await branchCollection.findOne(branchSelector);
+      const wantedCoupon = String(coupon_code || '').trim();
+      // Compare the original pricing inputs, before the server enriches the lines.
+      // Transport metadata can change when a client reconnects.
+      const requestDigest = wantedCoupon
+        ? require('node:crypto')
+            .createHash('sha256')
+            .update(
+              JSON.stringify(
+                {
+                  code: wantedCoupon.toUpperCase(),
+                  fulfilment: data.fulfilment,
+                  items,
+                  order,
+                  dine_type,
+                  sale_method,
+                  venue,
+                  unit,
+                  destination,
+                  table,
+                  kiosk_table_id,
+                  kiosk_table_no,
+                  person_count,
+                  kiosk_discount_amount,
+                  note,
+                  customer_id: data.customer_id,
+                  customerMobile,
+                  customer_name,
+                  customer_address,
+                },
+                (_, value) => {
+                  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+                  return Object.fromEntries(
+                    Object.keys(value)
+                      .sort()
+                      .map((key) => [key, value[key]])
+                  );
+                }
+              )
+            )
+            .digest('hex')
+        : null;
+      const retryAnswer = (saved) => {
+        if (wantedCoupon || saved.coupon_code || saved.coupon_id) {
+          if (
+            !requestDigest ||
+            saved.coupon_request_digest !== requestDigest ||
+            !branchDoc ||
+            String(saved.branch_id) !== String(branchDoc._id) ||
+            String(saved.license) !== String(branchDoc.license)
+          ) {
+            return {
+              status: false,
+              data: { state: 'coupon_refused', code: wantedCoupon },
+              message: 'Coupon checkout could not be confirmed. Review your order before retrying.',
+            };
+          }
+        }
+        return this._duplicateOrderAnswer(saved);
+      };
+      const previousOrder = () =>
+        db.collection('sales').findOne({
+          idempotency_key: String(idempotencyKey),
+          ...(BaseModel.license ? { license: BaseModel.license } : {}),
+        });
 
       /*
        * The same order, sent twice, is one order.
@@ -8724,11 +9641,8 @@ class SalesRepository {
        */
       if (idempotencyKey) {
         await this._ensureIdempotencyIndex(db);
-        const already = await db.collection('sales').findOne({
-          idempotency_key: String(idempotencyKey),
-          ...(BaseModel.license ? { license: BaseModel.license } : {}),
-        });
-        if (already) return this._duplicateOrderAnswer(already);
+        const already = await previousOrder();
+        if (already) return retryAnswer(already);
       }
 
       if (!branchDoc) {
@@ -8982,7 +9896,7 @@ class SalesRepository {
             license: branchDoc.license,
             seating_request_id: seatingClaim.id,
           });
-          if (previous) return this._duplicateOrderAnswer(previous);
+          if (previous) return retryAnswer(previous);
         }
       }
       if (runsTableService && wantsTable) {
@@ -9006,7 +9920,19 @@ class SalesRepository {
             person_count || 1
           )
         )
-          return { status: false, message: 'Choose a table with enough seats.', data: null };
+          // This refusal precedes seating reservation and ticket insertion.
+          // Never use this signal for a failed update or uncertain write.
+          return {
+            status: false,
+            message: 'Choose a table with enough seats.',
+            data:
+              staffOrder && data.client?.app === 'desktop-kot-v2' && !seatingClaim && idempotencyKey
+                ? {
+                    state: 'table_capacity_exceeded',
+                    capacity: require('../utils/table-details').view(configuredTable).max_capacity,
+                  }
+                : null,
+          };
       }
 
       if (runsTableService && openTableLimit > 0 && wantsTable) {
@@ -9062,11 +9988,24 @@ class SalesRepository {
         saleItems.reduce((s, i) => s + round(i.item_subtotal ?? i.unit_price * i.quantity), 0)
       );
       const totalTax = round(saleItems.reduce((s, i) => s + i.tax_amount, 0));
-      const discountAmt = round(Number(kiosk_discount_amount) || 0);
+      // Only an authenticated checkout may supply a manual discount. Public
+      // coupon codes are priced independently against the shop's own offers.
+      const manual = trustedCheckout === true ? (kiosk_discount_amount ?? 0) : 0;
+      const amount =
+        typeof manual === 'string' || typeof manual === 'number' ? Number(manual) : NaN;
+      const orderTotal = round(saleItems.reduce((s, i) => s + i.total, 0));
+      if (!Number.isFinite(amount) || amount < 0 || amount > orderTotal) {
+        return {
+          status: false,
+          data: { state: 'invalid_discount' },
+          message: 'Enter a discount between zero and the order total.',
+        };
+      }
+      const discountAmt = round(amount);
       const itemDiscountTotal = round(
         saleItems.reduce((s, i) => s + Number(i.item_discount || 0), 0)
       );
-      const foodTotal = round(saleItems.reduce((s, i) => s + i.total, 0) - discountAmt);
+      const foodTotal = round(orderTotal - discountAmt);
 
       /*
        * What this order owes on top of the food.
@@ -9109,13 +10048,18 @@ class SalesRepository {
        */
       let couponDiscount = 0;
       let couponUsed = null;
-      const wantedCoupon = String(coupon_code || '').trim();
       if (wantedCoupon) {
-        const said = await coupons.validate(wantedCoupon, {
-          billTotal: foodTotal,
-          branchId: branchObjectId,
-        });
+        // A guest has no till session. Use the licence of the resolved storefront.
+        const said = await coupons.validate(
+          wantedCoupon,
+          { billTotal: foodTotal, branchId: branchObjectId },
+          branchDoc.license || null
+        );
         if (!said || said.valid !== true || !said.data) {
+          if (idempotencyKey) {
+            const saved = await previousOrder();
+            if (saved) return retryAnswer(saved);
+          }
           return {
             status: false,
             data: { state: 'coupon_refused', code: wantedCoupon },
@@ -9141,13 +10085,41 @@ class SalesRepository {
             data.room_charge_quote
           )
         : null;
+      const orderCharges = require('../services/parcel-charge').withParcelCharge(
+        roomCharge ? [roomCharge] : [],
+        fulfilment || dine_type,
+        saleItems
+      );
+      const parcelAmount = orderCharges.find((c) => c.source === 'parcel')?.amount || 0;
       const roomChargeTotal = roomCharge ? roomCharge.amount + roomCharge.tax_amount : 0;
       const rounded = require('../services/sale-header').roundSaleTotal(
-        round(afterCoupon + deliveryFee + roomChargeTotal),
+        round(afterCoupon + deliveryFee + roomChargeTotal + parcelAmount),
         branchDoc.roundOff,
         monetary.currencyDigits
       );
       const finalTotal = rounded.total;
+
+      // A public basket must show the shop's current price before placing a coupon order.
+      // The reference acknowledges a quote only. All amounts are recalculated on submission.
+      if (reviewCoupon && couponUsed) {
+        const quote = {
+          total: finalTotal,
+          saving: couponDiscount,
+          currency: monetary.currency,
+          digits: monetary.currencyDigits,
+        };
+        const reference = require('node:crypto')
+          .createHash('sha256')
+          .update(JSON.stringify([branchObjectId, requestDigest, couponUsed.couponId, quote]))
+          .digest('hex');
+        if (data.coupon_review !== reference) {
+          return {
+            status: false,
+            message: 'Confirm your order total after the coupon.',
+            data: { state: 'coupon_review', reference, ...quote },
+          };
+        }
+      }
 
       /*
        * What the venue is owed, worked out once and stored on the order.
@@ -9222,10 +10194,12 @@ class SalesRepository {
       const said = String(data.payment_status || '')
         .trim()
         .toLowerCase();
-      const paidUpFront = said === 'paid' || said === 'completed';
+      const claimsPaid = said === 'paid' || said === 'completed';
+      // This capability comes from the guarded controller, never the body.
+      const paidUpFront = trustedCheckout === true && claimsPaid;
       const paymentMethod =
         data.payment_mode ||
-        (said && !paidUpFront ? said.charAt(0).toUpperCase() + said.slice(1) : 'Cash');
+        (said && !claimsPaid ? said.charAt(0).toUpperCase() + said.slice(1) : 'Cash');
 
       /*
        * HOW MANY THINGS ARE ON THIS SALE.
@@ -9419,7 +10393,7 @@ class SalesRepository {
         table_number: servicePoint.label || kiosk_table_no || '',
         table_id: staffRoom ? '' : kiosk_table_id || '',
         venue: deliverTo,
-        ...(roomCharge ? { charges: [roomCharge] } : {}),
+        ...(orderCharges.length ? { charges: orderCharges } : {}),
         venue_commission: venueCommission,
         delivery_fee: deliveryFee,
         person_count: person_count || 0,
@@ -9440,9 +10414,24 @@ class SalesRepository {
          */
         coupon_code: couponUsed ? String(couponUsed.code || '') : '',
         coupon_id: couponUsed ? couponUsed.couponId : null,
+        ...(couponUsed?.singleUseCoupon ? { single_use_coupon: couponUsed.singleUseCoupon } : {}),
         coupon_discount: couponDiscount,
+        ...(requestDigest
+          ? {
+              coupon_request_digest: requestDigest,
+              coupon_discount_value: couponDiscount,
+              coupon_pricing: CouponService.allocation(
+                saleItems,
+                couponDiscount,
+                monetary,
+                Math.min(finalTotal, Math.max(0, afterCoupon + rounded.roundOff))
+              ),
+              money: monetary,
+              coupon_round_off: branchDoc.roundOff,
+            }
+          : {}),
         extra_discount_type: 'price',
-        discount_description: kiosk_discount_description || '',
+        discount_description: trustedCheckout === true ? kiosk_discount_description || '' : '',
         customer_phone: customerMobile || '',
         /* For a delivery: who, and where. */
         customer_name: String(customer_name || '')
@@ -9536,14 +10525,19 @@ class SalesRepository {
       }
       if (seatingClaim) {
         const previous = await seating.prepareOrder(db, seatingScope, seatingClaim, saleDocument);
-        if (previous) return this._duplicateOrderAnswer(previous);
+        if (previous) return retryAnswer(previous);
       }
       try {
-        insertResult = await this.insertSaleWithFreshNumber(
-          salesCollection,
-          saleDocument,
-          branchObjectId
-        );
+        const insert = (session) =>
+          this.insertSaleWithFreshNumber(
+            salesCollection,
+            saleDocument,
+            branchObjectId,
+            session ? { session, attempts: 1 } : {}
+          );
+        insertResult = couponUsed
+          ? await coupons.commitOrder(db, saleDocument, couponUsed, foodTotal, insert)
+          : await insert();
       } catch (error) {
         if (seatingClaim && error.code === 11000) {
           const previous = await salesCollection.findOne({
@@ -9552,7 +10546,7 @@ class SalesRepository {
             license: branchDoc.license,
             seating_request_id: seatingClaim.id,
           });
-          if (previous) return this._duplicateOrderAnswer(previous);
+          if (previous) return retryAnswer(previous);
         }
         /*
          * TWO TAPS AT THE SAME INSTANT.
@@ -9568,44 +10562,22 @@ class SalesRepository {
          * time - the order the winner wrote is handed back as though this
          * request had created it. Same answer, one order.
          */
-        if (idempotencyKey && this.isDuplicateIdempotencyError(error)) {
-          const winner = await salesCollection.findOne({
-            idempotency_key: String(idempotencyKey),
-            ...(BaseModel.license ? { license: BaseModel.license } : {}),
-          });
-          if (winner) return this._duplicateOrderAnswer(winner);
+        if (idempotencyKey && (couponUsed || this.isDuplicateIdempotencyError(error))) {
+          const winner = await previousOrder();
+          if (winner) return retryAnswer(winner);
+        }
+        if (couponUsed) {
+          return {
+            status: false,
+            data: { state: 'coupon_refused', code: wantedCoupon },
+            message: 'Coupon checkout could not be confirmed. Review your order before retrying.',
+          };
         }
         throw error;
       }
       salesId = saleDocument.sales_id;
 
       const insertedId = insertResult.insertedId.toString();
-
-      /*
-       * THE REDEMPTION IS RECORDED AFTER THE ORDER EXISTS, never before.
-       *
-       * A coupon with a usage limit is a promise to everybody who has not used
-       * it yet. Counting it against an order that then failed to save would
-       * spend somebody else's turn on nothing, and the count is the only thing
-       * standing between "first fifty customers" and the fifty-first.
-       *
-       * `apply` is idempotent per sale, so a retry cannot count one twice, and
-       * a failure here is deliberately not fatal: the customer's order is
-       * placed and the shop's own record of the redemption is worth less than
-       * the order. It is logged so a shop can find it.
-       */
-      if (couponUsed && couponDiscount > 0) {
-        try {
-          await coupons.apply(couponUsed.code, {
-            saleId: insertedId,
-            billTotal: foodTotal,
-            discount: couponDiscount,
-            reference: salesId,
-          });
-        } catch (e) {
-          console.warn('[online order] the coupon was given but not recorded:', e.message);
-        }
-      }
 
       /*
        * The kitchen is told only if this shop lets orders through on their own.
@@ -9669,9 +10641,9 @@ class SalesRepository {
           branch_name: branchName,
           items: saleItems,
           subtotal,
-          discount: round(itemDiscountTotal + discountAmt),
+          discount: saleDocument.discount,
           tax: totalTax + (roomCharge?.tax_amount || 0),
-          ...(roomCharge ? { charges: [roomCharge] } : {}),
+          ...(orderCharges.length ? { charges: orderCharges } : {}),
           delivery_fee: deliveryFee,
           total: finalTotal,
           /* Echoed back so the confirmation screen can say "we will bring it
@@ -9712,10 +10684,10 @@ class SalesRepository {
   async commissionReport(value = {}) {
     try {
       const baseModel = new BaseModel('sales');
-      const { FromDate, ToDate } = formatDate(
-        value.starting_date,
-        value.ending_date,
-        BaseModel.currentTimeZone || 'Asia/Kolkata'
+      const zone = BaseModel.currentTimeZone || 'Asia/Kolkata';
+      const period = require('../helpers/daily-report-period').dailyReportPeriod(
+        { starting_date: value.starting_date, ending_date: value.ending_date },
+        zone
       );
 
       const branchIds = [];
@@ -9729,7 +10701,7 @@ class SalesRepository {
 
       const range = {
         ...reportableSales(),
-        date: { $gte: new Date(FromDate), $lte: new Date(ToDate) },
+        date: { $gte: period.start, $lt: period.end },
         license: BaseModel.license,
       };
       if (branchIds.length) range.branch_id = { $in: branchIds };
@@ -9762,6 +10734,9 @@ class SalesRepository {
             $group: {
               _id: '$channel_partner',
               orders: { $sum: 1 },
+              feesPending: {
+                $sum: { $cond: [{ $eq: ['$external_sale.feeStatus', 'unknown'] }, 1, 0] },
+              },
               sales: { $sum: { $toDouble: { $ifNull: ['$total', 0] } } },
               commission: { $sum: { $toDouble: { $ifNull: ['$channel_commission', 0] } } },
             },
@@ -9778,12 +10753,15 @@ class SalesRepository {
           name: row.name || String(row._id || ''),
           orders: Number(row.orders) || 0,
           sales: money(row.sales),
-          commission: money(row.commission),
+          feesPending: Number(row.feesPending) || 0,
+          commission: row.feesPending ? null : money(row.commission),
           /* What the shop actually keeps. The number the report exists for:
              a month that looks like 90,000 of sales through partners is
              67,500 once their cut is out, and a shop planning on the first
              figure is planning on money it never had. */
-          net: money((Number(row.sales) || 0) - (Number(row.commission) || 0)),
+          net: row.feesPending
+            ? null
+            : money((Number(row.sales) || 0) - (Number(row.commission) || 0)),
         }));
 
       const rows = [...shape(venues, 'venue'), ...shape(partners, 'partner')];
@@ -9796,8 +10774,13 @@ class SalesRepository {
           totals: {
             orders: rows.reduce((sum, r) => sum + r.orders, 0),
             sales: money(rows.reduce((sum, r) => sum + r.sales, 0)),
-            commission: money(rows.reduce((sum, r) => sum + r.commission, 0)),
-            net: money(rows.reduce((sum, r) => sum + r.net, 0)),
+            feesPending: rows.reduce((sum, r) => sum + r.feesPending, 0),
+            commission: rows.some((r) => r.feesPending)
+              ? null
+              : money(rows.reduce((sum, r) => sum + r.commission, 0)),
+            net: rows.some((r) => r.feesPending)
+              ? null
+              : money(rows.reduce((sum, r) => sum + r.net, 0)),
           },
         },
       };
@@ -10420,6 +11403,7 @@ class SalesRepository {
         /* A person at the shop is deciding this right now, so it is not
            something the shop needs telling about afterwards. */
         const done = await this.cancelCustomerOrder(sale, { alreadyKnown: true });
+        if (sale.coupon_request_digest && !done.status) return done;
         await salesCollection.updateOne({ _id: { $eq: _id }, ...tenantFilter }, { $set: said });
         if (!done.status) return done;
         return {
@@ -10429,80 +11413,16 @@ class SalesRepository {
         };
       }
 
-      const move = orderApproval.transition(sale.order_state, decision);
-      if (!move.allowed) {
-        return {
-          status: false,
-          message: move.reason || 'That order cannot be changed',
-          data: { state: move.state },
-        };
-      }
-
-      const written = await salesCollection.updateOne(
-        { _id: { $eq: _id }, ...tenantFilter },
-        {
-          $set: {
-            order_state: move.state,
-            order_state_at: new Date(),
-            order_state_by: BaseModel.loggedUserName || '',
-            order_state_reason: String(reason || '').slice(0, 300),
-          },
-        }
-      );
-
-      if (move.printKitchenTicket) {
-        /* The printer is in this process. Telling it now rather than letting it
-           find the ticket on its next poll is the whole point of accepting an
-           order by hand: the customer is already waiting. */
-        notifyKotReady({
-          branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
-          saleId: String(saleId),
-          reason: 'approved',
-        });
-      }
-
-      /*
-       * AND THE ALARM STOPS, WHEREVER THE ANSWER CAME FROM.
-       *
-       * An order arriving for approval raises the repeating, escalating alarm
-       * (see helpers/order-attention.js), and the only thing that ever
-       * silenced it from a person's decision was the Online orders PAGE
-       * telling the main process by hand. So an order accepted anywhere else
-       * left the till nagging about an order that had been dealt with:
-       *
-       *   - from the request dock, on any other screen in the till
-       *   - from the captain handset, which never talks to that main process
-       *     at all, and which is exactly what a restaurant answers orders on
-       *
-       * Said from here because this is the one door all three go through, and
-       * the alarm belongs to the order rather than to the screen that
-       * answered it.
-       *
-       * ONLY WHEN THE WRITE MATCHED. This method narrows by whatever tenant
-       * the process was last serving, and reports what it ASKED for rather
-       * than what changed - so on a mismatch it answers success while nothing
-       * moved. Announcing that would stop the alarm for an order still
-       * sitting there, which is the exact failure this whole area exists to
-       * prevent. unanswered-orders.js was reading the order back by hand to
-       * guard against it; matchedCount is the signal it was missing.
-       */
-      if (written && written.matchedCount) {
-        notifyOrderResolved({
-          branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
-          saleId: String(saleId),
-          state: move.state,
-          /* A person unless somebody says otherwise. The shop's own rule says
-             otherwise, and the difference is worth keeping in a log. */
-          by: by ? String(by) : 'person',
-        });
-      }
-
-      return {
-        status: true,
-        message:
-          move.state === orderApproval.ORDER_STATE.ACCEPTED ? 'Order accepted' : 'Order rejected',
-        data: { sale_id: String(saleId), state: move.state, printed: move.printKitchenTicket },
-      };
+      return await require('../services/apply-order-decision').applyOrderDecision({
+        sales: salesCollection,
+        filter: { _id: { $eq: _id }, ...tenantFilter },
+        state: sale.order_state,
+        branchId: String(sale.branch_id || BaseModel.currentBranch || ''),
+        actor: BaseModel.loggedUserName,
+        decision,
+        reason,
+        by,
+      });
     } catch (error) {
       console.error('Error in decideOnOrder:', error);
       return { status: false, message: error.message, data: null };
@@ -10933,7 +11853,7 @@ class SalesRepository {
               ),
               ...(await require('../services/sale-charges').normalizeSaleCharges(
                 Array.isArray(charges)
-                  ? charges.filter((c) => !['outlet', 'room'].includes(c?.source))
+                  ? charges.filter((c) => !['outlet', 'room', 'parcel'].includes(c?.source))
                   : charges,
                 savedCharges.filter((c) => c.source !== 'outlet'),
                 {
@@ -11221,6 +12141,8 @@ class SalesRepository {
         const qty = parseFloat(item.quantity || item.item_quantity || 0);
         const submittedPrice =
           item.price ?? item.unit_price ?? item.item_base_price ?? item.item_price;
+        // Staff amendments retain the stored agreed price, even with a stale menu.
+        const assertedPrice = orderDoc.channel === 'tableside' ? undefined : submittedPrice;
         if (!Number.isFinite(qty) || qty <= 0)
           throw new Error('Quantity must be greater than zero.');
 
@@ -11233,7 +12155,7 @@ class SalesRepository {
         if (previousLine && orderDoc.captain_transfer_allocation && qty <= oldQty) {
           require('../utils/transfer-allocation').read(orderDoc, shop || {});
           pricingAuthority.assertPrice(
-            submittedPrice,
+            assertedPrice,
             Number(
               previousLine.unit_price ?? previousLine.item_base_price ?? previousLine.item_price
             ),
@@ -11285,7 +12207,7 @@ class SalesRepository {
                 'Item pricing cannot be verified. Review this legacy order before adding quantities.'
               );
             pricingAuthority.assertPrice(
-              submittedPrice,
+              assertedPrice,
               Number(
                 previousLine.unit_price ?? previousLine.item_base_price ?? previousLine.item_price
               ),
@@ -11335,7 +12257,7 @@ class SalesRepository {
               submittedPrice !== undefined &&
               roundStored(submittedPrice) === roundStored(previousLine.pricing.selling_price);
             pricingAuthority.assertPrice(
-              submittedPrice,
+              assertedPrice,
               Number(retainsSellingPrice ? previousLine.pricing.selling_price : storedUnit),
               (n) => Money.fromMinor(Money.toMinor(n, monetary), monetary),
               previousLine.item_name
@@ -11366,7 +12288,12 @@ class SalesRepository {
             pricing = pricingAuthority.resolve({
               product: itemDoc,
               branch: shop || {},
-              submitted: submittedPrice,
+              submitted: require('../services/captain-price-contract').submittedPrice({
+                item: { unit_price: submittedPrice },
+                product: itemDoc,
+                branch: shop || {},
+                staffOrder: orderDoc.channel === 'tableside',
+              }),
               extras: extras.delta,
               ...pricingContext,
               channel: orderDoc.channel || 'counter',
@@ -11428,6 +12355,9 @@ class SalesRepository {
         const nextLine = {
           ...previousLine,
           ...amounts,
+          parcel_charge: previousLine
+            ? Number(previousLine.parcel_charge) || 0
+            : Number(itemDoc.parcel_charge) || 0,
           item_id: productId,
           ...preparation,
           ...require('../utils/kitchen-amount').forSaleItem(itemDoc, item, pricing.selling_price),
@@ -11509,6 +12439,12 @@ class SalesRepository {
       }
       if (extraDiscountAmount > itemsSub) extraDiscountAmount = itemsSub;
 
+      if (!orderDoc.captain_transfer_allocation)
+        normalizedCharges = require('../services/parcel-charge').withParcelCharge(
+          normalizedCharges,
+          dineType || orderDoc.fulfilment || orderDoc.dine_type,
+          finalItems
+        );
       if (!orderDoc.captain_transfer_allocation)
         normalizedCharges = normalizedCharges.map((c) =>
           c.source === 'room'
@@ -11832,7 +12768,7 @@ class SalesRepository {
 
     if (!ids.length) return refuse(asked[0].name);
 
-    const collection = await this.getCollection('modifier_groups');
+    const collection = (await BaseModel.getDb()).collection('modifier_groups');
     const docs = await collection
       .find({
         _id: { $in: ids.map((id) => new ObjectId(id)) },
@@ -12025,6 +12961,7 @@ class SalesRepository {
     return {
       line: {
         ...amounts,
+        parcel_charge: Number(itemDoc.parcel_charge) || 0,
         item_id: itemId,
         ...serviceLine.metadata(item),
         item_name: itemDoc.name || item.item_name || '',
@@ -12405,24 +13342,36 @@ class SalesRepository {
   }
 
   /** What the order's totals come to, from its lines. */
-  _onlineOrderTotals(lines, orderDoc) {
+  _onlineOrderTotals(lines, orderDoc, money) {
+    const rounded = money ? (value) => Money.fromMinor(Money.toMinor(value, money), money) : round;
     const qtyOf = (l) => Number(l.item_quantity != null ? l.item_quantity : l.quantity || 0);
     const unitOf = (l) => Number(l.unit_price != null ? l.unit_price : l.item_price || 0);
     const lineTotalOf = (l) =>
       Number(l.total != null ? l.total : l.item_total || l.total_amount || 0);
-    const subtotal = round(
+    const subtotal = rounded(
       lines.reduce((s, l) => s + Number(l.item_subtotal ?? unitOf(l) * qtyOf(l)), 0)
     );
-    const tax = round(lines.reduce((s, l) => s + Number(l.tax_amount || l.item_tax || 0), 0));
-    const itemDiscount = round(lines.reduce((s, l) => s + Number(l.item_discount || 0), 0));
+    const tax = rounded(lines.reduce((s, l) => s + Number(l.tax_amount || l.item_tax || 0), 0));
+    const itemDiscount = rounded(lines.reduce((s, l) => s + Number(l.item_discount || 0), 0));
     const extra = Number((orderDoc && orderDoc.extra_discount) || 0);
-    const food = round(lines.reduce((s, l) => s + lineTotalOf(l), 0) - extra);
-    const total = round(food + Number((orderDoc && orderDoc.delivery_fee) || 0));
+    const food = rounded(lines.reduce((s, l) => s + lineTotalOf(l), 0) - extra);
+    const charges = require('../services/parcel-charge').withParcelCharge(
+      orderDoc?.charges,
+      orderDoc?.fulfilment || orderDoc?.dine_type,
+      lines
+    );
+    const total = rounded(
+      food +
+        Number(orderDoc?.delivery_fee || 0) +
+        charges.reduce((sum, c) => sum + Number(c.amount) + Number(c.tax_amount || 0), 0)
+    );
     return {
+      ...(money ? { food } : {}),
       subtotal,
       tax,
       total,
-      discount: round(itemDiscount + extra),
+      ...(charges.length || orderDoc?.charges ? { charges } : {}),
+      discount: rounded(itemDiscount + extra),
       number_of_items: lines.reduce((s, l) => s + qtyOf(l), 0),
     };
   }
@@ -12438,6 +13387,25 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const salesCollection = db.collection('sales');
     await require('../services/captain-payment-guard').mutable(db, orderDoc);
+    const pricedCoupon = !!(orderDoc.coupon_id || orderDoc.coupon_code);
+    const review = {
+      status: false,
+      message: 'Review the coupon against the current bill.',
+      data: null,
+    };
+    if (
+      pricedCoupon &&
+      (!orderDoc.coupon_request_digest ||
+        !orderDoc.money ||
+        orderDoc.venue ||
+        orderDoc.delivery_fee ||
+        orderDoc.venue_commission ||
+        orderDoc.transaction_id ||
+        orderDoc.paid_amount ||
+        orderDoc.payment_status !== 'Unpaid')
+    )
+      return review;
+    const money = pricedCoupon ? orderDoc.money : undefined;
     const lines = Array.isArray(orderDoc.items) ? orderDoc.items : [];
 
     const asked = new Map();
@@ -12484,7 +13452,7 @@ class SalesRepository {
           total: round(unit * moved),
         });
       }
-      if (now > 0) kept.push(this._scaleOrderLine(line, was, now));
+      if (now > 0) kept.push(this._scaleOrderLine(line, was, now, money));
     }
 
     for (const line of added) {
@@ -12511,32 +13479,45 @@ class SalesRepository {
        already been told. */
     if (!kept.length) return this.cancelCustomerOrder(orderDoc, how);
 
-    const totals = this._onlineOrderTotals(kept, orderDoc);
+    const totals = this._onlineOrderTotals(kept, orderDoc, money);
     const at = new Date();
     const log = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
     log.push({ timestamp: at, items: changes });
 
-    const result = await salesCollection.updateOne(
-      { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
-      {
-        $set: {
-          items: kept,
-          changes: log,
-          subtotal: totals.subtotal,
-          sales_sub_total: totals.subtotal,
-          items_subtotal: totals.subtotal,
-          total: totals.total,
-          sales_total: totals.total,
-          items_total: totals.total,
-          tax: totals.tax,
-          discount: totals.discount,
-          number_of_items: totals.number_of_items,
-          updated_date: at,
-          updated_by: 'Customer',
-        },
-      }
-    );
-    if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
+    const values = {
+      items: kept,
+      changes: log,
+      ...(totals.charges ? { charges: totals.charges } : {}),
+      subtotal: totals.subtotal,
+      sales_sub_total: totals.subtotal,
+      items_subtotal: totals.subtotal,
+      total: totals.total,
+      sales_total: totals.total,
+      items_total: totals.total,
+      tax: totals.tax,
+      discount: totals.discount,
+      number_of_items: totals.number_of_items,
+      updated_date: at,
+      updated_by: 'Customer',
+    };
+    if (pricedCoupon) {
+      const revised = await coupons.amendOrder(
+        db,
+        orderDoc,
+        values,
+        totals.food,
+        money,
+        orderDoc.coupon_round_off
+      );
+      if (revised === null) return review;
+      totals.total = revised;
+    } else {
+      const result = await salesCollection.updateOne(
+        { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
+        { $set: values }
+      );
+      if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
+    }
 
     notifyKotReady({
       branchId: String(orderDoc.branch_id || ''),
@@ -12731,7 +13712,18 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const at = new Date();
     const result = await db.collection('sales').updateOne(
-      { _id: orderDoc._id },
+      {
+        _id: orderDoc._id,
+        ...(orderDoc.coupon_request_digest
+          ? {
+              license: orderDoc.license,
+              branch_id: orderDoc.branch_id,
+              payment_status: 'Unpaid',
+              cancel_requested: { $ne: true },
+              updated_date: orderDoc.updated_date ?? null,
+            }
+          : {}),
+      },
       {
         $set: {
           cancel_requested: true,
@@ -12783,6 +13775,25 @@ class SalesRepository {
     const db = await BaseModel.getDb();
     const salesCollection = db.collection('sales');
     await require('../services/captain-payment-guard').mutable(db, orderDoc);
+    // Leave uncertain settlement for the existing shop review workflow.
+    if (
+      orderDoc.coupon_request_digest &&
+      (orderDoc.transaction_id ||
+        orderDoc.paid_amount ||
+        (orderDoc.payment_pending &&
+          Number(orderDoc.payment_pending) !== Number(orderDoc.sales_total)))
+    ) {
+      if (how.alreadyKnown || orderDoc.payment_status !== 'Unpaid') {
+        return {
+          status: false,
+          message: 'Review the payment before cancelling this order.',
+          data: null,
+        };
+      }
+      const asked = await this.requestCustomerCancel(orderDoc);
+      if (asked.status) asked.data.requested = true;
+      return asked;
+    }
     const at = new Date();
     const lines = Array.isArray(orderDoc.items) ? orderDoc.items : [];
     const changes = lines
@@ -12806,39 +13817,43 @@ class SalesRepository {
     const log = Array.isArray(orderDoc.changes) ? [...orderDoc.changes] : [];
     if (changes.length) log.push({ timestamp: at, items: changes });
 
-    const result = await salesCollection.updateOne(
-      { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
-      {
-        $set: {
-          sale_process: 'cancelled',
-          /*
-           * THE SHOP HAS TO LEARN THIS, AND IT NEVER DID.
-           *
-           * Owner: "when i asked cancel, deskto didnt show anthing."
-           *
-           * Inside the window a customer's cancellation simply happens - no
-           * request, nothing to decide - and the only thing told about it
-           * was the PRINTER, over the desktop process bus. Nothing reached a
-           * screen: no badge, no chime, no row in the queue. The order left
-           * the floor silently, and it is the worse of the two cases,
-           * because the ticket printed the moment the order landed and
-           * somebody may already be cooking it.
-           *
-           * So it is stamped, and the queue carries it (pendingOnlineOrders)
-           * until a person has seen it. There is nothing here to approve;
-           * there is something to KNOW.
-           */
-          /* Only where the shop has not been part of it; see the note on
+    const cancellation = {
+      $set: {
+        sale_process: 'cancelled',
+        /*
+         * THE SHOP HAS TO LEARN THIS, AND IT NEVER DID.
+         *
+         * Owner: "when i asked cancel, deskto didnt show anthing."
+         *
+         * Inside the window a customer's cancellation simply happens - no
+         * request, nothing to decide - and the only thing told about it
+         * was the PRINTER, over the desktop process bus. Nothing reached a
+         * screen: no badge, no chime, no row in the queue. The order left
+         * the floor silently, and it is the worse of the two cases,
+         * because the ticket printed the moment the order landed and
+         * somebody may already be cooking it.
+         *
+         * So it is stamped, and the queue carries it (pendingOnlineOrders)
+         * until a person has seen it. There is nothing here to approve;
+         * there is something to KNOW.
+         */
+        /* Only where the shop has not been part of it; see the note on
              this function's `alreadyKnown`. */
-          ...(how.alreadyKnown ? {} : { customer_cancelled_at: new Date(), cancel_seen: false }),
-          payment_status: 'Cancelled',
-          payment_pending: 0,
-          changes: log,
-          updated_date: at,
-          updated_by: 'Customer',
-        },
-      }
-    );
+        ...(how.alreadyKnown ? {} : { customer_cancelled_at: new Date(), cancel_seen: false }),
+        payment_status: 'Cancelled',
+        payment_pending: 0,
+        changes: log,
+        updated_date: at,
+        updated_by: 'Customer',
+      },
+    };
+    const result =
+      orderDoc.coupon_request_digest && orderDoc.coupon_id
+        ? await coupons.cancelUnpaidOrder(db, orderDoc, cancellation)
+        : await salesCollection.updateOne(
+            { _id: orderDoc._id, captain_payment_plan: { $exists: false } },
+            cancellation
+          );
     if (!result.modifiedCount) return { status: false, message: 'nothing_changed', data: null };
 
     notifyKotReady({
@@ -14293,11 +15308,13 @@ class SalesRepository {
 
     /* The branch's own licence first: see nextSalesNumberForBranch. The
        ambient one is a fallback for a branch this process cannot read. */
-    const n = await this.nextSalesNumberForBranch(
-      branchId,
-      (branchDoc && branchDoc.license) || BaseModel.license,
-      { reseed, period, numberingContext }
-    );
+    const license = branchDoc?.license || numberingContext?.license || BaseModel.license;
+    const n = await this.nextSalesNumberForBranch(branchId, license, {
+      reseed,
+      period,
+      numberingContext,
+      seriesPrefix: prefix,
+    });
     return this.buildDocNumber('S', branchId, n, {
       fallbackPrefix: prefix,
       period: period.label,
@@ -14366,7 +15383,7 @@ class SalesRepository {
   async nextSalesNumberForBranch(
     branchIdRaw,
     licenseRaw,
-    { reseed = false, period = null, numberingContext } = {}
+    { reseed = false, period = null, numberingContext, seriesPrefix } = {}
   ) {
     const db = numberingContext?.db || (await BaseModel.getDb());
     const counters = db.collection('counters');
@@ -14473,10 +15490,32 @@ class SalesRepository {
      * ever raises, so a number allocated concurrently cannot be undone by it.
      */
     if (reseed) {
-      const behind = await this.maxIssuedSalesNumber(branchIdRaw, license, {
-        periodLabel: (period && period.label) || '',
-        numberingContext,
-      });
+      // The unique index covers the shop, even when a sibling branch uses
+      // the same till tag. Match the current counter's format: the sequence
+      // can outgrow its padding or force a shorter prefix at a digit boundary.
+      let seriesFloor = 0;
+      if (license && seriesPrefix !== undefined) {
+        const sequence =
+          (existing?.period_key ?? '') === wantedPeriod &&
+          Number.isSafeInteger(existing?.seq) &&
+          existing.seq > 0
+            ? existing.seq
+            : 1;
+        const sample = await this.buildDocNumber('S', branchIdRaw, sequence, {
+          fallbackPrefix: seriesPrefix,
+          period: period?.label || '',
+          numberingContext,
+        });
+        seriesFloor = await this.lastIssuedInSeries(db, license, sample, sequence);
+      }
+      // A known series needs only the indexed lookup above. Retain the
+      // branch recovery path for older or differently formatted numbers.
+      const behind =
+        seriesFloor ||
+        (await this.maxIssuedSalesNumber(branchIdRaw, license, {
+          periodLabel: (period && period.label) || '',
+          numberingContext,
+        }));
       if (behind > 0) {
         /*
          * The period is stamped here too, so catching up cannot leave the row
@@ -14823,8 +15862,10 @@ class SalesRepository {
 
   isDuplicateSalesIdError(err) {
     if (!err || (err.code !== 11000 && err.code !== 11001)) return false;
-    const where = `${err.message || ''} ${JSON.stringify(err.keyPattern || err.keyValue || {})}`;
-    return /sales_id/i.test(where);
+    // Values can contain the text "sales_id" even on a different index.
+    const keys = err.keyPattern || err.keyValue;
+    if (keys && Object.keys(keys).length) return Object.hasOwn(keys, 'sales_id');
+    return /sales_id/i.test(err.message || '');
   }
 
   /*
@@ -14833,10 +15874,20 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6 } = {}) {
+  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert, reservedSaleId } = {}) {
+    // Cross this boundary once, even if assigning a unique bill number retries.
+    if (beforeInsert) {
+      const owned = await beforeInsert().catch(() => false);
+      if (!owned)
+        throw Object.assign(new Error('Credit reservation unavailable'), {
+          reservationInterrupted: true,
+        });
+    }
     for (let i = 0; ; i++) {
       try {
-        return await this.create(data);
+        return reservedSaleId
+          ? await this.create(data, { reservedSaleId })
+          : await this.create(data);
       } catch (err) {
         if (i >= attempts - 1 || !this.isDuplicateSalesIdError(err)) throw err;
         const sid = await nextId();
@@ -14866,7 +15917,12 @@ class SalesRepository {
    * idempotency key above all, which means this very order is already saved -
    * is raised, because retrying it would be how one order becomes two.
    */
-  async insertSaleWithFreshNumber(salesCollection, document, branchId, { attempts = 5 } = {}) {
+  async insertSaleWithFreshNumber(
+    salesCollection,
+    document,
+    branchId,
+    { attempts = 5, session } = {}
+  ) {
     document.origin = require('../utils/sale-origin').stamp(document);
     if (document.license && branchId) {
       const settings = (await BaseModel.getDb()).collection('settings');
@@ -14878,6 +15934,7 @@ class SalesRepository {
     }
     for (let attempt = 1; ; attempt++) {
       try {
+        if (session) return await salesCollection.insertOne(document, { session });
         return await salesCollection.insertOne(document);
       } catch (error) {
         if (attempt >= attempts || !this.isDuplicateSalesIdError(error)) throw error;
@@ -14890,6 +15947,32 @@ class SalesRepository {
         if (document.sale_no) document.sale_no = fresh;
       }
     }
+  }
+
+  async lastIssuedInSeries(db, license, sample, sequence) {
+    // The formatter pads to six digits, or four for a long head. Untagged
+    // legacy prefixes can end in digits, so strip only the known padding.
+    const suffix = [6, 4]
+      .map((padding) => String(sequence).padStart(padding, '0'))
+      .find((digits) => sample.endsWith(digits));
+    if (!suffix) return 0;
+    const width = suffix.length;
+    const head = sample.slice(0, -width);
+    // Range bounds are literal strings. Read the licence/number index backwards
+    // and ignore malformed legacy numbers between the two endpoints.
+    const rows = db.collection('sales').find(
+      {
+        license: { $eq: license },
+        sales_id: { $gte: head + '0'.repeat(width), $lte: head + '9'.repeat(width) },
+      },
+      { projection: { _id: 0, sales_id: 1 }, sort: { sales_id: -1 }, batchSize: 8 }
+    );
+    for await (const { sales_id: number } of rows) {
+      if (typeof number !== 'string' || !number.startsWith(head)) continue;
+      const tail = number.slice(head.length);
+      if (tail.length === width && /^[0-9]+$/.test(tail)) return Number(tail);
+    }
+    return 0;
   }
 
   async maxIssuedSalesNumber(branchIdRaw, licenseRaw, { periodLabel = '', numberingContext } = {}) {

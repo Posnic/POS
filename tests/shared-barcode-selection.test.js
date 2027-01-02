@@ -33,7 +33,7 @@ test('fresh barcode choice cannot reuse a stale cached price for the same ID',()
  t.pos.sales.itemCache._map.B={at:Date.now(),json:JSON.stringify(item('B',{selling_price:1.2}))};
  t.pos.sales.addSalesLineItems=row=>added.push(row);
  t.pos.sales.itemsMenu.clickEffect=()=>{};
- const start=source.indexOf('    addToLineItemsList: function (item_id)');
+ const start=source.indexOf('    addToLineItemsList: function (item_id,');
  const end=source.indexOf('    clickEffect:',start);
  t.pos.sales.itemsMenu.addToLineItemsList=vm.runInNewContext('({'+source.slice(start,end)+'}).addToLineItemsList',{PosnicPro:t.pos,$:t.$,window:{location:{hash:''}}});
  t.pos.get=(p,cb)=>{if(typeof p==='string'){fetched.push(p);cb({type:'success',data:rows[1]});}else cb({suggestions:rows});};
@@ -42,4 +42,117 @@ test('fresh barcode choice cannot reuse a stale cached price for the same ID',()
  assert.equal(added[0].selling_price,15);
  assert.equal(added[0].item_id,'B');
  assert.deepEqual(fetched,['items/B']);
+});
+
+test('slow barcode input needs explicit Enter and resolves once even across a pause', () => {
+ const dom = new JSDOM('<input id="sales_new_item_name">');
+ const $ = require('jquery')(dom.window);
+ const found = [];
+ let now = 1000;
+ const context = {jQuery:$, $, Date:{now:()=>now}, setTimeout, clearTimeout, PosnicPro:{sales:{addByBarcode:value=>found.push(value)}}};
+ vm.runInNewContext(fs.readFileSync('frontend/static/script/js/jquery.scannerdetection.js','utf8'),context);
+ const start = source.indexOf("$('#sales_new_item_name').scannerDetection");
+ vm.runInNewContext(source.slice(start, source.indexOf('\n});',start)+4), context);
+ const input = $('input');
+ for (const digit of '82821123') {
+   input.trigger($.Event('keypress',{which:digit.charCodeAt(0)}));
+   now += 75;
+ }
+ assert.deepEqual(found,[]);
+ input.trigger($.Event('keydown',{which:13}));
+ assert.deepEqual(found,['82821123']);
+ assert.equal(input.val(),'');
+ dom.window.close();
+});
+test('tender Enter checks only candidate dialogs and never bypasses a modal or a pending payment', () => {
+  const { $, pos } = setup([]);
+  $('body').append('<div id="infobar-settings-sidebar-tender-details" class="sidebarview"><input id="tendered_amount"><button id="save_btn"></button></div><div class="modal show"></div><div class="swal2-modal" hidden></div>');
+  const tender = $('#tendered_amount')[0];
+  const win = tender.ownerDocument.defaultView;
+  let saves = 0;
+  const inspected = [];
+  $.expr.pseudos.visible = el => { inspected.push(el); return !el.hidden; };
+  $('#save_btn').on('click', () => saves++);
+  const enter = (repeat = false) => tender.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat }));
+  enter();
+  $('.modal').prop('hidden', true);
+  $('.swal2-modal').prop('hidden', false);
+  enter();
+  $('.swal2-modal').prop('hidden', true);
+  enter(true);
+  pos.sales.submissionInProgress = true;
+  enter();
+  assert.equal(saves, 0);
+  pos.sales.submissionInProgress = false;
+  enter();
+  assert.equal(saves, 1);
+  assert.ok(inspected.every(el => el.matches('#tendered_amount,#save_btn,.modal.show,.swal2-modal')));
+  win.close();
+});
+
+test('a pause inside a seller badge never submits a fragment as a product or starts payment', () => {
+ const dom = new JSDOM('<input id="sales_new_item_name">');
+ const $ = require('jquery')(dom.window);
+ const badge = 'PNSELL1-00000000-0000-4000-8000-000000000154';
+ const found = [];
+ let expire, now = 1000;
+ const context = {jQuery:$, $, Date:{now:()=>now}, setTimeout:fn=>(expire=fn), clearTimeout:()=>{},
+   PosnicPro:{sales:{seller:{},addByBarcode:value=>found.push(value)}}};
+ vm.runInNewContext(fs.readFileSync('frontend/static/script/js/jquery.scannerdetection.js','utf8'),context);
+ const start = source.indexOf("$('#sales_new_item_name').scannerDetection");
+ vm.runInNewContext(source.slice(start,source.indexOf('\n});',start)+4),context);
+ const input = $('input');
+ const type = text => {for (const c of text) {
+   input.trigger($.Event('keypress',{which:c.charCodeAt(0)}));
+   now += 10;
+ }};
+ for (const gap of [3,6,8,15,34,43]) {
+   type(badge.slice(0,gap));
+   now += 250;
+   expire();
+   assert.deepEqual(found,[],String(gap));
+   type(badge.slice(gap));
+   input.trigger($.Event('keydown',{which:13}));
+   assert.deepEqual(found.splice(0),[badge]);
+   assert.equal(input.val(),'');
+ }
+ type('9781234567890');
+ expire();
+ assert.deepEqual(found,['9781234567890']);
+ dom.window.close();
+});
+
+test('scanner ignores pending switches and old replies even after a return to the original branch', () => {
+    const {pos, added, errors} = setup([]);
+    const replies = [];
+    pos.get = (_, done) => replies.push(done);
+    pos.sales.addByBarcode('123');
+    pos.branchSwitchPending = true;
+    pos.sales.addByBarcode('456');
+    assert.equal(replies.length, 1);
+    assert.equal(errors.length, 1);
+    pos.branchSwitchPending = false;
+    pos.saleBranchRevision = 2;
+    replies.shift()({suggestions: [item('old')]});
+    assert.deepEqual(added, []);
+    pos.sales.addByBarcode('789');
+    replies.shift()({suggestions: [item('new')]});
+    assert.deepEqual(added, ['new']);
+});
+
+test('switch invalidates outstanding item detail and shared barcode selection', () => {
+    const {pos, $, added} = setup([item('A'), item('B')]);
+    pos.sales.addByBarcode('123');
+    const start = source.indexOf('PosnicPro.sales.itemCache = {');
+    const end = source.indexOf('// Fetch only the requested shelf', start);
+    vm.runInNewContext(source.slice(start, end), {PosnicPro: pos});
+    let reply;
+    pos.get = (_, done) => { reply = done; };
+    pos.sales.itemCache.get('A', row => added.push(row.item_id));
+    pos.saleBranchRevision = 1;
+    pos.sales.itemCache.clear();
+    reply({type: 'success', data: item('A')});
+    $('#sharedBarcodePicker .list-group button').eq(1).trigger('click');
+    assert.deepEqual(added, []);
+    assert.equal(pos.sales.itemCache._map.A, undefined);
 });

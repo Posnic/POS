@@ -14,6 +14,7 @@
     },
     "files": [
         "layouts/about.html",
+        "layouts/session-context.html",
         "layouts/footer.html",
         "layouts/header.html",
         "layouts/sidebar.html",
@@ -34,6 +35,7 @@
         "modules/itemReport.html",
         "modules/items.html",
         "modules/inventoryCounts.html",
+        "modules/quickstock.html",
         "modules/itemSettings.html",
         "modules/expiryReport.html",
         "modules/quick_items.html",

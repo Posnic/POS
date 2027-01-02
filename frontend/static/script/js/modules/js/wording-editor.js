@@ -9,7 +9,7 @@
     function changed() { dirty = true; tell(PosnicPro.i18n.t("lang_rd_unsaved_changes","Unsaved changes")); }
     function open() {
         if (!host()) return;
-        if (PosnicPro.local.get('usertype') !== 'super_admin') { host().textContent = 'Only super admins can manage wording profiles.'; return; }
+        if (!PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) { host().textContent = 'Only super admins can manage wording profiles.'; return; }
         host().textContent = 'Loading wording profiles…';
         PosnicPro.get('settings/wording?catalog=0', function (r) {
             if (!host()) return;

@@ -1,0 +1,63 @@
+{
+  "store": "demo-east",
+  "currency": "EUR",
+  "locations": [
+    { "id": "L1", "branch": "east-counter" },
+    { "id": "L2", "branch": "east-depot" },
+    { "id": "L3", "branch": null }
+  ],
+  "products": [
+    {
+      "id": "P1",
+      "title": "Notebook",
+      "status": "ACTIVE",
+      "unsupportedTheme": "linen",
+      "variants": [
+        {
+          "id": "V1",
+          "sku": "NB",
+          "barcode": "000123",
+          "price": "4.50",
+          "inventoryItemId": "I1"
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "title": "Pencil case",
+      "status": "DRAFT",
+      "variants": [
+        {
+          "id": "V2",
+          "title": "Blue",
+          "sku": "PC-B",
+          "barcode": "000124",
+          "price": "7.20",
+          "inventoryItemId": "I2"
+        },
+        {
+          "id": "V3",
+          "title": "Red",
+          "sku": "PC-R",
+          "barcode": null,
+          "price": "7.75",
+          "inventoryItemId": "I3"
+        }
+      ]
+    }
+  ],
+  "levels": [
+    { "inventoryItemId": "I1", "locationId": "L1", "available": 8 },
+    { "inventoryItemId": "I1", "locationId": "L2", "available": 0 },
+    { "inventoryItemId": "I1", "locationId": "L3", "available": 5 },
+    { "inventoryItemId": "I2", "locationId": "L1", "available": 2 },
+    { "inventoryItemId": "I3", "locationId": "L1", "available": 4 }
+  ],
+  "duplicateSku": {
+    "id": "V4",
+    "sku": "NB",
+    "barcode": "000125",
+    "price": "8.20",
+    "inventoryItemId": "I4"
+  }
+}

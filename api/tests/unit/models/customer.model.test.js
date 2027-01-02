@@ -327,21 +327,13 @@ describe('CustomerModel — this.fields: email regex pattern', () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 // 12. this.fields — gst_number match regex
 // ═══════════════════════════════════════════════════════════════════════════════
-describe('CustomerModel — this.fields: gst_number regex pattern', () => {
-  const gstRegex = () => cm.fields.gst_number.match[0];
-
-  test('gst_number match[0] is a RegExp', () => {
-    expect(gstRegex()).toBeInstanceOf(RegExp);
+describe('customer tax number validation', () => {
+  const valid = (value) => cm.fields.gst_number.validate.validator(value);
+  test.each(['29ABCDE1234F1Z5', 'A123456789Z', ''])('accepts %s', (value) => {
+    expect(valid(value)).toBe(true);
   });
-
-  test('gst_number regex accepts a valid GST number', () => {
-    expect(gstRegex().test('29ABCDE1234F1Z5')).toBe(true);
-  });
-
-  test('gst_number regex rejects invalid GST numbers', () => {
-    expect(gstRegex().test('INVALIDGST')).toBe(false);
-    expect(gstRegex().test('12345')).toBe(false);
-    expect(gstRegex().test('')).toBe(false);
+  test.each(['INVALIDGST', '12345'])('rejects %s', (value) => {
+    expect(valid(value)).toBe(false);
   });
 });
 

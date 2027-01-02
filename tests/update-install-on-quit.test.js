@@ -101,7 +101,7 @@ test('a failed backup cancels the update, not the shutdown', () => {
 });
 
 test('nothing installs on quit unless the shop left the setting on', () => {
-  const fn = SERVICE.slice(SERVICE.indexOf('shouldInstallOnQuit()'));
+  const fn = SERVICE.slice(SERVICE.indexOf('  shouldInstallOnQuit() {'));
   const body = fn.slice(0, fn.indexOf('\n  }'));
 
   assert.match(body, /isDownloaded\(\)/, 'it would try to install with nothing downloaded');

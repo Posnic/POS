@@ -10,10 +10,15 @@ PosnicPro.lowstockitems = {
         $('#v-pills-inventory-tab,#view_itemslow_page').addClass('active');
         $('#v-pills-inventory').addClass('show active');
         $('.page-title-box,#lowstockitems').show();
+        PosnicPro.inventorycounts.mountSection('lowstock');
         $('.dashboard_img_menu').hide();
         $('#image_sidebar_lowstock').show();
     },
-    showDataTablePage: function () {
+    showDataTablePage: function (module, options) {
+        var mode = options && options.at === true ? 'at' : options && options.below === true ? 'below' : undefined;
+        PosnicPro.lowstockitems._reorder = mode;
+        $('#lowstock_comparison').text(mode === 'at' ? '=' : '<');
+        $('#lowstock_below').prop('hidden', !mode);
         PosnicPro.lowstockitems._chrome();
         PosnicPro.lowstockitems.renderRestock();
         PosnicPro.ACLForModule('item');
@@ -93,7 +98,9 @@ PosnicPro.lowstockitems = {
             rows: '#lowstockitems_list_rows',
             onRefresh: function () { return PosnicPro.lowstockitems.loadList(); },
             container: '#lowstockitems_filter_panel',
+            appliedContainer: '#lowstock_applied',
             button: '#lowstockitems_filter_btn',
+            dateField: PosnicPro.i18n.t('lang_created_date', 'Created date'),
             searchPlaceholder: PosnicPro.i18n.t('lang_search_item_sku_supplier_or_category', 'Search item, SKU, supplier or category'),
             searchFields: [
                 { value: 'all', label: PosnicPro.i18n.t('lang_all_fields', 'All fields') },
@@ -109,12 +116,13 @@ PosnicPro.lowstockitems = {
         PosnicPro.lowstockitems.mountFilters();
         var self = PosnicPro.lowstockitems;
         if (page) { self._page = page; }
-        var filters = PosnicPro.listFilter.legacyFilters('lowstockitems', {});
+        var filters = PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' });
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         PosnicPro.listFilter.request('lowstockitems', {
             url: 'items/itemLowStockTable',
             data: {
                 page: self._page,
+                reorder: self._reorder,
                 limit: self.PAGE_SIZE,
                 filters: JSON.stringify(filters),
                 notificationrange: localStorage.getItem('notificationrange')
@@ -124,7 +132,7 @@ PosnicPro.lowstockitems = {
             var list = data.list || [];
             self._lastRows = list;
             if (!list.length) {
-                var filtered = PosnicPro.listFilter.activeCount('lowstockitems') > 0;
+                var filtered = self._reorder || PosnicPro.listFilter.activeCount('lowstockitems') > 0;
                 $('#lowstockitems_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20">'
                     + (filtered ? PosnicPro.i18n.t('lang_no_low_stock_items_match_this_filter', 'No low-stock items match this filter.') : PosnicPro.i18n.t('lang_nothing_is_running_low_every_item_is_above', 'Nothing is running low - every item is above its alert level.')) + '</div>');
                 $('#lowstockitems_list_paging').html('');
@@ -200,11 +208,12 @@ PosnicPro.lowstockitems = {
     /* Everything matching the CURRENT filter, paged through the same
        endpoint the list reads - never a shapeless full dump. */
     exportAllCsv: function () {
+        var reorder = PosnicPro.lowstockitems._reorder;
         var spec = PosnicPro.lowstockitems._csvSpec();
         PosnicPro.listExport.all({
             url: 'items/itemLowStockTable',
             params: function (page, limit) {
-                return { page: page, limit: limit, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('lowstockitems', {})), notificationrange: localStorage.getItem('notificationrange') };
+                return { page: page, limit: limit, reorder: reorder, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' })), notificationrange: localStorage.getItem('notificationrange') };
             },
             head: spec.head,
             map: spec.map,

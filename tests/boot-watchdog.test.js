@@ -132,3 +132,33 @@ test('no partial ships a phantom image - //:0 and src="" fetch the page itself',
     path.join(__dirname, '..', 'frontend', 'static', 'script', 'js', 'modules', 'js', 'settings.js'), 'utf8');
   assert.ok(!settings.includes('//:0'), 'settings.js sets the //:0 phantom again');
 });
+
+test('a new dashboard build resets local probes without sending a crash report', () => {
+  const start = html.lastIndexOf("document.addEventListener('DOMContentLoaded'", html.indexOf("getItem('posnic_css_seen')"));
+  const end = html.indexOf('});', start);
+  assert.ok(start >= 0 && end > start);
+  const state = new Map([['posnic_css_seen', 'old']]);
+  const reports = [];
+  const context = {
+    K: 'posnic_boot_flight',
+    document: {
+      querySelector: () => ({getAttribute: name => name + '.new'}),
+      addEventListener: (_, run) => run(),
+    },
+    localStorage: {
+      getItem: key => state.get(key),
+      setItem: (key, value) => state.set(key, value),
+    },
+    beaconMsg: message => reports.push(message),
+  };
+  const load = () => require('node:vm').runInNewContext(html.slice(start, end + 3), context);
+  load();
+  assert.equal(state.get('posnic_css_seen'), 'href.new+src.new');
+  assert.equal(state.get('posnic_boot_flight_cdeaths'), '0');
+  assert.equal(state.get('posnic_fn_probe'), '0');
+  assert.equal(state.get('posnic_fresh_boot'), '1');
+  state.set('posnic_boot_flight_cdeaths', '2');
+  load();
+  assert.equal(state.get('posnic_boot_flight_cdeaths'), '2');
+  assert.deepEqual(reports, []);
+});

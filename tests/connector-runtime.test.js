@@ -67,13 +67,14 @@ function fakeChild() {
   return child;
 }
 
-function setup(t, { spawnImpl, publicKey = PUBLIC_KEY } = {}) {
+function setup(t, { spawnImpl, publicKey = PUBLIC_KEY, connectorPublicKey } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'connector-rt-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const spawned = [];
   const sup = new ConnectorSupervisor({
     root,
     publicKey,
+    connectorPublicKey,
     apiPort: () => 5555,
     appVersion: '9.9.9',
     spawnImpl:
@@ -93,6 +94,33 @@ function enable(root, name, extra = {}) {
     JSON.stringify({ enabled: true, token: 'posnic_test_token', ...extra })
   );
 }
+
+test('dedicated connector trust accepts its signer without changing asset trust', async (t) => {
+  const dedicated = crypto.generateKeyPairSync('ed25519');
+  const connectorPublicKey = dedicated.publicKey.export({ type: 'spki', format: 'pem' });
+  const { root, sup } = setup(t, { connectorPublicKey });
+  const files = { 'src/index.js': 'connector code' };
+  const manifest = signedManifest('example', '1.0.0', files, dedicated.privateKey);
+  const extract = download(root, 'example', '1.0.0', files, manifest);
+  const result = await sup.applyIncoming({ extract, loadTree });
+  assert.equal(result.applied.length, 1);
+  const assets = new AssetUpdater({ root: path.join(root, 'assets'), publicKey: PUBLIC_KEY });
+  assert.equal(assets.verifyManifest(manifest).ok, false);
+  assert.equal(AssetUpdater.prototype.verifyManifest.call({ publicKey: connectorPublicKey }, manifest).ok, true);
+  assert.equal(AssetUpdater.prototype.verifyManifest.call({ publicKey: PUBLIC_KEY }, manifest).ok, false);
+  assert.equal(sup._engine('example').verifyManifest(signedManifest('example', '2.0.0', files)).ok, true);
+  const unknown = crypto.generateKeyPairSync('ed25519');
+  assert.equal(sup._engine('example').verifyManifest(signedManifest('example', '3.0.0', files, unknown.privateKey)).ok, false);
+});
+
+test('dedicated connector key works without a legacy asset key and still checks identity', async (t) => {
+  const { root, sup } = setup(t, { publicKey: null, connectorPublicKey: PUBLIC_KEY });
+  const files = { 'src/index.js': 'connector code' };
+  const extract = download(root, 'example', '1.0.0', files, signedManifest('another', '1.0.0', files));
+  const result = await sup.applyIncoming({ extract, loadTree });
+  assert.equal(result.applied.length, 0);
+  assert.equal(sup._engine('example').verifyManifest(signedManifest('example', '1.0.0', files)).ok, true);
+});
 
 test('a genuine signed bundle is adopted and runs with the local API as its whole world', async (t) => {
   const { root, sup, spawned } = setup(t);

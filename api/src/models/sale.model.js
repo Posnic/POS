@@ -38,6 +38,7 @@ const saleItemSchema = new mongoose.Schema(
     },
     barcode: String,
     sku: String,
+    parcel_charge: { type: Number, min: 0 },
     quantity: {
       type: Number,
       required: true,
@@ -81,6 +82,17 @@ const saleItemSchema = new mongoose.Schema(
     translations: { type: [{ _id: false, locale: String, name: String }], default: undefined },
 
     // PHP-compatible item-level mirror fields (from Api/src/model/sales_model.php::$itemsale)
+    mobile_price_review: {
+      type: {
+        _id: false,
+        original: Number,
+        price: Number,
+        reason: String,
+        staff: mongoose.Schema.Types.ObjectId,
+      },
+      default: undefined,
+    },
+    receipt_mrp: { type: Number, min: 0 },
     sale_inline_item_price: {
       type: Number,
       default: 0,
@@ -267,6 +279,10 @@ const saleSchema = new mongoose.Schema(
     // ---- PHP-compatible legacy fields (mirroring Api/src/model/sales_model.php::$fields) ----
 
     receipt_quote: { type: mongoose.Schema.Types.Mixed },
+    // Persist the service-validated outlet context on the Mongoose write path.
+    outlet_id: { type: String },
+    outlet_snapshot: { type: mongoose.Schema.Types.Mixed },
+    room_reference: { type: String, trim: true, maxlength: 80 },
 
     // Branch & document identity
     branch_id: {
@@ -286,6 +302,11 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    parked_checkout_attempt: String,
+    parked_stock_local: Boolean,
+    parked_release_pending: Boolean,
+    // Inserted with the bill, cleared only after checkout side effects finish.
+    assist_posting_pending: Boolean,
     billing_transaction_id: {
       type: String,
       trim: true,
@@ -349,6 +370,9 @@ const saleSchema = new mongoose.Schema(
     submission_payload_hash: { type: String },
     extension_stock_operation: { type: String },
     extension_id: { type: String },
+    // Cloud-authoritative external posting receipt. Hydrated documents must
+    // retain it so ordinary edit/payment guards cannot lose its ownership.
+    external_sale: { type: mongoose.Schema.Types.Mixed, immutable: true },
     seating_primary_id: { type: String },
     seating_table_ids: { type: [String], default: undefined },
     floor_closed_at: { type: Date },
@@ -393,6 +417,10 @@ const saleSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    einvoice_seller: mongoose.Schema.Types.Mixed,
+    einvoice_currency: String,
+    customer_legal_name: String,
+    customer_pincode: String,
     customer_address: {
       type: String,
       trim: true,
@@ -459,6 +487,9 @@ const saleSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    registrationId: String,
+    tax_currency: String,
+    tax_timezone: String,
     payment_status: {
       type: String,
       default: PAYMENT_STATUS.COMPLETED,
@@ -472,6 +503,9 @@ const saleSchema = new mongoose.Schema(
       default: 'Cash',
       trim: true,
     },
+
+    cash_received: Number,
+    change_due: Number,
 
     // PHP-style payment/sales descriptions
     payment_description: {
@@ -495,6 +529,8 @@ const saleSchema = new mongoose.Schema(
     },
 
     // Totals and aggregates
+    currencyCode: String,
+    currencyDigits: { type: Number, min: 0, max: 4 },
     sales_total: {
       type: Number,
       default: 0,
@@ -601,6 +637,13 @@ const saleSchema = new mongoose.Schema(
       trim: true,
     },
 
+    single_use_coupon: String,
+    coupon_code: String,
+    coupon_discount_value: Number,
+    coupon_pricing: { type: mongoose.Schema.Types.Mixed },
+    loyalty_redeem_points: Number,
+    loyalty_redeem_value: Number,
+
     // Extra discount fields
     extra_discount: {
       type: Number,
@@ -619,6 +662,20 @@ const saleSchema = new mongoose.Schema(
     return_extra_discount: {
       type: Number,
       default: 0,
+    },
+    // Ordered mobile payments in minor units. Merchant references stay in the restricted journal.
+    mobile_tenders: {
+      type: [
+        {
+          _id: false,
+          id: String,
+          label: String,
+          received: Number,
+          applied: Number,
+          change: Number,
+        },
+      ],
+      default: undefined,
     },
     // Multi-payment support
     multi_payment: {
@@ -683,6 +740,9 @@ const saleSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+
+    salesperson_credit: { type: mongoose.Schema.Types.Mixed },
+    salesperson_origin: { type: mongoose.Schema.Types.Mixed, select: false },
 
     /* What an aggregator kept, in money, at the rate configured when the sale
        was made. Stored rather than recomputed: a partner's rate changes, and
@@ -847,6 +907,10 @@ saleSchema.plugin(paginate);
 
 // Pre-save hook: Generate sales_id and sync fields
 saleSchema.pre('save', async function () {
+  if (this.external_sale)
+    throw Object.assign(new Error('Marketplace sales require an extension adjustment.'), {
+      status: 409,
+    });
   const isLegacyPhpSale = this.sale_method === 'Live-Order';
 
   // STEP 1: Generate sales_id for new sales (PHP-style)
@@ -999,6 +1063,10 @@ saleSchema.pre('save', async function () {
       const src = item && typeof item.toObject === 'function' ? item.toObject() : item || {};
 
       return {
+        ...(String(this.billing_transaction_id || '').startsWith('mobile:')
+          ? require('../utils/order-line').identity(src)
+          : {}),
+        ...(src.mobile_price_review ? { mobile_price_review: src.mobile_price_review } : {}),
         ...(src.unit_conversion ? { unit_conversion: src.unit_conversion } : {}),
         ...(src.pricing
           ? {
@@ -1007,6 +1075,7 @@ saleSchema.pre('save', async function () {
               item_base_price: src.item_base_price,
             }
           : {}),
+        ...(src.receipt_mrp > 0 ? { receipt_mrp: src.receipt_mrp } : {}),
         sale_inline_item_price: src.sale_inline_item_price != null ? src.sale_inline_item_price : 0,
         sale_inline_discount_value:
           src.sale_inline_discount_value != null ? src.sale_inline_discount_value : 0,
@@ -1022,6 +1091,7 @@ saleSchema.pre('save', async function () {
         item_discount: src.item_discount != null ? src.item_discount : 0,
         item_discount_percentage:
           src.item_discount_percentage != null ? src.item_discount_percentage : 0,
+        parcel_charge: Number(src.parcel_charge) || 0,
         item_quantity: src.item_quantity != null ? src.item_quantity : 0,
         item_available_quantity:
           src.item_available_quantity != null ? src.item_available_quantity : 0,
@@ -1122,9 +1192,19 @@ saleSchema.pre('save', async function () {
  * Sales History's whitelisted sorts (bill total, item count, business date)
  * each walk one of these; created_date already rides the default listing.
  */
+saleSchema.index(
+  { source_invoice_id: 1, license: 1, branch_id: 1 },
+  { partialFilterExpression: { source_invoice_id: { $exists: true } } }
+);
+saleSchema.index(
+  { license: 1, branch_id: 1, 'salesperson_credit.at': 1 },
+  { partialFilterExpression: { 'salesperson_credit.at': { $exists: true } } }
+);
 saleSchema.index({ license: 1, branch_id: 1, sales_total: -1 });
 saleSchema.index({ license: 1, branch_id: 1, number_of_items: -1 });
 saleSchema.index({ license: 1, branch_id: 1, date: -1 });
+// Recent receipts use the id as a stable tie-breaker when timestamps coincide.
+saleSchema.index({ license: 1, branch_id: 1, date: -1, _id: -1 });
 
 saleSchema.index(
   { license: 1, billing_transaction_id: 1 },
@@ -1203,6 +1283,11 @@ class LegacySaleModel {
     wallet_amount: { type: 'Number', select: true },
     sale_extra_discount: { type: 'Number', select: true },
     extra_discount: { type: 'Number', select: true },
+    coupon_code: { type: 'String', select: true },
+    coupon_discount_value: { type: 'Number', select: true },
+    coupon_pricing: { type: 'Object', select: true },
+    loyalty_redeem_points: { type: 'Number', select: true },
+    loyalty_redeem_value: { type: 'Number', select: true },
     tip_amount: { type: 'Number', select: true },
     tip_in_total: { type: 'Boolean', select: true },
     source_quote_id: { type: 'ObjectId', select: true },

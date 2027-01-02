@@ -1,3 +1,4 @@
+const { requireActions: messagingPermission } = require('../utils/messaging-access');
 const express = require('express');
 const router = express.Router();
 const branchesController = require('../controllers/branches.controller');
@@ -34,6 +35,7 @@ const bound = {
 };
 
 router.use(protect);
+router.use(require('../utils/assigned-branches').requireAssignedTargets);
 router.get('/:id/signature', branchesController.getSignature.bind(branchesController));
 router.put('/:id/signature', branchesController.saveSignature.bind(branchesController));
 
@@ -71,7 +73,7 @@ router.get('/resetPaymentGateway', bound.resetPaymentGateway);
 router.get('/resetPhonepePaymentGateway', bound.resetPhonepePaymentGateway);
 
 // PHP: resetEmailSetting()
-router.get('/resetEmailSetting', bound.resetEmailSetting);
+router.get('/resetEmailSetting', messagingPermission('manage_settings'), bound.resetEmailSetting);
 
 // GET /api/branches/stats - Get branch statistics
 router.get('/stats', bound.getStats);

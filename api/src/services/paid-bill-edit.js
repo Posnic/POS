@@ -1,6 +1,8 @@
 'use strict';
+const { localRegister, isReplica } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { context, allowed, fail } = require('../utils/branch-access');
 const summary = require('../helpers/sale-payment-summary');
 const Money = require('../utils/currency');
@@ -16,7 +18,7 @@ function quantities(items) {
   const result = new Map();
   for (const item of items || []) {
     const key = String(item.item_id);
-    const qty = quantity(item);
+    const qty = require('../helpers/selling-units').stockQuantity(item, quantity(item));
     if (!ObjectId.isValid(key) || !Number.isFinite(qty) || qty < 0) fail('Invalid item quantity.');
     result.set(key, (result.get(key) || 0) + qty);
   }
@@ -26,10 +28,34 @@ function quantities(items) {
 // it cannot restore stock twice or create a second payment.
 async function recover(db, c, id) {
   const sales = db.collection('sales');
-  let sale = await sales.findOne({ ...scope(c), _id: id });
+  const sale = await sales.findOne({ ...scope(c), _id: id });
   const job = sale?.payment_correction_pending;
   if (!job || job.kind !== 'paid-bill-edit') return sale;
+  // Older pending journals used the receipt-local request ID for durable writes.
+  const operation = job.operationKey || job.id;
   const worker = crypto.randomUUID();
+  async function finish() {
+    const cleared = await sales.updateOne(
+      {
+        ...scope(c),
+        _id: id,
+        'payment_correction_pending.id': job.id,
+        'payment_correction_pending.worker': worker,
+      },
+      { $unset: { payment_correction_pending: '' } }
+    );
+    if (!cleared.matchedCount) fail('This bill correction is processing. Retry in a minute.', 409);
+    await require('../sync/outbox').enqueue(
+      { collection: 'sales', documentId: id, reason: 'sale_inventory' },
+      db
+    );
+    for (const stock of job.stock)
+      await require('../sync/outbox').enqueue(
+        { collection: 'items', documentId: stock.id, reason: 'sale_inventory' },
+        db
+      );
+    return sales.findOne({ ...scope(c), _id: id });
+  }
   const lease = await sales.updateOne(
     {
       ...scope(c),
@@ -52,18 +78,49 @@ async function recover(db, c, id) {
     const registers = db.collection('cashregister');
     for (const rid of job.registers) {
       const locked = await registers.updateOne(
-        { ...scope(c), _id: rid, register_status: 'Opened' },
-        { $addToSet: { payment_correction_locks: job.id } }
+        { ...scope(c), _id: rid, ...localRegister, register_status: 'Opened' },
+        { $currentDate: { updated_date: true }, $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
-        if (!sale.paid_bill_corrections?.some((entry) => entry.id === job.id)) {
+        // Unlock is the last drawer write. A close can win before the sale
+        // journal is cleared. Only acknowledge a fully projected edit here.
+        const audit = sale.paid_bill_corrections?.find((entry) => entry.id === job.id);
+        if (
+          audit &&
+          job.fingerprint &&
+          audit.fingerprint === job.fingerprint &&
+          job.registers.length === 1
+        ) {
+          const closed = await registers.findOne(
+            { ...scope(c), _id: rid, register_status: 'Closed' },
+            { projection: { register_sales: 1 } }
+          );
+          const entries = (closed?.register_sales || []).filter((entry) =>
+            [entry.sales_id, entry.sale_id].some((value) => String(value) === String(id))
+          );
+          if (
+            entries.length === 1 &&
+            entries[0].payment_correction_id === job.id &&
+            entries[0].register_amount === job.after.sales_total &&
+            entries[0].register_paymentmode === job.after.payment_mode &&
+            isDeepStrictEqual(entries[0].multi_payment, job.after.multi_payment)
+          )
+            return await finish();
+        }
+        if (!audit) {
           await sales.updateOne(
             { ...scope(c), _id: id, 'payment_correction_pending.id': job.id },
             { $unset: { payment_correction_pending: '' } }
           );
           await registers.updateMany(
-            { ...scope(c), payment_correction_locks: job.id },
-            { $pull: { payment_correction_locks: job.id } }
+            {
+              ...scope(c),
+              _id: { $in: job.registers },
+              ...localRegister,
+              register_status: 'Opened',
+              payment_correction_locks: operation,
+            },
+            { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
           );
         }
         fail('This register is closed. The bill cannot be corrected.', 409);
@@ -97,10 +154,10 @@ async function recover(db, c, id) {
     );
     for (const stock of job.stock) {
       const restored = await db.collection('items').updateOne(
-        { ...scope(c), _id: stock.id, paid_bill_edit_operations: { $ne: job.id } },
+        { ...scope(c), _id: stock.id, paid_bill_edit_operations: { $ne: operation } },
         {
           $inc: { available_quantity: stock.quantity },
-          $addToSet: { paid_bill_edit_operations: job.id },
+          $addToSet: { paid_bill_edit_operations: operation },
           $set: { updated_date: new Date() },
         }
       );
@@ -108,7 +165,7 @@ async function recover(db, c, id) {
         !restored.matchedCount &&
         !(await db
           .collection('items')
-          .findOne({ ...scope(c), _id: stock.id, paid_bill_edit_operations: job.id }))
+          .findOne({ ...scope(c), _id: stock.id, paid_bill_edit_operations: operation }))
       )
         fail(
           'The corrected bill is saved, but an item is missing. Restore the item and retry to finish stock reconciliation.',
@@ -117,7 +174,7 @@ async function recover(db, c, id) {
     }
     if (job.logStock)
       for (const stock of job.stock) {
-        const logId = new ObjectId(hash(job.id + ':' + String(stock.id)).slice(0, 24));
+        const logId = new ObjectId(hash(operation + ':' + String(stock.id)).slice(0, 24));
         await db.collection('stocklogs').updateOne(
           { _id: logId },
           {
@@ -144,7 +201,13 @@ async function recover(db, c, id) {
       }
     for (const rid of job.registers) {
       await registers.updateOne(
-        { ...scope(c), _id: rid, payment_correction_locks: job.id },
+        {
+          ...scope(c),
+          _id: rid,
+          ...localRegister,
+          register_status: 'Opened',
+          payment_correction_locks: operation,
+        },
         {
           $set: {
             'register_sales.$[entry].register_amount': job.after.sales_total,
@@ -171,24 +234,16 @@ async function recover(db, c, id) {
       );
     }
     await registers.updateMany(
-      { ...scope(c), payment_correction_locks: job.id },
-      { $pull: { payment_correction_locks: job.id } }
+      {
+        ...scope(c),
+        _id: { $in: job.registers },
+        ...localRegister,
+        register_status: 'Opened',
+        payment_correction_locks: operation,
+      },
+      { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
     );
-    await sales.updateOne(
-      { ...scope(c), _id: id, 'payment_correction_pending.id': job.id },
-      { $unset: { payment_correction_pending: '' } }
-    );
-    await require('../sync/outbox').enqueue(
-      { collection: 'sales', documentId: id, reason: 'sale_inventory' },
-      db
-    );
-    for (const stock of job.stock)
-      await require('../sync/outbox').enqueue(
-        { collection: 'items', documentId: stock.id, reason: 'sale_inventory' },
-        db
-      );
-    sale = await sales.findOne({ ...scope(c), _id: id });
-    return sale;
+    return await finish();
   } finally {
     await sales.updateOne(
       { ...scope(c), _id: id, 'payment_correction_pending.worker': worker },
@@ -351,6 +406,7 @@ async function amend(req, payload, saleContext, options = {}) {
       ],
     })
     .toArray();
+  if (registers.some(isReplica)) fail('Use the original register for this correction.', 409);
   if (registers.some((r) => r.register_status !== 'Opened'))
     fail('This register is closed. The bill cannot be corrected.', 409);
   if (
@@ -390,6 +446,7 @@ async function amend(req, payload, saleContext, options = {}) {
     after.payment_description = 'Corrected recorded payment';
   const job = {
     kind: 'paid-bill-edit',
+    operationKey: 'correction:' + crypto.randomUUID(),
     id: request.id,
     fingerprint,
     reason: String(request.reason).trim().slice(0, 300),

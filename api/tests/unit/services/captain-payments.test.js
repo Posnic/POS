@@ -10,13 +10,20 @@ jest.mock('../../../src/repositories/print-job.repository', () => ({
 }));
 const service = require('../../../src/services/captain-payments');
 const guard = require('../../../src/services/captain-payment-guard');
-let mem, db, branch, license, user, sale;
+let mem, db, branch, license, user, sale, Register, salesRepository;
+const Base = require('../../../src/models/base.model');
 beforeAll(async () => {
   mem = await MongoMemoryServer.create();
   await mongoose.connect(mem.getUri('captain-payments'));
   db = mongoose.connection.db;
+  // Native repositories start connecting at import. Bind them to this suite's
+  // temporary database before loading either module, including isolated runs.
+  Base.database = db;
+  Register = require('../../../src/repositories/register.repository');
+  salesRepository = require('../../../src/repositories/sale.repository');
 }, 60000);
 afterAll(async () => {
+  Base.database = null;
   await mongoose.disconnect();
   await mem?.stop();
 });
@@ -28,6 +35,7 @@ beforeEach(async () => {
   await db.collection('branches').insertOne({
     _id: branch,
     license,
+    country: 'India',
     currency: '₹',
     captain_payments: { enabled: true, methods: ['Cash', 'Card', 'Upi'], printReceipt: false },
   });
@@ -47,6 +55,96 @@ beforeEach(async () => {
   };
   await db.collection('sales').insertOne(sale);
 });
+test.each([
+  'same',
+  'newer',
+  'preview',
+  'other outlet',
+  'other company',
+  'other user',
+  'other device',
+])('parked checkout recovery respects edit ownership and scope (%s)', async (mode) => {
+  const repo = new Register({ getCollection: (name) => db.collection(name) });
+  const sales = db.collection('sales'),
+    tills = db.collection('cashregister');
+  const key = { _id: sale._id };
+  await sales.updateOne(key, { $set: { sale_process: 'Hold' } });
+  const original = await guard.beginEdit(db, sale);
+  const drawer = new ObjectId();
+  await db.collection('users').insertOne({
+    _id: user,
+    license,
+    activate: true,
+    usertype: 'cashier',
+    branch_access: [{ branch_id: branch }],
+    registers: [{ register_id: drawer }],
+  });
+  await db
+    .collection('branches')
+    .updateOne(
+      { _id: branch, license },
+      { $set: { cash_register_enable: true, register: [{ register_id: drawer }] } }
+    );
+  const session = {
+    register_id: drawer,
+    _id: new ObjectId(),
+    license,
+    branch_id: branch,
+    register_status: 'Opened',
+    current_user_id: user,
+    lock_device_id: 'till-a',
+    register_sales: [],
+  };
+  await tills.insertOne(session);
+  const context = {
+    saleId: sale._id,
+    registerId: session._id,
+    branchId: branch,
+    licenseId: license,
+    userId: user,
+    deviceId: 'till-a',
+  };
+  const checkout = await repo.beginParkedCheckout({
+    ...context,
+    editToken: original.token,
+    entry: {},
+  });
+  await tills.updateOne(
+    { _id: session._id },
+    {
+      $set: { 'parked_checkout_locks.0.started': new Date(Date.now() - 121000) },
+    }
+  );
+  if (mode === 'newer') {
+    await original();
+    await guard.beginEdit(db, sale);
+  }
+  const before = await sales.findOne(key),
+    tillBefore = await tills.findOne({ _id: session._id });
+  expect(before.captain_edit_token).toBeTruthy();
+  if (mode === 'other outlet') context.branchId = new ObjectId();
+  if (mode === 'other company') context.licenseId = new ObjectId();
+  if (mode === 'other user') context.userId = new ObjectId();
+  if (mode === 'other device') context.deviceId = 'till-b';
+  await repo.checkParkedAttempt({ ...context, readOnly: mode === 'preview' });
+  const after = await sales.findOne(key),
+    tillAfter = await tills.findOne({ _id: session._id });
+  if (mode === 'same' || mode === 'newer') {
+    expect(tillAfter.parked_checkout_locks).toEqual([]);
+    expect(after.parked_checkout_attempt).toBeTruthy();
+    expect(after.parked_checkout_attempt).not.toBe(checkout.attempt);
+    expect(after.captain_edit_token).toBe(mode === 'same' ? undefined : before.captain_edit_token);
+    expect(after.captain_edit_until).toEqual(
+      mode === 'same' ? undefined : before.captain_edit_until
+    );
+    expect(after.payment_status).toBe('Unpaid');
+    expect(tillAfter.register_sales).toEqual([]);
+  } else {
+    expect(after).toEqual(before);
+    expect(tillAfter).toEqual(tillBefore);
+  }
+});
+
 const req = (body = {}) => ({
   db,
   tenantContext: { branchId: branch, licenseId: license },
@@ -84,9 +182,6 @@ test.each([false, true])(
       license,
       register_sales: [{ sales_id: sale._id, multi_payment: { Cash: 105 } }],
     });
-    const Base = require('../../../src/models/base.model');
-    const repo = require('../../../src/repositories/sale.repository');
-    Base.database = db;
     Base.currentBranch = branch;
     Base.license = license;
     Base.loggedUser = user;
@@ -102,7 +197,9 @@ test.each([false, true])(
       await db
         .collection('branches')
         .updateOne({ _id: branch }, { $set: { module_recyclebin_enable: false } });
-      const blocked = await repo.deleteSales([String(sale._id)], { requireRecycleBackup: true });
+      const blocked = await salesRepository.deleteSales([String(sale._id)], {
+        requireRecycleBackup: true,
+      });
       expect(blocked).toMatchObject({ status: false, statusCode: 409 });
       expect((await db.collection('captain_payment_plans').findOne({ _id: plan.id })).state).toBe(
         'paid'
@@ -113,7 +210,9 @@ test.each([false, true])(
       await db
         .collection('branches')
         .updateOne({ _id: branch }, { $set: { module_recyclebin_enable: true } });
-      const result = await repo.deleteSales([String(sale._id)], { requireRecycleBackup: true });
+      const result = await salesRepository.deleteSales([String(sale._id)], {
+        requireRecycleBackup: true,
+      });
       expect(result.status).toBe(true);
       expect(await db.collection('sales').findOne({ _id: sale._id })).toBeNull();
       const backup = await db.collection('recycle_bin').findOne({ _id: sale._id });
@@ -126,7 +225,8 @@ test.each([false, true])(
         (await db.collection('cashregister').findOne({ branch_id: branch })).register_sales
       ).toEqual([]);
       expect(
-        (await repo.deleteSales([String(sale._id)], { requireRecycleBackup: true })).status
+        (await salesRepository.deleteSales([String(sale._id)], { requireRecycleBackup: true }))
+          .status
       ).toBe(true);
       if (tracked)
         expect((await db.collection('items').findOne({ _id: itemId })).available_quantity).toBe(10);
@@ -298,6 +398,7 @@ test('mixed cash and card commits once and projects exact tender amounts', async
         receivedMinor: 500,
         verified: true,
         reference: 'terminal-1',
+        printReference: true,
       },
     ],
   });
@@ -308,6 +409,10 @@ test('mixed cash and card commits once and projects exact tender amounts', async
   expect(retry.payments[0].changeMinor).toBe(500);
   const stored = await db.collection('sales').findOne({ _id: sale._id });
   expect(stored.multi_payment).toEqual({ Cash: 100, Card: 5 });
+  expect(stored.captain_payments[0].tenders[1]).toMatchObject({
+    reference: 'terminal-1',
+    printReference: true,
+  });
   expect(stored.date).toEqual(new Date(first.payments[0].at));
   expect(stored.settled_at).toEqual(stored.date);
   expect(stored.payment_status).toBe('Paid');
@@ -442,7 +547,7 @@ test('a mixed settlement retry creates one real receipt job with the configured 
 test('split guest payments retain the exact remainder and reject competing stale payments', async () => {
   const snapshot = require('../../../src/services/guest-bill.service').snapshotFrom(
     [sale],
-    { currency: '₹' },
+    await db.collection('branches').findOne({ _id: branch }),
     'T1'
   );
   const plan = await service.prepare(
@@ -556,7 +661,7 @@ test('releasing and recreating a bill invalidates stale confirmations', async ()
 test('desktop can finish a partial Captain bill after collection is disabled', async () => {
   const snapshot = require('../../../src/services/guest-bill.service').snapshotFrom(
     [sale],
-    { currency: '₹' },
+    await db.collection('branches').findOne({ _id: branch }),
     'T1'
   );
   const plan = await service.prepare(
@@ -805,7 +910,7 @@ test('split settlement renders only the paid share through the branch template',
   await db.collection('branches').updateOne({ _id: branch }, { $set: { printall: true } });
   const snapshot = require('../../../src/services/guest-bill.service').snapshotFrom(
     [sale],
-    { currency: '\u20b9' },
+    await db.collection('branches').findOne({ _id: branch }),
     'T1'
   );
   const plan = await service.prepare(
@@ -817,7 +922,7 @@ test('split settlement renders only the paid share through the branch template',
   const payload = queue.mock.calls[0][0].payload;
   const receipt = require('../../../src/helpers/bill-payload').buildBillPayload(
     { ...sale, date: paid.payments[0].at },
-    { currency: '\u20b9' }
+    await db.collection('branches').findOne({ _id: branch })
   );
   expect(payload.date).toEqual(receipt.date);
   expect(payload.total).toBe(35);
@@ -907,12 +1012,21 @@ test('web settlement returns the paid receipt without queuing a duplicate, inclu
   const queue = require('../../../src/repositories/print-job.repository').queuePrintJob;
   queue.mockClear();
   const plan = await service.prepare({ ...req(), captainPaymentDesktop: true });
-  const request = { ...pay(plan, { receiptDelivery: 'browser' }), captainPaymentDesktop: true };
+  const request = {
+    ...pay(plan, {
+      receiptDelivery: 'browser',
+      method: 'Card',
+      reference: '234',
+      printReference: true,
+    }),
+    captainPaymentDesktop: true,
+  };
   const result = await service.record(request);
   expect(result.browserReceipt).toMatchObject({
     items_total: 105,
     paid_amount: 105,
-    payment_mode: 'Cash',
+    payment_mode: 'Card',
+    captain_payments: [{ method: 'Card', amount: 105, reference: '234', printReference: true }],
     receipt_settled: true,
   });
   expect(result.browserReceipt.receipt_line_rows).toHaveLength(1);
@@ -944,3 +1058,270 @@ test('phone-supplied browser delivery is ignored and still queues exactly one re
   expect(result.browserReceipt).toBeUndefined();
   expect(queue).toHaveBeenCalledTimes(1);
 });
+
+test('opted-in reference survives payment recovery and sale projection for reprints', async () => {
+  const plan = await service.prepare(req());
+  const request = pay(plan, { method: 'Card', reference: '234', printReference: true });
+  const result = await service.record(request);
+  expect(result.payments[0]).toMatchObject({ reference: '234', printReference: true });
+  const saved = await db.collection('sales').findOne({ _id: sale._id });
+  expect(saved.captain_payments[0]).toMatchObject({ reference: '234', printReference: true });
+  expect(require('../../../src/helpers/sale-payment-summary').receiptRows(saved)[0].method).toBe(
+    'Card · 234'
+  );
+  await service.record(request);
+  expect((await db.collection('sales').findOne({ _id: sale._id })).captain_payments).toHaveLength(
+    1
+  );
+  await expect(
+    service.record({ ...request, body: { ...request.body, printReference: false } })
+  ).rejects.toThrow('already used');
+});
+
+test.each(['id', 'string', 'legacy'])(
+  'a linked closed shift rejects a guest payment before the payment journal changes (%s)',
+  async (kind) => {
+    const plan = await service.prepare(req());
+    const closed = {
+      branch_id: branch,
+      license,
+      register_status: 'Closed',
+      register_sales: [
+        {
+          [kind === 'legacy' ? 'sale_id' : 'sales_id']: kind === 'id' ? sale._id : String(sale._id),
+          register_amount: 105,
+          register_paymentmode: 'Pending',
+        },
+      ],
+    };
+    await db.collection('cashregister').insertOne(closed);
+    await expect(service.record(pay(plan))).rejects.toMatchObject({ status: 409 });
+    expect(
+      (await db.collection('captain_payment_plans').findOne({ _id: plan.id })).payments
+    ).toEqual([]);
+    expect(
+      (await db.collection('cashregister').findOne({ _id: closed._id })).register_sales
+    ).toEqual(closed.register_sales);
+  }
+);
+
+test('a partial guest payment separates pending cash and keeps its linked till open until settled', async () => {
+  const snapshot = require('../../../src/services/guest-bill.service').snapshotFrom(
+    [sale],
+    await db.collection('branches').findOne({ _id: branch }),
+    'T1'
+  );
+  const plan = await service.prepare(
+    req({ revision: snapshot.revision, plan: { mode: 'equal', guests: ['A', 'B'] } })
+  );
+  const till = {
+    _id: new ObjectId(),
+    branch_id: branch,
+    license,
+    register_status: 'Opened',
+    opening_float: 100,
+    current_user_id: user,
+    lock_device_id: 'counter',
+    register_sales: [
+      { sale_id: String(sale._id), register_amount: 105, register_paymentmode: 'Pending' },
+    ],
+  };
+  const rows = db.collection('cashregister');
+  await rows.insertOne(till);
+  const read = () => rows.findOne({ _id: till._id });
+  const first = await service.record(
+    pay(plan, { guest: 0, amountMinor: 5250, receivedMinor: 6000 })
+  );
+  const { reconciliation } = require('../../../src/helpers/register-tally');
+  const report = reconciliation(await read());
+  expect(report.rows[0]).toMatchObject({ method: 'cash', expected: 152.5 });
+  expect(report.net).toBe(52.5);
+  expect(report.total).toBe(105);
+  const repo = new Register({
+    getCollection: (name) => db.collection(name),
+    branchId: branch,
+    licenseId: license,
+    user: { _id: user, usertype: 'cashier' },
+  });
+  const close = () =>
+    repo.registercloseUpdate({ cash_register_id: String(till._id), lock_device_id: 'counter' });
+  expect((await close()).statusCode).toBe(409);
+  const rest = pay(first, { method: 'Card' });
+  await service.record(rest);
+  expect((await close()).data.closing_expected).toBe(152.5);
+  const frozen = await read();
+  await service.record(rest);
+  expect((await read()).register_sales).toEqual(frozen.register_sales);
+});
+
+test.each(['before', 'after', 'cancel'])(
+  'linked guest payment recovers an interrupted journal write (%s)',
+  async (phase) => {
+    const plan = await service.prepare(req());
+    const rows = db.collection('cashregister');
+    const key = { _id: new ObjectId() };
+    await rows.insertOne({
+      ...key,
+      branch_id: branch,
+      license,
+      register_status: 'Opened',
+      register_closedate: '',
+      opening_float: 100,
+      current_user_id: user,
+      lock_device_id: 'counter',
+      register_sales: [
+        { sales_id: sale._id, register_amount: 105, register_paymentmode: 'Pending' },
+      ],
+    });
+    const repo = new Register({
+      getCollection: (name) => db.collection(name),
+      branchId: branch,
+      licenseId: license,
+      user: { _id: user, usertype: 'cashier' },
+    });
+    const close = () =>
+      repo.registercloseUpdate({ cash_register_id: String(key._id), lock_device_id: 'counter' });
+    const input = pay(plan);
+    const plans = db.collection('captain_payment_plans');
+    const update = plans.updateOne.bind(plans);
+    plans.updateOne = async (filter, change, ...args) => {
+      if (!change.$push?.payments) return update(filter, change, ...args);
+      expect((await close()).statusCode).toBe(409);
+      if (phase === 'after') await update(filter, change, ...args);
+      throw Error('Interrupted collection');
+    };
+    const isolated = {
+      ...input,
+      db: {
+        collection: (name) => (name === 'captain_payment_plans' ? plans : db.collection(name)),
+      },
+    };
+    await expect(service.record(isolated)).rejects.toThrow('Interrupted collection');
+    expect((await close()).statusCode).toBe(409);
+    if (phase === 'cancel') {
+      await service.release(req({ planId: plan.id }));
+      expect((await close()).data.closing_expected).toBe(100);
+    } else {
+      await service.record(input);
+      await service.record(input);
+      expect((await plans.findOne({ _id: plan.id })).payments).toHaveLength(1);
+      expect((await close()).data.closing_expected).toBe(205);
+    }
+  }
+);
+
+test.each([
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+])(
+  'replaying a Captain payment preserves a committed refund (same shift %s, mixed %s)',
+  async (sameShift, mixed) => {
+    const plan = await service.prepare(req());
+    const input = mixed
+      ? pay(plan, {
+          method: 'Mixed',
+          receivedMinor: 11000,
+          tenders: [
+            { method: 'Cash', amountMinor: 6000, receivedMinor: 6500 },
+            {
+              method: 'Card',
+              amountMinor: 4500,
+              receivedMinor: 4500,
+              verified: true,
+              reference: 'terminal-1',
+            },
+          ],
+        })
+      : pay(plan);
+    const rows = db.collection('cashregister');
+    const till = () => ({
+      _id: new ObjectId(),
+      branch_id: branch,
+      license,
+      register_status: 'Opened',
+      opening_float: 100,
+      current_user_id: user,
+      lock_device_id: 'counter',
+      register_sales: [],
+    });
+    const first = till();
+    first.register_sales.push({
+      sales_id: sale._id,
+      register_amount: 105,
+      registerItems_return_total: mixed ? '0.00' : 0,
+      register_paymentmode: 'Pending',
+    });
+    await rows.insertOne(first);
+    await service.record(input);
+    const repo = new Register({
+      getCollection: (name) => db.collection(name),
+      branchId: branch,
+      licenseId: license,
+      user: { _id: user, usertype: 'cashier' },
+    });
+    const close = (session) =>
+      repo.registercloseUpdate({
+        cash_register_id: String(session._id),
+        lock_device_id: 'counter',
+      });
+    const active = sameShift ? first : till();
+    if (!sameShift) {
+      expect((await close(first)).data.closing_expected).toBe(mixed ? 160 : 205);
+      await rows.insertOne(active);
+    }
+    const invoice = await db.collection('sales').findOne({ _id: sale._id });
+    const refund = await require('../../../src/services/business-return-register').reserveRefund(
+      db,
+      {
+        id: String(active._id),
+        actor: user,
+        device: 'counter',
+        invoice,
+        returnId: 'qa-table-refund',
+        amount: 35,
+        digits: 2,
+        at: new Date(),
+      },
+      {}
+    );
+    const read = () => rows.findOne({ _id: active._id });
+    let before;
+    const finishRefund = async () => {
+      await refund.finish({ items_return_total: 35, sale_process: 'PartialReturn' });
+      before = await read();
+    };
+    if (mixed) {
+      // Delay the original payment just before its register write. The refund
+      // commits after the replay read its plan and before Mongo applies it.
+      const update = rows.updateMany.bind(rows);
+      rows.updateMany = async (filter, change, ...args) => {
+        if (change.$set?.['register_sales.$[entry].multi_payment']) await finishRefund();
+        return update(filter, change, ...args);
+      };
+      await service.record({
+        ...input,
+        db: { collection: (name) => (name === 'cashregister' ? rows : db.collection(name)) },
+      });
+    } else await finishRefund();
+    expect(before.register_sales[0].multi_payment).toEqual(
+      mixed
+        ? { Cash: sameShift ? 40 : -20, Card: sameShift ? 30 : -15 }
+        : { Cash: sameShift ? 70 : -35 }
+    );
+    await service.record(input);
+    const after = await read();
+    const result = await close(active);
+    expect(result.status).toBe(true);
+    expect(after.register_sales).toEqual(before.register_sales);
+    expect(after.refund_postings).toEqual(before.refund_postings);
+    expect(after.updated_date).toEqual(before.updated_date);
+    expect(result.data.closing_expected).toBe(
+      mixed ? (sameShift ? 140 : 80) : sameShift ? 170 : 65
+    );
+    const closed = await read();
+    await service.record(input);
+    expect(await read()).toEqual(closed);
+  }
+);

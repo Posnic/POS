@@ -130,7 +130,8 @@
         return row.item;
       });
   }
-  function price(item, taxEnabled) {
+  function price(item, taxEnabled, digits = 2) {
+    const scale = 10 ** digits;
     const value = Number(item.selling_price) || 0;
     const rate = taxEnabled === false ? 0 : Math.max(0, Number(item.tax) || 0);
     const inclusive = item.tax_type === 'inclusive';
@@ -142,8 +143,8 @@
         : (base * Math.max(0, Number(item.discount_percentage) || 0)) / 100;
     const total = Math.max(0, base - discount) * (1 + rate / 100);
     return {
-      price: Math.round(total * 100) / 100,
-      was: discount > 0 ? Math.round(original * 100) / 100 : null,
+      price: Math.round(total * scale) / scale,
+      was: discount > 0 ? Math.round(original * scale) / scale : null,
       tax: rate,
     };
   }

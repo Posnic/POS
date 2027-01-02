@@ -69,7 +69,7 @@ function isRepairable(code) {
 }
 
 class MongoDBManager {
-  constructor() {
+  constructor(app) {
     this.mongoProcess = null;
     this.isRunning = false;
     this.usingExternal = false; // true when reusing an already-listening mongod
@@ -77,14 +77,10 @@ class MongoDBManager {
 
     // Determine base path for MongoDB binary (read-only in packaged app)
     let binBasePath;
-    let isPackaged = false;
-    try {
-      const { app } = require('electron');
-      isPackaged = app.isPackaged;
-    } catch (e) {
-      // Electron not available, assume dev mode
+    if (!app) {
+      try { app = require('electron').app; } catch (_) { /* Node maintenance tools */ }
     }
-
+    const isPackaged = !!app?.isPackaged;
     if (isPackaged && process.resourcesPath && fs.existsSync(path.join(process.resourcesPath, 'mongodb'))) {
       // Packaged app - mongod.exe in resources path
       binBasePath = process.resourcesPath;
@@ -93,22 +89,14 @@ class MongoDBManager {
       binBasePath = path.join(__dirname, '..');
     }
 
-    // Determine writable base path for data/log/credentials
-    // In packaged app, use userData folder (writable)
-    // In dev, the repo root - src/ holds code, never data
-    let writableBasePath = path.join(__dirname, '..');
-    try {
-      const { app } = require('electron');
-      if (app.isPackaged) {
-        writableBasePath = app.getPath('userData');
-        const userMongoDir = path.join(writableBasePath, 'mongodb');
-        if (!fs.existsSync(userMongoDir)) {
-          fs.mkdirSync(userMongoDir, { recursive: true });
-        }
-      }
-    } catch (e) {
-      // Electron not available, use __dirname
-    }
+    // An explicit profile owns all writable state, even when running from source.
+    // Never fall back to the shared checkout if its directory cannot be opened.
+    const isolated = process.env.POSNIC_ISOLATED_SHOP === '1' || !!process.env.POSNIC_USER_DATA;
+    const writableBasePath = isPackaged || isolated
+      ? (app ? app.getPath('userData') : process.env.POSNIC_USER_DATA)
+      : path.join(__dirname, '..');
+    if (!writableBasePath || !path.isAbsolute(writableBasePath)) throw new Error('Missing absolute shop data directory');
+    this.customDevelopmentProfile = isolated && !isPackaged;
 
     /*
      * The database binary, whatever this machine calls it.
@@ -142,39 +130,18 @@ class MongoDBManager {
       fs.mkdirSync(logDir, { recursive: true });
     }
 
-    // Clean up lock files (prevents startup issues after unclean shutdown)
-    const lockFiles = [
-      path.join(this.dataPath, 'mongod.lock'),
-      path.join(this.dataPath, 'WiredTiger.lock'),
-      path.join(this.dataPath, 'diagnostic.data', 'mongod.lock')
-    ];
-
-    for (const lockFile of lockFiles) {
-      if (fs.existsSync(lockFile)) {
-        try {
-          console.log('🧹 Found existing lock file. Cleaning up:', path.basename(lockFile));
-          fs.unlinkSync(lockFile);
-        } catch (err) {
-          console.warn('⚠️ Could not remove lock file:', err.message);
-        }
-      }
-    }
+    // MongoDB owns its locks and journal recovery. Never remove locks here:
+    // another process may still be using this data folder on a different port.
   }
 
-  // mongod writes its pid into mongod.lock inside the data directory while it
-  // runs, and truncates the file on a clean shutdown. A live pid there means
-  // the listener on 27018 is ours.
-  _ownsRunningMongo() {
+  // Verify the server's actual data directory, not merely a live PID or port.
+  async _ownsRunningMongo(port = mongoPort()) {
+    let uri = process.env.MONGODB_URI;
     try {
-      const lock = path.join(this.dataPath, 'mongod.lock');
-      if (!fs.existsSync(lock)) return false;
-      const pid = parseInt(String(fs.readFileSync(lock, 'utf8')).trim(), 10);
-      if (!pid) return false;
-      process.kill(pid, 0);
-      return true;
-    } catch (e) {
-      return false;
-    }
+      const { app } = require('electron');
+      uri = require('./cloud-local-mongo').cloudLocalMongoUri(app, uri);
+    } catch (_) { /* plain Node test or no credentials */ }
+    return require('./local-mongo-ownership').ownsMongo({ port, dataPath: this.dataPath, uri });
   }
 
   isPortOpen(timeoutMs = 1000) {
@@ -195,14 +162,14 @@ class MongoDBManager {
   async _waitForReady(proc, timeoutMs = READY_TIMEOUT_MS) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (proc.exitCode !== null) {
+      if (proc.exitCode !== null || proc.signalCode) {
         const err = new Error(describeMongodExit(proc.exitCode));
         // Carried so the caller can tell a data problem from a machine problem
         // without parsing the message back out.
         err.exitCode = proc.exitCode;
         throw err;
       }
-      if (await this.isPortOpen()) return;
+      if (await this.isPortOpen() && await this._ownsRunningMongo()) return;
       await new Promise((r) => setTimeout(r, READY_POLL_MS));
     }
     throw new Error(`MongoDB did not accept connections within ${timeoutMs / 1000}s`);
@@ -221,8 +188,17 @@ class MongoDBManager {
     if (authEnabled && !extraArgs.includes('--repair')) {
       args.push('--auth');
     }
+    // Snap cannot use host libraries. Scope the bundled core22 runtime to
+    // mongod so Electron keeps its own desktop-library environment.
+    const env = { ...process.env };
+    if (process.platform === 'linux' && process.env.SNAP) {
+      const libraries = path.resolve(path.dirname(this.mongoPath), '../lib');
+      env.LD_LIBRARY_PATH = libraries + (env.LD_LIBRARY_PATH ? ':' + env.LD_LIBRARY_PATH : '');
+    }
     const proc = spawn(this.mongoPath, args, {
       detached: false,
+      windowsHide: true,
+      env,
       stdio: ['ignore', 'ignore', 'pipe']
     });
     if (proc.stderr) {
@@ -272,7 +248,7 @@ class MongoDBManager {
       const wasRunning = this.isRunning;
       this.isRunning = false;
       this.mongoProcess = null;
-      if (wasRunning && code !== 0 && code !== null) {
+      if (wasRunning) {
         console.error(`❌ MongoDB exited unexpectedly with code ${code}`);
         if (typeof this.onUnexpectedExit === 'function') {
           this.onUnexpectedExit(code);
@@ -281,7 +257,7 @@ class MongoDBManager {
     });
   }
 
-  async start() {
+  async start({ allowRepair = false } = {}) {
     if (this.isRunning) {
       console.log('✅ Bundled MongoDB is already running');
       return true;
@@ -304,14 +280,10 @@ class MongoDBManager {
       // The port is fixed, so a second data profile (--user-data-dir) would
       // silently attach to whichever shop is already open and then sync that
       // shop's records to the wrong cloud tenant. Say so loudly.
-      if (!this._ownsRunningMongo()) {
-        if (process.env.POSNIC_USER_DATA) {
-          const error = new Error('The database port belongs to another Posnic installation. No connection was made. Contact support to correct this installation\'s local ports.');
-          error.code = 'MONGODB_PROFILE_MISMATCH';
-          throw error;
-        }
-        console.warn('⚠️ That MongoDB is not serving this profile\'s data directory:', this.dataPath);
-        console.warn('⚠️ If another POSNIC profile is open, close it first — otherwise this window shows the other shop\'s data.');
+      if (!(await this._ownsRunningMongo())) {
+        const error = new Error('The database port belongs to another installation. No connection was made. Restart Posnic to select a free local port.');
+        error.code = 'MONGODB_PROFILE_MISMATCH';
+        throw error;
       }
       console.warn('♻️ MongoDB already listening on 127.0.0.1:' + mongoPort() + ' — reusing existing instance');
       this.isRunning = true;
@@ -319,6 +291,21 @@ class MongoDBManager {
       return true;
     }
 
+    // Older source builds stored an explicit profile's records in the checkout.
+    // Opening a blank database would make that shop appear to have vanished.
+    if (this.customDevelopmentProfile && fs.existsSync(this.credentialsPath) &&
+        !fs.existsSync(path.join(this.dataPath, 'WiredTiger'))) {
+      const error = new Error('This profile has saved shop settings but its database is missing. Restore the matching shop backup before starting. No new database was created.');
+      error.code = 'MONGODB_PROFILE_RECOVERY';
+      throw error;
+    }
+    fs.mkdirSync(path.dirname(this.dataPath), { recursive: true });
+    const volume = fs.statfsSync(fs.existsSync(this.dataPath) ? this.dataPath : path.dirname(this.dataPath));
+    if (volume.bavail * volume.bsize < 256 * 1024 * 1024) {
+      const error = new Error('The database drive has less than 256 MB free. Free disk space before restarting Posnic.');
+      error.code = 'MONGODB_DISK_FULL';
+      throw error;
+    }
     this.ensureDirectories();
 
     console.log('🚀 Starting bundled MongoDB...');
@@ -330,8 +317,8 @@ class MongoDBManager {
     try {
       await this._startOnce();
     } catch (firstError) {
-      // Most common field failure: WiredTiger corruption after a power cut.
-      // Repair once and retry before giving up.
+      // A failed start is not proof of corruption. Normal startup and runtime
+      // recovery must not mutate data through an automatic repair.
       console.error('❌ MongoDB failed to start:', firstError.message);
 
       // Unless the executable itself would not load. Repair runs the same
@@ -342,6 +329,7 @@ class MongoDBManager {
         throw firstError;
       }
 
+      if (!allowRepair) throw firstError;
       const repaired = await this._runRepair();
       if (!repaired) {
         throw firstError;

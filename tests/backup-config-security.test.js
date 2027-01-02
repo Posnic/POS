@@ -100,7 +100,7 @@ test('all backup IPC rejects other windows and child frames before touching a ma
     ),
     context,
   );
-  assert.equal(handlers.size, 10);
+  assert.equal(handlers.size, 11);
   for (const handler of handlers.values()) {
     for (const event of [
       { sender: {}, senderFrame: frame },
@@ -116,7 +116,7 @@ test('all backup IPC rejects other windows and child frames before touching a ma
   );
   const mainEvent = { sender: mainContents, senderFrame: mainFrame };
   assert.equal(handlers.get('backup:get-config')(mainEvent).success, true);
-  for (const name of ['backup:restore', 'backup:delete'])
+  for (const name of ['backup:restore', 'backup:delete', 'backup:compare-receipt'])
     await assert.rejects(async () => handlers.get(name)(mainEvent), /Open Backup Manager/);
 });
 test('restore refuses a junction to an unselected folder', (t) => {
@@ -126,4 +126,50 @@ test('restore refuses a junction to an unselected folder', (t) => {
   const link = path.join(m.loadConfig().path, 'escaped');
   fs.symlinkSync(outside, link, 'junction');
   assert.equal(m._mayRestoreFrom(link), false);
+});
+test('receipt export requires opt-in and saves only a new JSON file outside the copy', async (t) => {
+  const { m, root } = fixture(t);
+  const folder = m.defaultConfig.path;
+  const source = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const handlers = new Map();
+  const frame = {};
+  const sender = { mainFrame: frame };
+  const event = { sender, senderFrame: frame };
+  const env = {};
+  let opens = 0;
+  let destination;
+  const facts = { saleId: '12345678', number: 'A-123' };
+  m.comparisonFile = async (selected, number) =>
+    selected === folder && number === facts.number ? facts : null;
+  require('node:vm').runInNewContext(
+    source.slice(source.indexOf('function requireBackupWindow('),
+      source.indexOf('// Open backup manager window')),
+    {
+      path, fs, __dirname, process: { env }, app: { isPackaged: false },
+      ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+      backupWindow: { webContents: sender, isDestroyed: () => false },
+      getBackupManager: () => m,
+      dialog: {
+        showOpenDialog: async () => ({ canceled: ++opens === 1, filePaths: [folder] }),
+        showSaveDialog: async () => ({ canceled: !destination, filePath: destination }),
+      },
+    },
+  );
+  const run = () => handlers.get('backup:compare-receipt')(event, facts.number);
+  assert.equal(await run(), 'unavailable');
+  assert.equal(opens, 0);
+  env.POSNIC_OWNER_RECOVERY_COMPARE = '1';
+  assert.equal(await run(), 'cancelled');
+  assert.equal(await run(), 'cancelled');
+  destination = path.join(folder, 'copy.json');
+  assert.equal(await run(), 'location');
+  assert.equal(fs.existsSync(destination), false);
+  destination = path.join(root, 'receipt.txt');
+  assert.equal(await run(), 'location');
+  destination = path.join(root, 'receipt.json');
+  const pending = run();
+  assert.equal(await run(), 'unavailable');
+  assert.equal(await pending, 'saved');
+  assert.deepEqual(JSON.parse(fs.readFileSync(destination, 'utf8')), facts);
+  assert.equal(await run(), 'location');
 });

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
+        <link type='file' href='layouts/session-context.html' />
         <script type="application/javascript" src="script/login.js"></script>
 
         <script>
@@ -47,7 +48,7 @@
             "codeRepository": "https://github.com/Posnic/POS",
             "applicationCategory": "BusinessApplication",
             "operatingSystem": "Windows, macOS, Linux, Web",
-            "softwareVersion": "1.9.2",
+            "softwareVersion": "1.11.1",
             "license": "https://github.com/Posnic/POS/blob/develop/LICENSE",
             "isAccessibleForFree": true,
             "keywords": [
@@ -69,6 +70,29 @@
         <link rel="apple-touch-icon" href="static/images/logo/posnic-logo.svg">
         <link crossorigin="anonymous" media="all" rel="stylesheet" href="style/login.css">
         <style>
+            /* The develop sandbox inserts its role table immediately before login. */
+            .loginform_card div:has(+ #login_form) { container: demo-login / inline-size; }
+            @container demo-login (max-width: 450px) {
+                .loginform_card table { width: 100%; }
+                .loginform_card table tr {
+                    display: grid;
+                    grid-template-columns: max-content minmax(0, 1fr);
+                    padding-block: 5px;
+                }
+                .loginform_card table tr + tr { border-block-start: 1px solid #dbe3f0; }
+                .loginform_card table td {
+                    min-width: 0;
+                    white-space: normal !important;
+                    padding-block: 1px !important;
+                    overflow-wrap: anywhere;
+                }
+                .loginform_card table td:nth-child(2) {
+                    grid-area: 2 / 1 / 3 / -1;
+                    padding-inline: 0 !important;
+                }
+                .loginform_card table td:last-child { text-align: end; }
+                .loginform_card table code { white-space: normal; }
+            }
             .error{
                 color: #f9616d;
                 float: left;
@@ -93,12 +117,21 @@
                 position: relative;
             }
             .right-inner-addon input {
-                padding-right: 35px !important;
+                padding-inline-end: 46px !important;
             }
             .addon_btnview {
                 position: absolute;
-                right: 0px;
-                padding: 10px 12px;
+                inset-inline-end: 0;
+                top: 0;
+                bottom: 0;
+                width: 44px;
+                padding: 0;
+                color: inherit;
+                background: transparent;
+            }
+            .addon_btnview:focus-visible {
+                outline: 2px solid currentColor;
+                outline-offset: -3px;
                 pointer-events: auto;
             }
             .form-group{
@@ -135,12 +168,15 @@
                                         <form id="login_form" method="post">
                                             <h4 class="text-primary my-4"><lang class="lang_login">Login</lang></h4>
                                             <div class="form-group loader-login">
-                                                <input type="text" class="form-control border-control" id="username" name="username" minlength="3" maxlength="250" placeholder="Enter username (or) email here" data-t-placeholder="lang_enter_username_or_email_here" autocomplete="username" required>
+                                                <input type="text" class="form-control border-control" id="username" name="username" minlength="3" maxlength="250" placeholder="Email or username" data-t-placeholder="lang_recovery_username" aria-label="Email or username" data-t-aria-label="lang_recovery_username" autocomplete="username" required>
                                             </div>
 
                                             <div class="form-group right-inner-addon input-container">
-                                                <span class="btn addon_btnview current-show_hide_password"> <i class="fa fa-eye-slash"></i></span>
-                                                <input type="password" class="form-control border-control" id="password" name="password" minlength="5" maxlength="20" placeholder="Enter password here" data-t-placeholder="lang_enter_password_here" required autocomplete="current-password">
+                                                <input type="password" class="form-control border-control" id="password" name="password" minlength="5" maxlength="200" placeholder="Password" data-t-placeholder="lang_password_title" aria-label="Password" data-t-aria-label="lang_password_title" required autocomplete="current-password">
+                                                <button type="button" class="btn addon_btnview current-show_hide_password" aria-controls="password" aria-pressed="false">
+                                                    <i class="fa fa-eye-slash" aria-hidden="true"></i>
+                                                    <span class="sr-only"><lang class="lang_show">Show</lang> <lang class="lang_password_title">Password</lang></span>
+                                                </button>
                                             </div>    
                                             <div class="form-row mb-3">
                                                 <div class="col-sm-6">
@@ -167,10 +203,11 @@
                                             </div>                          
                                             <button type="submit" class="btn btn-success btn-lg btn-block font-18"><lang class="lang_foget_mail">Reset Password</lang></button>
                                             <p id="offline_recovery_email_help" class="mt-3" hidden><lang class="lang_email_unavailable_use_the_recovery_codes_y">Email unavailable? Use the recovery codes you saved when setting up this shop.</lang></p>
-                                            <p class="mb-0 mt-3"><lang class="lang_remeber_password">Already have a POSNIC account? </lang><a id="Loginslide" href="#"><lang class="lang_login_title">Log in </lang></a></p>
+                                        <p id="offline_recovery_login" class="text-center mt-3" hidden><button type="button" class="btn btn-outline-primary btn-block" id="offline_recovery_open"><lang class="lang_recover_with_an_offline_code">Recover with an offline code</lang></button></p>
+                                            <p class="mt-3"><a href="https://www.posnic.com/contact?topic=password-reset#contactForm" target="_blank" rel="noopener noreferrer"><lang class="lang_recovery_still_need_help">Still need help? Contact us about a password reset</lang></a></p>
+                                            <p class="mb-0 mt-3"><a id="Loginslide" href="#"><lang class="lang_recovery_back_to_login">Back to sign in</lang></a></p>
                                         </form>
 
-                                        <p id="offline_recovery_login" class="text-center mt-3" hidden><button type="button" class="btn btn-link" id="offline_recovery_open"><lang class="lang_recover_with_an_offline_code">Recover with an offline code</lang></button></p>
 
 
                                         <form id="registerselect_form" style="display:none;"> 
@@ -184,7 +221,7 @@
 
                                             <div class="form-group col-md-12 text-left">
                                                 <label for="opening_float" class="text_white"><lang class="lang_opening_float">Opening Float</lang> </label>
-                                                <input type="text" class="form-control border-control allow_decimal text-right" id="opening_float" name="opening_float" minlength="1" maxlength="10" value="0.00" placeholder="0.00">
+                                                <input type="text" inputmode="decimal" class="form-control border-control text-right" id="opening_float" name="opening_float" minlength="1" value="0.00" placeholder="0.00">
                                             </div> 
                                             <div class="form-group col-md-12">
                                                 <div class="text-center">
@@ -294,8 +331,8 @@
             $('#rememberme').removeAttr('disabled', 'disabled');
         }
 
-        if (PosnicPro.users.readCookie('loginuser') !== null) {
-            window.location = 'dashboard.html#/dashboard';
+        if (hasPosnicLoginContext()) {
+            window.location = posnicDashboardPath();
         }
 
         $('#forgotslide').click(function () {
@@ -335,7 +372,7 @@
                 password: {
                     required: true,
                     minlength: 5,
-                    maxlength: 20
+                    maxlength: 200
                 }
             },
             messages: {
@@ -347,7 +384,7 @@
                 password: {
                     required: "Please enter a password",
                     minlength: "Must be at least 5 characters",
-                    maxlength: "Should not be more than 20 characters"
+                    maxlength: "Should not be more than 200 characters"
                 }
             }
         });
@@ -357,11 +394,10 @@
                 PosnicPro.users.loginCheck();
             }
         });
-        $(document).bind("keydown", '#logInBtn', function (e) {
-            if (e.keyCode === 13) {
-                $('#login_button').click();
-                return false;
-            }
+        $('#login_form').on('keydown', '#username, #password', function (e) {
+            if (e.key !== 'Enter' || e.originalEvent?.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            if (!e.originalEvent?.repeat) $('#login_button').click();
         });
         $("#forget_form").validate({
             highlight: function (element, errorClass) {
@@ -388,12 +424,14 @@
         });
         $("#forget_form").submit(function (event) {
             event.preventDefault();
+            $('#email').val(String($('#email').val() || '').trim());
             if ($('#forget_form').valid()) {            // checks form for validity
                 PosnicPro.users.forgotPassword();
             }
         });
         $(".current-show_hide_password").on('click', function (event) {
             event.preventDefault();
+            this.setAttribute('aria-pressed', String($('#password').attr('type') === 'password'));
             if ($('#password').attr("type") === "text") {
                 $('#password').attr('type', 'password');
                 $('.current-show_hide_password i').addClass("fa-eye-slash").removeClass("fa-eye");

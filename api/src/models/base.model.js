@@ -359,23 +359,14 @@ class BaseModel {
       if (ampm.toUpperCase() === 'PM' && hour !== 12) hour += 12;
       if (ampm.toUpperCase() === 'AM' && hour === 12) hour = 0;
 
-      const timezoneOffsets = {
-        'Asia/Kolkata': 330,
-        UTC: 0,
-        'America/New_York': -300,
-      };
-
-      const resolvedTimeZone = timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
-      const offsetMinutes = timezoneOffsets[resolvedTimeZone] || 330;
-
-      const localYear = parseInt(year);
-      const localMonth = parseInt(month) - 1;
-      const localDay = parseInt(day);
-
-      const utcDate = new Date(Date.UTC(localYear, localMonth, localDay, hour, minute, 0, 0));
-      utcDate.setMinutes(utcDate.getMinutes() - offsetMinutes);
-
-      return utcDate;
+      const moment = require('moment-timezone');
+      const zone = String(timeZone || BaseModel.currentTimeZone || 'UTC').trim();
+      return moment
+        .tz(
+          [Number(year), Number(month) - 1, Number(day), hour, minute],
+          moment.tz.zone(zone) ? zone : 'UTC'
+        )
+        .toDate();
     }
 
     return new Date(starting_date);
@@ -385,45 +376,14 @@ class BaseModel {
    * Parse end date with timezone (static)
    */
   static endingDate(ending_date, timeZone) {
-    const dateStr = String(ending_date);
-    const parts = dateStr.match(/(\d+)\/(\d+)\/(\d+)\s+(\d+):(\d+)\s+(AM|PM)/i);
-
-    if (parts) {
-      let [, year, month, day, hour, minute, ampm] = parts;
-      hour = parseInt(hour);
-      minute = parseInt(minute);
-
-      if (ampm.toUpperCase() === 'PM' && hour !== 12) hour += 12;
-      if (ampm.toUpperCase() === 'AM' && hour === 12) hour = 0;
-
-      const timezoneOffsets = {
-        'Asia/Kolkata': 330,
-        UTC: 0,
-        'America/New_York': -300,
-      };
-
-      const resolvedTimeZone = timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
-      const offsetMinutes = timezoneOffsets[resolvedTimeZone] || 330;
-
-      const localYear = parseInt(year);
-      const localMonth = parseInt(month) - 1;
-      const localDay = parseInt(day);
-
-      const utcDate = new Date(Date.UTC(localYear, localMonth, localDay, hour, minute, 0, 0));
-      utcDate.setMinutes(utcDate.getMinutes() - offsetMinutes);
-
-      return utcDate;
-    }
-
-    return new Date(ending_date);
+    return BaseModel.startingDate(ending_date, timeZone);
   }
 
   /**
    * Instance wrapper for startingDate
    */
   startingDate(starting_date, timeZone) {
-    const resolvedTimeZone =
-      timeZone || this.timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
+    const resolvedTimeZone = timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
     return BaseModel.startingDate(starting_date, resolvedTimeZone);
   }
 
@@ -431,17 +391,17 @@ class BaseModel {
    * Instance wrapper for endingDate
    */
   endingDate(ending_date, timeZone) {
-    const resolvedTimeZone =
-      timeZone || this.timeZone || BaseModel.currentTimeZone || 'Asia/Kolkata';
+    const resolvedTimeZone = timeZone || this.timeZone || BaseModel.currentTimeZone || 'UTC';
     return BaseModel.endingDate(ending_date, resolvedTimeZone);
   }
 
   /**
    * Simplify MongoDB document (convert ObjectIds and Dates to strings)
    */
-  static simplifyFields(document) {
+  static simplifyFields(document, dateOptions) {
     if (!document) return document;
 
+    const stamp = dateOptions?.timeZone ? (date) => formatDate(date, dateOptions) : formatDate;
     const result = { ...document };
 
     if (result._id && ObjectId.isValid(result._id)) {
@@ -457,16 +417,16 @@ class BaseModel {
       if (result[key] instanceof ObjectId) {
         result[key] = result[key].toString();
       } else if (result[key] instanceof Date) {
-        result[key] = formatDate(result[key]);
+        result[key] = stamp(result[key]);
       } else if (Array.isArray(result[key])) {
         result[key] = result[key].map((item) => {
           if (item instanceof ObjectId) return item.toString();
-          if (item instanceof Date) return formatDate(item);
-          if (item && typeof item === 'object') return this.simplifyFields(item);
+          if (item instanceof Date) return stamp(item);
+          if (item && typeof item === 'object') return this.simplifyFields(item, dateOptions);
           return item;
         });
       } else if (result[key] && typeof result[key] === 'object') {
-        result[key] = this.simplifyFields(result[key]);
+        result[key] = this.simplifyFields(result[key], dateOptions);
       }
     }
 
@@ -540,7 +500,7 @@ class BaseModel {
    * Convert filter to Date object
    */
   assignDateObject(filter) {
-    const timeZone = BaseModel.currentTimeZone || 'Asia/Kolkata';
+    const timeZone = BaseModel.currentTimeZone || 'UTC';
 
     const toDateInTimeZone = (value) => {
       if (!value) return null;
@@ -1014,11 +974,13 @@ class BaseModel {
           ? { 'branch_access.branch_id': { $in: objectIds } }
           : { branch_id: { $in: objectIds } };
 
+      const employee = collectionName === 'users';
+      const pattern = new RegExp(String(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       const pipeline = [
         {
           $match: {
             $and: [
-              { [field]: new RegExp(query, 'i') },
+              employee ? { $or: [{ name: pattern }, { email: pattern }] } : { [field]: pattern },
               branchFilter,
               { license: BaseModel.license },
             ],
@@ -1027,7 +989,7 @@ class BaseModel {
         { $limit: 5 },
         {
           $project: {
-            name: `$${field}`,
+            name: employee ? { $cond: [{ $gt: ['$name', ''] }, '$name', '$email'] } : `$${field}`,
             id: { $toString: '$_id' },
           },
         },
@@ -1178,6 +1140,10 @@ class BaseModel {
         $set: {
           ...update.$set,
           updatedAt: new Date(),
+          ...(this.collectionName !== 'recycle_bin' &&
+          require('../sync/collections.json').synced[this.collectionName]
+            ? { updated_date: new Date() }
+            : {}),
         },
         ...(update.$push && { $push: update.$push }),
         ...(update.$pull && { $pull: update.$pull }),

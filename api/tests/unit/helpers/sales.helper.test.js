@@ -65,3 +65,18 @@ test('order list preserves its opening time and takeaway number after later upda
   expect(result.token_id).toBe('7');
   expect(result.takeaway_number).toBe(7);
 });
+
+test.each([
+  [{ currencyCode: 'KWD', currencyDigits: 3 }, 1.235, 3],
+  [{ currency_code: 'JPY', currency_digits: 0 }, 478, 0],
+  [{ currencyCode: 'CLF' }, 1.2345, 4],
+])('sale list retains the original checkout denomination %j', (fields, total, digits) => {
+  const { formatSaleListEntry } = require('../../../src/helpers/sales.helper');
+  const entry = formatSaleListEntry({ ...fields, sales_total: total, items_total: total });
+  expect(entry).toMatchObject({
+    sales_total: total,
+    items_total: total,
+    currencyCode: fields.currencyCode || fields.currency_code,
+    currencyDigits: digits,
+  });
+});

@@ -104,7 +104,16 @@
         var rows=t.ids.map(function(id){return items.get(id);});
         if(rows.some(function(r){return !r || !Number.isFinite(Number(r.available_quantity));})) {t.stock.textContent='Stock unavailable';ok=false;return;}
         var tracked=rows.filter(function(r){return r.track_inventory===true || r.track_inventory==='true';});
-        t.stock.textContent=tracked.length?tracked.reduce(function(sum,r){return sum+Number(r.available_quantity);},0)+' in stock':'';
+        t.stock.textContent='';
+        if(tracked.length){
+          var quantity=tracked.reduce(function(sum,r){return sum+Number(r.available_quantity);},0);
+          var soldOut=!t.tile.dataset.variantGroup && quantity<=0;
+          var label=document.createElement('span');
+          label.setAttribute('data-t',soldOut?'lang_out_of_stock_2':'lang_in_stock');
+          label.textContent=soldOut?'Out of stock':'in stock';
+          if(!soldOut)t.stock.textContent=quantity+' ';
+          t.stock.appendChild(label);
+        }
         if(t.tile.dataset.variantGroup) families[t.tile.dataset.variantGroup]=rows.map(function(r,i){return Object.assign({},r,{id:t.ids[i]});});
       });
     } catch(error) {

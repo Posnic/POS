@@ -33,7 +33,11 @@ jest.mock('../../../src/constants/items.constants', () => ({
 }));
 
 jest.mock('mongodb', () => {
-  const m = jest.fn((id) => ({ toString: () => id, toHexString: () => id }));
+  const m = jest.fn((id) => ({
+    toString: () => id,
+    toHexString: () => id,
+    equals: (other) => other?.toHexString?.() === id,
+  }));
   m.isValid = jest.fn(() => true);
   return { ObjectId: m };
 });
@@ -68,6 +72,7 @@ jest.mock('../../../src/models/base.model', () => {
   function MockBaseModel(c) {
     this.collectionName = c;
   }
+  MockBaseModel.prototype.getCollection = jest.fn();
   MockBaseModel.prototype.toObjectId = jest.fn((id) => id);
   MockBaseModel.prototype.checkPlan = jest.fn().mockResolvedValue(0);
   MockBaseModel.simplifyFields = jest.fn((d) => d);
@@ -77,6 +82,7 @@ jest.mock('../../../src/models/base.model', () => {
   return MockBaseModel;
 });
 
+const BaseModel = require('../../../src/models/base.model');
 const ItemRepository = require('../../../src/repositories/item.repository');
 
 const BRANCH = '64f9a1c2e3b4d5e6f7000002';
@@ -134,13 +140,128 @@ describe('a menu filled in from a file', () => {
       aggregate: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) }),
     };
     repo = new ItemRepository();
-    repo.getCollection = jest.fn().mockResolvedValue(col);
+    BaseModel.prototype.getCollection.mockResolvedValue({
+      find: jest.fn().mockReturnValue({ toArray: async () => [] }),
+    });
+    const ledger = {
+      findOne: jest.fn().mockResolvedValue(null),
+      insertOne: jest.fn(),
+      updateOne: jest.fn(),
+      find: jest.fn(() => ({ toArray: async () => [] })),
+      replaceOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    repo.getCollection = jest.fn(async (name) => (name === 'csv_import_history' ? ledger : col));
     repo.logItemChanges = jest.fn().mockResolvedValue();
   });
 
   afterEach(() => jest.restoreAllMocks());
 
   const run = (rows) => repo.importItems(rows, { branchId: BRANCH, licenseId: LICENSE });
+
+  test('ordinary CSV resumes saved history only after validation without replaying sold stock', async () => {
+    const ledger = await repo.getCollection('csv_import_history');
+    const old = { _id: 'item', selling_price: 10, available_quantity: 8 };
+    col.findOne.mockResolvedValueOnce(old);
+    repo.logItemChanges.mockRejectedValueOnce(new Error('Interrupted'));
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const input = [row({ selling_price: 22 })];
+    const first = await run(input);
+    log.mockRestore();
+    expect(first.status).toBe(false);
+    const intent = ledger.replaceOne.mock.calls[0][1];
+    const saved = { ...old, ...itemUpdate(), available_quantity: 5 };
+    expect(saved.last_import_write).toEqual(intent.stamp);
+    expect(saved).not.toHaveProperty('oldValues');
+    col.findOne.mockResolvedValue(saved);
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...intent, _id: old._id }] });
+    col.updateOne.mockClear();
+    repo.logItemChanges.mockClear();
+    expect((await run([row({ selling_price: 23 })])).status).toBe(false);
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    repo.logItemChanges.mockResolvedValueOnce(0);
+    const resumed = await run(input);
+    expect(resumed.status).toBe(true);
+    expect(resumed.message).toContain('1 previously saved');
+    expect(resumed.message).not.toContain('history repair');
+    expect(repo.logItemChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: old._id }),
+      expect.objectContaining({ selling_price: 10 }),
+      expect.objectContaining({ selling_price: 22 }),
+      expect.objectContaining({ userName: intent.userName }),
+      'Import',
+      undefined,
+      { importStamp: intent.stamp, at: intent.at, csv: true }
+    );
+    const receipt = ledger.replaceOne.mock.calls[1][1];
+    expect(receipt).toMatchObject({ done: true, recovered: true });
+    // Without a file receipt a missing or replaced first item cannot
+    // turn into a create or permit another row to overwrite a sale.
+    ledger.find.mockImplementation((query) => ({
+      toArray: async () =>
+        query.$or?.some((term) => term.digest === intent.digest && term.recovered)
+          ? [{ ...receipt, _id: old._id }]
+          : [],
+    }));
+    col.insertOne.mockClear();
+    for (const current of [null, { ...saved, last_import_write: null }]) {
+      col.findOne.mockResolvedValue(current);
+      expect(await run(input)).toMatchObject({ status: false, code: 'stale_catalog_review' });
+    }
+    expect(col.insertOne).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+    col.findOne.mockResolvedValue(saved);
+    // The next import may have replaced the entire per-item checkpoint.
+    // The independent file guard must still refuse an incomplete replay.
+    const [filter, write] = ledger.updateOne.mock.calls[0];
+    expect(filter._id).toBe('recovery:' + intent.digest);
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...filter, ...write.$setOnInsert }] });
+    expect(await run(input)).toMatchObject({ status: false, code: 'stale_catalog_review' });
+    expect(col.updateOne).not.toHaveBeenCalled();
+    const batch = ledger.insertOne.mock.calls[0][0];
+    ledger.find.mockReturnValue({ toArray: async () => [{ ...receipt, _id: old._id }, batch] });
+    expect(await run(input)).toMatchObject({
+      status: true,
+      data: [],
+      message: expect.stringContaining('unchanged'),
+    });
+    col.findOne.mockResolvedValue({ ...saved, stock_locations: ['Edited'] });
+    expect(await run(input)).toMatchObject({
+      status: false,
+      message: expect.stringContaining('Review'),
+    });
+    expect(repo.logItemChanges).toHaveBeenCalledTimes(1);
+    expect(col.updateOne).not.toHaveBeenCalled();
+  });
+
+  test('recovery compares normalized CSV fields independent of column and row order', async () => {
+    const ledger = await repo.getCollection('csv_import_history');
+    const first = row({ company_price: '  ', available_quantity: '8.00' });
+    const second = row({ name: 'Tea', itemid: 'TEA', stock_locations: 'Top\nLower' });
+    const reorder = (item) => Object.fromEntries(Object.entries(item).reverse());
+    const key = async (records) => {
+      ledger.find.mockClear();
+      expect((await run(records)).status).toBe(true);
+      const query = ledger.find.mock.calls[0][0];
+      return query.$or.find((term) => term.recovered).digest;
+    };
+    const original = await key([first, second]);
+    const equivalent = reorder({ ...first, available_quantity: 8 });
+    delete equivalent.company_price;
+    expect(await key([reorder(second), equivalent])).toBe(original);
+    expect(await key([{ ...equivalent, company_price: 0 }, second])).not.toBe(original);
+    expect(await key([equivalent, { ...second, stock_locations: 'Lower\nTop' }])).not.toBe(
+      original
+    );
+    ledger.find.mockReturnValue({ toArray: async () => [{ _id: 'recovery:' + original }] });
+    col.insertOne.mockClear();
+    col.updateOne.mockClear();
+    expect(await run([reorder(second), equivalent])).toMatchObject({
+      status: false,
+      code: 'stale_catalog_review',
+    });
+    expect(col.insertOne).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+  });
 
   /** The document the import inserted, ignoring the collections it creates. */
   const insertedItem = () => {
@@ -156,6 +277,250 @@ describe('a menu filled in from a file', () => {
   };
 
   /* ------------------------------------------- the file that says nothing */
+
+  test.each([
+    ['itemid', 'TS-PARENT'],
+    ['barcode_id', ' ts-parent '],
+    ['itemid', '00123'],
+    ['barcode_id', '00123'],
+    ['itemid', 'CAFE\u0301'],
+  ])(
+    'rejects reserved linked identifiers in %s (%s) before ordinary writes',
+    async (field, value) => {
+      const find = jest.fn().mockReturnValue({
+        toArray: async () => [
+          { variant_catalog_parent: { sku: 'TS-PARENT', barcode: '00123' } },
+          { del_status: 1, variant_catalog_parent: { sku: 'Caf\u00e9' } },
+        ],
+      });
+      BaseModel.prototype.getCollection.mockResolvedValueOnce({ find });
+      const result = await run([row(), row({ name: 'Other', itemid: 'OTHER', [field]: value })]);
+      expect(result.status).toBe(false);
+      expect(result.data[0].row).toBe(3);
+      expect(result.message).toContain('reserved for a variant parent');
+      expect(find).toHaveBeenCalledTimes(1);
+      const [filter] = find.mock.calls[0];
+      expect(String(filter.license)).toBe(LICENSE);
+      expect(String(filter.$or[0]['branch_access.branch_id'])).toBe(BRANCH);
+      expect(String(filter.$or[1].branch_id)).toBe(BRANCH);
+      expect(filter).not.toHaveProperty('del_status');
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+      expect(repo.logItemChanges).not.toHaveBeenCalled();
+    }
+  );
+
+  test('a later conflict stops even a resumed import before journal recovery', async () => {
+    const find = jest.fn().mockReturnValue({
+      toArray: async () => [{ variant_catalog_parent: { sku: 'RESERVED' } }],
+    });
+    BaseModel.prototype.getCollection.mockResolvedValueOnce({ find });
+    const session = {};
+    const journal = {
+      prepare: jest.fn(),
+      get writes() {
+        throw new Error('Do not start recovery for this batch');
+      },
+    };
+    const result = await repo.withImportLock(
+      [row(), row({ name: 'Other', itemid: 'RESERVED', stock_locations: 'Shelf A' })],
+      { branchId: BRANCH, licenseId: LICENSE },
+      (apply) => apply(session, journal)
+    );
+    expect(result.status).toBe(false);
+    expect(result.data[0].row).toBe(3);
+    expect(find.mock.calls[0][1].session).toBe(session);
+    expect(journal.prepare).not.toHaveBeenCalled();
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect(col.findOne).not.toHaveBeenCalled();
+  });
+
+  test('a retained alternate on a later row blocks pending history recovery', async () => {
+    BaseModel.prototype.getCollection.mockResolvedValueOnce({
+      find: () => ({ toArray: async () => [{ variant_catalog_parent: { barcode: 'P-9' } }] }),
+    });
+    const id = { equals: () => true };
+    col.findOne
+      .mockResolvedValueOnce({ _id: id, last_import_write: id })
+      .mockResolvedValueOnce({ _id: 'other', barcodes: [' p-9 '] });
+    const journal = {
+      writes: [{ id, stamp: id, before: ['previous'] }],
+      history: { oldValues: {}, newValues: {} },
+    };
+    const result = await repo.withImportLock(
+      [row(), row({ name: 'Other', itemid: 'OTHER' })],
+      { branchId: BRANCH, licenseId: LICENSE },
+      (apply) => apply(undefined, journal)
+    );
+    expect(result.status).toBe(false);
+    expect(result.data[0].row).toBe(3);
+    expect(result.message).toContain('saved barcode');
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect(col.updateOne).not.toHaveBeenCalled();
+    expect(col.insertOne).not.toHaveBeenCalled();
+  });
+
+  test.each([{ barcode_id: 'p-9' }, { barcodes: ['P-9'] }])(
+    'a resumed item with a reserved code cannot repair history (%p)',
+    async (codes) => {
+      BaseModel.prototype.getCollection.mockResolvedValueOnce({
+        find: () => ({ toArray: async () => [{ variant_catalog_parent: { sku: 'P-9' } }] }),
+      });
+      const id = { equals: () => true };
+      col.findOne.mockResolvedValueOnce({ _id: id, last_import_write: id, ...codes });
+      const journal = {
+        writes: [{ id, stamp: id, before: ['previous'] }],
+        history: { oldValues: {}, newValues: {} },
+      };
+      const result = await repo.withImportLock(
+        [row()],
+        { branchId: BRANCH, licenseId: LICENSE },
+        (apply) => apply(undefined, journal)
+      );
+      expect(result.status).toBe(false);
+      expect(result.message).toContain('saved barcode');
+      expect(repo.logItemChanges).not.toHaveBeenCalled();
+    }
+  );
+
+  test('valid journal replay repairs history only after the reviewed snapshot matches', async () => {
+    const id = { equals: () => true };
+    const saved = { _id: id, last_import_write: id, name: row().name };
+    col.find.mockReturnValue({ limit: jest.fn().mockReturnThis(), toArray: async () => [saved] });
+    col.findOne.mockResolvedValue(saved);
+    const journal = {
+      writes: [{ id, stamp: id, before: ['previous'] }],
+      history: { oldValues: {}, newValues: {} },
+    };
+    const resume = (options) =>
+      repo.withImportLock([row()], { branchId: BRANCH, licenseId: LICENSE, ...options }, (apply) =>
+        apply(undefined, journal)
+      );
+    const preview = await resume({ validateOnly: true });
+    expect(preview.status).toBe(true);
+    journal.reviewedFingerprint = preview.data.fingerprint;
+    expect((await resume({ expectedCatalog: 'stale' })).code).toBe('stale_catalog_review');
+    expect(repo.logItemChanges).not.toHaveBeenCalled();
+    expect((await resume({ expectedCatalog: preview.data.fingerprint })).status).toBe(true);
+    expect(repo.logItemChanges).toHaveBeenCalledTimes(1);
+    expect(col.updateOne).not.toHaveBeenCalled();
+    expect(col.insertOne).not.toHaveBeenCalled();
+  });
+
+  describe('optional stock locations', () => {
+    test('new rows normalize picking order and de-duplicate labels', async () => {
+      const result = await run([row({ stock_locations: ' Rack A\r\nShelf 2\nrack a' })]);
+      expect(result.status).toBe(true);
+      expect(insertedItem().stock_locations).toEqual(['Rack A', 'Shelf 2']);
+    });
+
+    test('an unambiguous match updates labels without changing branch ownership', async () => {
+      col.find.mockReturnValueOnce({
+        limit: () => ({ toArray: async () => [{ _id: 'old', branch_id: BRANCH }] }),
+      });
+      expect((await run([row({ stock_locations: 'A\nB' })])).status).toBe(true);
+      expect(itemUpdate().stock_locations).toEqual(['A', 'B']);
+      expect(itemUpdate()).not.toHaveProperty('branch_id');
+      expect(itemUpdate()).not.toHaveProperty('branch_access');
+    });
+
+    test.each([
+      [[{ branch_id: BRANCH }, { branch_id: BRANCH }]],
+      [[{ branch_id: BRANCH, branch_access: [{ branch_id: 'other' }] }]],
+    ])('ambiguous or shared matches stop before writes (%p)', async (matches) => {
+      col.find.mockReturnValueOnce({ limit: () => ({ toArray: async () => matches }) });
+      const result = await run([row({ stock_locations: 'Rack 5' })]);
+      expect(result.status).toBe(false);
+      expect(result.data[0].row).toBe(2);
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+
+    test.each([undefined, '', '  ', null, []])('blank %p keeps saved locations', async (value) => {
+      col.findOne.mockResolvedValueOnce({ _id: 'old', stock_locations: ['Rack A'] });
+      expect((await run([row({ stock_locations: value })])).status).toBe(true);
+      expect(itemUpdate()).not.toHaveProperty('stock_locations');
+    });
+
+    test.each([{ selling_price: 'invalid' }, { name: '' }])(
+      'retain the translated required-field and number message for %p',
+      async (invalid) => {
+        const result = await run([row({ ...invalid, stock_locations: 'Rack A' })]);
+        expect(result.status).toBe(false);
+        expect(result.message).toBe(
+          'CSV validation failed. Correct the listed required fields and numbers; nothing was imported.'
+        );
+        expect(col.insertOne).not.toHaveBeenCalled();
+        expect(col.updateOne).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each(['x'.repeat(121), 'A\tB', Array(13).fill('A'), [42]])(
+      'invalid locations refuse the whole file before any writes (%p)',
+      async (value) => {
+        const result = await run([row(), row({ name: 'Other', stock_locations: value })]);
+        expect(result.status).toBe(false);
+        expect(result.data[0].row).toBe(3);
+        expect(result.data[0].status).toContain('stock_locations');
+        expect(result.message).toBe(
+          'CSV validation failed. Correct the listed fields. Nothing was imported.'
+        );
+        expect(col.insertOne).not.toHaveBeenCalled();
+        expect(col.updateOne).not.toHaveBeenCalled();
+      }
+    );
+  });
+
+  describe('optional numeric item columns', () => {
+    const blanks = {
+      discount_amount: undefined,
+      discount_percentage: '',
+      mrp_price: '  ',
+      company_price: null,
+    };
+
+    test('a new item with empty discounts, MRP and cost gets numeric zeroes', async () => {
+      const result = await run([row({ ...blanks, name: '3/4" Sample fitting' })]);
+      expect(result.status).toBe(true);
+      const saved = insertedItem();
+      expect(saved.name).toBe('3/4" Sample fitting');
+      for (const field of Object.keys(blanks)) expect(saved[field]).toBe(0);
+    });
+
+    test('blank cells leave stored values untouched, explicit zero still clears a value', async () => {
+      col.findOne.mockResolvedValueOnce({
+        _id: 'existing-1',
+        discount_amount: 2,
+        discount_percentage: 5,
+        mrp_price: 260,
+        company_price: 120,
+      });
+      const result = await run([row({ ...blanks, discount_amount: '0', selling_price: '199.99' })]);
+      expect(result.status).toBe(true);
+      const update = itemUpdate();
+      expect(update).toMatchObject({ discount_amount: 0, selling_price: 199.99 });
+      for (const field of ['discount_percentage', 'mrp_price', 'company_price']) {
+        expect(update).not.toHaveProperty(field);
+      }
+    });
+
+    test.each([
+      ['discount_amount', '-1'],
+      ['discount_percentage', '101'],
+      ['company_price', 'bad'],
+      ['mrp_price', '1,234'],
+      ['selling_price', ''],
+      ['available_quantity', ''],
+    ])('an invalid %s still blocks every row before writes', async (field, value) => {
+      const result = await run([row(blanks), row({ name: 'Other', [field]: value })]);
+      expect(result.status).toBe(false);
+      expect(result.data).toEqual([
+        expect.objectContaining({ row: 3, status: expect.stringContaining(field) }),
+      ]);
+      expect(col.insertOne).not.toHaveBeenCalled();
+      expect(col.updateOne).not.toHaveBeenCalled();
+    });
+  });
 
   describe('an ordinary price re-import', () => {
     test('DOES NOT TOUCH THE MENU SOMEBODY WROTE', async () => {

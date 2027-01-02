@@ -73,7 +73,7 @@ async function resumeSaleCommit(db, scope, paymentId, stockGrant) {
     const repository = require('../repositories/sale.repository');
     try {
       await repository.createSaleUnique(document, () =>
-        repository.generateSalesIdForBranch(row.branch_id, { fallbackPrefix: 'S' })
+        repository.generateSalesIdForBranch(row.branch_id, { fallbackPrefix: 'S', reseed: true })
       );
     } catch (error) {
       if (error.code !== 11000) throw error;

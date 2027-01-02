@@ -35,7 +35,8 @@
 
 const { ObjectId } = require('mongodb');
 const { createHash } = require('crypto');
-const foodPack = (pack) => /^(restaurant|cafe|bakery|coffee)$/i.test(String(pack));
+const foodPack = (pack) =>
+  /^(restaurant|cafe|bakery|coffee|food_truck|bar_pub|icecream)$/i.test(String(pack));
 const supplyNames = [
   'Pantry staples supplier',
   'Fresh dairy supplier',
@@ -329,7 +330,7 @@ function buildSales({
 /**
  * Build (but do not insert) the demo quotes for a branch.
  */
-function buildQuotes({ items, branch, pack, now, count = QUOTE_COUNT }) {
+function buildQuotes({ items, branch, pack, now, customers = [], count = QUOTE_COUNT }) {
   if (!Array.isArray(items) || !items.length) return [];
   const rand = rng(String(branch.branch_id || 'demo') + 'q');
   const names = foodPack(pack)
@@ -338,6 +339,7 @@ function buildQuotes({ items, branch, pack, now, count = QUOTE_COUNT }) {
   const quotes = [];
 
   for (let i = 0; i < count; i++) {
+    const buyer = customers.length ? customers[i % customers.length] : null;
     const lineCount = Math.min(items.length, 2 + Math.floor(rand() * 3));
     const candidates = [...items];
     const lines = [];
@@ -380,8 +382,8 @@ function buildQuotes({ items, branch, pack, now, count = QUOTE_COUNT }) {
       license: branch.license,
       /* Prefixed so a demo quote can never take a number a real one wants. */
       quote_id: `QUO-DEMO-${i + 1}`,
-      customer_id: null,
-      customer_name: names[i % names.length],
+      customer_id: buyer?._id || null,
+      customer_name: buyer?.name || names[i % names.length],
       customer_phone: '',
       items: lines,
       charges: [],
@@ -422,6 +424,7 @@ const PURCHASE_COUNT = 5;
 function buildPurchases({ items, suppliers, branch, pack, now, count = PURCHASE_COUNT }) {
   if (!Array.isArray(items) || !items.length) return [];
   if (!Array.isArray(suppliers) || !suppliers.length) return [];
+  const stock = items.filter((item) => item.track_inventory !== false);
   const supplies = foodPack(pack) ? items.filter((i) => i.demo_purchase_supply) : [];
   if (foodPack(pack) && !supplies.length) return [];
   const rand = rng(String(branch.branch_id || 'demo') + 'p');
@@ -430,7 +433,7 @@ function buildPurchases({ items, suppliers, branch, pack, now, count = PURCHASE_
   for (let i = 0; i < count; i++) {
     const pool = supplies.length
       ? supplies.filter((item) => item.demo_supply_group === i % 5)
-      : items;
+      : stock;
     const lineCount = supplies.length
       ? pool.length
       : Math.min(pool.length, 2 + Math.floor(rand() * 3));
@@ -552,26 +555,58 @@ function buildPurchases({ items, suppliers, branch, pack, now, count = PURCHASE_
  * money into the credit report that nobody owes, and that number is read as
  * fact. They exist to be sold to, not to be chased.
  */
-const DEMO_CUSTOMERS = [
-  { name: 'Anand Kumar', phone: '9840012345', city: 'Chennai' },
-  { name: 'Meera Raghavan', phone: '9840023456', city: 'Chennai' },
-  { name: 'Suresh Babu', phone: '9840034567', city: 'Madurai' },
-  { name: 'Lakshmi Narayanan', phone: '9840045678', city: 'Coimbatore' },
-  { name: 'Fatima Sheikh', phone: '9840056789', city: 'Hyderabad' },
-  { name: 'Joseph Mathew', phone: '9840067890', city: 'Kochi' },
-  { name: 'Priya Desai', phone: '9840078901', city: 'Pune' },
-  { name: 'Ravi Shankar', phone: '9840089012', city: 'Bengaluru' },
-];
-
-const DEMO_SUPPLIERS = [
-  { name: 'Sunrise Wholesale', phone: '9445011223', city: 'Chennai' },
-  { name: 'Balaji Distributors', phone: '9445022334', city: 'Madurai' },
-  { name: 'Green Valley Foods', phone: '9445033445', city: 'Coimbatore' },
-  { name: 'Metro Supply Co', phone: '9445044556', city: 'Bengaluru' },
-  { name: 'Anitha Traders', phone: '9445055667', city: 'Salem' },
-];
-
-function buildPeople({ branch, pack, now, base, people }) {
+const localNames = {
+  IN: 'Anand,Meera,Suresh,Lakshmi,Fatima,Joseph,Priya,Ravi',
+  KE: 'Amani,Kamau,Wanjiku,Otieno,Akinyi,Njeri,Baraka,Mwangi',
+  GB: 'Oliver,Amelia,Jack,Sophie,Harry,Isla,George,Grace',
+  US: 'Alex,Avery,Jordan,Cameron,Taylor,Casey,Morgan,Sam',
+  JP: 'Hana,Ren,Yui,Sota,Yuna,Haruto,Mei,Riku',
+  HK: 'Ka Yan,Chi Wai,Wing Yan,Man Kit,Mei Ling,Ho Yin,Ka Man,Tsz Hin',
+  PH: 'Maria,Jose,Andrea,Paolo,Angela,Marco,Sofia,Miguel',
+  LK: 'Nimal,Amali,Kasun,Dilani,Arun,Tharushi,Malik,Lakmini',
+  AE: 'Amal,Omar,Noor,Saif,Hana,Khalid,Mariam,Rashid',
+  DE: 'Mia,Paul,Lena,Felix,Emma,Jonas,Clara,Leon',
+  FR: 'Louise,Gabriel,Alice,Jules,Chloé,Lucas,Inès,Arthur',
+};
+function buildPeople({ branch, pack, now, base = {}, people }) {
+  const country = String(
+    base.sortname ||
+      require('../json/countries.json').countries.find(
+        (c) =>
+          c.value.toLowerCase() ===
+          String(base.country || '')
+            .trim()
+            .toLowerCase()
+      )?.sortname ||
+      ''
+  ).toUpperCase();
+  // A currency archive alone cannot identify a country for USD, EUR etc.
+  // Keep its catalogue, but only use contacts when their country matches.
+  const currencies = require('../json/country_currency.json');
+  const code = currencies[country];
+  const matchingCountries = Object.keys(currencies).filter((k) => currencies[k] === code);
+  const useArchive =
+    country &&
+    code &&
+    (people?.countryCode
+      ? people.countryCode === country
+      : matchingCountries.length === 1 && people?.currency === code);
+  const names = localNames[country]?.split(',');
+  const role =
+    pack === 'clinic_medical'
+      ? 'Patient'
+      : ['salon_spa', 'service_repair'].includes(pack)
+        ? 'Client'
+        : 'Customer';
+  const supply = String(pack || 'retail').replace(/_/g, ' ');
+  const fallback = (supplier) =>
+    Array.from({ length: supplier ? 5 : 8 }, (_, i) => ({
+      name: supplier
+        ? 'Sample ' + supply + ' supplier ' + (i + 1)
+        : (names?.[i] || role + ' ' + (i + 1)) + ' (sample)',
+      phone: String((supplier ? 101 : 1) + i).padStart(10, '0'),
+      city: base.city || '',
+    }));
   /*
    * Every person gets a DISTINCT placeholder email, because suppliers carry a
    * unique index on email and the shop's own General Supplier already holds
@@ -584,24 +619,18 @@ function buildPeople({ branch, pack, now, base, people }) {
    * example.com, because RFC 2606 reserves it: these addresses can never
    * deliver, never belong to anyone, and read as exactly what they are.
    */
-  const placeholderEmail = (name) =>
-    String(name)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '.')
-      .replace(/^\.|\.$/g, '') + '@example.com';
-
-  const common = (row) => ({
+  const common = (row, i, kind) => ({
     demo_pack: pack,
     demo_seeded_at: now,
     branch_id: branch.branch_id,
     branch_name: branch.branch_name,
     license: branch.license,
     name: row.name,
-    email: placeholderEmail(row.name),
+    email: kind + '.' + (i + 1) + '@example.com',
     phone: row.phone,
     address: '',
     city: row.city,
-    sortname: base.sortname || '',
+    sortname: country,
     country: base.country || '',
     country_id: base.country_id || '',
     state: base.state || '',
@@ -619,28 +648,16 @@ function buildPeople({ branch, pack, now, base, people }) {
     updated_by: 'Demo data',
   });
 
-  /*
-   * The dataset's own people when it ships any, and the built-in list only
-   * when it does not.
-   *
-   * DEMO_CUSTOMERS is Chennai, Madurai and Coimbatore with phone numbers
-   * beginning 98400. It was every country's demo, so a shop in Tokyo enabling
-   * sample data was stocked with customers from Tamil Nadu. Every currency
-   * dataset already ships its own, placed in its own city.
-   *
-   * Null, not empty, means "this dataset has none" - a dataset that shipped an
-   * empty list would otherwise leave the shop with no customers at all, which
-   * is worse than foreign ones.
-   */
-  const customerRows =
-    people && people.customers && people.customers.length ? people.customers : DEMO_CUSTOMERS;
-  const supplierRows =
-    people && people.suppliers && people.suppliers.length ? people.suppliers : DEMO_SUPPLIERS;
-
+  const customerRows = useArchive && people?.customers?.length ? people.customers : fallback(false);
+  const supplierRows = useArchive && people?.suppliers?.length ? people.suppliers : fallback(true);
   return {
-    customers: customerRows.map(common),
+    customers: customerRows.map((row, i) => common(row, i, 'customer')),
     suppliers: supplierRows.map((row, i) =>
-      common(foodPack(pack) ? { ...row, name: supplyNames[i % 5] + ' (sample)' } : row)
+      common(
+        foodPack(pack) ? { ...row, name: supplyNames[i % 5] + ' (sample)' } : row,
+        i,
+        'supplier'
+      )
     ),
   };
 }
@@ -656,7 +673,5 @@ module.exports = {
   buildSales,
   buildQuotes,
   buildPeople,
-  DEMO_CUSTOMERS,
-  DEMO_SUPPLIERS,
   _rng: rng,
 };

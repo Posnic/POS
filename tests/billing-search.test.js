@@ -25,6 +25,8 @@ test('translated names, accents and explicit short codes remain searchable',()=>
 });
 test('tax is not displayed as a discount',()=> {
  assert.deepEqual(engine.price({selling_price:50,tax:5,tax_type:'exclusive'}),{price:52.5,was:null,tax:5});
+ assert.deepEqual(engine.price({selling_price:40.125,discount_amount:0.005},true,3),{price:40.12,was:40.125,tax:0});
+ assert.equal(engine.price({selling_price:40.6},true,0).price,41);
  assert.equal(engine.price({selling_price:52.5,tax:5,tax_type:'inclusive'}).price,52.5);
  assert.equal(engine.price({selling_price:50,tax:5,tax_type:'exclusive'},false).price,50);
  assert.deepEqual(engine.price({selling_price:50,tax:5,tax_type:'exclusive',discount_percentage:10}),{price:47.25,was:52.5,tax:5});
@@ -51,9 +53,13 @@ test('a late shelf page cannot overwrite a newer request or branch',()=>{
 test('quantity confirmation validates stock and adds full item details; cancel adds nothing',async()=>{
  let options,resolve;const added=[],alerts=[];let focused=false;
  const item={item_id:'tea',name:'Tea',selling_price:50,track_inventory:true,negative_stock:false,available_quantity:5};
- const context={Number,Object,swal(o){options=o;return new Promise(r=>resolve=r);},$:selector=>({length:0,val:()=>1,focus(){focused=true;}}),PosnicPro:{i18n:{t:(k,f)=>f},alert:(...args)=>alerts.push(args),sales:{itemCache:{get:(id,cb)=>cb(item)},addSalesLineItems:row=>added.push(row)}}};
+ const context={Number,Object,swal(o){options=o;return new Promise(r=>resolve=r);},$:selector=>({length:0,filter(s){assert.equal(s,':visible');return this;},val:()=>1,focus(){focused=true;}}),PosnicPro:{i18n:{t:(k,f)=>f},alert:(...args)=>alerts.push(args),sales:{itemCache:{get:(id,cb)=>cb(item)},addSalesLineItems:row=>added.push(row)}}};
  vm.runInNewContext(section('PosnicPro.sales.askSearchQuantity =','/* Owner: typing here'),context);
  const ask=()=>context.PosnicPro.sales.askSearchQuantity({name:'Tea'},'tea');
+ ask();assert.equal(options,undefined);assert.equal(added.pop().item_quantity,1);
+ item.available_quantity=1;ask();assert.equal(added.length,0);assert.equal(alerts.length,1);
+ item.available_quantity=5;alerts.length=0;
+ context.PosnicPro.local={get:()=>JSON.stringify({sales_ask_quantity:true})};
  ask();assert.equal(options.input,'text');await assert.rejects(options.inputValidator('0'));await options.inputValidator('2');
  resolve('2');await new Promise(setImmediate);assert.equal(added[0].item_quantity,2);assert.equal(added[0].selling_price,50);assert.ok(focused);
  ask();resolve({value:'5'});await new Promise(setImmediate);assert.equal(added.length,1);assert.equal(alerts.length,1);

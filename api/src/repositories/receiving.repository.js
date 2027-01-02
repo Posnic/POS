@@ -232,7 +232,12 @@ class ReceivingRepository extends BaseModel {
 
     // Stock log integration (PHP line 950-965)
     // Only log if receiving_status is 'Received' AND stock_management is enabled
-    if (stockManagement && receiving.receiving_status === 'Received' && receiving.items) {
+    if (
+      stockManagement &&
+      receiving.add_to_stock !== false &&
+      receiving.receiving_status === 'Received' &&
+      receiving.items
+    ) {
       const stockLogsRepository = new StockLogsRepository();
       const itemsCollection = await this.getCollection('items');
       const now = new Date();
@@ -289,7 +294,7 @@ class ReceivingRepository extends BaseModel {
           // Update item quantity (PHP line 963)
           await itemsCollection.updateOne(
             { _id: itemObjectId, license: BaseModel.license },
-            { $set: { available_quantity: closingBalance } }
+            { $set: { available_quantity: closingBalance, updated_date: new Date() } }
           );
         } catch (itemError) {
           console.error(`Error processing stock log for item ${item.item_id}:`, itemError);

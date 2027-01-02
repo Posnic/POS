@@ -1,4 +1,5 @@
 'use strict';
+const { localRegister, isReplica } = require('../utils/register-authority');
 const { ObjectId } = require('mongodb');
 const crypto = require('crypto');
 const { context, allowed, fail } = require('../utils/branch-access');
@@ -115,6 +116,8 @@ async function recover(db, c, id) {
   const job = sale?.payment_correction_pending;
   if (!job) return sale;
   if (job.kind === 'paid-bill-edit') return require('./paid-bill-edit').recover(db, c, id);
+  // Older pending journals used the receipt-local request ID for durable writes.
+  const operation = job.operationKey || job.id;
   const worker = new ObjectId().toHexString();
   const lease = await sales.updateOne(
     {
@@ -137,10 +140,18 @@ async function recover(db, c, id) {
   try {
     for (const registerId of job.registers) {
       const current = await registers.findOne({ ...scope(c), _id: registerId });
-      if ((current?.register_sales || []).some((e) => e.payment_correction_id === job.id)) continue;
+      if (
+        (current?.register_sales || []).some(
+          (e) =>
+            e.payment_correction_id === job.id &&
+            [e.sales_id, e.sale_id].some((value) => String(value) === String(id))
+        ) &&
+        sale.payment_corrections?.some((a) => a.id === job.id && a.fingerprint === job.fingerprint)
+      )
+        continue;
       const locked = await registers.updateOne(
-        { ...scope(c), _id: registerId, register_status: 'Opened' },
-        { $addToSet: { payment_correction_locks: job.id } }
+        { ...scope(c), _id: registerId, ...localRegister, register_status: 'Opened' },
+        { $currentDate: { updated_date: true }, $addToSet: { payment_correction_locks: operation } }
       );
       if (!locked.matchedCount) {
         // No sale amounts have changed while still in the prepared state.
@@ -150,8 +161,14 @@ async function recover(db, c, id) {
             { $unset: { payment_correction_pending: '' } }
           );
           await registers.updateMany(
-            { ...scope(c), payment_correction_locks: job.id },
-            { $pull: { payment_correction_locks: job.id } }
+            {
+              ...scope(c),
+              _id: { $in: job.registers },
+              ...localRegister,
+              register_status: 'Opened',
+              payment_correction_locks: operation,
+            },
+            { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
           );
         }
         fail('This register is closed. A closed shift cannot be rewritten.', 409);
@@ -189,7 +206,13 @@ async function recover(db, c, id) {
     );
     for (const registerId of job.registers) {
       await registers.updateOne(
-        { ...scope(c), _id: registerId, payment_correction_locks: job.id },
+        {
+          ...scope(c),
+          _id: registerId,
+          ...localRegister,
+          register_status: 'Opened',
+          payment_correction_locks: operation,
+        },
         {
           $set: {
             'register_sales.$[entry].register_paymentmode': payment_mode,
@@ -215,8 +238,14 @@ async function recover(db, c, id) {
     }
     // Unlock before clearing the journal so a crash never leaves an orphan lock.
     await registers.updateMany(
-      { ...scope(c), payment_correction_locks: job.id },
-      { $pull: { payment_correction_locks: job.id } }
+      {
+        ...scope(c),
+        _id: { $in: job.registers },
+        ...localRegister,
+        register_status: 'Opened',
+        payment_correction_locks: operation,
+      },
+      { $currentDate: { updated_date: true }, $pull: { payment_correction_locks: operation } }
     );
     await sales.updateOne(
       { ...scope(c), _id: id, 'payment_correction_pending.id': job.id },
@@ -271,7 +300,7 @@ async function save(req) {
   if (previous) {
     if (previous.fingerprint !== requestHash)
       fail('This request was already used. Reopen the correction.', 409);
-    return { saved: true };
+    return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
   }
   if (![true, 'true'].includes(c.branch.allow_payment_correction))
     fail('Enable payment corrections in Sale settings first.', 403);
@@ -289,6 +318,7 @@ async function save(req) {
   if (reason.length < 3 || reason.length > 300)
     fail('Choose a reason or enter 3 to 300 characters.');
   const registers = await req.db.collection('cashregister').find(registerQuery(c, id)).toArray();
+  if (registers.some(isReplica)) fail('Use the original register for this correction.', 409);
   if (registers.some((r) => r.register_status !== 'Opened'))
     fail('This register is closed. A closed shift cannot be rewritten.', 409);
   // More than one register entry means multiple collections; do not replicate the
@@ -302,6 +332,7 @@ async function save(req) {
     fail('This sale has multiple register collections. Correct it through reconciliation.', 409);
   const pending = {
     id: input.requestId,
+    operationKey: 'correction:' + crypto.randomUUID(),
     before,
     after,
     reason,
@@ -322,6 +353,6 @@ async function save(req) {
     );
   if (!claimed.matchedCount) fail('This sale changed. Reopen and review it.', 409);
   await recover(req.db, c, id);
-  return { saved: true };
+  return { saved: true, print: [true, 'true'].includes(c.branch.printall) };
 }
 module.exports = { read, save, recover, REASONS, normalize };

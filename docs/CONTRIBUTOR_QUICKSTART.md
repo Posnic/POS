@@ -177,13 +177,13 @@ adds a new failure, fix that before asking for review.
 ### Tax, GST, or e-invoice PR
 
 1. Start from [#29](https://github.com/Posnic/POS/issues/29) or
-   [#30](https://github.com/Posnic/POS/issues/30). For e-invoicing, read the
-   [research](INDIA_EINVOICING_RESEARCH.md), the
-   [readiness inventory](INDIA_EINVOICING_READINESS.md) and the
-   [design](INDIA_EINVOICING_DESIGN.md) first; the design names the fixtures
-   and the order of PRs. For GST returns, read the
-   [return gap analysis](INDIA_GST_RETURNS_GAPS.md), which lists the work in
-   dependency order.
+   [#30](https://github.com/Posnic/POS/issues/30). Check the implemented workflows in
+   [Offline B2B e-invoice working file](INDIA_OFFLINE_INVOICE_FIELDS.md)
+   and [GST working papers](GST_WORKING_PAPERS.md) before choosing a gap.
+   The [research](INDIA_EINVOICING_RESEARCH.md) and
+   [design](INDIA_EINVOICING_DESIGN.md) explain the original scope.
+   Compare the earlier [readiness inventory](INDIA_EINVOICING_READINESS.md)
+   and [return gap analysis](INDIA_GST_RETURNS_GAPS.md) with current tests.
 2. Use synthetic records only. Do not post real GSTINs, invoices, customer data,
    portal credentials, logs, or database files. The e-invoice fixtures in
    `api/tests/fixtures/einvoice/` are the pattern: invented names, and GSTINs

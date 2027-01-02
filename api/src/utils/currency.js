@@ -1,6 +1,9 @@
 /* Currency metadata and decimal/minor-unit conversion shared by Captain and POS. */
 (function (host) {
   'use strict';
+  const supported = new Set(
+    Intl.supportedValuesOf ? [...Intl.supportedValuesOf('currency'), 'CLF', 'UYW'] : []
+  );
   function policy(value = {}) {
     if (typeof value === 'string') value = { currency: value };
     const text = [
@@ -12,10 +15,12 @@
     ]
       .filter(Boolean)
       .join(' ');
-    const supported = new Set(
-      Intl.supportedValuesOf ? [...Intl.supportedValuesOf('currency'), 'CLF', 'UYW'] : []
-    );
+    // Historical checkout labels can contain a retired ISO code that Intl no longer lists.
+    const declared = value.currencyCode || value.currency_code;
+    const catalogCode = String(value.currency || '').match(/\/\s*([A-Z]{3})\b/);
     const code =
+      (/^[A-Z]{3}$/.test(declared || '') && declared) ||
+      catalogCode?.[1] ||
       (text.match(/\b[A-Z]{3}\b/g) || []).find((part) => !supported.size || supported.has(part)) ||
       '';
     const explicit = value.currencyDigits ?? value.currency_digits;
@@ -45,10 +50,25 @@
       factor: 10 ** digits,
     };
   }
+  // Legacy tills can store just the Indian rupee sign. Use it only for
+  // new counter receipts, never to reinterpret an old bill or journal.
+  function counterPolicy(branch = {}) {
+    const money = policy(branch);
+    if (
+      !money.currencyCode &&
+      money.currencySymbol === '₹' &&
+      !branch.currencyCode &&
+      !branch.currency_code &&
+      (!branch.currency || branch.currency === '₹')
+    ) {
+      money.currencyCode = 'INR';
+    }
+    return money;
+  }
   // Existing persisted bills used hundredths. Never reinterpret old journals
   // using today's branch settings or a newly inferred currency precision.
   function snapshot(value = {}) {
-    return policy({ ...value, currencyDigits: value.currencyDigits ?? 2 });
+    return policy({ ...value, currencyDigits: value.currencyDigits ?? value.currency_digits ?? 2 });
   }
   function toMinor(value, setting = {}) {
     const digits = policy(setting).currencyDigits;
@@ -88,7 +108,7 @@
       }).format(amount);
     return p.currencySymbol + new Intl.NumberFormat(locale, options).format(amount);
   }
-  const api = { policy, snapshot, toMinor, fromMinor, format };
+  const api = { policy, counterPolicy, snapshot, toMinor, fromMinor, format };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (host && host.localStorage) {
     api.current = () => {

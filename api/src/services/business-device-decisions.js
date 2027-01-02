@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { ObjectId } = require('mongodb');
 const { createDecisionLedger } = require('./business-decision-ledger');
 const { claimDecision } = require('./business-decisions');
@@ -81,7 +82,7 @@ function createBusinessDeviceDecisions(db, { now = Date.now } = {}) {
       )
         fail('cashier_access_denied', 403);
       if (
-        !['admin', 'super_admin'].includes(user.usertype || user.role) &&
+        !accountAuthority.adminType(user.usertype || user.role) &&
         resolveAccess(user).sales?.write !== true
       )
         fail('cashier_access_denied', 403);

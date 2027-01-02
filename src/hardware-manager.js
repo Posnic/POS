@@ -1,12 +1,13 @@
-const { SerialPort } = require('serialport');
 const { ScaleReader } = require('./scale-parser');
+const { normalizeScaleOptions } = require('./scale-options');
+const { ScaleTcpPort } = require('./scale-tcp-port');
 const { BrowserWindow, app } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const { printPdfFile } = require('./print-pdf');
 const { hardenPrintWindow } = require('./print-window-guard');
-const { fitDocument, prepareDocument } = require('./receipt-page-layout');
+const { fitDocument, prepareDocument, fitLabelDocument } = require('./receipt-page-layout');
 const spooler = require('./windows-spooler');
 const printTempFiles = require('./print-temp-files');
 
@@ -16,11 +17,29 @@ const printTempFiles = require('./print-temp-files');
    enumeration on a till with eight queues installed. */
 const LIST_CACHE_MS = 15000;
 
+// Loading the native binding at module scope can prevent the entire till from
+// starting. Only serial devices need it. Node caches a successful require.
+class SerialDriverUnavailable extends Error {}
+
+function serialDriver() {
+  try {
+    const { SerialPort } = require('serialport');
+    if (typeof SerialPort !== 'function') throw new Error('Invalid serialport export');
+    return SerialPort;
+  } catch (cause) {
+    console.error('[Hardware] Serial driver load failed:', cause.message);
+    throw new SerialDriverUnavailable('Serial port support is unavailable. Repair or reinstall Posnic to use serial devices.');
+  }
+}
+
 class HardwareManager {
   constructor() {
     this.currentPort = null;
     this.lastData = '';
     this.lastWeight = 0;
+    this.reconnectTimer = null;
+    this.pollTimer = null;
+    this.mockInterval = null;
     this.mainWindow = null;
     // Cash drawer
     this.cashDrawerPort = null;
@@ -32,25 +51,22 @@ class HardwareManager {
     this.mainWindow = window;
   }
 
+  broadcastScale(data) {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('usb-data', data);
+    }
+  }
+
   broadcastLastWeight() {
-    const weightData = {
-      raw: `Last weight: ${this.lastWeight}`,
-      weight: this.lastWeight,
-      timestamp: new Date().toISOString(),
-      isValid: true
-    };
-    
-    const allWindows = BrowserWindow.getAllWindows();
-    allWindows.forEach((win) => {
-      if (!win.isDestroyed()) {
-        win.webContents.send('usb-data', weightData);
-      }
-    });
+    const fresh = this.isConnected() && Number.isFinite(this.lastWeight) && this.lastReadingAt && Date.now() - this.lastReadingAt <= (this.scaleOptions?.idleMs || 3000);
+    this.broadcastScale({ weight: fresh ? this.lastWeight : null, stable: fresh && this.lastWeightStable === true,
+      isValid: !!fresh, timestamp: this.lastReadingAt ? new Date(this.lastReadingAt).toISOString() : null,
+      raw: this.lastData || '', error: fresh ? '' : 'No recent scale reading' });
   }
 
   async scanSerialPorts(enableSimulation = false) {
     try {
-      const ports = await SerialPort.list();
+      const ports = await serialDriver().list();
       console.log(`Found ${ports.length} serial ports`);
 
       // If no real ports and simulation enabled, return mock ports
@@ -111,7 +127,7 @@ class HardwareManager {
       if (this.deliberateDisconnect) return;
       if (this.currentPort && this.currentPort.isOpen) return;
 
-      const result = await this.connectPort(portPath).catch((err) => ({
+      const result = await this.connectPort(portPath, this.scaleOptions || {}).catch((err) => ({
         success: false, error: err.message,
       }));
       if (result && result.success) {
@@ -119,7 +135,7 @@ class HardwareManager {
         if (this.mainWindow && !this.mainWindow.isDestroyed()) {
           this.mainWindow.webContents.send('port-error', '');
         }
-      } else {
+      } else if (result?.retryable !== false) {
         this.scheduleReconnect(portPath);
       }
     }, delay);
@@ -137,197 +153,116 @@ class HardwareManager {
   async autoConnectSaved(saved) {
     if (!saved || !saved.port) return { success: false, error: 'no saved scale' };
     console.log('[Scale] reopening saved port', saved.port);
-    const result = await this.connectPort(saved.port, !!saved.isMock).catch((err) => ({
+    const result = await this.connectPort(saved.port, { ...(saved.options || {}), isMock: saved.isMock === true }).catch((err) => ({
       success: false, error: err.message,
     }));
     if (!result || !result.success) {
       // Not an error worth a dialog: the scale may simply not be plugged in
       // yet. Keep retrying quietly, and the till works without it meanwhile.
       console.warn('[Scale] saved port not available:', result && result.error);
-      this.scheduleReconnect(saved.port);
+      if (result?.retryable !== false) this.scheduleReconnect(saved.port);
     }
     return result;
   }
 
-  async connectPort(portPath, isMock = false) {
-    // Mock connection for simulation
-    if (isMock) {
-      console.log('Connecting to mock port:', portPath);
-      this.currentPort = {
-        path: portPath,
-        isOpen: true,
-        isMock: true
-      };
-      
-      // Start simulating weight data
+  async connectPort(portPath, input = false) {
+    let options;
+    try { options = normalizeScaleOptions(input); } catch (error) { return { success: false, error: error.message }; }
+    if (typeof portPath !== 'string' || !portPath.trim()) return { success: false, error: 'Choose a serial port' };
+    const requestId = this._connectRequestId = (this._connectRequestId || 0) + 1;
+    await this.disconnectPort(true);
+    if (requestId !== this._connectRequestId) return { success: false, error: 'Connection cancelled' };
+    this.deliberateDisconnect = false;
+    this.scaleOptions = options;
+    const generation = this._scaleGeneration;
+    if (options.isMock) {
+      this.currentPort = { path: portPath, isOpen: true, isMock: true };
       this.mockInterval = setInterval(() => {
-        const weight = (Math.random() * 10 + 0.5).toFixed(2); // Random weight between 0.5 and 10.5 kg
-        const weightData = {
-          raw: `+${weight} kg`,
-          weight: parseFloat(weight),
-          timestamp: new Date().toISOString(),
-          isValid: true,
-          isMock: true
-        };
-        
-        const allWindows = BrowserWindow.getAllWindows();
-        allWindows.forEach((win) => {
-          if (!win.isDestroyed()) {
-            win.webContents.send('usb-data', weightData);
-          }
-        });
-      }, 1000); // Send data every second
-      
-      return { success: true };
+        this.lastWeight = 0.375; this.lastWeightStable = true; this.lastReadingAt = Date.now();
+        this.broadcastScale({ raw: 'SIMULATION 0.375 kg', weight: 0.375, stable: true, timestamp: new Date().toISOString(), isValid: true, isMock: true });
+      }, 1000);
+      return { success: true, options };
     }
-
-    // Real connection
-    if (this.currentPort && this.currentPort.isOpen) {
-      try {
-        this.currentPort.close();
-        await new Promise(resolve => setTimeout(resolve, 500));
-      } catch (e) {
-        console.error('Error closing existing port:', e);
-      }
-    }
-
     try {
-      // Scales vary: 9600 8-N-1 is the common default, but 7-E-1 and other
-      // baud rates are used often enough that they must be selectable.
-      const serialOpts = (typeof isMock === 'object' && isMock) ? isMock : {};
-      this.currentPort = new SerialPort({
-        path: portPath,
-        baudRate: Number(serialOpts.baudRate) || 9600,
-        dataBits: Number(serialOpts.dataBits) || 8,
-        stopBits: Number(serialOpts.stopBits) || 1,
-        parity: serialOpts.parity || 'none',
-        lock: true
-      });
-
-      // Raw bytes, not lines: scales differ on delimiters (CR only, STX/ETX,
-      // or none at all), so the reader does the framing. See scale-parser.js.
-      this.scaleReader = new ScaleReader();
-
-      const broadcast = (weightData) => {
-        if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-          this.mainWindow.webContents.send('usb-data', weightData);
-        }
-        for (const win of BrowserWindow.getAllWindows()) {
-          if (win !== this.mainWindow && !win.isDestroyed()) {
-            win.webContents.send('usb-data', weightData);
-          }
-        }
+      const port = options.transport === 'tcp' ? new ScaleTcpPort(options) : new (serialDriver())({ path: portPath, baudRate: options.baudRate, dataBits: options.dataBits,
+        stopBits: options.stopBits, parity: options.parity, rtscts: options.rtscts, lock: true, autoOpen: false });
+      this.currentPort = port;
+      const reader = new ScaleReader(options); this.scaleReader = reader;
+      const invalidate = (error, raw = '') => {
+        if (this.currentPort !== port) return;
+        this.lastWeight = null; this.lastWeightStable = false;
+        this.broadcastScale({ weight: null, stable: false, isValid: false, raw, error, timestamp: new Date().toISOString() });
       };
-
-      this.scaleReader.on('weight', ({ kg, stable, raw, how }) => {
-        const changed = Math.abs(kg - this.lastWeight) > 0.001;
-        if (!changed && !stable) return;
-        this.lastWeight = kg;
-        this.lastWeightStable = stable;
-        broadcast({
-          raw,
-          weight: kg,
-          stable,                       // safe to bill only when true
-          parsedBy: how,
-          timestamp: new Date().toISOString(),
-          isValid: true,
+      reader.on('weight', ({ kg, stable, raw, how }) => {
+        if (this.currentPort !== port) return;
+        this.lastWeight = kg; this.lastWeightStable = stable; this.lastData = raw; this.lastReadingAt = Date.now();
+        this.broadcastScale({ raw, weight: kg, stable, parsedBy: how, timestamp: new Date().toISOString(), isValid: true });
+      });
+      reader.on('invalid', ({ reason, raw }) => invalidate(reason, raw));
+      port.on('data', chunk => {
+        if (this.currentPort !== port) return;
+        const raw = chunk.toString('latin1').slice(0, 256);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('scale-raw', raw);
+        }
+        reader.push(chunk);
+      });
+      port.on('error', error => invalidate(error.message));
+      port.on('close', () => {
+        reader.stopIdleWatch();
+        if (this.currentPort !== port) return;
+        if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
+        invalidate('Scale disconnected. Reconnecting automatically.');
+        if (!this.deliberateDisconnect) this.scheduleReconnect(portPath);
+      });
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => { if (options.transport === 'tcp') port.close(); reject(new Error('Opening the scale connection timed out')); }, 5000);
+        port.open(error => {
+          clearTimeout(timeout);
+          if (generation !== this._scaleGeneration && port.isOpen) port.close();
+          error ? reject(error) : resolve();
         });
       });
-
-      this.scaleReader.on('empty', () => {
-        this.lastWeight = 0;
-        this.lastWeightStable = true;
-      });
-
-      this.currentPort.on('data', (chunk) => this.scaleReader.push(chunk));
-
-      this.currentPort.on('open', () => {
-        console.log('Port opened:', portPath);
-        this.scaleReader.startIdleWatch();
-      });
-
-      this.currentPort.on('error', (err) => {
-        console.error('Serial Port Error:', err);
-        if (this.mainWindow) {
-          this.mainWindow.webContents.send('port-error', err.message);
-        }
-      });
-
-      /*
-       * Come back after the cable does.
-       *
-       * A scale on a counter gets knocked, unplugged by the cleaner, or power
-       * cycled, and its USB serial port disappears with it. Nothing here
-       * listened for that, so the port stayed shut until somebody opened
-       * Hardware Manager and pressed Connect again - which is why a shop
-       * reports the scale "not working" when the app is running perfectly
-       * well and simply has no port open.
-       *
-       * A deliberate disconnect is remembered so it is not immediately undone.
-       */
-      this.currentPort.on('close', () => {
-        if (this.deliberateDisconnect) {
-          this.deliberateDisconnect = false;
-          return;
-        }
-        console.warn('[Scale] port closed unexpectedly, will retry:', portPath);
-        if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-          this.mainWindow.webContents.send('port-error',
-            'Scale disconnected. Reconnecting automatically.');
-        }
-        this.scheduleReconnect(portPath);
-      });
-
-      // A connection that came up clears any retry that was still pending.
-      this.reconnectAttempt = 0;
-      return { success: true };
-    } catch (err) {
-      console.error('Failed to open port:', err);
-      
-      let errorMessage = err.message;
-      if (err.message.includes('Access denied') || err.message.includes('EACCES')) {
-        errorMessage = `Port ${portPath} is in use by another application. Please close any other programs using this port and try again.`;
-      } else if (err.message.includes('ENOENT') || err.message.includes('cannot open')) {
-        errorMessage = `Port ${portPath} not found. The device may have been disconnected.`;
+      if (generation !== this._scaleGeneration) {
+        if (port.isOpen) port.close();
+        return { success: false, error: 'Connection cancelled' };
       }
-      
-      return { success: false, error: errorMessage };
+      reader.startIdleWatch();
+      if (options.pollHex) {
+        const command = Buffer.from(options.pollHex, 'hex');
+        const request = () => { if (port.isOpen) port.write(command, error => { if (error) invalidate(error.message); }); };
+        request(); this.pollTimer = setInterval(request, options.pollIntervalMs);
+      }
+      this.reconnectAttempt = 0;
+      return { success: true, options };
+    } catch (error) {
+      if (generation === this._scaleGeneration) {
+        await this.disconnectPort();
+        this.deliberateDisconnect = false;
+      }
+      // Reconnecting a cable cannot repair a missing native dependency.
+      if (error instanceof SerialDriverUnavailable) {
+        return { success: false, error: error.message, retryable: false };
+      }
+      return { success: false, error: error.message };
     }
   }
 
-  async disconnectPort() {
-    // Someone asked for this, so the close handler must not treat it as a
-    // dropped cable and reopen the port behind them.
+  async disconnectPort(internal = false) {
+    if (!internal) this._connectRequestId = (this._connectRequestId || 0) + 1;
+    this._scaleGeneration = (this._scaleGeneration || 0) + 1;
     this.deliberateDisconnect = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
+    for (const key of ['reconnectTimer', 'mockInterval', 'pollTimer']) {
+      if (this[key]) { clearTimeout(this[key]); clearInterval(this[key]); this[key] = null; }
     }
-    this.reconnectAttempt = 0;
-
-    if (this.currentPort && this.currentPort.isOpen) {
-      // Handle mock connection
-      if (this.mockInterval) {
-        clearInterval(this.mockInterval);
-        this.mockInterval = null;
-      }
-      
-      if (!this.currentPort.isMock) {
-        this.currentPort.close();
-      }
-
-      if (this.scaleReader) {
-        this.scaleReader.stopIdleWatch();   // otherwise the timer outlives the port
-        this.scaleReader.reset();
-      }
-      this.currentPort = null;
-      this.lastData = '';
-      this.lastWeight = 0;
-      this.lastWeightStable = false;
-      console.log('Port disconnected');
-      return { success: true };
+    if (this.scaleReader) { this.scaleReader.stopIdleWatch(); this.scaleReader.reset(); }
+    const port = this.currentPort; this.currentPort = null;
+    this.lastData = ''; this.lastWeight = null; this.lastWeightStable = false; this.lastReadingAt = 0;
+    if (port && (port.isOpen || port instanceof ScaleTcpPort) && !port.isMock) {
+      await new Promise(resolve => { try { port.close(() => resolve()); } catch (_) { resolve(); } });
     }
-    return { success: false, error: 'No port open' };
+    this.broadcastScale({ weight: null, stable: false, isValid: false, error: 'Scale disconnected' });
+    return { success: true };
   }
 
   isConnected() {
@@ -338,7 +273,7 @@ class HardwareManager {
     if (this.isConnected() && this.currentPort) {
       return { 
         connected: true, 
-        port: this.currentPort.path 
+        port: this.currentPort.path, options: this.scaleOptions
       };
     }
     return { connected: false };
@@ -395,6 +330,8 @@ class HardwareManager {
         name: printer.name,
         displayName: printer.displayName || printer.name,
         description: printer.description || '',
+        driver: printer.options?.['printer-make-and-model'] || printer.options?.driverName || '',
+        port: printer.options?.portName || '',
         status: printer.status || 0,
         isDefault: printer.isDefault || false,
         options: {
@@ -430,10 +367,10 @@ class HardwareManager {
 
     const printers = await this.listPrinters();
     const normalized = requested.toLowerCase();
-    const match = printers.find((printer) =>
-      String(printer.name || '').toLowerCase() === normalized ||
-      String(printer.displayName || '').toLowerCase() === normalized
-    );
+    const exact = printers.find(p => String(p.name || '').toLowerCase() === normalized);
+    const aliases = printers.filter(p => String(p.displayName || '').toLowerCase() === normalized);
+    if (!exact && aliases.length > 1) throw new Error('Several printers share that display name. Choose the exact queue.');
+    const match = exact || aliases[0];
 
     if (!match) {
       const available = printers.map(p => p.displayName || p.name).filter(Boolean).join(', ');
@@ -460,18 +397,24 @@ class HardwareManager {
 
   async _sendPrintJob(printWindow, printOpts) {
     const submit = () => new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ success: false, error: 'Print callback timed out' }), 5000);
+      // Allow time for large batches and the PDF driver's filename dialog.
+      // A timeout is ambiguous: never submit a duplicate automatically.
+      const timeoutMs = /^Microsoft Print to PDF$/i.test(String(printOpts.deviceName || '')) ? 120000 : 60000;
+      const timer = setTimeout(() => resolve({ success: false, retryable: false,
+        error: 'The printer has not confirmed this job yet. Check the Windows print queue before printing again.' }), timeoutMs);
       printWindow.webContents.print(printOpts, (success, errorType) => {
         clearTimeout(timer);
         resolve({ success, error: errorType || '' });
       });
     });
-    if (process.platform !== 'win32') return submit();
+    // A native dialog may redirect the job. Never reconcile it against the
+    // original queue or retry it as a silent receipt.
+    if (process.platform !== 'win32' || printOpts.silent === false) return submit();
     const printerName = printOpts.deviceName || (await this.getDefaultPrinter())?.name;
     printOpts = { ...printOpts, deviceName: printerName };
     const documentName = 'Posnic-' + require('crypto').randomUUID();
     await printWindow.webContents.executeJavaScript(`document.title = ${JSON.stringify(documentName)}`);
-    return spooler.submit({ printerName, documentName, submit });
+    return spooler.submit({ printerName, documentName, submit, observe: true });
   }
 
   async _printViaPdfFallback(printWindow, deviceName, options = {}) {
@@ -557,7 +500,13 @@ class HardwareManager {
     const started = Date.now();
     diagnostics?.record('print.request', { trace, format: options.pageSize, printer: options.printerName, copies: options.copies, bytes: Buffer.byteLength(String(htmlContent || '')) });
     try {
-      if (options.exactPageSize && !options.printerName) throw new Error('Choose a printer before printing labels.');
+      if (options.exactPageSize && !options.printerName && options.outputMethod !== 'save-pdf') throw new Error('Choose a printer in Print settings.');
+      const output = options.receiptOutput === undefined ? null :
+        require('./receipt-media').validateOutput(options.receiptOutput, options.outputMethod);
+      if (output && options.thermalRaster) throw Error('Driver options cannot be applied to direct printing.');
+      const media = options.receiptLayout === undefined ? null :
+        require('./receipt-media').validate(options.receiptLayout, options.outputMethod);
+      if (media && options.thermalRaster) throw new Error('Custom receipt layout requires driver output.');
       // Designed rolls use the same raw queue as Hardware Manager's test.
       // A text-only thermal driver may accept HTML/GDI and still feed blank paper.
       // Render the complete design before submitting; never fall back after RAW acceptance.
@@ -565,9 +514,12 @@ class HardwareManager {
         const deviceName = await this._resolvePrinterName(options.printerName) || (await this.getDefaultPrinter())?.name;
         if (!deviceName) throw new Error('No default printer is available. Choose a sales receipt printer in Printer Settings.');
         receiptPrinter = deviceName;
-        const bytes = options.fastReceiptLines
-          ? require('./receipt-fast').renderFastReceipt(options.fastReceiptLines, options.pageSize.replace('mm', ''))
-          : await require('./escpos-unicode').renderDesignedReceipt(htmlContent, options.pageSize.replace('mm', ''), undefined, { cut: options.cut !== false });
+        const paper = options.pageSize.replace('mm', '');
+        const fast = require('./receipt-fast');
+        const prepared = options.fastReceiptDesign !== undefined
+          ? fast.renderFastDesign(options.fastReceiptDesign, paper, options)
+          : options.fastReceiptLines && fast.renderFastReceipt(options.fastReceiptLines, paper, options.fastReceiptBoldRows);
+        const bytes = prepared || await require('./escpos-unicode').renderDesignedReceipt(htmlContent, paper, undefined, { cut: options.cut !== false, rollDots: options.rollDots });
         diagnostics?.record('print.rendered', { trace, bytes: bytes.length, durationMs: Date.now() - started });
         if (diagnostics?.holdPrint()) {
           capturedOnly = true;
@@ -605,6 +557,9 @@ class HardwareManager {
         throw new Error('Invalid custom print dimensions.');
       }
       const sizeKey = customSize ? 'custom' : (options.pageSize || '80mm').toLowerCase();
+      if (!customSize && !paperSizes[sizeKey] && !media && options.salesReceipt) {
+        throw new Error('Choose a supported receipt layout or custom paper.');
+      }
       const pageSize = customSize ? { width: options.pageSize.width, height: options.pageSize.height,
         windowWidth: Math.ceil(options.pageSize.width / 25400 * 96) } : { ...(paperSizes[sizeKey] || paperSizes['80mm']) };
 
@@ -625,7 +580,7 @@ class HardwareManager {
 
       printWindow = new BrowserWindow({
         show: false,
-        width: pageSize.windowWidth,
+        width: media ? Math.ceil((media.landscape ? media.height : media.printable) * 96 / 25.4) : pageSize.windowWidth,
         height: 600,
         webPreferences: {
           nodeIntegration: false,
@@ -638,7 +593,7 @@ class HardwareManager {
 
       hardenPrintWindow(printWindow);
 
-      const deviceName = await this._resolvePrinterName(options.printerName);
+      const deviceName = options.outputMethod === 'save-pdf' ? '' : await this._resolvePrinterName(options.printerName);
       receiptPrinter = deviceName;
 
       const expectedReceipt = /data-receipt-design\s*=/.test(htmlContent);
@@ -668,15 +623,33 @@ class HardwareManager {
           throw loadError;
         }
       }
+      if (output) {
+        const { applyOutput } = require('./receipt-media');
+        await printWindow.webContents.executeJavaScript(
+          `(${applyOutput.toString()})(document, ${JSON.stringify(output)})`
+        );
+      }
       // Designed thermal receipts end at their content instead of feeding a
       // metre of paper (the fallback page size used by older HTML templates).
-      if (options.fitReceipt === true && ['58mm', '80mm', '112mm'].includes(sizeKey)) {
+      const roll = options.fitReceipt === true && ['58mm', '80mm', '100mm', '112mm'].includes(sizeKey);
+      if (media) {
+        const { fitReceiptMedia } = require('./receipt-media');
         const fitted = await printWindow.webContents.executeJavaScript(
-          `(${fitDocument.toString()})(document)`
+          `(${fitReceiptMedia.toString()})(document, ${JSON.stringify(media)})`
+        );
+        Object.assign(pageSize, fitted);
+      } else if (roll) {
+        const fitted = await printWindow.webContents.executeJavaScript(
+          `(${fitDocument.toString()})(document, { roll: ${JSON.stringify(sizeKey.slice(0, -2))}, rollDots: ${options.rollDots === 512 ? 512 : 'null'} })`
         );
         if (fitted) Object.assign(pageSize, fitted);
       }
 
+      if (!roll && options.fitLabelWidth === true) {
+        await printWindow.webContents.executeJavaScript(
+          `(${fitLabelDocument.toString()})(document, ${pageSize.width})`
+        );
+      }
       const printOpts = {
         silent: options.silent !== false,
         printBackground: true,
@@ -687,6 +660,16 @@ class HardwareManager {
         copies: Math.max(1, parseInt(options.copies, 10) || 1)
       };
 
+      if (output) {
+        printOpts.printBackground = output.background;
+        if (output.colour !== 'default') printOpts.color = output.colour === 'colour';
+        if (output.ask) printOpts.silent = false;
+      }
+      if (media?.source === 'system') {
+        delete printOpts.pageSize;
+        printOpts.usePrinterDefaultPageSize = true;
+        delete printOpts.margins;
+      }
       if (deviceName) {
         printOpts.deviceName = deviceName;
       }
@@ -697,22 +680,71 @@ class HardwareManager {
         diagnostics.record('print.result', { trace, diagnosticOnly: true, submitted: false, stage: 'captured' });
         return { success: false, diagnosticOnly: true, error: 'Receipt captured for diagnostics. Nothing was sent to the printer.' };
       }
+      // The Windows PDF driver can acknowledge a job while its filename dialog
+      // is still open. Spooler reconciliation then closes this source window
+      // before the file is rendered. Save the rendered PDF directly instead.
+      const outputPrinter = deviceName || (!options.outputMethod && (await this.getDefaultPrinter())?.name);
+      let outputMethod = options.outputMethod ||
+        (/^Microsoft Print to PDF$/i.test(String(outputPrinter || '')) ? 'save-pdf' : undefined);
+      // The Windows PDF helper uses the queue form at actual size. A
+      // shorter form cuts off the bottom. Route the original HTML with
+      // measured dimensions before any submission, never retry a PDF.
+      // A rotated label or additional feed can exceed the queue's short default form.
+      const posRollLabel = options.productLabel === true && customSize && pageSize.width <= 72000 &&
+        /^POS-80C(?:$|\s)/i.test(deviceName);
+      if (outputMethod === 'pdf' && (roll || posRollLabel) && process.platform === 'win32' &&
+          (!media || media.source === 'roll') && deviceName) {
+        const form = await spooler.describeQueue(deviceName).catch(() => null);
+        if (require('./receipt-media').shortRollForm(form, pageSize)) {
+          console.info('[Print] PDF form too short. Using the measured Windows receipt page.');
+          diagnostics?.record('print.route', { trace, format: sizeKey, method:'driver', reason:'short-pdf-form' });
+          outputMethod = 'driver';
+        }
+      }
+      if (['pdf', 'save-pdf'].includes(outputMethod)) {
+        const pdf = await printWindow.webContents.printToPDF({
+          // print() uses microns; printToPDF() uses inches.
+          pageSize: { width: pageSize.width / 25400, height: pageSize.height / 25400 },
+          landscape: options.landscape === true, preferCSSPageSize: false,
+          printBackground: output?.background !== false, margins: { top: 0, bottom: 0, left: 0, right: 0 }
+        });
+        const pdfResult = await require('./print-pdf').printPdfDocument(pdf, {
+          printerName: deviceName, copies: printOpts.copies, method: outputMethod,
+          paperSize: 'document', landscape: options.landscape === true,
+          ...(options.productLabel === true && customSize ? {
+            wideLabel: pageSize.width > pageSize.height,
+            scaling: options.fitLabelWidth === true ? 'shrink' : 'actual'
+          } : {})
+        });
+        if (!pdfResult.cancelled) receiptAttempts.push({ name: deviceName, status: pdfResult.success ? 'success' : 'failed', reason: pdfResult.error });
+        else capturedOnly = true;
+        return pdfResult;
+      }
       // Shelf sheets retain their physical layout through PDF at actual size.
       // This is the primary A4 path, never a retry after an ambiguous submission.
-      if (options.exactPageSize && pageSize.width === 210000 && pageSize.height === 297000) {
+      if (options.exactPageSize && !options.outputMethod && pageSize.width === 210000 && pageSize.height === 297000) {
         const pdf = await printWindow.webContents.printToPDF({
           pageSize: 'A4', preferCSSPageSize: true, printBackground: true,
           margins: { top: 0, bottom: 0, left: 0, right: 0 }
         });
         return await require('./print-pdf').printPdfDocument(pdf, {
-          printerName: deviceName, paperSize: 'a4', copies: 1
+          printerName: deviceName, paperSize: 'a4', copies: printOpts.copies
         });
       }
       diagnostics?.record('print.submit', { trace, printer: deviceName, format: sizeKey });
+      const submittedAt = Date.now();
+      if (output?.ask) {
+        printWindow.setTitle('Receipt · choose a printer');
+        printWindow.show();
+      }
       let result = await this._sendPrintJob(printWindow, printOpts);
-      diagnostics?.record('print.result', { trace, success: result.success, message: result.error, retryable: result.retryable, submitted: result.submitted });
+      if (output?.ask && !result.success && /cancel/i.test(result.error || '')) {
+        capturedOnly = true;
+        return {success:false, cancelled:true, error:'Printing cancelled.'};
+      }
+      diagnostics?.record('print.result', { trace, durationMs: Date.now() - submittedAt, success: result.success, message: result.error, retryable: result.retryable, submitted: result.submitted });
 
-      if (!result.success && result.retryable !== false && !options.exactPageSize) {
+      if (!result.success && !options.salesReceipt && !media && result.retryable !== false && !options.exactPageSize) {
         console.warn('Print failed with receipt page size, retrying with printer defaults:', result.error || 'unknown');
         const fallbackOpts = {
           silent: printOpts.silent,
@@ -724,7 +756,7 @@ class HardwareManager {
         result = await this._sendPrintJob(printWindow, fallbackOpts);
       }
 
-      if (!result.success && result.retryable !== false && !options.exactPageSize) {
+      if (!result.success && !options.salesReceipt && !media && result.retryable !== false && !options.exactPageSize) {
         console.warn('Electron print failed, retrying through PDF fallback:', result.error || 'unknown');
         result = await this._printViaPdfFallback(printWindow, deviceName, options);
       }
@@ -736,6 +768,9 @@ class HardwareManager {
         return { success: true };
       }
 
+      if (result.state === 'unknown' && result.submitted) {
+        return { ...result, error: 'Receipt sent to Windows. Check the paper before printing another copy.' };
+      }
       console.error('Print failed:', result.error || 'Print job failed');
       return { success: false, error: result.error || 'Print job failed' };
     } catch (error) {
@@ -827,7 +862,7 @@ class HardwareManager {
       await new Promise(r => setTimeout(r, 400));
     }
     try {
-      this.cashDrawerPort = new SerialPort({ path: portPath, baudRate: Number(baudRate), lock: true });
+      this.cashDrawerPort = new (serialDriver())({ path: portPath, baudRate: Number(baudRate), lock: true });
       await new Promise((resolve, reject) => {
         this.cashDrawerPort.on('open', resolve);
         this.cashDrawerPort.on('error', reject);

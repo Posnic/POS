@@ -8,13 +8,19 @@ const bindController = (handler) => {
   return (req, res) => messagingController.error(res, 'Handler not implemented', 501);
 };
 
-// Authenticated; the controller further restricts every route to super admins,
-// since these settings hold the shop's SMS provider secrets.
+// Authentication plus explicit per-action messaging grants in the controller.
 router.use(protect);
+router.get('/permissions', (req, res) =>
+  res.json({ type: 'success', data: require('../utils/messaging-access').matrix(req.user) })
+);
 
+router.get('/receipts/:id/:channel', bindController(messagingController.manualReceipt));
+router.post('/receipts/:id/:channel', bindController(messagingController.manualReceipt));
 router.post('/email/test', bindController(messagingController.testEmail));
 router.get('/email', bindController(messagingController.emailSettings));
 router.put('/email', bindController(messagingController.emailSettings));
+router.get('/customer-options', require('../services/customer-messaging-options').handle);
+router.put('/customer-options', require('../services/customer-messaging-options').handle);
 router.get('/providers', bindController(messagingController.providers));
 router.get('/settings', bindController(messagingController.getSettings));
 router.get('/reports', bindController(messagingController.reportSchedules));

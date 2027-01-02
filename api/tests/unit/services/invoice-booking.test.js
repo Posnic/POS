@@ -32,6 +32,13 @@ jest.mock('../../../src/repositories/item.repository', () => {
 const mockGetInvoice = jest.fn();
 jest.mock('../../../src/repositories/invoice.repository', () => {
   return class MockInvoiceRepository {
+    async bookedSales() {
+      return [];
+    }
+    async beginIssue() {
+      return 'test-attempt';
+    }
+    async releaseIssue() {}
     getInvoice(...a) {
       return mockGetInvoice(...a);
     }
@@ -43,6 +50,9 @@ jest.mock('../../../src/services/invoice-sync', () => ({
   syncSale: (...a) => mockSync(...a),
 }));
 
+jest.mock('../../../src/services/data-sharing', () => ({
+  scopeBranch: async (_entity, branch) => branch,
+}));
 const collections = {};
 jest.mock('../../../src/models/base.model', () => ({
   getDb: async () => ({ collection: (name) => collections[name] }),
@@ -111,6 +121,10 @@ const invoice = (extra = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  collections.sales = {
+    findOne: async () => null,
+    find: () => ({ limit: () => ({ toArray: async () => [] }) }),
+  };
   collections.customers = {
     findOne: jest.fn().mockImplementation(async (q) => ({
       _id: q._id,
@@ -205,7 +219,7 @@ test('the payload is the one the till would have built', async () => {
   });
   expect(payload.sales_description).toMatch(/INV-000003 \/ PO-77/);
   /* and the mirror ran for the reply */
-  expect(mockSync).toHaveBeenCalledWith(expect.anything(), { invoiceId: INVOICE });
+  expect(mockSync).toHaveBeenCalledWith(expect.anything(), { invoiceId: INVOICE, context: ctx });
   expect(r.data).toMatchObject({ sale_id: SALE, sale_number: 'S000042', status: 'unpaid' });
 });
 
@@ -302,4 +316,25 @@ test('an invoice originating from a markup quote books the final unit price', as
     tax: 18,
   });
   expect(payload.tax).toBe(43.2);
+});
+
+test('booking checks customer visibility before creating any instant items', async () => {
+  collections.customers.findOne.mockResolvedValueOnce(null);
+  const result = await booking.issueInvoice(INVOICE, ctx);
+  expect(result.status).toBe(false);
+  expect(collections.customers.findOne).toHaveBeenCalledWith({
+    _id: new ObjectId(CUSTOMER),
+    license: new ObjectId(LICENSE),
+    is_deleted: { $ne: true },
+    $and: [
+      {
+        $or: [
+          { 'branch_access.branch_id': new ObjectId(BRANCH) },
+          { branch_id: new ObjectId(BRANCH) },
+        ],
+      },
+    ],
+  });
+  expect(mockCreateInstant).not.toHaveBeenCalled();
+  expect(mockProcessSale).not.toHaveBeenCalled();
 });

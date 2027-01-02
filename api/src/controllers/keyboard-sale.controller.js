@@ -1,0 +1,390 @@
+'use strict';
+
+const { localRegister } = require('../utils/register-authority');
+const { ObjectId } = require('mongodb');
+const { isDemoMode } = require('../config/demo-mode');
+const BaseModel = require('../models/base.model');
+const { canPos } = require('../utils/pos-permission.util');
+const sales = require('./sales.controller');
+const service = require('../services/sale.service');
+const paymentMethods = require('../services/payment-methods');
+const { counterPolicy } = require('../utils/currency');
+const { activeCatalog } = require('../services/ask-posnic-catalog');
+const demoData = require('../services/demo-data');
+const { codes } = require('../utils/item-barcodes');
+const { searchPattern } = require('../utils/safe-search');
+const {
+  conditions,
+  exactNumericCodes,
+  checkoutCustomerFields,
+} = require('../helpers/sales-search-fields');
+const SettingsRepository = require('../repositories/settings.repository');
+const validId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
+const amount = (value) => Number.isFinite(value) && value >= 0;
+
+// Read only the identifiers needed to open an existing kitchen ticket.
+async function tableOrders(req, res, scope) {
+  if (!sales.checkPermission('sales', 'read', req.user)) return res.sendStatus(403);
+  const { expectedUser, expectedBranch, term = '', start = '0' } = req.query;
+  if (expectedUser !== String(scope.userId) || expectedBranch !== String(scope.branchId))
+    return res.sendStatus(409);
+  if (
+    typeof term !== 'string' ||
+    term.length > 80 ||
+    typeof start !== 'string' ||
+    !/^\d{1,6}$/.test(start)
+  )
+    return res.sendStatus(400);
+  const sessions = require('../utils/session-filter.util');
+  const { tableOccupancy } = require('../helpers/floor-eligibility');
+  const filter = await sessions.applySessionFilterToSalesFilters(req, {});
+  const text = (field) => ({
+    $convert: { input: '$' + field, to: 'string', onError: '', onNull: '' },
+  });
+  const match = (field, regex) => ({ $regexMatch: { input: text(field), regex, options: 'i' } });
+  const tests = [match('table_number', '\\S')];
+  if (term.trim()) {
+    const pattern = searchPattern(term);
+    tests.push({ $or: [match('table_number', pattern), match('sales_id', pattern)] });
+  }
+  const db = await BaseModel.getDb();
+  const rows = await db
+    .collection('sales')
+    .find(
+      {
+        ...filter,
+        license: new ObjectId(scope.licenseId),
+        branch_id: new ObjectId(scope.branchId),
+        sale_process: 'KOT',
+        payment_status: { $nin: ['Paid', 'Cancelled'] },
+        dine_type: { $not: /^take[\s_-]*away$/i },
+        $and: [tableOccupancy(), { $expr: { $and: tests } }],
+      },
+      { projection: { table_number: 1, sales_id: 1 } }
+    )
+    .sort({ _id: -1 })
+    .skip(Number(start))
+    .limit(7)
+    .toArray();
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    branch: expectedBranch,
+    user: expectedUser,
+    more: rows.length > 6,
+    rows: rows.slice(0, 6).map((row) => ({
+      id: String(row._id),
+      table: String(row.table_number),
+      order: String(row.sales_id ?? ''),
+    })),
+  });
+}
+
+// The router selects the operation. A preview body must never trigger a write.
+async function keyboardSale(req, res, next, operation) {
+  try {
+    if (!isDemoMode()) return res.sendStatus(404);
+    if (!sales.checkPermission('sales', 'write', req.user)) return res.sendStatus(403);
+    await sales.ensureContext(req);
+    const scope = await sales.buildSaleContext(req);
+    const branch = scope.branchSettings;
+    const money = counterPolicy(branch);
+    const { currencyCode } = money;
+    if (
+      !scope.licenseId ||
+      !scope.branchId ||
+      !scope.userId ||
+      String(branch?._id) !== String(scope.branchId) ||
+      String(branch.license) !== String(scope.licenseId) ||
+      !currencyCode
+    )
+      return res.status(409).json({ message: 'Use Classic for this branch.' });
+    // Older shops can store switches as strings. Unknown states must still
+    // keep restaurant pricing, seating and kitchen actions on the full till.
+    const lookup =
+      operation === 'sale' && req.method === 'GET' && req.query.kind === 'table-orders';
+    if ([true, 'true', 'enable', 1, '1'].includes(branch.table_options)) {
+      if (lookup) return await tableOrders(req, res, scope);
+      return res.status(409).json({
+        code: 'RESTAURANT_WORKSPACE',
+        canReadOrders: sales.checkPermission('sales', 'read', req.user) === true,
+        message: 'Use Classic for this branch.',
+      });
+    }
+    if (lookup) return res.sendStatus(409);
+    if (![undefined, null, false, 'false', 'disable', 0, '0', ''].includes(branch.table_options))
+      return res.status(409).json({ message: 'Use Classic for this branch.' });
+    const db = await BaseModel.getDb();
+    const license = new ObjectId(scope.licenseId);
+    const branchId = new ObjectId(scope.branchId);
+    const { register_id, items } = (req.method === 'GET' ? req.query : req.body) || {};
+    let register;
+    if (branch.cash_register_enable !== false) {
+      register =
+        validId(register_id) &&
+        scope.deviceId &&
+        (await db.collection('cashregister').findOne(
+          {
+            _id: new ObjectId(register_id),
+            license,
+            branch_id: branchId,
+            ...localRegister,
+            register_status: 'Opened',
+            current_user_id: { $in: [new ObjectId(scope.userId), String(scope.userId)] },
+            lock_device_id: scope.deviceId,
+          },
+          { projection: { register_name: 1 } }
+        ));
+      if (!register)
+        return res.status(409).json({
+          code: 'REGISTER_REQUIRED',
+          message: 'Open your register in Classic first.',
+        });
+    }
+    const methods = await paymentMethods.read(db, branch);
+    const canFind = sales.checkPermission('customer', 'read', req.user);
+    if (!methods.includes('Cash'))
+      return res.status(409).json({
+        code: 'CASH_UNAVAILABLE',
+        message: 'Cash is unavailable. Use Classic.',
+      });
+    res.set('Cache-Control', 'no-store');
+    const canReturn =
+      sales.checkPermission('sales', 'read', req.user) &&
+      req.user.access?.sales?.write === true &&
+      canPos(req.user, 'refund') &&
+      !(Number(req.user.access?.pos?.refund_max_amount) > 0);
+    if (operation !== 'sale') {
+      if (!canReturn) return res.sendStatus(403);
+      const input = req.body || {};
+      if (
+        input.expectedBranch !== String(branchId) ||
+        input.expectedUser !== String(scope.userId) ||
+        input.currency !== currencyCode ||
+        input.digits !== money.currencyDigits
+      )
+        return res.sendStatus(409);
+      return await require('../services/till-cash-return')(req, res, {
+        db,
+        license,
+        branchId,
+        register,
+        operation,
+        validId,
+        canFind,
+      });
+    }
+    const filter = {
+      license,
+      'branch_access.branch_id': branchId,
+      ...activeCatalog(),
+      ...(await demoData.filter(scope)),
+      available_for_sale: { $ne: false },
+    };
+    async function price({ items, customer_id, extra_discount, extra_discount_type }) {
+      const payload = {
+        dine_type: '',
+        customer_id: customer_id || '',
+        register_id: register?._id?.toString() || '',
+        extra_discount,
+        extra_discount_type,
+        items: items.map(
+          ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          }) => ({
+            item_id,
+            item_quantity,
+            sale_inline_discount_value,
+            sale_inline_discount_pervalue,
+          })
+        ),
+      };
+      // Preview the same catalogue-relative limits as save, without accepting
+      // proofs here. Saving independently enforces approval on the final basket.
+      let discountPolicy;
+      const context = { ...scope };
+      if (
+        Number(extra_discount) > 0 ||
+        items.some(
+          (item) =>
+            item.sale_inline_discount_value != null || item.sale_inline_discount_pervalue != null
+        )
+      ) {
+        const review = sales.reviewDiscounts({ user: req.user }, payload, {});
+        context.reviewDiscounts = (lines) => {
+          discountPolicy = {
+            needsApproval: Boolean(review(lines)),
+            cap: Number(req.user.access?.pos?.discount_max_percent) || 0,
+          };
+        };
+      }
+      const result = await service.previewSale(payload, context);
+      if (!result.status) return result;
+      // Record only manual tenders, never initiate a provider charge.
+      const manualMethods =
+        branch.enable_multi_payment === true
+          ? methods.filter((method) => ['Card', 'Upi'].includes(method))
+          : [];
+      return { status: true, data: { ...result.data, manualMethods, discountPolicy } };
+    }
+    if (req.method === 'GET') {
+      // Older clients have no pager. Never let them mistake one page for the full shop.
+      const paged = req.query.paged === 'true';
+      const { offset = '0', query = '', kind = 'tiles' } = req.query;
+      if (
+        typeof offset !== 'string' ||
+        !/^(0|[1-9]\d{0,8})$/.test(offset) ||
+        typeof query !== 'string' ||
+        query.length > 80 ||
+        !['tiles', 'search', 'barcode'].includes(kind) ||
+        (kind !== 'tiles' && (!paged || !query.trim() || offset !== '0'))
+      )
+        return res.status(422).json({ message: 'Check the product search.' });
+      const start = paged ? Number(offset) : 0;
+      const size = !paged ? 500 : kind === 'tiles' ? 24 : 48;
+      if (kind === 'barcode') {
+        filter.$or = exactNumericCodes(query.trim(), ['sku', 'barcode']);
+      } else if (kind === 'search') {
+        const preferences = await new SettingsRepository().resolveGroup('preferences', scope);
+        if (!preferences.status) throw new Error('Could not load sales search preferences');
+        const { sales_search_fields: fields, sales_exact_numeric_codes: exact } =
+          preferences.data.values;
+        const term = query.trim();
+        const pattern = new RegExp(searchPattern(term), 'i');
+        const numeric = exact === true && /^\d+$/.test(term);
+        const matches = numeric
+          ? exactNumericCodes(term, fields)
+          : conditions(fields, term, pattern);
+        if (!numeric && (!fields || fields.includes('name'))) matches.push({ item_name: pattern });
+        filter.$or = matches.length ? matches : [{ _id: { $in: [] } }];
+      }
+      const rows = await db
+        .collection('items')
+        .find(filter, {
+          projection: {
+            item_name: 1,
+            name: 1,
+            selling_price: 1,
+            itemid: 1,
+            barcode_id: 1,
+            barcodes: 1,
+          },
+        })
+        .sort({ name: 1, _id: 1 })
+        .skip(start)
+        .limit(size + 1)
+        .toArray();
+      if (paged && kind === 'barcode' && rows.length > size)
+        return res.status(409).json({ message: 'Too many matching products. Search by name.' });
+      if (!paged && rows.length > size)
+        return res.status(409).json({ message: 'Use Classic for a large catalogue.' });
+      let canCreate = canFind && sales.checkPermission('customer', 'write', req.user);
+      let customerFields;
+      // Only the opening catalogue needs the branch's checkout form. An empty
+      // selection is intentional (name only). Never return other branch settings.
+      if (canCreate && kind === 'tiles' && start === 0) {
+        try {
+          customerFields = checkoutCustomerFields(branch);
+        } catch {
+          // A damaged field list must not silently drop requirements or block walk-in sales.
+          canCreate = false;
+        }
+      }
+      // The exact lookup has already applied the item, shop and branch filters.
+      // Only a unique match can price one ordinary walk-in unit. No writes.
+      let firstPricing;
+      if (kind === 'barcode' && req.query.firstUnit === 'true' && rows.length === 1) {
+        const preview = await price({
+          items: [{ item_id: String(rows[0]._id), item_quantity: 1 }],
+          customer_id: '',
+          extra_discount: 0,
+          extra_discount_type: 'price',
+        });
+        if (preview.status) firstPricing = preview.data;
+      }
+      return res.json({
+        ...(firstPricing ? { firstPricing } : {}),
+        branch: String(branchId),
+        user: String(scope.userId),
+        shop: branch.branch_name,
+        currency: currencyCode,
+        currencySymbol: money.currencySymbol,
+        quickEdit:
+          branch.sale_quick_edit_enable !== false &&
+          canPos(req.user, 'price_override') &&
+          canPos(req.user, 'discount_apply'),
+        salesTeamEnabled: branch.sales_team_enable === true,
+        canFind,
+        canCreate,
+        customerFields,
+        canReturn,
+        canPreview: sales.checkPermission('sales', 'read', req.user),
+        digits: money.currencyDigits,
+        registerName: register?.register_name,
+        registerId: register?._id,
+        ...(paged
+          ? {
+              offset: start,
+              previous: Math.max(0, start - size),
+              next: kind === 'tiles' && rows.length > size ? start + size : null,
+              truncated: kind === 'search' && rows.length > size,
+            }
+          : {}),
+        catalog: rows.slice(0, size).map((item) => ({
+          id: String(item._id),
+          name: String(item.item_name || item.name),
+          price: Number(item.selling_price),
+          sku: String(item.itemid || codes(item)[0] || ''),
+          barcodes: codes(item),
+        })),
+      });
+    }
+    const { extra_discount, extra_discount_type, customer_id } = req.body;
+    if (
+      !Array.isArray(items) ||
+      !items.length ||
+      items.length > 100 ||
+      (customer_id && (!canFind || !validId(customer_id))) ||
+      !amount(extra_discount) ||
+      !['price', 'percent'].includes(extra_discount_type) ||
+      items.some(
+        (line) =>
+          !validId(line?.item_id) ||
+          !Number.isSafeInteger(line.item_quantity) ||
+          line.item_quantity < 1 ||
+          !amount(line.sale_inline_discount_value ?? 0) ||
+          !amount(line.sale_inline_discount_pervalue ?? 0)
+      )
+    )
+      return res.status(422).json({ message: 'Check quantities and discounts.' });
+    if (
+      customer_id &&
+      !(await db.collection('customers').findOne(
+        {
+          _id: new ObjectId(customer_id),
+          license,
+          branch_id: branchId,
+          is_deleted: { $ne: true },
+        },
+        { projection: { _id: 1 } }
+      ))
+    )
+      return res.status(422).json({ message: 'Check customer availability.' });
+    const ids = items.map((line) => new ObjectId(line.item_id));
+    if (
+      (await db.collection('items').countDocuments({ ...filter, _id: { $in: ids } })) !== ids.length
+    )
+      return res.status(422).json({ message: 'Check item availability.' });
+    const result = await price({ items, customer_id, extra_discount, extra_discount_type });
+    if (!result.status) return res.status(422).json({ message: result.message });
+    return res.json(result.data);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = (req, res, next) => keyboardSale(req, res, next, 'sale');
+module.exports.review = (req, res, next) => keyboardSale(req, res, next, 'review');
+module.exports.record = (req, res, next) => keyboardSale(req, res, next, 'record');

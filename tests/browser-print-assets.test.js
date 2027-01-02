@@ -83,3 +83,22 @@ test('QR save response updates the thumbnail and print cache, then supports clea
     assert.equal(saved.footer_image, '');
     dom.window.close();
 });
+
+test('desktop purchase print passes matching sheet or roll dimensions to Electron', async () => {
+    for (const [layout, size] of [['a4', 'a4'], ['standard', '58mm'], ['standard', '80mm']]) {
+        const { dom, win } = printer();
+        try {
+            Object.defineProperty(win.navigator, 'userAgent', { value: 'Electron' });
+            win.PosnicPro.resolvePaperWidth = () => size.replace('mm', '');
+            win.PosnicPro.resolveReceiptPrinter = () => 'Microsoft Print to PDF';
+            win.setTimeout = fn => fn();
+            let job;
+            win.electronAPI = { printer: { print(html, options) { job = { html, options }; return { cancelled: true }; } } };
+            win.PosnicPro.printView('<p>Invoice</p>', '', layout);
+            await flush();
+            assert.equal(job.options.pageSize, size);
+            assert.equal(/^<!doctype html>/i.test(job.html), layout === 'a4');
+            assert.ok(job.html.includes(layout === 'a4' ? '/a4print.css' : '/print.css'));
+        } finally { dom.window.close(); }
+    }
+});

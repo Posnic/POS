@@ -1,3 +1,5 @@
+const accountAuthority = require('../utils/account-authority');
+const { emailMatch } = require('../utils/safe-search');
 const { redact } = require('../utils/redact');
 const crypto = require('crypto');
 const { promisify } = require('util');
@@ -67,7 +69,7 @@ exports.login = async (req, res, next) => {
     }
 
     // 2) Check if user exists && password is correct
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email: emailMatch(email) }).select('+password');
 
     if (!user || !(await user.correctPassword(password, user.password))) {
       return next(new AppError('Incorrect email or password', 401));
@@ -125,7 +127,7 @@ exports.restrictTo = (...roles) => {
     // The type may live on usertype (canonical) or the legacy role field;
     // super_admin always satisfies an 'admin' requirement.
     const type = String(req.user?.usertype || req.user?.role || '').toLowerCase();
-    const allowed = roles.includes(type) || (type === 'super_admin' && roles.includes('admin'));
+    const allowed = accountAuthority.matchesRole(type, roles);
     if (!allowed) {
       return next(new AppError('You do not have permission to perform this action', 403));
     }
@@ -136,7 +138,8 @@ exports.restrictTo = (...roles) => {
 exports.forgotPassword = async (req, res, next) => {
   try {
     // 1) Get user based on POSTed email
-    const user = await User.findOne({ email: req.body.email });
+    const matches = await User.find({ email: emailMatch(req.body.email) }).limit(2);
+    const user = matches.length === 1 ? matches[0] : null;
     if (!user) {
       return next(new AppError('There is no user with that email address.', 404));
     }

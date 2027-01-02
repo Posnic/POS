@@ -123,7 +123,7 @@ describe('DashboardModel — class structure', () => {
     const fresh = new DashboardModel();
     expect(fresh.branchId).toBeNull();
     expect(fresh.licenseId).toBeNull();
-    expect(fresh.timeZone).toBe('Asia/Kolkata');
+    expect(fresh.timeZone).toBe('UTC');
   });
 });
 
@@ -245,16 +245,27 @@ describe('DashboardModel — sumCollectionField()', () => {
     expect(total).toBe(0);
   });
 
-  test('returns 0 when getCollection throws', async () => {
+  test('rejects unavailable totals instead of reporting zero', async () => {
     jest.spyOn(dm, 'getCollection').mockRejectedValue(new Error('DB down'));
-    const total = await dm.sumCollectionField('sales', {}, 'items_total');
-    expect(total).toBe(0);
+    await expect(dm.sumCollectionField('sales', {}, 'items_total')).rejects.toThrow('DB down');
   });
+
+  test.each([null, NaN, Infinity, '12'])(
+    'rejects malformed financial totals (%s)',
+    async (total) => {
+      const col = makeCollection({ aggregate: makeAggregateMock([{ _id: null, total }]) });
+      jest.spyOn(dm, 'getCollection').mockResolvedValue(col);
+      await expect(dm.sumCollectionField('sales', {}, 'tax_amount')).rejects.toThrow(
+        /invalid report total/i
+      );
+    }
+  );
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 4b. getProfitSummaryModel()
 // ═══════════════════════════════════════════════════════════════════════════════
+jest.mock('../../../src/helpers/return-loss', () => async () => []);
 describe('DashboardModel — getProfitSummaryModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 
@@ -272,6 +283,15 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
       .mockImplementation((coll, _m, field) => Promise.resolve(sums[`${coll}.${field}`] || 0));
     // Two countDocuments calls: total sales, then sales with no recorded cost.
     jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({
+        toArray: async () => [
+          {
+            revenue: sums['sales.items_total'],
+            gross: sums['sales.items_total'],
+            cogs: sums['sales.total_companyprice'],
+          },
+        ],
+      })),
       countDocuments: jest.fn().mockResolvedValueOnce(12).mockResolvedValueOnce(0),
     });
 
@@ -295,9 +315,10 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
 
   test('margin is 0 with no revenue, and never divides by zero', async () => {
     jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(0);
-    jest
-      .spyOn(dm, 'getCollection')
-      .mockResolvedValue({ countDocuments: jest.fn().mockResolvedValue(0) });
+    jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({ toArray: async () => [] })),
+      countDocuments: jest.fn().mockResolvedValue(0),
+    });
     const r = await dm.getProfitSummaryModel(range);
     expect(r.data.margin_percent).toBe(0);
     expect(r.data.net_profit).toBe(0);
@@ -314,6 +335,15 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
       .spyOn(dm, 'sumCollectionField')
       .mockImplementation((coll, _m, field) => Promise.resolve(sums[`${coll}.${field}`] || 0));
     jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({
+        toArray: async () => [
+          {
+            revenue: sums['sales.items_total'],
+            gross: sums['sales.items_total'],
+            cogs: sums['sales.total_companyprice'],
+          },
+        ],
+      })),
       countDocuments: jest.fn().mockResolvedValueOnce(10).mockResolvedValueOnce(4), // 4 of 10 have no cost
     });
     const r = await dm.getProfitSummaryModel(range);
@@ -333,6 +363,15 @@ describe('DashboardModel — getProfitSummaryModel()', () => {
       .spyOn(dm, 'sumCollectionField')
       .mockImplementation((coll, _m, field) => Promise.resolve(sums[`${coll}.${field}`] || 0));
     jest.spyOn(dm, 'getCollection').mockResolvedValue({
+      aggregate: jest.fn(() => ({
+        toArray: async () => [
+          {
+            revenue: sums['sales.items_total'],
+            gross: sums['sales.items_total'],
+            cogs: sums['sales.total_companyprice'],
+          },
+        ],
+      })),
       countDocuments: jest.fn().mockResolvedValueOnce(8).mockResolvedValueOnce(0), // none missing, but cost > sales
     });
     const r = await dm.getProfitSummaryModel(range);
@@ -419,7 +458,7 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
 
   test('returns top performer from primary path (legacy sales)', async () => {
     const userId = newId();
-    const salesAgg = [{ _id: { user_id: userId }, sales_amount: 8000, sales_count: 10 }];
+    const salesAgg = [{ _id: String(userId), sales_amount: 8000, sales_count: 10 }];
     const userData = { _id: userId, username: 'alice', usertype: 'admin', email: 'alice@test.com' };
 
     const salesCol = makeCollection({ aggregate: makeAggregateMock(salesAgg) });
@@ -439,7 +478,7 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
 
   test('returns "Unknown" and defaults when user record not found', async () => {
     const userId = newId();
-    const salesAgg = [{ _id: { user_id: userId }, sales_amount: 5000, sales_count: 5 }];
+    const salesAgg = [{ _id: String(userId), sales_amount: 5000, sales_count: 5 }];
 
     const salesCol = makeCollection({ aggregate: makeAggregateMock(salesAgg) });
     const usersCol = makeCollection({ findOne: jest.fn().mockResolvedValue(null) });
@@ -456,33 +495,23 @@ describe('DashboardModel — getDashboardTopPerformersModel()', () => {
     expect(r.data.email).toBe('');
   });
 
-  test('uses fallback alt aggregation when primary path returns empty', async () => {
-    const salesAggEmpty = makeAggregateMock([]);
-    const altAgg = [{ _id: { user_id: 'user1' }, sales_amount: 3000, sales_count: 4 }];
-    let callCount = 0;
-    const salesCol = {
-      aggregate: jest.fn().mockImplementation(() => {
-        callCount++;
-        if (callCount === 1) return makeCursor([]);
-        return makeCursor(altAgg);
-      }),
-      findOne: jest.fn().mockResolvedValue(null),
-      countDocuments: jest.fn().mockResolvedValue(0),
-      find: jest.fn().mockReturnValue(makeCursor([])),
-    };
-    const usersCol = makeCollection({ findOne: jest.fn().mockResolvedValue(null) });
-
-    jest.spyOn(dm, 'getCollection').mockImplementation(async (name) => {
-      if (name === 'users') return usersCol;
-      return salesCol;
+  test('uses the request license for both the ranking and employee lookup', async () => {
+    dm.licenseId = newId();
+    const id = newId();
+    const sales = makeCollection({
+      aggregate: makeAggregateMock([{ _id: String(id), sales_amount: 15, sales_count: 1 }]),
     });
-
-    const r = await dm.getDashboardTopPerformersModel(dateData);
-    expect(r.status).toBe(true);
-    expect(r.data.sales_amount).toBe(3000);
+    const users = makeCollection();
+    jest
+      .spyOn(dm, 'getCollection')
+      .mockImplementation(async (name) => (name === 'users' ? users : sales));
+    await dm.getDashboardTopPerformersModel(dateData);
+    const scope = { $in: [dm.licenseId, String(dm.licenseId)] };
+    expect(sales.aggregate.mock.calls[0][0][0].$match.license).toEqual(scope);
+    expect(users.findOne).toHaveBeenCalledWith({ _id: { $in: [String(id), id] }, license: scope });
   });
 
-  test('returns status:true with empty data when both paths return no results', async () => {
+  test('returns status:true with empty data when no attributed sales are found', async () => {
     const salesCol = makeCollection({ aggregate: makeAggregateMock([]) });
     jest.spyOn(dm, 'getCollection').mockResolvedValue(salesCol);
 
@@ -817,6 +846,51 @@ describe('DashboardModel — getPendingActivitiesModel()', () => {
 describe('DashboardModel — getOverviewModel()', () => {
   const range = { starting_date: '2026-01-01', ending_date: '2026-01-31', filter: 'month' };
 
+  test.each([
+    'getDashboardTotalAmountsModel',
+    'getDashboardPaymentModeDataModel',
+    'getDashboardBestSellingProductsModel',
+    'getProfitSummaryModel',
+  ])('a failed %s cannot appear as a zero on the dashboard', async (failed) => {
+    const data = {
+      getDashboardTotalAmountsModel: {
+        total_data: { Total_Sales_Amount: 0 },
+        list_data: { sales_y_axis: [] },
+      },
+      getDashboardPaymentModeDataModel: {
+        pay_mode_series: [],
+        percentage_series: [],
+        paymode_data: [],
+      },
+      getDashboardBestSellingProductsModel: { best_selling_products: [] },
+      getProfitSummaryModel: { net_profit: 0, purchases: 0, expenses: 0 },
+    };
+    for (const [name, result] of Object.entries(data))
+      jest
+        .spyOn(dm, name)
+        .mockResolvedValue(
+          name === failed
+            ? { status: false, message: 'internal database detail', data: null }
+            : { status: true, data: result }
+        );
+    const tax = jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(0);
+    const report = await dm.getOverviewModel(range, { financials: true });
+    expect(report).toMatchObject({ status: false, data: null });
+    expect(report.message).not.toContain('internal database detail');
+    expect(tax).not.toHaveBeenCalled();
+    dm[failed].mockResolvedValue({ status: true, data: data[failed] });
+    const empty = await dm.getOverviewModel(range, { financials: true });
+    expect(empty.data.totals).toMatchObject({ sales_amount: 0, sales_count: 0 });
+  });
+
+  beforeEach(() => {
+    jest.spyOn(dm, 'getCollection').mockResolvedValue(
+      makeCollection({
+        findOne: jest.fn().mockResolvedValue({ country: 'Kenya' }),
+      })
+    );
+  });
+
   test('assembles totals, payment mix, top items and low-stock in one call; profit for a financial user', async () => {
     jest.spyOn(dm, 'getDashboardTotalAmountsModel').mockResolvedValue({
       status: true,
@@ -845,8 +919,9 @@ describe('DashboardModel — getOverviewModel()', () => {
     // The only real sumCollectionField call left is the KPI tax total.
     jest.spyOn(dm, 'sumCollectionField').mockResolvedValue(50);
 
-    const r = await dm.getOverviewModel(range, { financials: true });
+    const r = await dm.getOverviewModel(range, { financials: true, inventory: true });
     expect(r.status).toBe(true);
+    expect(r.data.numberLocale).toBe('en-KE');
     expect(r.data.totals.sales_count).toBe(12);
     expect(r.data.totals.sales_amount).toBe(300);
     expect(r.data.paymentMix[0]).toEqual({ mode: 'Cash', pct: 70, amount: 700 });
@@ -862,7 +937,23 @@ describe('DashboardModel — getOverviewModel()', () => {
       total_tax: 50,
       total_cash: 700,
       total_upi: 0,
+      show_upi: false,
       total_card: 300,
+    });
+    dm.getCollection.mockResolvedValue(
+      makeCollection({ findOne: jest.fn().mockResolvedValue({ country: 'India' }) })
+    );
+    expect((await dm.getOverviewModel(range, { financials: true })).data.kpis.show_upi).toBe(true);
+    dm.getCollection.mockResolvedValue(
+      makeCollection({ findOne: jest.fn().mockResolvedValue({ country: 'AE' }) })
+    );
+    dm.getDashboardPaymentModeDataModel.mockResolvedValue({
+      status: true,
+      data: { pay_mode_series: ['UPI'], percentage_series: [100], paymode_data: [{ amount: 25 }] },
+    });
+    expect((await dm.getOverviewModel(range, { financials: true })).data.kpis).toMatchObject({
+      total_upi: 25,
+      show_upi: true,
     });
   });
 
@@ -889,5 +980,7 @@ describe('DashboardModel — getOverviewModel()', () => {
     expect(r.data.paymentMix[0].pct).toBe(100);
     expect(r.data.paymentMix[0].amount).toBeUndefined();
     expect(profitSpy).not.toHaveBeenCalled();
+    expect(dm.getLowStockSummary).not.toHaveBeenCalled();
+    expect(r.data).not.toHaveProperty('lowStock');
   });
 });
