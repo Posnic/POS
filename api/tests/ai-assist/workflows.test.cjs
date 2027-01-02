@@ -77298,6 +77298,10 @@ test('spoken quantity offers separate activation, guidance and matching restatem
   }
   assert.deepEqual(await coupons.find(scope).toArray(),before);
   cloud=false;
+  const manual=await ask(spoken);
+  assert.match(manual.answer,/Marketing.*Coupons.*Buy 3, get 1 free.*\n.*Nothing changed/);
+  assert.ok(!manual.action&&!manual.proposal);
+  assert.deepEqual(await coupons.find(scope).toArray(),before);
   for(const [question,expected] of guides){
     const reply=await ask(question);
     assert.match(reply.answer,expected);

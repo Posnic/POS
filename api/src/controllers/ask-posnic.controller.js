@@ -4396,7 +4396,14 @@ class AskPosnicController {
           else if (op?.kind === 'seasonal_coupon')
             answer =
               'In Marketing, open Coupons and choose New coupon.\nCheck the code, discount and start and end dates before saving. Nothing changed in chat.';
-          else if (op?.kind === 'quantity_coupon' && (op.setup || op.manualOnly))
+          else if (op?.kind === 'quantity_coupon' && op.rule?.kind === 'free') {
+            const terms = require('../services/coupon-quantity').describe(op.rule);
+            answer = terms
+              ? 'In Marketing → Coupons, choose New coupon and set “' +
+                terms +
+                '”.\nCheck the eligible products and dates before saving. Nothing changed in chat.'
+              : 'Check the quantities in Marketing → Coupons. Nothing changed in chat.';
+          } else if (op?.kind === 'quantity_coupon' && (op.setup || op.manualOnly))
             answer =
               op.quantityHelp ||
               'In Marketing, open Coupons and choose New coupon.\nCheck the quantity, discount and eligible products before saving. Nothing changed in chat.';
