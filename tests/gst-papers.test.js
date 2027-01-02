@@ -42,3 +42,103 @@ test('India monthly and annual drafts reject stale responses and require a delib
  $('#gst-year').trigger('click');assert.equal(requests.shift().body.yearly,true);
  }finally{window.close();}
 });
+
+test('desktop GSTR-2B downloads recheck purchases and decisions without repeating a review', async () => {
+  const { window } = new JSDOM(fs.readFileSync('frontend/modules/taxSummaryReport.html', 'utf8'), {
+    runScripts: 'outside-only',
+  });
+  try {
+    const $ = (window.$ = jquery(window));
+    const core = fs.readFileSync('frontend/static/script/js/core/PosnicPro.js', 'utf8');
+    const start = core.indexOf('gstPapers: function');
+    const requests = [];
+    const downloads = [];
+    let branch = 'north';
+    window.electronAPI = {};
+    window.URL.createObjectURL = () => 'blob:synthetic';
+    window.URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = function () {
+      downloads.push(this.download);
+    };
+    const app = (window.PosnicPro = {
+      userACL: { report: { read: true, write: true } },
+      local: { get: (key) => (key === 'country_setting' ? 'IN' : branch) },
+      i18n: { t: (_, fallback) => fallback },
+      post: (opts, cb, fail) => requests.push({ url: opts.url, body: JSON.parse(opts.data), cb, fail }),
+    });
+    window.eval('PosnicPro.taxsummaryreport={' + core.slice(start, core.indexOf('_last:', start)) + '};');
+    app.taxsummaryreport.gstPapers();
+    $('#gst-period').val('2026-04');
+    $('<div id="header_branch_switcher">').appendTo('body');
+    $('#gst-registration-wide').prop('checked', true);
+    Object.defineProperty($('#gst-statement')[0], 'files', {
+      value: [{ size: 2, text: async () => '{}' }],
+    });
+    const paper = {
+      filingReady: false,
+      scope: { registrationId: 'Synthetic' },
+      choices: ['deferred'],
+      gstr2b: { batch: 'first', events: [], rows: [{ key: 'A1', status: 'matched' }] },
+    };
+    const show = async () => {
+      $('#gst-prepare').trigger('click');
+      await new Promise(setImmediate);
+      requests.shift().cb({ data: paper });
+    };
+    const save = () => $('#gst-download').trigger('click');
+    await show();
+    $('#gst-tables select').last().val('deferred');
+    $('#gst-tables input').val('Check source');
+    $('#gst-tables button').trigger('click');
+    await new Promise(setImmediate);
+    const review = requests.shift();
+    assert.equal(review.body.review.choice, 'deferred');
+    const reviewed = { ...paper, gstr2b: { ...paper.gstr2b, events: [{ decision: 'deferred' }] } };
+    review.cb({ data: reviewed });
+    save();
+    save();
+    assert.deepEqual(downloads, []);
+    assert.equal(requests.length, 1);
+    const check = requests.shift();
+    assert.equal(check.url, review.url);
+    assert.match(check.url, /outlets=registration/);
+    assert.deepEqual(check.body, { month: '2026-04', statement: '{}', yearly: false });
+    check.cb({ data: { ...reviewed, gstr2b: { ...reviewed.gstr2b, batch: 'changed' } } });
+    assert.match($('#gst-messages').text(), /Refresh/);
+    assert.equal($('#gst-download').prop('hidden'), true);
+    await show();
+    save();
+    requests.shift().cb({ data: reviewed });
+    assert.equal($('#gst-download').prop('hidden'), true);
+    await show();
+    save();
+    requests.shift().cb({ data: { filingReady: false } });
+    assert.equal($('#gst-download').prop('hidden'), true);
+    await show();
+    save();
+    requests.shift().fail({ status: 403 });
+    assert.match($('#gst-messages').text(), /permission/);
+    await show();
+    save();
+    branch = 'south';
+    requests.shift().cb({ data: paper });
+    branch = 'north';
+    await show();
+    save();
+    $('#gst-period').trigger('change');
+    requests.shift().cb({ data: paper });
+    assert.deepEqual(downloads, []);
+    await show();
+    save();
+    requests.shift().cb({ data: paper });
+    assert.deepEqual(downloads, ['GST-review-2026-04.json']);
+    app.taxsummaryreport.gstPapers();
+    $('#gst-year').trigger('click');
+    requests.shift().cb({ data: { ...paper, gstr2b: undefined } });
+    save();
+    assert.equal(requests.length, 0);
+    assert.equal(downloads.length, 2);
+  } finally {
+    window.close();
+  }
+});
