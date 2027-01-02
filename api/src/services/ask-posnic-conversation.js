@@ -1560,7 +1560,24 @@ function resolve(question, previous, { community = false } = {}) {
   return {};
 }
 
-function scopeReply() {
+function replyLanguage(question, preferred) {
+  if (preferred && preferred !== 'auto') return preferred;
+  if (/\p{Script=Tamil}/u.test(question)) return 'ta';
+  if (/\p{Script=Devanagari}/u.test(question)) return 'hi';
+  return 'en';
+}
+
+function scopeReply(question = '', preferred) {
+  const language = replyLanguage(question, preferred);
+  if (language === 'hi' || language === 'ta')
+    return {
+      mode: 'scope_boundary',
+      answer:
+        language === 'hi'
+          ? 'मैं आपकी दुकान की बिक्री, स्टॉक और रिपोर्ट में मदद कर सकता हूँ। आप क्या देखना चाहेंगे?'
+          : 'உங்கள் கடையின் விற்பனை, இருப்பு, அறிக்கைகள் பற்றி உதவ முடியும். என்ன பார்க்க விரும்புகிறீர்கள்?',
+      suggestions: [],
+    };
   return {
     mode: 'scope_boundary',
     answer:
@@ -1589,9 +1606,23 @@ function outsideScope(question) {
     /^(?:what(?: is|'s|’s) (?:the )?(?:capital|population) of [\p{L}\s]{2,60}|(?:what(?: is|'s|’s) (?:the )?weather|weather forecast)(?: (?:like |forecast )?(?:in |for )?[\p{L}\s,]{1,60})?)$/u.test(
       text
     ) ||
-    /^(?:please )?(?:write|tell|compose) (?:me )?(?:a|an) (?:poem|joke|bedtime story|song)(?: about [\p{L}\s]{1,80})?$/u.test(
+    /^(?:(?:can|could|would) you )?(?:please )?(?:write|tell|compose|create) (?:me )?(?:a|an) (?:(?:original|short|new) ){0,2}(?:poem|joke|story|bedtime story|song)(?: (?:about|on) [\p{L}\p{M}\s]{1,80})?$/u.test(
       text
-    )
+        .replace(/,\s*(?:um|uh),\s*/g, ' ')
+        .replace(
+          /(?:,|\? it should be) (?:totally |completely )?unrelated to (?:any )?business$/,
+          ''
+        )
+    ) ||
+    (!/दुकान|ग्राहक|सामान|बिक्री|स्टॉक|बिल|उत्पाद|கடை|வாடிக்கை|பொருள்|விற்பனை|இருப்பு|பில்/u.test(
+      text
+    ) &&
+      (/^[^?!।]{0,110}(?:कविता|कहानी|गीत) (?:लिख|सुना|बना)(?:ें|इए| सकते हैं)(?:, [^?!।]{0,60}असंबंधित हो)?[।]?$/u.test(
+        text
+      ) ||
+        /^[^?!।]{0,110}(?:கவிதை|கதை|பாடல்)(?:யை|ஐ)? (?:எழுத|உருவாக்க|சொல்ல)(?: முடியுமா|வும்|ுங்கள்)$/u.test(
+          text
+        )))
   );
 }
 
@@ -1678,9 +1709,36 @@ function fallback(question, reason) {
   };
 }
 
+function uncertainEdit(question, preferred) {
+  const text = question
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, ' ')
+    .replace(/[.?!।]+$/u, '');
+  if (!(
+    /\b(?:don['’]t|do not)(?: even)? know what to change(?: or what (?:to change it to|the new value should be))?$/.test(
+      text
+    ) ||
+    /नहीं पता (?:कि )?क्या बदलना है(?: या नया मान क्या होना चाहिए)?$/u.test(text) ||
+    /(?:எதை|என்ன|என்னை) மாற்றுவது(?: அல்லது புதிய மதிப்பு என்ன)? என்று (?:எனக்கு )?தெரியவில்லை$/u.test(
+      text
+    )
+  ))
+    return null;
+  const language = replyLanguage(text, preferred);
+  const answers = {
+    en: 'Nothing changed. Which screen are you on, and what did you expect to see?',
+    hi: 'कोई बदलाव नहीं किया गया। आप किस स्क्रीन पर हैं और क्या देखना चाहते थे?',
+    ta: 'எதையும் மாற்றவில்லை. எந்தத் திரையில் இருக்கிறீர்கள்? என்ன எதிர்பார்த்தீர்கள்?',
+  };
+  return { answer: answers[language] || answers.en, suggestions: [] };
+}
 // Clarify the business operation before a model can turn a status query
 // into an action or substitute a static reorder point for sales velocity.
-function readChoice(question) {
+function readChoice(question, preferred) {
+  const edit = uncertainEdit(question, preferred);
+  if (edit) return edit;
   // Ask for the intended bill date before using a default or a prior period.
   if (
     /^(?:இன்றைய|இன்று) (?:நாளை|நாளைக்கு|நாளைய) (?:பில்|ரசீது)(?: வழியே| ஒன்றுக்கு)? (?:உரிமையான |சராசரி )?(?:செலவு|தொகை)(?: என்ன| எவ்வளவு)?[?.!]*$/u.test(
@@ -1721,8 +1779,8 @@ function visitChoice(question) {
   }
 }
 
-function operationChoice(question) {
-  const choice = readChoice(question);
+function operationChoice(question, preferred) {
+  const choice = readChoice(question, preferred);
   if (choice) return choice;
   const text = question.normalize('NFC').toLowerCase();
   const tamil =

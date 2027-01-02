@@ -2001,9 +2001,9 @@ class AskPosnicController {
       const amounts = await receipts.returnAmounts(req, preferences, question);
       if (amounts) return res.json({ type: 'success', data: amounts });
       const choice = req.assistAccess.cloud
-        ? conversation.operationChoice(question)
+        ? conversation.operationChoice(question, preferences.response_language)
         : ['community', 'unknown'].includes(req.assistAccess.state) &&
-          conversation.readChoice(question);
+          conversation.readChoice(question, preferences.response_language);
       if (choice?.lookup === 'return_status') {
         const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -3497,7 +3497,9 @@ class AskPosnicController {
           question,
         });
         const data = {
-          ...(definition ? { answer: definition } : conversation.scopeReply()),
+          ...(definition
+            ? { answer: definition }
+            : conversation.scopeReply(question, preferences.response_language)),
           intent: 'help',
           conversation_id,
         };
@@ -5291,7 +5293,7 @@ class AskPosnicController {
               : 'Open Sales Report for each assigned branch and select the same period.\nCompare recorded sales totals in the same currency.';
         }
         if (data.cloud_offer === 'signup') {
-          const operation = conversation.operationChoice(question);
+          const operation = conversation.operationChoice(question, preferences.response_language);
           if (operation?.lookup === 'return_status')
             data.answer = operation.tamil
               ? 'Sales History-ல் கடைசி பில்லின் ரிட்டர்ன் பதிவைப் பார்க்கவும்.\nபணம் திருப்பிச் செலுத்தப்பட்டதைத் தனியாகச் சரிபார்க்கவும்.'

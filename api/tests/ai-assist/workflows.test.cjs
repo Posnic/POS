@@ -17737,6 +17737,32 @@ test('revise an unpaid cash cart with item IDs and reject confirmation of an ear
   assert.equal((await db.collection('sales').findOne(scope)).sales_total,150);
 });
 
+test('standalone creative requests and uncertain edits never offer a record change',async()=>{
+  const cases=[
+    ['Would you compose an original poem about the sea?', 'scope_boundary',/outside Posnic/],
+    ['Can you, um, create a short story about winter, unrelated to business?', 'scope_boundary',/outside Posnic/],
+    ['क्या आप पहाड़ पर एक कविता लिख सकते हैं?', 'scope_boundary',/दुकान/],
+    ['மழை பற்றி ஒரு கவிதை எழுத முடியுமா?', 'scope_boundary',/கடை/],
+    ["I need a change but I don't know what to change.",'clarification',/screen/i],
+    ['मुझे नहीं पता कि क्या बदलना है।','clarification',/स्क्रीन/],
+    ['எதை மாற்றுவது என்று தெரியவில்லை.','clarification',/திரை/],
+  ];
+  for(const enabled of [true,false]){
+    cloud=enabled;
+    for(const [q,mode,answer] of cases){
+      const r=await ask(q);
+      assert.equal(r.mode,mode,q);
+      assert.equal(r.intent,'help');
+      assert.match(r.answer,answer);
+      assert.ok(!Object.keys(r).some(k=>/_(review|approval)$/.test(k)));
+    }
+  }
+  const {outsideScope,readChoice}=require('../../src/services/ask-posnic-conversation');
+  for(const q of ['Create an item called Original Poem','Write a poem about customer sales','கவிதை என்ற பொருளை சேர்க்கவும்','कविता नाम का सामान बेचें'])
+    assert.equal(outsideScope(q),false);
+  assert.ok(!readChoice("I don't know what to change the price to"));
+});
+
 test('standalone general questions get the POS boundary in Cloud and Community',async()=>{
   for(const enabled of [true,false]){
     cloud=enabled;
