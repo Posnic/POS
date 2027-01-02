@@ -312,6 +312,14 @@ describe('recordPayment', () => {
     expect(collections.transaction.updateOne).not.toHaveBeenCalled();
   });
 
+  test('invalid persisted payment IDs stop recovery before writing', async () => {
+    collections.sales.findOne.mockResolvedValue(sale({ invoice_payment_pending: [] }));
+    const result = await sync.recordPayment(invoice(), { amount: 5 }, scope);
+    expect(result).toMatchObject({ status: false, message: 'Invalid payment request ID' });
+    expect(collections.sales.updateOne).not.toHaveBeenCalled();
+    expect(collections.transaction.updateOne).not.toHaveBeenCalled();
+  });
+
   test('a stale balance blocks a new payment but permits the original receipt to replay', async () => {
     const input = { amount: 5, method: 'Card', reference: '', note: '' };
     const receipt = { requestId: 'first', input, amount: 5, balance: 195 };

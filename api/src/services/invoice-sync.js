@@ -303,6 +303,8 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     });
   const requestId =
     payment.request_id ?? sale.invoice_payment_pending ?? new ObjectId().toHexString();
+  if (!validPaymentRequestId(requestId))
+    return { status: false, message: 'Invalid payment request ID' };
   const scope = { branch_id: sale.branch_id, license: sale.license };
   const identity = { _id: sale._id, ...scope };
   const customerId = paymentCustomer(sale);
@@ -473,7 +475,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
     if (
       !applied.matchedCount &&
       !(await transactions.findOne(
-        { ...debitKey, invoice_payment_ids: requestId },
+        { ...debitKey, invoice_payment_ids: { $eq: requestId } },
         { projection: { _id: 1 } }
       ))
     )
@@ -545,7 +547,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
   const synced = await syncSale(sale._id, { invoiceId: String(invoice._id), context });
   if (!synced.synced) throw new Error(synced.message);
   await sales.updateOne(
-    { ...identity, invoice_payment_pending: requestId },
+    { ...identity, invoice_payment_pending: { $eq: requestId } },
     { $unset: { invoice_payment_pending: '' } }
   );
   /* the word comes from what was just written, not from the mirror's reply -

@@ -683,6 +683,11 @@ class InvoiceRepository extends BaseModel {
       if (!ObjectId.isValid(String(id))) {
         return { status: false, data: null, message: 'Invalid invoice id' };
       }
+      if (
+        entry.request_id !== undefined &&
+        !require('../services/invoice-sync').validPaymentRequestId(entry.request_id)
+      )
+        return { status: false, data: null, message: 'Invalid payment request ID' };
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.updateOne(
         {
@@ -709,7 +714,11 @@ class InvoiceRepository extends BaseModel {
         !result.matchedCount &&
         entry.request_id &&
         (await collection.findOne(
-          { _id: new ObjectId(String(id)), ...wall, 'payments.request_id': entry.request_id },
+          {
+            _id: new ObjectId(String(id)),
+            ...wall,
+            'payments.request_id': { $eq: entry.request_id },
+          },
           { projection: { _id: 1 } }
         ))
       )

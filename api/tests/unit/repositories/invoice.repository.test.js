@@ -84,6 +84,14 @@ describe('InvoiceRepository', () => {
     require('../../../src/db/ensure-index')._reset();
   });
 
+  test('payment notes require a scalar request ID before opening a write', async () => {
+    for (const request_id of [[], {}, 123, '', 'a'.repeat(97)]) {
+      const result = await repo.recordPayment(INVOICE, { amount: 5, request_id }, ctx);
+      expect(result).toMatchObject({ status: false, message: 'Invalid payment request ID' });
+    }
+    expect(mockCollection.updateOne).not.toHaveBeenCalled();
+  });
+
   test('create writes only the invoices collection, numbers INV-000001 and starts from the shop defaults', async () => {
     mockCollection.insertOne.mockResolvedValue({ insertedId: new ObjectId(INVOICE) });
     mockCollection.findOne.mockResolvedValue({
