@@ -379,7 +379,15 @@ async function reserveClaim(
   }
   return claim;
 }
-async function prepareMove(
+async function prepareMove(db, scope, orderId, input, options) {
+  const claim = await reserveMove(db, scope, orderId, input, options);
+  // Keep durability errors outside reservation reconciliation. A visible
+  // claim alone cannot establish that it survived a failed acknowledgement.
+  if (claim.state === 'reserved' && claim.operation_lock)
+    await restructure.confirmPrepared(db, scope, claim.id, claim.actor);
+  return claim;
+}
+async function reserveMove(
   db,
   scope,
   orderId,
