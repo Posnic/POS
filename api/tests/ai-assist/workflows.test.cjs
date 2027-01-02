@@ -91878,8 +91878,20 @@ test('Community product counts distinguish zero and negative balances without re
 test('current quantity comparisons distinguish exact zero, negative and the inclusive reorder boundary',async()=>{
   for(const [name,n] of [['Deficit',-3],['Empty',0],['Boundary',4],['Surplus',5]])
     await item(name.toUpperCase(),{name,available_quantity:n,reorder_point:4});
+  await item('SERVICE',{name:'Service',available_quantity:0,track_inventory:false});
   const lang=require('../../src/services/ai-assist-stock-snapshot');
+  for(const filtered of [
+    'Show tracked items with zero units on hand at North',
+    'List tracked Tea products with zero units left',
+    'Show me... items with zero units on hand yesterday, tracked items only',
+    'Show untracked products with zero units on hand',
+    'List tracked products with zero units except Tea'
+  ])assert.equal(lang.quantityReport(filtered),undefined,filtered);
   for(const [question,intent,names] of [
+    ['Can you list tracked items with exactly zero units on hand?', 'zero_stock',['Empty']],
+    ['Show me... items with zero units on hand, tracked items only.', 'zero_stock',['Empty']],
+    ['ज़ीरो यूनिट वाले ट्रैक किए गए आइटम्स की सूची दिखाएं', 'zero_stock',['Empty']],
+    ['சுழி யூனிட் உள்ள ட்ராக் செய்யப்பட்ட பொருட்களின் பட்டியல் காட்டுங்கள்', 'zero_stock',['Empty']],
     ['ஸ்டாக்ல சரியா பூஜ்யம் இருக்குற ஐட்டங்க என்ன?', 'zero_stock',['Empty']],
     ['கையிருப்பில் பூஜ்யம் உள்ள பொருட்கள் எவை?', 'zero_stock',['Empty']],
     ['ஹேண்ட்ல நெகட்டிவ் குவாண்டிட்டி இருக்குற ஐட்டங்க என்ன?', 'negative_stock',['Deficit']],

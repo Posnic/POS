@@ -223,6 +223,16 @@ function quantityPattern(subject, { zeroStock, negativeStock, depletedStock }, t
 const tamilPresence = ' (?:உள்ள|இருக்கிற|இருக்கும்|இருக்குற|இருக்கற)';
 const quantityPatterns = [
   quantityPattern(
+    '(?:ठीक )?(?:शून्य|जीरो|ज़ीरो|0) ',
+    { zeroStock: '(?:यूनिट|इकाई|स्टॉक) वाले ट्रैक किए गए' },
+    ' (?:आइटम्स|आइटम|उत्पाद) (?:की सूची (?:दिखाएं|दिखाएँ|दें)|दिखाओ)'
+  ),
+  quantityPattern(
+    '(?:சரியாக )?(?:சுழி|பூஜ்யம்|பூஜ்ஜியம்|0) ',
+    { zeroStock: '(?:யூனிட்|அலகுகள்|ஸ்டாக்)' + tamilPresence },
+    ' (?:ட்ராக் செய்யப்பட்ட|கண்காணிக்கப்படும்) (?:பொருட்களின் பட்டியல்|பொருட்களை) (?:காட்டுங்கள்|காட்டு)'
+  ),
+  quantityPattern(
     '(?:what|which) (?:items|products|skus) (?:have|with) ',
     { zeroStock: '(?:exactly )?(?:zero|0) (?:stock|units)(?: left| on hand)?' },
     '(?: right now| now| today)?'
@@ -567,9 +577,18 @@ function quantityReport(question) {
   const text = conversationalBody(question);
   const balance = catalogBalance(text);
   if (balance?.report) return balance.report;
-  const list = text.replace(listRequest, '');
-  if (list !== text) {
-    const subject = list.replace(/^(?:only |just |all )?(?:the )?/, '');
+  const spoken = text.replace(/^(show|list|give|get)( me)?(?:\.{3}|…) /, '$1$2 ');
+  const list = spoken.replace(listRequest, '');
+  if (list !== spoken) {
+    // The stock balance reports already exclude untracked products. Only
+    // consume a tracking qualifier attached to a generic product noun.
+    const subject = list
+      .replace(/^(?:only |just |all )?(?:the )?/, '')
+      .replace(/^tracked (?=(?:items|products|skus|goods) )/, '')
+      .replace(
+        /^((?:items|products|skus|goods) .+?),? tracked (?:items|products|skus|goods) only$/,
+        '$1'
+      );
     const result = productCondition(subject);
     if (result?.report) return result.report;
   }
