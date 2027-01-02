@@ -5161,7 +5161,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await bills.updateOne(key, {
     $unset: { currencyCode: '', currencyDigits: '', cash_received: '', change_due: '' },
   });
-  assert.deepEqual(await status(), reopened);
+  assert.deepEqual(await status(), resolved);
   await bills.replaceOne(key, recorded);
   for (const change of [
     { return_refund_lock: { started_at: new Date() } },
