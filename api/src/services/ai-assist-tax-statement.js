@@ -2,6 +2,79 @@
 
 const { currencyCode, currencySymbol } = require('../utils/currency-label');
 
+// Accept only the complete read request. Never drop a supplier, branch,
+// product, amount or payment instruction when translating the report name.
+function creditQuestion(question) {
+  if (typeof question !== 'string' || question.length > 200) return null;
+  const text = question
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.।]+$/u, '');
+  const windows = [
+    ['this week', /^(?:इस (?:हफ़्ते|हफ्ते|सप्ताह)|இந்த வார(?:ம்|த்தில்)) /u],
+    ['this month', /^(?:इस (?:महीने|माह)|இந்த மாத(?:ம்|த்தில்)) /u],
+    ['this year', /^(?:इस (?:साल|वर्ष)|இந்த ஆண்டு|இந்த வருடம்) /u],
+  ];
+  for (const [window, pattern] of windows) {
+    if (!pattern.test(text)) continue;
+    const basis = text.replace(pattern, '');
+    if (
+      /^(?:खरीद|खरीदी) (?:पर )?(?:इनपुट )?क्रेडिट(?:्स)? (?:के बाद|घटाकर) (?:नेट )?(?:(?:टैक्स|कर) कितना|कितना (?:टैक्स|कर)) देना है$/u.test(
+        basis
+      )
+    )
+      return { question: 'Show tax payable ' + window, creditLocale: 'hi' };
+    if (
+      /^(?:வாங்கும்|கொள்முதல்) (?:கிரெடிட்டுகளுக்குப்|வரவு கழித்த|வரியை கழித்த) பிறகு (?:நெட் |நிகர |எவ்வளவு )?வரி (?:செலுத்த|செல்ல) வேண்டும்(?: என்பது என்ன)?$/u.test(
+        basis
+      )
+    )
+      return { question: 'Show tax payable ' + window, creditLocale: 'ta' };
+  }
+  const en =
+    /^(?:(?:uh|um),? )?(?:(?:can|could) you (?:tell|show) me |what is )?(?:the )?net tax (?:to pay|payable) (this (?:month|week|year))[\u2014, -]+after (?:the |applying |accounting for )?purchase credits(?:[?.] i mean,? after applying the credits)?$/.exec(
+      text
+    );
+  return en ? { question: 'Show tax payable ' + en[1], creditLocale: 'en' } : null;
+}
+
+function creditWindow(lang, period) {
+  return {
+    ta: { week: 'இந்த வாரம்', month: 'இந்த மாதம்', year: 'இந்த ஆண்டு' },
+    hi: { week: 'इस हफ़्ते', month: 'इस महीने', year: 'इस साल' },
+  }[lang]?.[period];
+}
+
+function creditGuide(user, period, locale, preference) {
+  const lang = preference && preference !== 'auto' ? preference : locale;
+  if (!allowed(user)) return 'Ask an administrator for access to the Tax Payable report.';
+  const label = creditWindow(lang, period);
+  if (!label) return null;
+  return lang === 'hi'
+    ? label +
+        ' · Tax Payable में तारीखें चुनें।\nपात्र खरीद क्रेडिट के बाद देय टैक्स देखने के लिए Run चुनें।'
+    : label +
+        ' · Tax Payable இல் தேதிகளைத் தேர்ந்தெடுக்கவும்.\nதகுதியான கொள்முதல் வரவு கழித்த பின் செலுத்த வேண்டிய வரியைப் பார்க்க Run தேர்ந்தெடுக்கவும்.';
+}
+
+function creditSummary(statement, period, locale, preference) {
+  if (!locale || !statement.presentation || !statement.tax_export) return;
+  const lang = preference && preference !== 'auto' ? preference : locale;
+  const label = creditWindow(lang, period);
+  if (!label) return;
+  const money = [statement.presentation.currency, statement.presentation.stats[0][1]]
+    .filter(Boolean)
+    .join(' ');
+  statement.answer =
+    label +
+    (lang === 'ta'
+      ? ' · தகுதியான கொள்முதல் வரவு கழித்த பின் செலுத்த வேண்டிய வரி '
+      : ' · पात्र खरीद क्रेडिट घटाकर देय टैक्स ') +
+    money;
+}
+
 // Only whole date replies can inherit a tax report. Leave filters and fiscal
 // periods to the normal request handler.
 function relativeWindow(question) {
@@ -170,6 +243,9 @@ async function checkExport(req, res) {
 }
 
 module.exports = {
+  creditGuide,
+  creditQuestion,
+  creditSummary,
   requestedWindow,
   relativeWindow,
   calendarRange,

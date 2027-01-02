@@ -1191,7 +1191,10 @@ class AskPosnicController {
         preferences
       );
       const daily = require('../services/ai-assist-daily-measure');
-      const shorthand = !req.body?.period && daily.counterReport(originalQuestion);
+      const shorthand =
+        !req.body?.period &&
+        (require('../services/ai-assist-tax-statement').creditQuestion(originalQuestion) ||
+          daily.counterReport(originalQuestion));
       let question =
         shorthand?.units && !req.assistAccess.cloud
           ? originalQuestion
@@ -5372,9 +5375,21 @@ class AskPosnicController {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);
         }
-        if (data.cloud_offer === 'signup' && intent === 'tax_payable') {
+        if (
+          intent === 'tax_payable' &&
+          (data.cloud_offer === 'signup' ||
+            (unverifiedCloud && shorthand?.creditLocale && data.answer === prompt.answer))
+        ) {
           data.report_guide = 'tax_payable';
-          data.answer = conversation.payableGuide(question, period);
+          const manual =
+            shorthand?.creditLocale &&
+            require('../services/ai-assist-tax-statement').creditGuide(
+              req.user,
+              period,
+              shorthand.creditLocale,
+              preferences.response_language
+            );
+          data.answer = manual || conversation.payableGuide(question, period);
         }
         if (
           ['cashier_comparison', 'employee_discounts'].includes(intent) &&
@@ -7762,6 +7777,12 @@ class AskPosnicController {
         );
         if (statement.error)
           return res.status(422).json({ type: 'error', message: statement.error, data: null });
+        tax.creditSummary(
+          statement,
+          period,
+          shorthand?.creditLocale,
+          preferences.response_language
+        );
         const data = {
           intent,
           period,

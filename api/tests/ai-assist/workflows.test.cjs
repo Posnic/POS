@@ -21313,7 +21313,38 @@ test('monthly tax payable after sales uses the Tax Payable report with eligible 
   const reply=await post('ask',{question:'this month tax need to pay ?',conversation_id:previous.conversation_id});
   assert.equal(reply.intent,'tax_payable');assert.match(reply.answer,/50\.00/);
   assert.equal(reply.period,'month');assert.equal(reply.link,'#/taxpayable');assert.equal(reply.sales_export,undefined);
+  const prompts=[
+   ['Uh, can you tell me the net tax to pay this month—after the purchase credits? I mean, after applying the credits.',/eligible purchase credits/],
+   ['इस महीने खरीद क्रेडिट्स के बाद नेट टैक्स कितना देना है?',/इस महीने.*टैक्स/],
+   ['இந்த மாதத்தில் வாங்கும் கிரெடிட்டுகளுக்குப் பிறகு நெட் வரி செல்ல வேண்டும் என்பது என்ன?',/இந்த மாதம்.*வரி/],
+   ['इस महीने खरीद क्रेडिट के बाद कितना टैक्स देना है?',/इस महीने.*टैक्स/],
+   ['இந்த மாதம் கொள்முதல் வரவு கழித்த பிறகு எவ்வளவு வரி செலுத்த வேண்டும்?',/இந்த மாதம்.*வரி/]
+  ];
+  for(const [question,word] of prompts){
+    const result=await ask(question);
+    assert.equal(result.intent,'tax_payable',question+' '+result.answer);
+    assert.equal(result.period,'month');
+    assert.match(result.answer,/50\.00/);
+    assert.match(result.answer,word);
+    assert.deepEqual(result.presentation,reply.presentation);
+    assert.ok(!result.proposal&&!result.action);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const tax=require('../../src/services/ai-assist-tax-statement');
+  for(const q of ['Pay net tax this month after purchase credits','Net tax to pay this month after purchase credits for Mumbai','Show tax collected this month','इस महीने चाय का टैक्स कितना देना है?']){
+    assert.ok(!tax.creditQuestion(q),q);
+  }
   await post('ask',{question:'this month tax payable'},{bearer:staffToken,status:403});
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const [question] of prompts.slice(0,3)){
+      const r=await ask(question);
+      assert.match(r.answer,/Tax Payable.*\n.*Run/);
+      assert.doesNotMatch(r.answer,/50\.00/);
+      assert.ok(!r.presentation&&!r.proposal&&!r.action);
+    }
+  }
 });
 for(const remember of [true,false])test('Restaurant activation requires one fresh approval per login with history '+remember,async t=>{
   const features=db.collection('branch_features'),reviews=db.collection('assist_feature_reviews');
