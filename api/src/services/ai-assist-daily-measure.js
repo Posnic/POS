@@ -957,7 +957,7 @@ function earningsAfterCost(text) {
       };
   }
   const en =
-    /^(?:let['’]s see[,…. ]+)?(?:the )?(?:money earned|earnings|profit) after (?:product costs?|cost of goods) (?:but )?before (?:shop )?(?:expenses|overheads) (?:for )?(today|yesterday|this (?:week|month|year))(?:[—, -]+how much is that)?(?:[?., ]+i mean,? gross profit(?: before overheads)?)?$/.exec(
+    /^(?:let['’]s see[,…. ]+)?(?:the )?(?:money earned|earnings|profit) after (?:product costs?|cost of goods) (?:but )?before (?:shop )?(?:expenses|overheads) (?:for )?(today|yesterday|this (?:week|month|year))(?:[\u2014, -]+how much is that)?(?:[?., ]+i mean,? gross profit(?: before overheads)?)?$/.exec(
       phrase
     );
   if (en) return { question: 'Show gross profit ' + en[1] };
