@@ -1,6 +1,6 @@
 # Subprocessors
 
-**Last updated:** 5 August 2026
+**Last updated:** 2 January 2027
 
 Who else can touch your data, and why. A subprocessor is any third party we use
 that may process customer data on our behalf.
@@ -31,6 +31,7 @@ yours, not of ours, and you choose whether they exist at all.
 |---|---|---|---|
 | Your SMTP server | Emailing receipts, reports and invoices | Recipient address, document contents | Clearing the SMTP settings |
 | Brevo | Transactional email, if chosen instead of SMTP | Recipient address, message contents | Clearing the Brevo settings |
+| Mailkube | Transactional email, if chosen instead of SMTP | Recipient address, message contents, PDF attachments | Clearing the Mailkube settings |
 | MSG91 | SMS to customers | Phone number, message text | Clearing the SMS settings |
 | Way2SMS | SMS to customers | Phone number, message text | Clearing the SMS settings |
 | WhatsApp | Sending receipts over WhatsApp | Phone number, document | Not connecting WhatsApp |
