@@ -1214,12 +1214,20 @@ function recurringTask(question) {
     )
   )
     return 'alert me whenever a product goes out of stock';
-  if (
-    /^(?:when|whenever) (?:stock|inventory) (?:runs?|gets?|is) low,? (?:please )?(?:prepare|draft) (?:a |the )?(?:purchase orders?|supplier orders?)(?: for me)?$/i.test(
-      event
-    )
-  )
+  // Keep the same trigger when the speaker puts the action before the condition.
+  // Preserve trailing limits for proposalBudget rather than normalizing them away.
+  const shortage = /^(?:when|whenever|as soon as) (?:stock|inventory) (?:runs?|gets?|is) low$/i;
+  const proposal =
+    /^(?:please )?(?:automatically )?(?:prepare|draft) (?:a |the )?(?:purchase orders?|supplier orders?)(?: for me)?$/i;
+  const eventFirst = /^(.+? low),? (.+)$/i.exec(event);
+  if (eventFirst && shortage.test(eventFirst[1]) && proposal.test(eventFirst[2]))
     return 'prepare purchase orders whenever stock runs low';
+  const actionFirst = /^(.+?),? ((?:when|whenever|as soon as) .+? low)( .+)?$/i.exec(event);
+  if (actionFirst && proposal.test(actionFirst[1]) && shortage.test(actionFirst[2]))
+    return (
+      'prepare purchase orders whenever stock runs low' +
+      (actionFirst[3] || '').replace(/^ for me\b/i, '')
+    );
   const cadence =
     /\b(?:daily|weekly|monthly|(?:every|each) (?:day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
   const times = text.match(cadence);
@@ -1693,6 +1701,24 @@ function setupFromQuestion(question) {
     frequency = 'daily';
   const stockout = topics.length === 1 && topics[0][0] === 'stockout_alert' && !expiry;
   if (stockout && !frequency && monitor && weekday < 0) frequency = 'watch';
+  if (replenishment) {
+    const scope = question
+      .replace(/\bin (?:the )?(?:morning|afternoon|evening)\b/gi, '')
+      .replace(
+        /\b(?:at|in|for) (?:this|the current|the active) (?:outlet|branch|store|shop)\b/gi,
+        ''
+      );
+    if (
+      /\b(?:stores?|shops?|branches|branch|outlets?|locations?|in|at (?!\d|noon\b|midnight\b|most\b))\b/i.test(
+        scope.replace(/\bcapped at\b/gi, '')
+      )
+    )
+      return {
+        clarification:
+          'Low-stock proposals cover the current outlet. Switch to the intended outlet before setting up a review.',
+        reviewScopeIssue: true,
+      };
+  }
   if (replenishment && !frequency && /\bwhenever\b/i.test(question)) {
     if (/\bat\s+\d|\b(?:morning|evening|noon|midnight)\b/i.test(question))
       return {
@@ -1725,6 +1751,23 @@ function setupFromQuestion(question) {
           'I can prepare low-stock proposals for this outlet with one limit per review, before tax and freight.\nUse one amount in the outlet currency. Suppliers are never contacted.',
       };
     ({ cap, clockQuestion } = budget);
+    // A watch must not silently discard a second condition after the trigger.
+    // The budget parser already removed the amount and currency, if present.
+    if (frequency === 'watch') {
+      const tail = /\bwhenever (?:stock|inventory) (?:is|runs?|gets?) low\b(.*)$/i.exec(
+        clockQuestion
+      )?.[1];
+      const extra = (tail || '')
+        .replace(/[?.!]+$/, '')
+        .trim()
+        .replace(/\s+/g, ' ');
+      const budgetWords = cap && /^(?:with(?: a)?|a)?(?: ?per review)?$/i.test(extra);
+      if (extra && !budgetWords && !/^(?:at|in|for) this (?:outlet|branch)$/i.test(extra))
+        return {
+          clarification:
+            'I can watch the whole outlet for new shortages. Remove the extra condition or specify one spending limit per review.',
+        };
+    }
   }
   let report;
   const openTills = topics.some(([key]) => key === 'stale_registers');

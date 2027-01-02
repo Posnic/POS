@@ -58499,7 +58499,7 @@ const standingCases=[
   ["Manage my inventory automatically.","replenishment","daily"],
   ["Every morning, send me yesterday's business summary.","sales","daily"],
   ["Monitor my business and alert me about unusual activities.","business_alerts","daily"],
-  ["Automatically prepare purchase orders when stock is low.","replenishment","daily"],
+  ["Automatically prepare purchase orders when stock is low.","replenishment","watch"],
   ["Review my business every week and suggest improvements.","business_review","weekly"],
   ["Find opportunities to increase my profit without increasing expenses.","profit_opportunities",null],
   ["Alert me whenever a product goes out of stock.","stockout_alert","watch"],
@@ -74650,6 +74650,48 @@ test('purchase budget preserves minor units, rejects unclear caps and maximises 
   }
 });
 
+test('conditional purchase proposals preserve timing, outlet and spending boundaries in either word order',async()=>{
+ const {setupFromQuestion:parse}=require('../../src/services/ask-posnic-schedule.service');
+ for(const q of [
+  'Automatically prepare purchase orders when stock is low.',
+  'When stock is low, automatically prepare purchase orders.',
+  'Prepare a purchase order when inventory runs low',
+  'Draft a supplier order for me as soon as stock gets low',
+  'When stock runs low prepare a purchase order for me',
+ ]){
+  const draft=parse(q);
+  assert.equal(draft?.report,'replenishment',q);
+  assert.equal(draft.frequency,'watch',q);
+ }
+ const cap=parse('Prepare purchase orders when stock is low with a limit of INR 30');
+ assert.equal(cap?.frequency,'watch');
+ assert.equal(cap.proposal_limit,'INR30');
+ assert.equal(parse('Prepare purchase orders daily when stock is low').frequency,'daily');
+ for(const extra of ['at Store B','in North','if I am away','unless I am there','in the morning','for another outlet','at 9 am','for supplier ABC','except dairy','for this outlet only on weekends']){
+  const q='Automatically prepare purchase orders when stock is low '+extra;
+  assert.equal(parse(q)?.report,undefined,q);
+ }
+ const col=db.collection('ask_posnic_schedules');
+ const before=await col.countDocuments({});
+ const wrong=await ask('Automatically prepare purchase orders when stock is low at Store B');
+ assert.ok(!wrong.schedule_setup&&!wrong.proposal&&!wrong.action);
+ assert.match(wrong.answer,/outlet|branch/i);
+ cloud=false;
+ for(const state of ['unknown','community']){
+  subscriptionState=state;
+  for(const q of ['When stock runs low prepare a purchase order for me','Prepare purchase orders when stock is low','Automatically prepare purchase orders when stock is low.']){
+   const r=await ask(q);
+   assert.equal(r.intent,'help',q);
+   assert.match(r.answer,/Nothing was scheduled or sent.*\n.*Restock/);
+   assert.ok(!r.schedule_setup&&!r.action&&!r.proposal);
+  }
+  const elsewhere=await ask('Automatically prepare purchase orders when stock is low at Store B');
+  assert.match(elsewhere.answer,/current outlet.*\nNothing was scheduled/);
+  assert.ok(!elsewhere.schedule_setup&&!elsewhere.action);
+ }
+ assert.equal(await col.countDocuments({}),before);
+});
+
 test('replenishment watch reports new shortages and eligibility changes only to the owner',async t=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const col=db.collection('ask_posnic_schedules'),orders=db.collection('purchase_orders'),items=db.collection('items');
@@ -74659,10 +74701,12 @@ test('replenishment watch reports new shortages and eligibility changes only to 
   const branches=db.collection('branches'),old=await branches.findOneAndUpdate({_id:branch},{$set:{stock_management:true}});
   t.after(()=>branches.replaceOne({_id:branch},old));
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
+  const conditional=await ask('Prepare purchase orders when stock is low with a limit of INR 30');
   const question='Prepare purchase orders whenever stock runs low with a limit of INR 30';
   const timed=await ask('Prepare purchase orders daily whenever stock runs low');
   assert.equal(timed.schedule_setup?.frequency,'daily',timed.answer);
   const reply=await ask(question);
+  assert.deepEqual(conditional.schedule_setup,reply.schedule_setup);
   assert.match(reply.answer,/new shortage/i);
   assert.equal(reply.schedule_setup?.report,'replenishment',reply.answer);
   assert.equal(reply.schedule_setup.frequency,'watch',reply.answer);
@@ -74789,7 +74833,7 @@ test('automatic low-stock proposals stay private, recheck incoming stock and req
   const question='Automatically prepare purchase orders when stock is low.';
   const draft=await ask(question);
   assert.equal(draft.schedule_setup?.report,'replenishment',JSON.stringify(draft));
-  assert.equal(draft.schedule_setup.frequency,'daily');
+  assert.equal(draft.schedule_setup.frequency,'watch');
   assert.equal(await col.countDocuments({}),0);
   const unsupported=await ask('Automatically send purchase orders to suppliers when stock is low');
   assert.equal(unsupported.schedule_setup,undefined);
