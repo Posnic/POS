@@ -97197,6 +97197,28 @@ test('Stock target requests ask for missing counts and never turn a reply into a
  assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
  assert.equal(await db.collection('sales').countDocuments({}),0);
 });
+test('Sales trend replies give amounts and distinguish tied hours without losing report notes',()=>{
+  const trends=require('../../src/services/ask-posnic-trends.service');
+  const row=(label,amount,transactions,currency='INR')=>({label,amount,transactions,currency,digits:2});
+  const first=row('09:00',45,1),next=row('10:00',80,1);
+  const report=rows=>trends.answer(rows,'hour','today','Asia/Kolkata');
+  const tied=report([first,next]);
+  assert.match(tied.answer,/INR 125\.00 across 2 transactions\.\n2 hours tied at 1 transaction each/);
+  assert.match(tied.presentation.note,/same local hour.*Fully returned sales are excluded/);
+  assert.equal(tied.answer.split('\n').length,2);
+  const peak=report([first,row('10:00',80,2)]);
+  assert.match(peak.answer,/Busiest hour 10:00 \(Asia\/Kolkata\).*2 transactions/);
+  assert.match(report([]).answer,/No sales/);
+  const daily=trends.answer([first,next],'day','this_week','Asia/Kolkata');
+  assert.match(daily.answer,/INR 125\.00/);
+  assert.doesNotMatch(daily.answer,/omitted|excluded/);
+  assert.match(daily.presentation.note,/Days without sales/);
+  const split=report([first,row('10:00',80,1,'USD')]);
+  assert.match(split.answer,/INR 45\.00/);
+  assert.match(split.answer,/USD 80\.00/);
+  assert.doesNotMatch(split.answer,/125\.00/);
+});
+
 test('Outlet sales dimensions retain the requested calendar window and grouping across languages',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
@@ -97205,9 +97227,9 @@ test('Outlet sales dimensions retain the requested calendar window and grouping 
   await sales.insertMany([bill(45),bill(80),bill(9999,{branch_id:otherBranch})]);
   const before=await sales.find({}).sort({_id:1}).toArray();
   for(const [intent,period,questions] of [
-    ['hourly_sales','today',['आज के प्रति घंटे की बिक्री दिखाएं।','இன்று ஒரு மணி நேரத்திற்கு விற்பனையை காட்டுங்கள்.','Show me sales per hour for today.']],
-    ['payment_mix','today',['आज की बिक्री को टेंडर प्रकार द्वारा विभाजित कर सकते हैं?','இன்றைய விற்பனையை டெண்டர் வகையால் பிரிக்க முடியுமா?',"Could you break down today's sales by tender type?"]],
-    ['category_performance','month',['इस महीने की बिक्री को आइटम डिपार्टमेंट द्वारा समूहबद्ध कर सकते हैं?','இந்த மாதத்தின் விற்பனையை பொருள் துறையால் குழுப்பமாக காட்ட முடியுமா?', "Can you show this month's sales grouped by item department?"]],
+    ['hourly_sales','today',['आज के प्रति घंटे की बिक्री दिखाएं।','இன்று ஒரு மணி நேரத்திற்கு விற்பனையை காட்டுங்கள்.','Show me sales per hour for today.',"Let me see... sales per hour for today, yeah that's right."]],
+    ['payment_mix','today',['आज की बिक्री को टेंडर प्रकार द्वारा विभाजित कर सकते हैं?','இன்றைய விற்பனையை டெண்டர் வகையால் பிரிக்க முடியுமா?',"Could you break down today's sales by tender type?","Okay never mind... actually break down today's sales by tender type please."]],
+    ['category_performance','month',['इस महीने की बिक्री को आइटम डिपार्टमेंट द्वारा समूहबद्ध कर सकते हैं?','இந்த மாதத்தின் விற்பனையை பொருள் துறையால் குழுப்பமாக காட்ட முடியுமா?', "Can you show this month's sales grouped by item department?","Uh let me confirm... break down this month's sales by item department for me please."]],
     ['daily_sales','week',['इस सप्ताह दिन दर दिन बिक्री की प्रवृत्ति बताएं।','இந்த வாரம் நாளுக்கு நாள் விற்பனை பாதை கொடுங்க.']],
     ['monthly_sales',require('moment-timezone').tz('Asia/Kolkata').format('YYYY'),['इस साल महीने दर महीने की बिक्री प्रवृत्ति क्या है?','இந்த வருடத்தில் மாதத்திற்கு மாத விற்பனை போக்கு என்ன?']],
     ['peak_sales_day','month',['इस महीने किस दिन सबसे ज़्यादा कुल बिक्री हुई?','இந்த மாதத்தில் அதிக தொகை விற்பனை நாள் எது?']],
@@ -97224,7 +97246,7 @@ test('Outlet sales dimensions retain the requested calendar window and grouping 
     }
   }
   const {counterReport}=require('../../src/services/ai-assist-daily-measure');
-  for(const q of ['आज की बिक्री को टेंडर प्रकार द्वारा केवल नकद विभाजित करें','இந்த வாரம் தினசரி விற்பனை சென்னையில்','sales per hour today for Tea',"show today's sales by category excluding returns","yesterday's sales by payment method for Sam"])
+  for(const q of ['Never mind... sales per hour today','Let me see... sales per hour today excluding returns','आज की बिक्री को टेंडर प्रकार द्वारा केवल नकद विभाजित करें','இந்த வாரம் தினசரி விற்பனை சென்னையில்','sales per hour today for Tea',"show today's sales by category excluding returns","yesterday's sales by payment method for Sam"])
     assert.equal(counterReport(q),null,q);
   await db.collection('users').updateOne({_id:cashier},{$set:{'access.report.read':false,'access.dashboard.financials':false,'access.sales.read':false}});
   for(const question of ['आज के प्रति घंटे की बिक्री दिखाएं।','இன்றைய விற்பனையை டெண்டர் வகையால் பிரிக்க முடியுமா?'])

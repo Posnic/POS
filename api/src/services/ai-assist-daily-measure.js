@@ -910,9 +910,16 @@ function groupedSales(text) {
       return { question: group + ' ' + window };
     }
   }
+  // Ignore a spoken restart only before the report, never between its filters.
+  const request = text
+    .replace(
+      /^(?:(?:uh|um|okay|ok)[, ]+)?(?:let me (?:see|confirm|check)[.,… ]+|never mind[.,… ]+actually[, ]+)/,
+      ''
+    )
+    .replace(/(?: for me|, (?:yes|yeah)[, ]+that['’]s right)$/, '');
   const english =
     /^(?:(?:can|could|would) you )?(?:break down |show )?(today|yesterday|this (?:week|month|year))['’]s sales (?:grouped )?by (tender type|payment method|item department|category)$/.exec(
-      text
+      request
     );
   if (english)
     return {
@@ -922,7 +929,9 @@ function groupedSales(text) {
         ' ' +
         english[1],
     };
-  const hourly = /^sales per hour (?:for )?(today|yesterday|this (?:week|month|year))$/.exec(text);
+  const hourly = /^sales per hour (?:for )?(today|yesterday|this (?:week|month|year))$/.exec(
+    request
+  );
   if (hourly) return { question: 'hourly sales ' + hourly[1] };
 }
 function counterReport(question) {
