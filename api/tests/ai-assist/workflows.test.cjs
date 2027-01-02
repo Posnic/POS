@@ -9417,8 +9417,20 @@ test('counter browser carries sales into default tax creation, reorder watch and
  const out=process.env.ASSIST_COUNTER_BROWSER;
  const {standard,items,read}=await taxCorrectionFixture();
  await db.collection('users').updateOne({_id:owner},{$set:{email:'counter@example.invalid','access.receiving.write':true,'access.report.read':true}});
- await db.collection('branch_features').updateOne(scope,{$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
- await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+ // The next scenario may supply its own feature row for this outlet. Restore
+ // the original record even if a browser assertion or navigation fails.
+ const flags=db.collection('branch_features'),branches=db.collection('branches');
+ const prior=await flags.findOne(scope);
+ const outlet=await branches.findOne({_id:branch,license},{projection:{stock_management:1}});
+ const enabled=await flags.updateOne(prior?{_id:prior._id}:scope,
+   {$set:{ask_posnic_enabled:true,module_ai_assist_enable:true}},{upsert:true});
+ t.after(async()=>{
+   if(prior)await flags.replaceOne({_id:prior._id},prior);
+   else await flags.deleteOne({_id:enabled.upsertedId});
+   await branches.updateOne({_id:branch,license},Object.hasOwn(outlet,'stock_management')
+     ?{$set:{stock_management:outlet.stock_management}}:{$unset:{stock_management:''}});
+ });
+ await branches.updateOne({_id:branch,license},{$set:{stock_management:true}});
  await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
  const browser=await require('puppeteer').launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
  t.after(()=>browser.close());
