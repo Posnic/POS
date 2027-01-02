@@ -34,6 +34,12 @@ function limited(until, time) {
   fail('GitHub is limiting requests. Wait ' + seconds + unit + ' before trying again.');
 }
 async function bounded(response, max, session, now) {
+  if (response.status === 301 || response.status === 308) {
+    // The original repository selection no longer identifies this location.
+    // Never follow or display the destination of a private repository move.
+    response.body?.cancel().catch(() => {});
+    reconnect('GitHub reported a permanent move. Check the repository URL and reconnect.');
+  }
   if (
     response.status === 429 ||
     (response.status === 403 &&
@@ -416,7 +422,7 @@ function createSource({
   async function json(url, options, session) {
     const response = await fetcher(url, {
       ...options,
-      redirect: 'error',
+      redirect: url.startsWith('https://api.github.com/repos/') ? 'manual' : 'error',
       signal: deadline(session, 15000),
     });
     return JSON.parse(await bounded(response, 2000000, session, now));

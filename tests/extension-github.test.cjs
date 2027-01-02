@@ -146,14 +146,21 @@ test('configured GitHub Apps bind private release checks to selected read-only i
     repository_selection: 'selected', permissions: { contents: 'read', metadata: 'read' } };
   let clock = 0, downloads = 0, feeds = 0, installation, changeDuringDownload = false;
   let repo = { full_name: 'Example/Orders', id: 25, owner: { id: 17 }, private: true };
-  let membership, removeDuringDownload = false;
+  let membership, removeDuringDownload = false, moved, moveDuringDownload;
   const unrelated = { ...repo, id: 60, full_name: 'Example/other-private-account' };
   const fetcher = async (url, opts) => {
     if (url.endsWith('/device/code'))
       return Response.json({ device_code: 'synthetic', user_code: 'DEMO-CODE', expires_in: 900 });
     if (url.endsWith('/access_token')) return Response.json({ access_token: 'fixture-only' });
     assert.equal(opts.headers.Authorization, 'Bearer fixture-only');
-    if (url.endsWith('/repos/example/orders')) return Response.json(repo);
+    if (url.endsWith('/repos/example/orders')) {
+      if (moved) {
+        if (opts.redirect === 'error') throw new TypeError('redirect refused');
+        assert.equal(opts.redirect, 'manual');
+        return Response.redirect('https://api.github.com/repos/example/new-private-name', moved);
+      }
+      return Response.json(repo);
+    }
     if (url.endsWith('/user/installations?per_page=100&page=1'))
       return Response.json({ total_count: 101, installations: Array.from({ length: 100 },
         () => ({ account: { id: 99, login: 'other-private-account' } })) });
@@ -172,6 +179,7 @@ test('configured GitHub Apps bind private release checks to selected read-only i
       downloads++;
       if (changeDuringDownload) installation = { ...selected, repository_selection: 'all' };
       if (removeDuringDownload) membership = unrelated;
+      if (moveDuringDownload) moved = moveDuringDownload;
       return new Response(bytes);
     }
     assert.ok(url.endsWith('/releases/tags/' + entry.tag));
@@ -234,6 +242,18 @@ test('configured GitHub Apps bind private release checks to selected read-only i
   await assert.rejects(interrupted.stage(), denied);
   assert.equal(downloads, 2);
   assert.deepEqual(fs.readdirSync(root), []);
+  changeDuringDownload = false;
+  installation = selected;
+  for (moveDuringDownload of [301, 308]) {
+    const renamed = await connect();
+    await renamed.list();
+    await assert.rejects(renamed.stage(), error =>
+      error.code === denied.code && !error.message.includes('new-private-name'));
+    moved = undefined;
+    await assert.rejects(renamed.list(), /Connect to GitHub again/);
+    assert.deepEqual(fs.readdirSync(root), []);
+  }
+  moveDuringDownload = undefined;
   repo.private = false;
   const publicSession = await connect();
   assert.equal((await publicSession.list()).assets[0].status, 'approved');

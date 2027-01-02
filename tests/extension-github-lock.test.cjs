@@ -76,7 +76,7 @@ async function fixture(t, version = '1.0.1', posnicVersions) {
       f.onDownload?.();
       return new Response(bytes);
     }
-    assert.equal(options.redirect, 'error');
+    assert.equal(options.redirect, 'manual');
     if (url === base + '?per_page=20') return Response.json(f.recent);
     if (f.extraTag && url === base + '/tags/' + encodeURIComponent(f.extraTag.tag_name))
       return Response.json(f.extraTag);
