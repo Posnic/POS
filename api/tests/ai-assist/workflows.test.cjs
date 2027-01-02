@@ -66004,6 +66004,7 @@ test('multilingual Cash Book requests converge on a single approved debit',async
   const users=db.collection('users'),ledger=db.collection('expenses');
   const questions=[
     'Enter 65 as an expense for local delivery in the ledger.',
+    'Okay, can you add sixty-five rupees to expenses, for local delivery, yes.',
     'I need to—uh—put in 65, wait no—record 65 spent on local delivery in expenses.',
     'Local delivery ke liye 65 expense book mein daal do.',
     'Local delivery-க்காக செலவில் 65 பதிவு செய்யவும்.',
@@ -66021,6 +66022,23 @@ test('multilingual Cash Book requests converge on a single approved debit',async
     assert.equal(draft.presentation.stats[0][1].toLowerCase(),'local delivery');
     assert.equal(draft.presentation.stats[1][1],'INR 65.00');
     cases.push({question,presentation:draft.presentation,review:draft.expense_review,answer:draft.answer,preview:draft.presentation.stats});
+  }
+  for(const [question,category] of [
+    ['कृपया स्थानीय डिलीवरी के लिए 65 रुपये खर्चों की पुस्त में दर्ज करें।','स्थानीय डिलीवरी'],
+    ['உள்ளூர் டெலிவரிக்காக 65 ரூபாய் செலவுகளில் சேர்க்கவும்.','உள்ளூர் டெலிவரி'],
+    ['किराया के लिए ६५ रुपए खर्च में जोड़ें','किराया'],
+    ['வாடகைக்காக ௬௫ ரூபாய் செலவில் பதிவு செய்யவும்','வாடகை']
+  ]){
+    const draft=await ask(question);
+    assert.ok(draft.expense_review,question+' '+draft.intent);
+    assert.equal(draft.presentation.stats[0][1],category);
+    assert.equal(draft.presentation.stats[1][1],'INR 65.00');
+    await post('expenses/decision',{decision:'cancel',review:draft.expense_review});
+  }
+  for(const question of ['कल किराया के लिए 65 रुपये खर्च में जोड़ें','நேற்று வாடகைக்காக 65 ரூபாய் செலவில் சேர்க்கவும்','add 65 rupees to expenses for fuel and rent','add 65 rupees to expenses for stock purchase']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'expense_help',question);
+    assert.equal(reply.expense_review,undefined,question);
   }
   for(const question of ['Enter 65 as an expense for delivery and fuel in the ledger.',
     'Record 65, sorry—record 85 spent on fuel in expenses.',
