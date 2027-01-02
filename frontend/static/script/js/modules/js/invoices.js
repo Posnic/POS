@@ -1052,27 +1052,39 @@ PosnicPro.invoices = {
         var inv = PosnicPro.invoices._current;
         if (!inv) { return; }
         var due = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
+        // One payment review may be submitted again after an uncertain response.
+        PosnicPro.invoices._paymentAttempt = {
+            invoice: String(inv._id),
+            balance: due,
+            branch: PosnicPro.local.get('branch_id_set'),
+            key: 'counter-' + Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-')
+        };
         $('#ie_pay_amount').val(due.toFixed(2));
         $('#ie_pay_balance').html(PosnicPro.invoices._money(due));
         $('#ie_pay_reference').val('');
         $('#invoices_pay_strip').show();
         $('#ie_pay_amount').focus().select();
     },
-    payClose: function () { $('#invoices_pay_strip').hide(); },
+    payClose: function () { PosnicPro.invoices._paymentAttempt = null; $('#invoices_pay_strip').hide(); },
     payConfirm: function () {
         var inv = PosnicPro.invoices._current;
         if (!inv) { return; }
+        var attempt = PosnicPro.invoices._paymentAttempt;
+        if (!attempt || attempt.invoice !== String(inv._id) ||
+            attempt.branch !== PosnicPro.local.get('branch_id_set') ||
+            $('#ie_pay_confirm').prop('disabled')) { return; }
         var amount = parseFloat($('#ie_pay_amount').val());
         if (!(amount > 0)) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')); return; }
         var $btn = $('#ie_pay_confirm').prop('disabled', true);
         PosnicPro.post({
             url: 'invoices/' + inv._id + '/payment',
-            data: JSON.stringify({ amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
+            data: JSON.stringify({ request_id: attempt.key, reviewed_balance: attempt.balance, amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
         }, function (r) {
             $btn.prop('disabled', false);
+            if (PosnicPro.invoices._paymentAttempt !== attempt) { return; }
             PosnicPro.alert(r.type, r.message);
             if (r.type === 'success') {
-                $('#invoices_pay_strip').hide();
+                PosnicPro.invoices.payClose();
                 PosnicPro.invoices.showDetails(String(inv._id));
                 PosnicPro.invoices.load(true);
                 PosnicPro.invoices.loadSummary();

@@ -683,12 +683,22 @@ class InvoiceRepository extends BaseModel {
       if (!ObjectId.isValid(String(id))) {
         return { status: false, data: null, message: 'Invalid invoice id' };
       }
+      if (
+        entry.request_id !== undefined &&
+        !require('../services/invoice-sync').validPaymentRequestId(entry.request_id)
+      )
+        return { status: false, data: null, message: 'Invalid payment request ID' };
       const collection = await this.getCollection(this.collectionName);
       const result = await collection.updateOne(
-        { _id: new ObjectId(String(id)), ...wall },
+        {
+          _id: new ObjectId(String(id)),
+          ...wall,
+          ...(entry.request_id ? { 'payments.request_id': { $ne: entry.request_id } } : {}),
+        },
         {
           $push: {
             payments: {
+              ...(entry.request_id ? { request_id: entry.request_id } : {}),
               amount: docMath.round2(Number(entry.amount) || 0),
               method: String(entry.method || '').slice(0, 40),
               reference: String(entry.reference || '').slice(0, 80),
@@ -700,6 +710,19 @@ class InvoiceRepository extends BaseModel {
           $set: { updated_date: new Date() },
         }
       );
+      if (
+        !result.matchedCount &&
+        entry.request_id &&
+        (await collection.findOne(
+          {
+            _id: new ObjectId(String(id)),
+            ...wall,
+            'payments.request_id': { $eq: entry.request_id },
+          },
+          { projection: { _id: 1 } }
+        ))
+      )
+        return { status: true, message: 'Payment already noted' };
       if (!result.matchedCount) return { status: false, data: null, message: 'Invoice not found' };
       return { status: true, data: { id: String(id) }, message: 'Payment noted' };
     } catch (error) {
