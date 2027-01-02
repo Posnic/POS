@@ -444,6 +444,7 @@ for (const replace of [false, true]) {
       listCollections: () => ({ next: async () => null }),
       createCollection: async () => ({
         insertMany: async () => {},
+        async *find() { yield { _id: 1 }; },
         rename: async name => published.push(name),
         drop: async () => {}
       })

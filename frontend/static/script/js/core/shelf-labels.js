@@ -687,19 +687,28 @@
             });
         });
     }
-    function printPlan(entries, result, from, s, g) {
-        var repeated = entries.some(function (e) { return e.copies > 1; });
-        $('#sl-plan-mode').text(entries.length + ' ' + t('lang_sl_products_count', 'products') + ' · ' + (repeated ? t('lang_sl_repeated', 'Repeated labels') : t('lang_sl_one_each', 'One label per selected product')));
+    function renderPlanProducts(entries) {
         var host = $('#sl-plan-products').empty();
         entries.forEach(function (e) {
             var input = $('<input type="number" class="sl-input" min="1" max="999">').val(e.copies).attr('aria-label', t('lang_print_copies', 'Copies') + ' ' + e.item.name);
-            input.on('change', function () { e.copies = Number(this.value); $('#sl-from').val(1); state.page = 0; refresh(); });
+            input.on('input change', function () {
+                e.copies = Number(this.value);
+                $('#sl-from').val(1);
+                state.page = 0;
+                refresh(true);
+            });
             host.append($('<label class="sl-plan-row">').append($('<span>').text(e.item.name), input));
         });
+    }
+    function printPlan(entries, result, from, s, g, editingCopies) {
+        var repeated = entries.some(function (e) { return e.copies > 1; });
+        $('#sl-plan-mode').text(entries.length + ' ' + t('lang_sl_products_count', 'products') + ' · ' + (repeated ? t('lang_sl_repeated', 'Repeated labels') : t('lang_sl_one_each', 'One label per selected product')));
+        // Replacing the active number input drops focus before the next digit.
+        if (!editingCopies) renderPlanProducts(entries);
         $('#sl-plan-batch').text(t('lang_sl_this_batch', 'This print batch') + ': ' + result.amount + ' / ' + result.total + ' ' + t('lang_sl_labels_count', 'labels') + ' · ' + from + '–' + (from + result.amount - 1) + ' · ' + result.pages + ' ' + (s.paper === 'a4' ? t('lang_sl_sheets', 'A4 sheets') : t('lang_sl_roll_labels', 'individual roll labels')));
         if (s.paper === 'a4') $('#sl-plan-batch').append($('<small style="display:block">').text(capacityText(g)));
     }
-    function refresh() {
+    function refresh(editingCopies) {
         fitPresetSizes();
         var rawRoll = $('#sl-paper').val() === 'roll' && $('#sl-print-method').val() === 'thermal';
         $('#sl-placement').prop('hidden', $('#sl-paper').val() !== 'roll');
@@ -777,7 +786,7 @@
             var output = currentPlacement(s) || g;
             $('#sl-job-paper').text(s.paper === 'a4' ? 'A4 · 210 × 297 mm' : output.width + ' × ' + output.height + ' mm');
             $('#sl-job-total').text(result.amount); $('#sl-job-pages').text(result.pages);
-            printPlan(entries, result, from, s, g);
+            printPlan(entries, result, from, s, g, editingCopies === true);
             var busy = !!(state.loading || state.printing);
             $('#sl-test').prop('disabled', busy);
             $('#sl-print').prop('disabled', busy || !!batchError);
@@ -1025,7 +1034,7 @@
                     var result = await printer.print('<!doctype html><html><head><meta charset="utf-8"><style>' + printCss + '</style></head><body>' + documents[job] + '</body></html>', {
                         printerName: name, pageSize: thermal ? '80mm' : { width: Math.round(paper.width * 1000), height: Math.round(paper.height * 1000) },
                         outputMethod: outputMethod === 'driver' ? 'html' : outputMethod,
-                        thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: configured ? configured.copies : 1, landscape: placement?.angle ? false : configured ? configured.landscape : false,
+                        thermalRaster: thermal, cut: cutMode === 'each' || (cutMode === 'batch' && job === documents.length - 1), exactPageSize: true, silent: true, copies: !test && configured ? configured.copies : 1, landscape: placement?.angle ? false : configured ? configured.landscape : false,
                         productLabel: true, fitLabelWidth: !!configured && configured.scaling === 'shrink',
                         printBackground: true, margins: { marginType: 'none' }
                     });
@@ -1107,6 +1116,7 @@
             } catch (e) { error(e); }
         });
         $(root.document).on('input change', '#view_print_lable input:not(#sl-search):not(#sl-all):not(#sl-page-all):not(#sl-category),#view_print_lable select:not(#sl-category):not(#sl-preset),#view_print_lable textarea', function () {
+            if (this.closest('#sl-plan-products')) return;
             if (this.dataset.style === 'size') this.dataset.autoSize = 'false';
             if (this.id === 'sl-batch') state.manualBatch = true;
             if (this.id === 'sl-width' || this.id === 'sl-height') { $('#document_width').val(Number($('#sl-width').val()) / 25.4); $('#document_height').val(Number($('#sl-height').val()) / 25.4); }

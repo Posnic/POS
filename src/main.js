@@ -5722,6 +5722,7 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    restoreManager: getBackupManager(),
     retirementGate: require('./retirement-gate')(app.getPath('userData')),
     maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
       app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(

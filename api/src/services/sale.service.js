@@ -2082,7 +2082,14 @@ const processSale = async (
         const isTracked = doc.track_inventory === true || doc.track_inventory === 'true';
         if (!isTracked || doc.negative_stock === true) continue;
         const key = String(doc._id);
-        const request = stockRequests.get(key) || { itemId: doc._id, quantity: 0, itemName: '' };
+        const request = stockRequests.get(key) || {
+          itemId: doc._id,
+          quantity: 0,
+          itemName: '',
+          barcode: doc.barcode_id || '',
+          lines: [],
+        };
+        request.lines.push(qty);
         request.quantity = stockBalance(request.quantity, qty);
         request.itemName = request.itemName || item.item_name || doc.name || '';
         stockRequests.set(key, request);
@@ -2108,6 +2115,9 @@ const processSale = async (
     let postingIncomplete = false;
     const missingMovements = [];
     const stockReservations = new Map();
+    const auditProducts = new Set();
+    const audit = [];
+    let auditStaged = false;
     const releaseReservations = async () => {
       let complete = true;
       // A failure on one item must never strand the remaining reservations.
@@ -2174,6 +2184,36 @@ const processSale = async (
             message:
               'Stock changed at another billing counter. Please refresh the item and try again.',
           };
+        }
+        if (
+          submissionDb &&
+          !assistPosting &&
+          !creditReservation &&
+          context.counterCheckout &&
+          context.stockManagement &&
+          !useSeating &&
+          !beforeStockCommit &&
+          !beforeCommit &&
+          !finalSaleData._id &&
+          saleProcess === 'Add' &&
+          paymentStatus === 'Paid' &&
+          request.lines.length > 1
+        ) {
+          let opening = Number(reserved.available_quantity) + request.quantity;
+          for (const quantity of request.lines) {
+            const closing = opening - quantity;
+            audit.push({
+              _id: new ObjectId(),
+              product: request.itemId,
+              quantity,
+              opening,
+              closing,
+              name: request.itemName,
+              barcode: request.barcode,
+            });
+            opening = closing;
+          }
+          auditProducts.add(String(request.itemId));
         }
         stockReservations.set(String(request.itemId), {
           itemId: request.itemId,
@@ -2265,6 +2305,12 @@ const processSale = async (
             );
           }
         }
+        const hasAssignedId = Boolean(finalSaleData._id);
+        if (audit.length) {
+          finalSaleData._id = new ObjectId();
+          await require('./checkout-stock-audit').stage(submissionDb, finalSaleData, audit);
+          auditStaged = true;
+        }
         // If the unique bill-number index catches a one-in-a-million clash,
         // take the next number and retry rather than fail the sale.
         // Save the exact debits before handing the bill to the repository.
@@ -2296,7 +2342,7 @@ const processSale = async (
             entry: registerEntry,
             // Only an ordinary new cash bill has no separate payment coordinator.
             reservedStock:
-              !finalSaleData._id &&
+              !hasAssignedId &&
               !assistPosting &&
               !creditReservation &&
               !beforeStockCommit &&
@@ -2416,6 +2462,11 @@ const processSale = async (
           );
           if (existing) return await savedAnswer(existing._id, existing.sales_id, true);
         }
+        if (
+          auditStaged &&
+          (error.code === 11000 || error.code === 121 || error.name === 'ValidationError')
+        )
+          await require('./checkout-stock-audit').discard(submissionDb, finalSaleData);
         if (submissionDb && error.code === 11000) {
           const existing = await require('./desktop-submission').lookup(
             submissionDb,
@@ -2613,9 +2664,16 @@ const processSale = async (
     const stockLogStatus = context.stockLogStatus || true; // Default true
 
     if (id === '') {
-      // ADD
-
+      // Publish the reserved repeated lines using the final bill number. A
+      // retry can finish an interrupted publication without touching inventory.
+      if (auditProducts.size)
+        await require('./checkout-stock-audit').publish(submissionDb, {
+          ...finalSaleData,
+          _id: saleId,
+          sales_id: salePrefixedId,
+        });
       for (const item of items) {
+        if (auditProducts.has(String(item.item_id))) continue;
         if (quickDocument) continue;
         const doc = await itemRepository.findItemById(item.item_id);
         if (!doc) {
