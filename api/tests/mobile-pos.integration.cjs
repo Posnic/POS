@@ -2051,6 +2051,30 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { returnId: 'RFS' + new ObjectId() }, { review }, { destination: 'original' }, { replacement: {} },
   ]) assert.equal((await check(fields)).status, 409);
   assert.deepEqual(await reviews.findOne({ _id: claim._id }), claim);
+  // A restore can pair a valid posting with the wrong sale revision.
+  const bound = { ...claim, cashReview: 1, digest: journal.digest };
+  const originalJournal = await db.collection('mobile_sales').findOne({ _id: journal._id });
+  for (const reviewRow of [
+    { ...bound, digest: '0'.repeat(64) },
+    { ...claim, cashReview: 1 },
+    { ...claim, digest: journal.digest },
+    { ...bound, cashReview: 0 },
+  ]) {
+    await reviews.replaceOne(closedKey, reviewRow);
+    assert.equal((await check()).status, 409, 'stale refund review');
+    assert.equal((await confirm()).status, 409);
+    const disputed = await status();
+    assert.equal(disputed.refundReviewRequired, true);
+    for (const field of ['returnJournal', 'pendingRefund', 'cashStatus', 'recordedCash', 'returnIds'])
+      assert.equal(disputed[field], undefined);
+    assert.deepEqual(await reviews.findOne(closedKey), reviewRow);
+    assert.deepEqual(await bills.findOne(key), recorded);
+    assert.deepEqual(await db.collection('mobile_sales').findOne({ _id: journal._id }), originalJournal);
+    assert.equal(await stock(), opening);
+  }
+  await reviews.replaceOne(closedKey, bound);
+  assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
+  await reviews.replaceOne(closedKey, claim);
   // A matching return amount cannot establish how much cash was actually paid.
   // A second posting for the other unit must fit the same original tender.
   const secondReturn = (amount, detailAmount = amount) => {
@@ -2324,9 +2348,14 @@ test('authenticated handset only reconciles a committed cash refund once after a
   // MongoDB applies the completion. Exercise the real conditional update.
   const collection = Object.getPrototypeOf(reviews);
   const update = collection.updateOne;
-  for (const initial of [claim, { ...claim, outcome: posted }]) {
+  const conflictingOutcome = { outcome: { ...posted, amount: 1049 } };
+  for (const [initial, conflict] of [
+    [bound, { digest: '0'.repeat(64) }],
+    [claim, { cashReview: 1, digest: journal.digest }],
+    [claim, conflictingOutcome],
+    [{ ...claim, outcome: posted }, conflictingOutcome],
+  ]) {
     await reviews.replaceOne(claimKey, initial);
-    const other = { ...posted, amount: 1049 };
     let injected = false;
     const race = t.mock.method(collection, 'updateOne', async function (filter, change, ...args) {
       if (
@@ -2336,7 +2365,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
         change.$set?.state === 'complete'
       ) {
         injected = true;
-        await update.call(reviews, claimKey, { $set: { outcome: other } });
+        await update.call(reviews, claimKey, { $set: conflict });
       }
       return update.call(this, filter, change, ...args);
     });
@@ -2346,7 +2375,7 @@ test('authenticated handset only reconciles a committed cash refund once after a
       race.mock.restore();
     }
     assert.equal(injected, true);
-    assert.deepEqual(await reviews.findOne(claimKey), { ...claim, outcome: other });
+    assert.deepEqual(await reviews.findOne(claimKey), { ...initial, ...conflict });
     assert.deepEqual(await bills.findOne(key), recorded);
   }
   await reviews.updateOne(claimKey, { $set: { outcome: posted } });
@@ -2419,6 +2448,17 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(reopened.lines[0].returnKey, undefined);
   assert.deepEqual(reopened.returnIds, [first.data.returnId]);
   assert.deepEqual(reopened.recordedCash, [recoverable.cashStatus]);
+  const completedReview = await reviews.findOne(claimKey);
+  const wrongSale = { ...completedReview, cashReview: 1, digest: '0'.repeat(64) };
+  await reviews.replaceOne(claimKey, wrongSale);
+  for (const view of [await status(), await replacementPhone(actor)]) {
+    assert.equal(view.refundReviewRequired, true);
+    assert.equal(view.recordedCash, undefined);
+    assert.equal(view.returnIds, undefined);
+  }
+  assert.equal((await check()).status, 409);
+  assert.deepEqual(await reviews.findOne(claimKey), wrongSale);
+  await reviews.replaceOne(claimKey, completedReview);
   const replacement = await replacementPhone(actor);
   assert.deepEqual(replacement.recordedCash, reopened.recordedCash);
   assert.deepEqual(replacement.returnIds, reopened.returnIds);

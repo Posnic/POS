@@ -1053,6 +1053,8 @@ async function pendingCashReviews(req, c, page) {
           journal: 1,
           device: 1,
           amount: 1,
+          cashReview: 1,
+          digest: 1,
           state: 1,
           outcome: 1,
           'payload.sales_id': 1,
@@ -1104,7 +1106,7 @@ async function pendingCashReviews(req, c, page) {
       amount <= 0 ||
       amount / 100 !== claim.amount ||
       amount > row.sale.total ||
-      !cashPlanMatches(claim)
+      !cashPlanMatches(claim, row)
     ) {
       // Warn only for a review linked to this sale. Never expose an
       // unverified amount, claim or retry key.
@@ -1222,6 +1224,8 @@ async function receipts(req) {
       billNumber: 1,
       hasRefund: 1,
       unfinishedRefund: 1,
+      digest: 1,
+      cashDecision: 1,
       serverId: 1,
       state: 1,
       policyReview: 1,
