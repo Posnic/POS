@@ -1223,6 +1223,47 @@ for (const scenario of ['cash', 'card', 'split', 'dojo', 'split during branch ch
   await page.getByText(/No eligible cash sales/).waitFor();
 });
 
+test('cash recovery requires fresh review after a branch or package change during confirmation', async t => {
+  const f = await fixture();
+  const { scope, extensionId: id } = f.context;
+  const filter = { license: scope.license, branch_id: scope.branchId, extensionId: id };
+  const installations = db.collection('extension_installations');
+  const states = db.collection('extension_namespaces');
+  await installations.insertOne({ ...filter, enabled: true, packageDigest: 'a'.repeat(64) });
+  await states.insertOne({ ...filter, lifecycle: { enabled: false, generation: 1 } });
+  const { manager, request } = await paymentRecoveryClient(t, scope);
+  const recovery = require('../src/services/extension-cash-recovery');
+  const { paymentId } = await preparePayment(f.context, f.input);
+  const payments = db.collection('extension_payments');
+  const original = await payments.findOne({ _id: paymentId });
+  const sales = () => db.collection('sales').countDocuments({ license: scope.license });
+  const review = async () => ({
+    id, paymentId, cashReceived: true, tenderMinor: 200,
+    confirmation: (await request(id)).items[0].confirmation,
+  });
+  for (const change of [
+    () => states.updateOne(filter, { $inc: { 'lifecycle.generation': 2 } }),
+    () => installations.updateOne(filter, { $set: { packageDigest: 'b'.repeat(64) } }),
+    () => states.updateOne(filter, { $set: { 'lifecycle.enabled': true } }),
+  ]) {
+    const input = await review();
+    let changed = false;
+    await assert.rejects(recovery.settle(db, scope, String(manager), input, async () => {
+      changed = (await change()).modifiedCount === 1;
+    }), { code: 'extension_cash_recovery_unavailable', status: 409 });
+    assert.equal(changed, true);
+    assert.deepEqual(await payments.findOne({ _id: paymentId }), original);
+    assert.equal(await sales(), 0);
+    await request(input, 'manager', 409);
+  }
+  await states.updateOne(filter, { $set: { 'lifecycle.enabled': false }, $inc: { 'lifecycle.generation': 2 } });
+  const fresh = await review();
+  assert.equal((await request(fresh)).status, 'paid');
+  await request(fresh, 'manager', 409);
+  assert.equal(await sales(), 1);
+  assert.equal(await f.stock(), 2);
+});
+
 test('cash recovery only resumes the authorized branch sale with its frozen tender', async t => {
   const f = await fixture();
   const { scope, extensionId: id } = f.context;
