@@ -765,6 +765,13 @@ async function finish(db, intent, c, deps = {}) {
       customer_id: customerId,
       customer_name: customer?.name || 'Walk-in',
       customer_phone: customer?.phone || '',
+      // Keep the sale-time currency from the validated catalogue grant.
+      // An offline receipt may arrive after the branch settings changed.
+      currencyCode: sale.currency,
+      currencyDigits: 2,
+      ...(sale.payment.method === 'cash'
+        ? { cash_received: sale.payment.received / 100, change_due: sale.payment.change / 100 }
+        : {}),
       sales_total: amount,
       items_total: amount,
       sales_sub_total: amount - tax + discount,

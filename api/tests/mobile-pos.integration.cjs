@@ -343,6 +343,16 @@ test('paid cash sale lands in normal desktop sales and concurrent retry deducts 
     .findOne({ _id: new ObjectId(replies[0].data.serverId) });
   assert.equal(saved.sales_total, 21);
   assert.equal(saved.payment_status, 'Paid');
+  const summary = await require('../src/services/sales-history-summary')(
+    require('../src/models/sale.model'),
+    { _id: saved._id }
+  );
+  assert.equal(summary.count, 1);
+  assert.equal(summary.currencies[0].currencyCode, 'INR');
+  assert.equal(summary.currencies[0].currencyDigits, 2);
+  assert.deepEqual(summary.currencies[0].payments, [{ method: 'Cash', amount: 21 }]);
+  assert.equal(saved.cash_received, 25);
+  assert.equal(saved.change_due, 4);
   assert.equal(saved.items[0].item_name, 'Tea');
   assert.equal(saved.wording_snapshot.schemaVersion, 1);
   assert.equal(saved.wording_snapshot.branchId, String(branch._id));
@@ -1440,6 +1450,7 @@ test('mobile snapshot sync carries disabled methods and still accepts a previous
     assert.equal(first.status, 200);
     assert.deepEqual(first.data.shop.paymentMethods, ['card']);
     assert.equal(first.data.shop.permissions.manualUpi, false);
+    assert.equal(first.data.shop.currency, 'INR');
     const pending = sale({
       snapshotVersion: first.data.shop.snapshotVersion,
       payment: { method: 'card', status: 'staff-confirmed', reference: 'terminal-42' },
@@ -1447,11 +1458,17 @@ test('mobile snapshot sync carries disabled methods and still accepts a previous
     await db
       .collection('payment_method')
       .updateOne({ branch_id: branch._id, payment_field: 'Card' }, { $set: { enabled: false } });
+    await db.collection('branches').updateOne(
+      { _id: branch._id },
+      { $set: { currency_value: [{ currency_text: 'GBP' }] } }
+    );
     const next = await call('/mobile/v1/bootstrap');
+    assert.equal(next.data.shop.currency, 'GBP');
     assert.deepEqual(next.data.shop.paymentMethods, []);
     assert.notEqual(next.data.shop.snapshotVersion, first.data.shop.snapshotVersion);
     const rejected = sale({
       snapshotVersion: next.data.shop.snapshotVersion,
+      currency: 'GBP',
       payment: { method: 'card', status: 'staff-confirmed' },
     });
     const refused = await call('/mobile/v1/sales', { idempotencyKey: rejected.id, sale: rejected });
@@ -1462,6 +1479,10 @@ test('mobile snapshot sync carries disabled methods and still accepts a previous
       .collection('sales')
       .findOne({ _id: new ObjectId(result.data.serverId) });
     assert.equal(stored.payment_mode, 'Card');
+    assert.equal(stored.currencyCode, 'INR');
+    assert.equal(stored.currencyDigits, 2);
+    assert.equal(stored.cash_received, undefined);
+    assert.equal(stored.change_due, undefined);
     assert.match(stored.payment_description, /terminal-42/);
   } finally {
     await db
@@ -1919,6 +1940,24 @@ test('authenticated handset only reconciles a committed cash refund once after a
   const logs = await db.collection('stocklogs').countDocuments();
   const drawers = await db.collection('cashregister').find().toArray();
   assert.equal(recorded.return_refund_transactions.length, 1);
+  const history = await require('../src/services/sales-history-summary')(
+    require('../src/models/sale.model'),
+    key
+  );
+  assert.equal(history.count, 1);
+  assert.equal(history.currencies[0].currencyCode, 'INR');
+  assert.equal(history.currencies[0].total, 10.5);
+  assert.deepEqual(history.currencies[0].payments, [{ method: 'Cash', amount: 10.5 }]);
+  const { saleContribution } = require('../src/services/business-metrics');
+  const { entries } = saleContribution(recorded, {
+    id: branch._id,
+    license: branch.license,
+    currency: 'INR',
+    currencyDigits: 2,
+    timezone: 'Asia/Kolkata',
+  });
+  assert.equal(entries.reduce((sum, e) => sum + e.billedSalesMinor, 0), 2100);
+  assert.equal(entries.reduce((sum, e) => sum + e.refundsMinor, 0), 1050);
   await reviews.replaceOne(closedKey, refused);
   const contradictory = await confirm();
   assert.equal(contradictory.status, 409);
@@ -2362,6 +2401,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   // A paid journal may survive while the bill is being reconciled.
   // Neither device can verify a payout against an unfinished bill.
   const completedClaim = await reviews.findOne({ _id: claim._id });
+  await bills.updateOne(key, {
+    $unset: { currencyCode: '', currencyDigits: '', cash_received: '', change_due: '' },
+  });
+  assert.deepEqual(await status(), reopened);
+  await bills.replaceOne(key, recorded);
   for (const change of [
     { return_refund_lock: { started_at: new Date() } },
     { refund_reconciliation_pending: { return_id: reference, started_at: new Date() } },
@@ -2369,6 +2413,10 @@ test('authenticated handset only reconciles a committed cash refund once after a
     { payment_mode: 'Card' },
     { payment_status: 'Unpaid' },
     { cashregister_id: 'different-session' },
+    { currencyCode: 'USD' },
+    { currencyDigits: 3 },
+    { cash_received: 30, change_due: 9 },
+    { change_due: 0 },
   ]) {
     await bills.updateOne(key, { $set: change });
     const heldBill = await bills.findOne(key);
