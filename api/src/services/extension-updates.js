@@ -91,6 +91,7 @@ async function install(id, scope, registry = runtime, row) {
       id: staged.id,
       version: staged.version,
       scope,
+      archiveHash: staged.sha256,
       privateUpdate: source.authorization ? staged.sha256 : undefined,
     });
     feed.cache(config.root, result.envelope, source.publicKey);

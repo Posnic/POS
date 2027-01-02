@@ -58,6 +58,14 @@ For support, the first staging record identifies the version, package digest and
 4. Start normally after setup review. Alternatively open Extensions → Install or update → Check offline setup kit on a configured standalone host. Check the product, version and access. A package with no matching permission grant waits for review. Choose Review required extension or Review assigned extension and apply only if the permissions are correct. Finish open sales before restarting from the tray.
 5. Reopen Extensions after restart and verify the installed version. One activation fits in the host queue at a time. Repeat for outstanding packages. Optional policy preserves existing data and recommended products remain suggestions. Kits can carry both required releases and eligible shop assignments.
 
+### Optional version lock for a group of extensions
+
+Use **Save version lock** on the connected machine. Copy the exported `posnic-extensions.lock.json` unchanged to a restricted location outside the kit. Set `POSNIC_EXTENSION_LOCK_FILE` to its absolute path before starting Posnic. Leave the setting unset for independent installations.
+
+The lock applies to listed extensions across branches on this till. Stage every listed approved ZIP before applying the first one. Each extension still needs its own branch permissions and Posnic approval. The lock supplies no credentials and the offline till does not need GitHub access.
+
+Keep the file unchanged through restart. A missing or invalid configured file can block new installations. If a queued installation stops, restore the original file and approved package files, then restart. To change the selection, cancel the pending installation and review the new selection. Recovery can still restore a previously approved version.
+
 ## If Posnic rejects a kit
 
 A withdrawn release stops the kit before any assignment is saved or package staged when the withdrawal is known during verification. Posnic checks both the ZIP and the signed package inside it. A different ZIP of the same withdrawn package cannot be used. Ask central Posnic administration for a corrected kit and choose **Check offline setup kit** again.

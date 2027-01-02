@@ -41,6 +41,8 @@ test('mixed offline kit installs two assignments separately without network acce
   runJourney(t, 'kit'));
 test('offline recovery keeps a damaged required extension stopped after two interrupted launches', (t) =>
   runJourney(t, 'kit-recovery'));
+test('a fresh offline till honors a saved lock through separate approvals and restarts', (t) =>
+  runJourney(t, 'kit-lock'));
 test('a withdrawn replacement leaves both installed versions running', (t) =>
   runJourney(t, 'repository-upgrade'));
 test('repository lock contains all verified packages and replays without a range lookup', (t) =>
@@ -1147,7 +1149,7 @@ async function runJourney(t, paired = false) {
     await db.collection('branches').insertOne({ _id: sibling, license });
     const base = 'https://example.test/v1/extension-releases/';
     const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
-    const offline = paired === 'kit' || paired === 'kit-recovery';
+    const offline = paired === 'kit' || paired === 'kit-recovery' || paired === 'kit-lock';
     const partial = paired === 'partial';
     const scheduled = paired === 'scheduled';
     const inventory = paired === 'paired-inventory';
@@ -1636,6 +1638,70 @@ async function runJourney(t, paired = false) {
       };
       await boot([]);
       assert.equal(runtime.get(otherId), null);
+      if (paired === 'kit-lock') {
+        const { lock } = require('../api/src/services/extension-dependencies');
+        const selected = lock(releases[1], releases[1].packageDigest);
+        const companion = lock({
+          ...releases[1], id: otherId, assetId: 14, asset: 'deliveries.zip', sha256: otherRelease,
+        }, await verifiedDigest(otherBytes));
+        Object.assign(selected.extensions, companion.extensions);
+        const file = path.join(root, 'posnic-extensions.lock.json');
+        const previous = process.env.POSNIC_EXTENSION_LOCK_FILE;
+        t.after(() => {
+          if (previous === undefined) delete process.env.POSNIC_EXTENSION_LOCK_FILE;
+          else process.env.POSNIC_EXTENSION_LOCK_FILE = previous;
+        });
+        process.env.POSNIC_EXTENSION_LOCK_FILE = file;
+        const bytes = JSON.stringify(selected);
+        const installations = db.collection('extension_installations');
+        const pins = db.collection('extension_release_pins');
+        assert.equal(await pins.countDocuments(), 0);
+        await consent.click();
+        const apply = button('Apply on next restart');
+        for (const patch of [
+          { sha256: 'b'.repeat(64) }, { packageDigest: 'c'.repeat(64) }, { version: '^1.0.0' },
+        ]) {
+          const invalid = JSON.parse(bytes);
+          Object.assign(invalid.extensions[otherId], patch);
+          fs.writeFileSync(file, JSON.stringify(invalid));
+          const response = page.waitForResponse(r => r.url().endsWith('/installation/activate'));
+          await apply.click();
+          assert.equal((await response).status(), 409);
+          await page.getByText(/Check the till version lock/).waitFor();
+          assert.equal(queue.read(root), null);
+          assert.equal(await installations.countDocuments(), 0);
+        }
+        fs.writeFileSync(file, bytes);
+        await apply.click();
+        await page.getByText(/is ready to install/).waitFor();
+        const pending = queue.read(root);
+        assert.equal(pending.tillLockDigest, AssetUpdater.hash(Buffer.from(bytes)));
+        assert.ok(!JSON.stringify(pending).includes('github.com'));
+        const before = await installations.findOne();
+        delete process.env.POSNIC_EXTENSION_LOCK_FILE;
+        await boot([], 'extension_till_lock_changed');
+        process.env.POSNIC_EXTENSION_LOCK_FILE = file;
+        fs.writeFileSync(file, bytes + ' ');
+        await boot([], 'extension_till_lock_changed');
+        fs.writeFileSync(file, bytes);
+        const worker = path.join(root, otherId, 'versions', version, 'worker.js');
+        const original = fs.readFileSync(worker);
+        fs.appendFileSync(worker, '// modified');
+        await boot([], 'extension_till_lock_changed');
+        assert.deepEqual(await installations.findOne(), before);
+        assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+        fs.writeFileSync(worker, original);
+        await boot([id]);
+        assert.equal(await installations.countDocuments(), 1);
+        await refresh();
+        await approve(assigned, otherId);
+        await boot([id, otherId]);
+        await boot([id, otherId]);
+        assert.equal(await installations.countDocuments({ enabled: true }), 2);
+        assert.equal(await pins.countDocuments(), 0);
+        assert.equal(outbound, 0);
+        return;
+      }
       await approve(consent, id);
       await boot([id]);
       assert.equal(await db.collection('extension_installations').countDocuments(), 1);

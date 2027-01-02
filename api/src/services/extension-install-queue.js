@@ -37,6 +37,8 @@ function validate(request) {
   if (
     !request ||
     (request.sourceVersion !== undefined && request.sourceVersion !== 1) ||
+    (request.tillLockDigest !== undefined &&
+      (typeof request.tillLockDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.tillLockDigest))) ||
     (request.privateUpdate !== undefined &&
       (typeof request.privateUpdate !== 'string' ||
         !/^[a-f0-9]{64}$/.test(request.privateUpdate))) ||
@@ -51,7 +53,7 @@ function validate(request) {
   )
     throw Object.assign(new Error('extension_install_queue_invalid'), { status: 422 });
 }
-function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate }) {
+function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate, archiveHash, recovery }) {
   const requested = {
     id,
     version,
@@ -84,6 +86,11 @@ function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate
     id,
     packageDigest: verified.packageDigest,
   });
+  if (recovery && !beforeQueue) throw Error('extension_recovery_version_changed');
+  if (!recovery) {
+    const digest = require('./extension-till-lock').inspect(root, request, publicKey, archiveHash ?? privateUpdate);
+    if (digest) request.tillLockDigest = digest;
+  }
   if (beforeQueue) {
     const descriptor = { ...verified.descriptor, packageDigest: verified.packageDigest };
     return Promise.resolve(beforeQueue(descriptor)).then((result) => {
@@ -91,6 +98,7 @@ function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate
       if (result?.sharedPlan) request.sharedPlan = result.sharedPlan;
       if (result?.reviewedSource === true) request.reviewedSource = true;
       if (result?.rollbackFrom) request.rollbackFrom = result.rollbackFrom;
+      if (recovery && !request.rollbackFrom) throw Error('extension_recovery_version_changed');
       return persist(root, request);
     });
   }
@@ -229,6 +237,7 @@ async function reviewPending(db, root, request) {
     const review = require('./extension-release-review');
     const { id, packageDigest, sharedPlan } = request;
     checkPinnedHost(root, request);
+    require('./extension-till-lock').recheck(root, request);
     review.assertAllowed({ root, id, packageDigest });
     await checkSource(db, request, id, packageDigest, request.reviewedSource);
     if (sharedPlan) {
@@ -444,7 +453,10 @@ async function apply({ root, publicKey, db, desktopPolicy }) {
     await require('./extension-device-policy').assertPinned(db, request, request);
   await checkSource(db, request, request.id, request.packageDigest, request.reviewedSource);
   const result = await activateStagedVersion({
-    assertQueued,
+    assertQueued() {
+      require('./extension-till-lock').recheck(root, request, publicKey);
+      assertQueued();
+    },
     desktopPolicy,
     root,
     publicKey,

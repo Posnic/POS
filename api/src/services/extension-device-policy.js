@@ -538,6 +538,7 @@ async function reconcile(db, row, source, config) {
     id,
     version,
     scope,
+    archiveHash: releaseId,
     beforeQueue: async (candidate) => {
       if (candidate.packageDigest !== packageDigest) throw Error('assignment_changed');
       const reviewedSource = await queue.checkSource(db, scope, id, packageDigest);

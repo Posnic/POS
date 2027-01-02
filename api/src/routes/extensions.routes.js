@@ -769,6 +769,8 @@ function createRouter({
         id: req.body?.id,
         version: req.body?.version,
         scope: req.installScope,
+        archiveHash: req.body?.archiveReview?.sha256,
+        recovery: req.body?.recovery === true,
         beforeQueue: async (descriptor) => {
           const prior = await req.db
             .collection('extension_installations')
