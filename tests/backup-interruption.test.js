@@ -40,8 +40,14 @@ for (const dropExisting of [true, false]) {
     };
     const db = {
       collection: () => ({ findOne: async () => null, insertMany: publish }),
-      listCollections: () => ({ next: async () => null }),
-      createCollection: async () => ({ insertMany: async () => {}, rename: publish, drop: async () => {} })
+      listCollections: ({ name }) => ({ next: async () => name.startsWith('_posnic_restore_')
+        ? { info: { uuid: Buffer.alloc(16, 1) } } : null }),
+      createCollection: async name => ({
+        collectionName: name, insertMany: async () => {}, rename: publish, drop: async () => {},
+        async *find(query, options) {
+          yield options.raw ? Buffer.from('row') : { _id: 1 };
+        }
+      })
     };
     const mongo = require('mongodb').MongoClient.prototype;
     t.mock.method(mongo, 'connect', async () => {});
@@ -55,6 +61,11 @@ for (const dropExisting of [true, false]) {
     assert.ok(fs.existsSync(source.path));
     assert.equal(fs.existsSync(other.path), false);
     assert.match(next.loadHistory()[0].error, /Restore interrupted/);
+    assert.equal((await next.restoreBackup(unrelated.path, { dropExisting: true })).success, false);
+    assert.equal((await next.runBackup()).success, false);
+    assert.ok(fs.existsSync(next.restorePlan));
+    // Simulate an older interruption with only a source-protection marker.
+    fs.unlinkSync(next.restorePlan);
     fail = false;
     assert.equal((await next.restoreBackup(unrelated.path, { dropExisting: true })).success, true);
     assert.match(next.loadHistory()[0].error, /Restore interrupted/);
@@ -67,3 +78,75 @@ for (const dropExisting of [true, false]) {
     assert.equal(fs.existsSync(source.path), false);
   });
 }
+
+test('restart only finishes validated stages and never repeats a published replacement', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-staged-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const restart = () => new BackupManager({ userDataPath: root });
+  const digest = 'a'.repeat(64);
+  const marker = path.join(root, 'restore-' + digest + '.pending');
+  fs.writeFileSync(marker, '');
+  const names = [1, 2].map(i => '_posnic_restore_' + String(i).repeat(32));
+  const calls = [];
+  const entries = new Map();
+  const db = {
+    listCollections: ({ name }) => ({ next: async () => entries.get(name) && {
+      info: { uuid: entries.get(name).uuid }
+    } }),
+    collection: name => ({
+      collectionName: name,
+      findOne: async () => null,
+      async *find() { yield entries.get(name).bytes; },
+      async rename(target, options) {
+        assert.equal(options.writeConcern.j, true);
+        calls.push(target);
+        entries.set(target, entries.get(name));
+        entries.delete(name);
+      }
+    })
+  };
+  const mongo = require('mongodb').MongoClient.prototype;
+  t.mock.method(mongo, 'connect', async () => {});
+  t.mock.method(mongo, 'db', () => db);
+  t.mock.method(mongo, 'close', async () => {});
+  const stages = names.map((name, i) => {
+    entries.set(name, { uuid: Buffer.alloc(16, i + 1), bytes: Buffer.from('verified') });
+    return { collection: db.collection(name), target: ['sales', 'items'][i], documents: 1 };
+  });
+  await restart()._recordPublication(db, stages, true, digest);
+  await restart()._publishStage(db, stages[0], true);
+  const second = entries.get(names[1]);
+  second.bytes = Buffer.from('changed');
+  await assert.rejects(restart().recoverPublication(), /Keep the shop closed/);
+  second.bytes = Buffer.from('verified');
+  second.uuid = Buffer.alloc(16, 9);
+  await assert.rejects(restart().recoverPublication(), /Keep the shop closed/);
+  assert.deepEqual(calls, ['sales']);
+  second.uuid = Buffer.alloc(16, 2);
+  await assert.rejects(restart().recoverPublication(async () => { throw Error('Interrupted'); }));
+  assert.ok(fs.existsSync(marker));
+  assert.deepEqual(await restart().recoverPublication(async () => calls.push('session')), { needsWizard: true });
+  assert.deepEqual(calls, ['sales', 'items', 'session']);
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(await restart().recoverPublication(), undefined);
+});
+
+test('Keep recovery skips an identical row and refuses to overwrite a changed one', async () => {
+  const manager = new BackupManager();
+  const rows = [{ _id: 1, stock: 10 }, { _id: 2, stock: 20 }];
+  const stage = { target: 'items', collection: { async *find() { yield* rows; } } };
+  let stock = 5;
+  const writes = [];
+  const db = { collection: () => ({
+    findOne: async query => query._id.$eq === 1 ? { _id: 1, stock } : null,
+    insertMany: async (batch, options) => {
+      assert.equal(options.writeConcern.j, true);
+      writes.push(...batch);
+    }
+  }) };
+  await assert.rejects(manager._publishStage(db, stage, false, true), /record changed/);
+  assert.equal(writes.length, 0);
+  stock = 10;
+  await manager._publishStage(db, stage, false, true);
+  assert.deepEqual(writes, [rows[1]]);
+});
