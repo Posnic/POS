@@ -113,13 +113,14 @@ test(
       license = new ObjectId(),
       _id = new ObjectId();
     await db.collection('branches').insertOne({ _id: branchId, license });
+    let refresh = req => req.user;
     const app = express();
     app.use(express.json());
     app.get('/', (req, res) => res.sendFile(path.resolve('frontend/modules/extensions.html')));
     app.use(
       '/api/extensions/v1',
       local('api/src/routes/extensions.routes').createRouter({
-        operator: { revalidateOperator: async req => req.user },
+        operator: { revalidateOperator: async req => refresh(req) },
         authenticate: (req, res, next) => {
           req.db = db;
           req.tenantContext = { licenseId: license, branchId };
@@ -347,6 +348,36 @@ test(
     reviews = [approval];
     await file.setInputFiles({ name: 'sample.zip', mimeType: 'application/zip', buffer: archive });
     await button('Verify package').click();
+    // The initial request authenticated an owner. Change the live session
+    // only at the last permission check, after the package was reviewed.
+    const deniedLog = db.collection('audit_log');
+    const denial = { event: 'access_denied', entity: 'extensions', license, branch_id: branchId, actor_user_id: _id };
+    let deniedCount = await deniedLog.countDocuments(denial);
+    for (refresh of [
+      () => null,
+      req => ({ ...req.user, usertype: 'cashier' }),
+      req => ({ ...req.user, _id: new ObjectId() }),
+      req => { req.tenantContext.branchId = new ObjectId(); return req.user; },
+      req => { req.tenantContext.licenseId = new ObjectId(); return req.user; },
+      () => { throw Error('private-session-detail'); },
+    ]) {
+      const pending = p.waitForResponse(r => r.url().endsWith('/installation/activate'));
+      await button('Apply on next restart').click();
+      const denied = await pending;
+      assert.equal(denied.status(), 403);
+      const message = 'Access changed. Sign in and review extension permissions again.';
+      assert.equal((await denied.json()).error.message, message);
+      await p.getByText(message, { exact: true }).waitFor({ timeout: 3000 });
+      assert.equal(queue.read(root), null);
+      assert.deepEqual(await installations.find({}).toArray(), beforeRejected);
+      assert.equal(fs.existsSync(path.join(root, id, 'current')), false);
+      const events = await deniedLog.find(denial).sort({ _id: -1 }).toArray();
+      assert.equal(events.length, ++deniedCount);
+      const { _id: eventId, at, ...fields } = events[0];
+      assert.ok(eventId && at instanceof Date);
+      assert.deepEqual(fields, { ...denial, details: { method: 'POST', status: 403 } });
+    }
+    refresh = req => req.user;
     await button('Apply on next restart').click();
     await button('Cancel queued installation').waitFor();
     assert.equal(queue.read(root).id, id);
