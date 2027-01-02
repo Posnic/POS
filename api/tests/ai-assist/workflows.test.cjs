@@ -48805,6 +48805,40 @@ test('catalog name and pricing reports use assigned products without offering sh
   assert.deepEqual(await read(),before);
 });
 
+test('unverified catalog help identifies the missing field without a report or a subscription offer',async()=>{
+  await item('PRIVATE-ITEM',{selling_price:null,company_price:null});
+  cloud=false;
+  subscriptionState='unknown';
+  for(const [q,field] of [
+    ['Can you locate products that are missing selling prices?',/selling price/],
+    ['List the products where the acquisition costs are missing.',/purchase cost/],
+    ['Which items lack photos?',/photo/i],
+  ]){
+    const r=await ask(q);
+    assert.equal(r.intent,'help');
+    const lines=r.answer.split('\n');
+    assert.match(lines[0],/Inventory.*Items/);
+    assert.match(lines[0],field);
+    assert.equal(lines.length,2);
+    assert.match(lines[1],/Cloud access could not be verified/);
+    assert.ok(!r.cloud_offer&&!r.presentation&&!r.action&&!r.proposal);
+    assert.doesNotMatch(JSON.stringify(r),/PRIVATE-ITEM/);
+  }
+  for(const [q,field,retry] of [
+    ['जिन प्रोडक्ट्स की अधिग्रहण लागत गायब है, उन्हें पहचानें।',/लागत|खरीद/,/पुष्टि/],
+    ['விற்பனை விலைகள் இல்லாத ப்ராடக்ட்ஸை கண்டுபிடிக்கவும்.',/விற்பனை/,/உறுதிப்படுத்த/],
+    ['¿Qué artículos del catálogo no tienen foto todavía?',/foto/,/verificar/],
+    ['Quais itens do catálogo não têm foto de produto?',/foto/,/verificar/],
+  ]){
+    const r=await ask(q);
+    assert.match(r.answer.split('\n')[0],field);
+    assert.match(r.answer.split('\n')[1],retry);
+    assert.ok(!r.cloud_offer&&!r.presentation&&!r.action);
+  }
+  subscriptionState='expired';
+  assert.equal((await ask('Find items missing selling prices')).cloud_offer,'renew');
+});
+
 test('spoken missing price filters separate purchase costs, retail prices and unsupported scopes',async()=>{
   await setMode('read');
   await item('PRICE',{selling_price:null,company_price:12});
