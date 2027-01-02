@@ -35,8 +35,7 @@ async function plan(req, entry, sale, minor, currentReview, ledger = sale, refer
   if (
     c.branch.cash_register_enable !== false ||
     !refundable(p) ||
-    entry.ack?.payment?.reference !== p.reference ||
-    entry.ack.payment.status !== 'verified' ||
+    !require('node:util').isDeepStrictEqual(entry.ack?.payment, p) ||
     c.config.gateway?.id !== p.gatewayId ||
     entry.sale.currency !== 'INR'
   )
@@ -74,6 +73,17 @@ function allocate(p, minor, { paid, upi, cashPaid, remaining, cashLeft }) {
     upi,
     cashPaid,
   };
+}
+
+// Historical transfers can prove an existing posting, never authorize a new one.
+// Require exactly the old shape or the complete current one. No partial upgrades.
+function recordedTransfer(saved, expected) {
+  const { paymentId, gatewayId, digital, cash } = expected;
+  const { isDeepStrictEqual } = require('node:util');
+  return (
+    isDeepStrictEqual(saved, expected) ||
+    isDeepStrictEqual(saved, { paymentId, gatewayId, digital, cash })
+  );
 }
 
 function reconcile(entry, sale, previous, ledger) {
@@ -141,11 +151,15 @@ function reconcile(entry, sale, previous, ledger) {
       seenReturns.has(t.return_id) ||
       t.return_id !== o.returnId ||
       o.review !== String(r._id) ||
-      transfer.paid !== paid ||
-      transfer.upi !== upi ||
-      transfer.cashPaid !== cashPaid ||
-      transfer.paymentId !== p.reference ||
-      transfer.gatewayId !== p.gatewayId ||
+      !recordedTransfer(transfer, {
+        paymentId: p.reference,
+        gatewayId: p.gatewayId,
+        digital: o.digital,
+        cash: o.cash,
+        paid,
+        upi,
+        cashPaid,
+      }) ||
       o.amount !== asMinor(t.amount) ||
       !require('./mobile-cash-recovery').recordedRefund(
         ledger,
@@ -160,8 +174,6 @@ function reconcile(entry, sale, previous, ledger) {
       !valid(o.cash) ||
       !valid(o.digital) ||
       o.cash + o.digital !== o.amount ||
-      o.digital !== transfer.digital ||
-      o.cash !== transfer.cash ||
       o.digital !== Math.min(remaining, o.amount) ||
       o.cash > cashLeft ||
       (o.digital
@@ -260,7 +272,7 @@ async function matchesPosting(req, row, reference = row.refundId) {
     items_return: bill.items_return.slice(0, -1),
   };
   const expected = await plan(req, entry, before, row.outcome.amount, row._id, bill, reference);
-  return require('node:util').isDeepStrictEqual(expected, row.transfer);
+  return !!expected && recordedTransfer(row.transfer, expected);
 }
 
 // Reserve the first lookup in the same write that makes settling visible.
@@ -337,7 +349,8 @@ async function settle(req, row, deps = {}, initial) {
       if (!refund) {
         if (skip) return pending;
         if (!row.refundKey) return { ...pending, status: 'review' };
-        if (!initial || !(await authorized())) return pending;
+        if (!initial || !Object.hasOwn(row.transfer, 'paid') || !(await authorized()))
+          return pending;
         const started = await db.updateOne(
           { ...owned, submittedAt: { $exists: false } },
           { $currentDate: { submittedAt: true } },
@@ -403,8 +416,7 @@ async function completedOutcome(req, entry, row) {
     !['upi', 'split'].includes(payment.method) ||
     !refundable(payment) ||
     !payment.gatewayId ||
-    entry.ack?.payment?.reference !== payment.reference ||
-    entry.ack.payment.status !== 'verified' ||
+    !require('node:util').isDeepStrictEqual(entry.ack?.payment, payment) ||
     entry.sale.currency !== 'INR'
   )
     refuse();

@@ -3587,6 +3587,7 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       { 'sale.currency': 'USD' },
       { 'sale.payment.gatewayId': 'wrong' },
       { 'ack.payment.reference': 'pay_Other' },
+      { 'ack.payment.upiAmount': 1099, 'ack.payment.cashAmount': 1001 },
     ]) {
       try {
         await journal.updateOne({ _id: row._id }, { $set: change });
@@ -3660,6 +3661,15 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
         await reviews.replaceOne({ _id: prior._id }, prior);
       }
     }
+    // Older releases persisted just the provider identity and allocation.
+    const compact = ({ paymentId, gatewayId, digital, cash }) => ({
+      paymentId, gatewayId, digital, cash,
+    });
+    const priorKey = { _id: prior._id };
+    await reviews.updateOne(priorKey, { $unset: { 'transfer.paid': '' } });
+    await assert.rejects(confirm(first.review), { status: 409 });
+    await reviews.updateOne(priorKey, { $set: { transfer: compact(prior.transfer) } });
+    assert.deepEqual(await confirm(first.review), settled);
     const second = await returns.preview({ ...req, body: { ...body, count: 1 } });
     assert.equal(second.digital, 50);
     assert.equal(second.cash, 1000);
@@ -3734,7 +3744,19 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       // that the provider received nothing. Both can only be looked up.
       const older = { ...pending };
       delete older.submittedAt;
-      const unkeyed = { ...older };
+      const reservation = digital.settlementLease();
+      const legacyOwner = { ...older, transfer: compact(older.transfer), ...reservation };
+      await reviews.replaceOne(key, legacyOwner);
+      let unwanted = 0;
+      const noRecord = {
+        fetchMultipleRefund: async () => ({ items: [] }),
+        refund: async () => { unwanted++; },
+      };
+      const held = await settle(req, legacyOwner, { razorpay: { payments: noRecord } }, reservation);
+      assert.equal(held.status, 'pending');
+      assert.equal(unwanted, 0);
+      assert.equal((await reviews.findOne(key)).submittedAt, undefined);
+      const unkeyed = { ...older, transfer: compact(older.transfer) };
       delete unkeyed.refundKey;
       await reviews.replaceOne(key, unkeyed);
       assert.equal((await settle(req, unkeyed)).status, 'review');
