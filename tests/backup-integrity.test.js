@@ -159,6 +159,20 @@ test('same-timestamp dedup cannot remove the earlier successful backup', async t
   assert.equal(fs.readdirSync(root).filter(n => n.startsWith('posnic-backup-')).length, 1);
 });
 
+test('restore requires a separate file for each case-distinct collection', async t => {
+  const { manager, root } = setup(t);
+  const folder = path.join(root, 'posnic-backup-names');
+  fs.mkdirSync(folder);
+  const collections = ['sales', 'Sales'].map(name => ({ name, documents: 1 }));
+  fs.writeFileSync(path.join(folder, 'manifest.json'), JSON.stringify({ version: '2.0', format: 'ejson', collections }));
+  fs.writeFileSync(path.join(folder, 'sales.json.gz'), zlib.gzipSync('[{"_id":"sample"}]'));
+  const result = await manager.restoreBackup(folder, { dropExisting: true });
+  assert.equal(result.success, false);
+  assert.equal(result.error, 'Incomplete backup: Sales');
+  assert.equal(fs.existsSync(manager.restorePlan), false);
+  assert.equal(manager.isRunning, false);
+});
+
 for (const issue of ['missing', 'corrupt', 'checksum']) {
   test('restore preflight rejects ' + issue + ' files before connecting to database', async t => {
     const { manager, root } = setup(t);

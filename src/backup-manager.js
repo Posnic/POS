@@ -1019,6 +1019,9 @@ class BackupManager {
         !c || typeof c.name !== 'string' || !c.name || restoreStage.test(c.name) || c.name.startsWith('system.') || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
       }
+      // Windows can resolve two differently cased names to one file.
+      // Require the exact directory entry exported for each collection.
+      const entries = new Set(fs.readdirSync(backupFolder));
       const checked = new Map();
       const hashes = [];
       let checkedDocuments = 0;
@@ -1027,7 +1030,7 @@ class BackupManager {
         const file = path.join(backupFolder, `${c.name}.json.gz`);
         if (fs.existsSync(file) && !this._isInside(backupFolder, file)) throw new Error('Backup file escapes selected folder');
         // Validate every collection before any existing data can be replaced.
-        if (c.error || !fs.existsSync(file)) throw new Error('Incomplete backup: ' + c.name);
+        if (c.error || !entries.has(c.name + '.json.gz') || !fs.existsSync(file)) throw new Error('Incomplete backup: ' + c.name);
         const json = zlib.gunzipSync(this._readBackupFile(backupFolder, c.name + '.json.gz')).toString('utf8');
         const actualHash = crypto.createHash('sha256').update(json).digest('hex');
         checked.set(c.name, actualHash);
