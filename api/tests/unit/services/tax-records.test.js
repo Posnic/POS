@@ -309,3 +309,97 @@ test('day close and tax registers agree on discounted sales, exclusions and part
   expect(result.breakdown[0].discount).toBe('9');
   expect(result.excluded).toHaveLength(6);
 });
+
+test.each(['sales', 'purchases'])(
+  '%s rejects conflicting currency aliases on documents and adjustments',
+  (source) => {
+    const document = {
+      ...row,
+      ...(source === 'purchases' ? { status: 'received', total_amount: '118.01' } : {}),
+    };
+    const read = (record) => run({ [source]: [record] });
+    const mixed = read({ ...document, currency: 'USD' });
+    expect(mixed.registers[source]).toHaveLength(0);
+    expect(mixed.exceptions).toContainEqual(
+      expect.objectContaining({ code: 'HISTORICAL_SCOPE_CONFLICT' })
+    );
+    expect(read({ ...document, currency: 'INR' }).totals[source].gross).toBe('118.01');
+
+    const note = {
+      date: row.date,
+      number: 'C1',
+      kind: 'credit',
+      _id: 'valid',
+      items: [item],
+      total: '118.01',
+      status: 'posted',
+      currencyCode: 'INR',
+    };
+    for (const field of ['currency', 'tax_currency']) {
+      const report = read({
+        ...document,
+        date: new Date('2025-02-01T12:00:00Z'),
+        tax_adjustments: [
+          { ...note, number: 'C2', _id: 'invalid', [field]: 'USD' },
+          { ...note, [field]: 'INR' },
+        ],
+      });
+      expect(report.registers[source]).toHaveLength(1);
+      expect(report.observedTotals[source].gross).toBe('-118.01');
+      expect(report.totals[source].gross).toBeNull();
+      expect(report.exceptions).toContainEqual(
+        expect.objectContaining({ code: 'INVALID_ADJUSTMENT_EVIDENCE' })
+      );
+    }
+  }
+);
+
+test.each(['sales', 'purchases'])(
+  '%s rejects a different saved registration before applying later credits',
+  (source) => {
+    const original = { ...row, date: new Date('2026-01-01T12:00Z'), total_amount: row.sales_total };
+    const saved = originalTaxSnapshot(original);
+    const report = (snapshot, event = {}, fields = {}) =>
+      run({
+        [source]: [
+          {
+            ...original,
+            sale_process: 'PartialReturn',
+            receiving_status: 'PartialReturn',
+            original_tax_snapshot: { ...saved, ...snapshot },
+            items_return: [
+              {
+                returnArray: {
+                  returnId: 'later',
+                  returnDate: row.date,
+                  returnValue: [item],
+                  itemsTotalAmount: row.sales_total,
+                  ...event,
+                },
+              },
+            ],
+            ...fields,
+          },
+        ],
+      });
+    expect(report({}, { registrationId: 'r' }).observedTotals[source].gross).toBe('-118.01');
+    for (const conflict of [
+      { registrationId: 'other' },
+      { branch_gstin_number: 'other' },
+      { branch_id: 'other' },
+      { license: 'other' },
+      { _id: 'other' },
+      { date: row.date },
+    ]) {
+      const invalid = report(conflict);
+      expect(invalid.registers[source]).toHaveLength(0);
+      expect(invalid.exceptions).toContainEqual(
+        expect.objectContaining({ code: 'ORIGINAL_SCOPE_CONFLICT' })
+      );
+    }
+    for (const field of ['registrationId', 'branch_gstin_number']) {
+      expect(report({}, { [field]: 'other' }).registers[source]).toHaveLength(0);
+    }
+    expect(report({}, {}, { branch_gstin_number: 'other' }).registers[source]).toHaveLength(0);
+  }
+);
