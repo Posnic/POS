@@ -180,6 +180,16 @@ function manualSteps(kind, question, preference) {
           : 'en'
       : preference;
   const steps = {
+    archive: {
+      en: 'No product was changed. Open Inventory → Items.\nCheck the exact SKU before you take a product off sale.',
+      hi: 'कोई बदलाव नहीं हुआ। Inventory → Items खोलें।\nबिक्री रोकने से पहले सही SKU जाँचें।',
+      ta: 'மாற்றம் செய்யவில்லை. Inventory → Items திறக்கவும்.\nவிற்பனையை நிறுத்தும் முன் சரியான SKU ஐச் சரிபாருங்கள்.',
+    },
+    restore: {
+      en: 'No product was changed. Open Inventory → Items.\nCheck the exact SKU before you put a product back on sale.',
+      hi: 'कोई बदलाव नहीं हुआ। Inventory → Items खोलें।\nबिक्री फिर शुरू करने से पहले सही SKU जाँचें।',
+      ta: 'மாற்றம் செய்யவில்லை. Inventory → Items திறக்கவும்.\nவிற்பனையை மீண்டும் தொடங்கும் முன் சரியான SKU ஐச் சரிபாருங்கள்.',
+    },
     category: {
       hi: 'Categories खोलें और नई श्रेणी का नाम दर्ज करें।\nउसी नाम की श्रेणी पहले से न हो तो सेव करें।',
       ta: 'Categories இல் புதிய வகையின் பெயரை உள்ளிடுங்கள்.\nஅதே பெயர் ஏற்கனவே இல்லையெனில் சேமியுங்கள்.',

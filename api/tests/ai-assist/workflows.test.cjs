@@ -71314,7 +71314,8 @@ test('catalog dictation in knowledge mode explains the manual step and preserves
      ['மீரா ராவ் க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000.',/Customers/],
      ['सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें।',/Items/],
      ['காட்டன் கேப் க்கு ஸ்மால் மற்றும் லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.',/Items/],
-     ['TEA-84 SKU விற்பனை நிறுத்தவும், உடனடியாக.',/SKU/]
+     ['TEA-84 SKU விற்பனை நிறுத்தவும், உடனடியாக.',/நிறுத்தும் முன் சரியான SKU/],
+     ['We need to stop selling product SKU TEA-84, effective immediately.',/Inventory → Items.*\nCheck the exact SKU/]
    ]){
      const r=await ask(question);
      assert.ok(!r.proposal&&!r.presentation&&!r.action);
