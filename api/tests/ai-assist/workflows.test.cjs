@@ -96553,7 +96553,7 @@ test('Refill requests list eligible items while reorder directions stay brief',a
  for(const [name,available_quantity] of [['Cola',3],['Tea',5],['Juice',6]]){
   await item('RF-'+name,{name,track_inventory:true,available_quantity,reorder_point:5});
  }
- for(const q of ['which products need refilling','show me whats running out']){
+ for(const q of ['which products need refilling','show me whats running out','what do i need to top up','which items should we refill?','what products do we need to top up?']){
   const r=await ask(q);
   assert.equal(r.intent,'low_stock',r.answer);
   assert.match(r.answer,/Cola · 3 on hand/);

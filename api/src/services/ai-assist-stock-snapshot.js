@@ -647,6 +647,9 @@ function stockCondition(subject) {
       subject
     ) ||
     /^what (?:are we|am i) (?:about|going) to run out of$/.test(subject) ||
+    /^(?:what|(?:what|which) (?:items|products)) (?:do (?:i|we) need to|should (?:i|we)) (?:top up|refill)$/.test(
+      subject
+    ) ||
     /^do (?:i|we) need to (?:order|buy) more stock$/.test(subject)
   )
     return { below: false };
