@@ -753,9 +753,16 @@ class BackupManager {
     await this._checkPendingWork(db);
     const plan = { version: 1, database: this.dbName, digest, replace, entries };
     const temporary = this.restorePlan + '.' + crypto.randomBytes(12).toString('hex');
-    fs.writeFileSync(temporary, JSON.stringify(plan), { flag: 'wx', mode: 0o600, flush: true });
-    // Publish a complete plan exclusively before the first live write.
+    // Own the temporary file before cleanup. Even a partial write can exhaust disk space.
+    const fd = fs.openSync(temporary, 'wx', 0o600);
     try {
+      try {
+        fs.writeFileSync(fd, JSON.stringify(plan));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      // Publish a complete plan exclusively before the first live write.
       fs.linkSync(temporary, this.restorePlan);
     } finally {
       try { fs.unlinkSync(temporary); } catch { /* Unlinked from recovery. */ }

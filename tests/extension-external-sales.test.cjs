@@ -117,7 +117,19 @@ test('real database posting is atomic and scoped; retries preserve cost and neve
     assert.equal(sale.cashregister_id, ''); assert.equal(sale.external_sale.settlementStatus, 'unreconciled');
     const BaseModel = require('../api/src/models/base.model');
     BaseModel.database = db; BaseModel.mongoClient = client; BaseModel.license = license; BaseModel.currentTimeZone = 'Asia/Hong_Kong';
-    const commission = await require('../api/src/repositories/sale.repository').commissionReport({
+    const repository = require('../api/src/repositories/sale.repository');
+    const { runWithRequestContext } = require('../api/src/utils/request-context');
+    for (const preview of [true, false]) {
+      const result = await runWithRequestContext(
+        { loggedUser: String(userId), currentBranch: branchId, license },
+        () => repository.returnSalesOrder({ sales_id: String(sale._id), expected_return_count: 0 }, { preview })
+      );
+      assert.equal(result.status, false);
+      assert.match(result.message, /Use the marketplace extension/);
+      assert.deepEqual(await db.collection('sales').findOne({ _id: sale._id }), sale);
+      assert.equal(await db.collection('_local_return_stock').countDocuments(), 0);
+    }
+    const commission = await repository.commissionReport({
       starting_date: '2020-01-02', ending_date: '2020-01-02', branchid: [String(branchId)] });
     assert.equal(commission.status, true);
     assert.equal(commission.data.rows.length, 1);

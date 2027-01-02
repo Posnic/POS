@@ -165,7 +165,19 @@ async function status(req) {
 
 // Legacy cash-only reviews predate the recovery plan. If one exists,
 // require an exact cash allocation before offering or acknowledging status.
-function cashPlanMatches(row) {
+function cashPlanMatches(row, entry) {
+  // Older postings have neither review field. A modern review must stay
+  // bound to its exact sale even when only the refund history was restored.
+  if (
+    (Object.hasOwn(entry, 'cashDecision') ||
+      Object.hasOwn(row, 'cashReview') ||
+      Object.hasOwn(row, 'digest')) &&
+    (row.cashReview !== 1 ||
+      typeof row.digest !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(row.digest) ||
+      row.digest !== entry.digest)
+  )
+    return false;
   if (!Object.hasOwn(row, 'recovery')) return true;
   const amount = Math.round(row.amount * 100);
   return isDeepStrictEqual(row.recovery, {
@@ -182,7 +194,6 @@ async function reconcile(req, c, review, expected) {
   const row = await reviews.findOne(filter);
   if (
     !row ||
-    !cashPlanMatches(row) ||
     row.transfer ||
     row.replacement ||
     !['processing', 'complete', 'rejected'].includes(row.state)
@@ -199,6 +210,7 @@ async function reconcile(req, c, review, expected) {
   const archived = row.state === 'complete' && !Object.hasOwn(row, 'payload');
   if (
     !handsetOwns(req, c, entry) ||
+    !cashPlanMatches(row, entry) ||
     (!archived && String(entry.serverId) !== row.payload?.sales_id) ||
     typeof row.amount !== 'number' ||
     Math.round(row.amount * 100) / 100 !== row.amount
@@ -253,6 +265,8 @@ async function reconcile(req, c, review, expected) {
     journal: row.journal,
     amount: row.amount,
     version: row.version,
+    cashReview: Object.hasOwn(row, 'cashReview') ? 1 : { $exists: false },
+    digest: Object.hasOwn(row, 'digest') ? entry.digest : { $exists: false },
     recovery: Object.hasOwn(row, 'recovery') ? { $eq: row.recovery } : { $exists: false },
     payload: archived ? { $exists: false } : { $eq: row.payload },
     transfer: null,
@@ -503,7 +517,7 @@ async function offerRecovery(req, c, page, pending) {
           (saved.payloadType !== 'missing' && saved.payload?.sales_id !== String(row.serverId)) ||
           outcome?.review !== String(saved._id) ||
           outcome.amount !== amount ||
-          !cashPlanMatches(saved)
+          !cashPlanMatches(saved, row)
         ) {
           row.refundReviewRequired = true;
           continue;
