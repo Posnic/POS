@@ -12,7 +12,7 @@ const { runWithRequestContext } = require('../../../src/utils/request-context');
 let server, db, branch, license, sale;
 beforeAll(async () => {
   server = await MongoMemoryServer.create();
-  await mongoose.connect(server.getUri('captain-transfer'));
+  await mongoose.connect(server.getUri('captain-transfer'), { monitorCommands: true });
   db = mongoose.connection.db;
 }, 60000);
 afterAll(async () => {
@@ -114,6 +114,223 @@ async function confirmation() {
   input.body.requestId = 'transfer-confirmation-0001';
   return input;
 }
+test.each([
+  { paid_amount: 20 },
+  { paid_amount: '0', partial_balance: 20, partial_check: true, payment_pending: 85 },
+  { partial_balance: 20, partial_check: true, payment_pending: 85 },
+  { captain_payments: [{ id: 'recorded', amount: 20 }] },
+  { payment_correction_pending: 'pending' },
+])('an unpaid status does not erase payment evidence %j', async (payment) => {
+  const input = await confirmation();
+  await db.collection('sales').updateOne({ _id: sale._id }, { $set: payment });
+  await expect(service.preview(input)).rejects.toMatchObject({ status: 409 });
+  await expect(service.complete(input)).rejects.toMatchObject({ status: 409 });
+  expect(await db.collection('sales').countDocuments()).toBe(1);
+  expect(await db.collection('captain_payment_plans').countDocuments()).toBe(0);
+});
+
+test.each([undefined, 0, '0'])(
+  'legacy cash default with paid_amount %j is cleared on both halves',
+  async (value) => {
+    const { paidAmount } = require('../../../src/services/captain-sale-payment');
+    const defaults = {
+      payment_mode: 'Cash',
+      multi_payment: { Cash: 105 },
+      partial_balance: 105,
+      partial_check: false,
+      payment_pending: 105,
+    };
+    if (value !== undefined) defaults.paid_amount = value;
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: defaults });
+    const input = await confirmation();
+    await service.applySales(input);
+    const bills = () => db.collection('sales').find().sort({ _id: 1 }).toArray();
+    const written = await bills();
+    expect(written).toHaveLength(2);
+    for (const bill of written) {
+      expect(bill).toMatchObject({
+        sales_total: 52.5,
+        payment_pending: 52.5,
+        balance: 52.5,
+        payment_status: 'Unpaid',
+        paid_amount: 0,
+        partial_balance: 0,
+        partial_check: false,
+      });
+      expect(bill.multi_payment).toEqual({});
+      expect(paidAmount(bill)).toBe(0);
+    }
+    const result = await service.complete(input);
+    const committed = await bills();
+    expect(await service.complete(input)).toEqual(result);
+    expect(await bills()).toEqual(committed);
+    for (const bill of committed) {
+      expect(bill.payment_pending).toBe(52.5);
+      expect(paidAmount(bill)).toBe(0);
+    }
+  }
+);
+
+test('each half of a default cash tender can be collected once after transfer replay', async () => {
+  const payments = require('../../../src/services/captain-payments');
+  await db.collection('sales').updateOne(
+    { _id: sale._id },
+    {
+      $set: {
+        payment_mode: 'Cash',
+        multi_payment: { Cash: 105 },
+        partial_balance: 105,
+        partial_check: false,
+        payment_pending: 105,
+      },
+    }
+  );
+  const input = await confirmation();
+  const result = await service.complete(input);
+  const bills = await db.collection('sales').find().toArray();
+  expect(bills).toHaveLength(2);
+  for (const bill of bills) {
+    const request = {
+      ...req(),
+      captainPaymentDesktop: true,
+      user: { _id: new ObjectId(), role: 'manager' },
+      body: { branchId: String(branch), table_number: bill.table_number },
+    };
+    const plan = await payments.prepare(request);
+    expect(plan.dueMinor).toBe(5250);
+    Object.assign(request.body, {
+      planId: plan.id,
+      version: plan.version,
+      guest: null,
+      amountMinor: 5250,
+      receivedMinor: 5250,
+      method: 'Cash',
+      request_id: require('crypto').randomUUID(),
+      receiptDelivery: 'browser',
+    });
+    await payments.record(request);
+    await payments.record(request);
+    expect(await service.complete(input)).toEqual(result);
+    const saved = await db.collection('sales').findOne({ _id: bill._id });
+    expect(saved).toMatchObject({
+      payment_status: 'Paid',
+      payment_pending: 0,
+      balance: 0,
+      paid_amount: 52.5,
+      multi_payment: { Cash: 52.5 },
+    });
+    expect(saved.captain_payments).toHaveLength(1);
+  }
+});
+
+test.each([true, false])(
+  'two transfers recalculate all three outstanding balances (legacy default %s)',
+  async (legacy) => {
+    sale.items[0].item_quantity = 3;
+    sale.items[0].item_tax = 7.5;
+    sale.changes[0].items[0].item_quantity = 3;
+    await db.collection('sales').updateOne(
+      { _id: sale._id },
+      {
+        $set: {
+          items: sale.items,
+          changes: sale.changes,
+          sales_sub_total: 150,
+          tax: 7.5,
+          sales_total: 157.5,
+          ...(legacy
+            ? {
+                payment_mode: 'Cash',
+                multi_payment: { Cash: 157.5 },
+                partial_balance: 157.5,
+                partial_check: false,
+                payment_pending: 157.5,
+                balance: 157.5,
+              }
+            : {}),
+        },
+      }
+    );
+    const first = await confirmation();
+    const firstResult = await service.complete(first);
+    const sales = db.collection('sales');
+    expect(await sales.findOne({ _id: sale._id })).toMatchObject({
+      sales_total: 105,
+      payment_pending: 105,
+      balance: 105,
+      paid_amount: 0,
+    });
+    const second = await confirmation();
+    second.user = first.user;
+    second.body.requestId = 'transfer-confirmation-0002';
+    await service.applySales(second);
+    const secondResult = await service.complete(second);
+    const bills = () => sales.find().sort({ _id: 1 }).toArray();
+    const before = await bills();
+    expect(before).toHaveLength(3);
+    for (const bill of before) {
+      expect(bill).toMatchObject({
+        sales_total: 52.5,
+        payment_pending: 52.5,
+        balance: 52.5,
+        paid_amount: 0,
+        partial_balance: 0,
+        payment_status: 'Unpaid',
+      });
+      expect(require('../../../src/services/captain-sale-payment').paidAmount(bill)).toBe(0);
+    }
+    expect(await service.complete(first)).toEqual(firstResult);
+    expect(await service.complete(second)).toEqual(secondResult);
+    expect(await bills()).toEqual(before);
+  }
+);
+
+test('a payment between preview validation and reservation wins without an updated timestamp', async () => {
+  const input = await confirmation();
+  const reserve = restructure.reserve;
+  const spy = jest.spyOn(restructure, 'reserve').mockImplementationOnce(async (...args) => {
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: { paid_amount: 20 } });
+    return reserve(...args);
+  });
+  try {
+    await expect(service.complete(input)).rejects.toMatchObject({ status: 409 });
+    expect(await db.collection('sales').countDocuments()).toBe(1);
+    const saved = await db.collection('sales').findOne({ _id: sale._id });
+    expect(saved.paid_amount).toBe(20);
+    expect(saved.captain_payment_plan).toBeUndefined();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test.each(['prepareDestination', 'beginCommit'])(
+  'a stale %s retry cannot split a paid source',
+  async (method) => {
+    const input = await confirmation();
+    await service[method](input);
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: { paid_amount: 20 } });
+    const before = await db.collection('sales').findOne({ _id: sale._id });
+    await expect(service.complete(input)).rejects.toMatchObject({ status: 409 });
+    expect(await db.collection('sales').countDocuments()).toBe(1);
+    expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual(before);
+  }
+);
+
+test('completed transfer replay leaves a subsequent terminal payment alone', async () => {
+  const input = await confirmation();
+  const result = await service.complete(input);
+  await db.collection('sales').updateOne(
+    { _id: sale._id },
+    {
+      $set: { payment_status: 'Paid', paid_amount: 52.5, captain_payment_plan: 'later-plan' },
+    }
+  );
+  const before = await db.collection('sales').findOne({ _id: sale._id });
+  expect(await service.complete(input)).toEqual(result);
+  expect(await db.collection('sales').countDocuments()).toBe(2);
+  expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual(before);
+});
+
 test('ordinary order editor saves a transferred dish note without using current catalogue tax', async () => {
   const input = await confirmation(),
     completed = await service.complete(input);
@@ -541,6 +758,26 @@ test('an unexpected sale at the bound identity is never adopted as a transfer de
   expect(
     (await db.collection('sales').findOne({ _id: prepared.identity._id })).captain_payment_plan
   ).toBe('another-operation');
+});
+test('preparation and replay wait for a journal write after reserving seats', async () => {
+  const input = await confirmation();
+  const prepare = () => service.prepareDestination(input);
+  const writes = [];
+  const observe = ({ command }) => {
+    if (command.update) writes.push([command.update, command.writeConcern?.j]);
+  };
+  const client = mongoose.connection.getClient();
+  client.on('commandStarted', observe);
+  try {
+    await prepare();
+    expect(writes.some(([name]) => name === 'table_seating')).toBe(true);
+    expect(writes.at(-1)).toEqual(['captain_payment_plans', true]);
+    writes.length = 0;
+    await prepare();
+    expect(writes.at(-1)).toEqual(['captain_payment_plans', true]);
+  } finally {
+    client.off('commandStarted', observe);
+  }
 });
 test('destination preparation reserves capacity once without creating an order', async () => {
   const input = await confirmation();
