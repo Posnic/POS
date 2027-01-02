@@ -4271,6 +4271,18 @@ class AskPosnicController {
               : op.inclusive
                 ? ' including tax.'
                 : '. Check the default tax.');
+        if (state === 'community' && op?.kind === 'category_prices') {
+          const rate = Number(op.rate);
+          answer =
+            'No prices changed. Open Price Settings → Custom Change → One category.\n' +
+            (rate > 0 && rate <= 100
+              ? 'Choose the category and Selling Price, then ' +
+                (op.increase ? 'Increase' : 'Decrease') +
+                ' by ' +
+                op.rate +
+                '%. Select Check before updating.'
+              : 'Choose a percentage above zero and up to 100%, then select Check.');
+        }
         if (state === 'community' && ['price', 'cost'].includes(op?.kind)) {
           const amount =
             op.previousItem && /^\d{1,8}(?:\.\d{1,4})?$/.test(op.value) ? op.value : null;

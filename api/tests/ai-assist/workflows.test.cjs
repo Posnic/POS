@@ -70228,6 +70228,22 @@ if(process.env.PRICE_SCOPE_DIR)for(const width of [320,390,768,1440])test('filte
   }
 });
 
+test('Community category price requests give manual steps without changing prices',async()=>{
+ cloud=false;subscriptionState='community';
+ const id=await item('PRICE-GUIDE',{selling_price:40});
+ const items=db.collection('items');
+ const before=await items.findOne({_id:id});
+ for(const [q,expected] of [['raise all beverages prices 5%',/Increase by 5%/],['reduce beverage prices by two percent',/Decrease by 2%/],['increase all beverage prices by 110%',/up to 100%/]]){
+  const r=await ask(q);
+  assert.match(r.answer,/No prices changed.*Price Settings → Custom Change → One category/);
+  assert.match(r.answer,expected);
+  assert.match(r.answer,/Check/);
+  assert.equal(r.answer.split('\n').length,2);
+  assert.ok(!r.action&&!r.proposal);
+ }
+ assert.deepEqual(await items.findOne({_id:id}),before);
+ assert.equal(await db.collection('assist_proposals').countDocuments({}),0);
+});
 test('category price shorthand leaves quantities, purchase costs and ambiguous percentages alone',()=>{
  const {parse}=require('../../src/services/ai-assist-category-prices');
  for(const q of ['increase beverages by 5%','raise Tea price five percent','increase all beverage prices by -5%','cut purchase prices 5%','add 5% to beverage prices except Tea','increase stock by 5%','increase all prices by 5% and send']){
