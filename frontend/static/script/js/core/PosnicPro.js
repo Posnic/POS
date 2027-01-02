@@ -6877,7 +6877,10 @@ PosnicPro.gstreadiness = {
     },
     offlineInvoice: function () {
         var view = PosnicPro.gstreadiness, generation = view.offlineGeneration = (view.offlineGeneration || 0) + 1;
-        var enabled = !!(PosnicPro.userACL?.report?.read && PosnicPro.userACL?.sales?.read);
+        function canRead() {
+            return !!(PosnicPro.userACL?.report?.read && PosnicPro.userACL?.sales?.read);
+        }
+        var enabled = canRead();
         $('#offline-invoice').prop('hidden',!enabled);
         var number = $('#offline-invoice-no'), result = $('#offline-invoice-result');
         var fields = $('#offline-invoice-fields'), save = $('#offline-invoice-save');
@@ -6887,7 +6890,16 @@ PosnicPro.gstreadiness = {
         function reset() {
             request++; revision = null; fields.empty(); result.empty(); save.prop('hidden',true);
         }
+        // Desktop roles can change while a review or its confirmation is pending.
+        function lostAccess() {
+            if (!(window.electronAPI || /Electron/i.test(navigator.userAgent)) || canRead()) return false;
+            reset();
+            number.val('');
+            $('#offline-invoice').prop('hidden',true);
+            return true;
+        }
         function check(confirm) {
+            if (lostAccess()) return;
             var token = ++request, branch = PosnicPro.local.get('branch_id_set');
             var corrections = {};
             if (confirm) fields.find('input').each(function () { corrections[this.name] = this.value; });
@@ -6896,6 +6908,7 @@ PosnicPro.gstreadiness = {
             PosnicPro.post({url:'sales/offlineInvoice',quietStatuses:[403,404],data:JSON.stringify({prepareOffline:true,number:number.val().trim(),confirm:confirm,
                 revision:revision,corrections:corrections,windowApplies:windowBox.prop('checked')})},function (response) {
                 if (generation !== view.offlineGeneration || token !== request || branch !== PosnicPro.local.get('branch_id_set')) return;
+                if (lostAccess()) return;
                 var data = response.data;
                 fields.empty(); result.empty();
                 if (!data) { result.text(PosnicPro.i18n.t('lang_could_not_load_the_invoice','Could not load the invoice')); return; }
