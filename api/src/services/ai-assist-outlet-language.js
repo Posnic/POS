@@ -15,11 +15,12 @@ const calendar = new Map([
   ['इस महीने', 'month'],
   ['இந்த வாரம்', 'week'],
   ['இந்த மாதம்', 'month'],
+  ['இந்த மாதத்தில்', 'month'],
   ['पिछले महीने', 'last_month'],
   ['கடந்த மாதம்', 'last_month'],
 ]);
 
-function teamReport(question) {
+function outletReport(question) {
   if (typeof question !== 'string' || question.length > 240) return;
   const q = question
     .normalize('NFC')
@@ -43,6 +44,18 @@ function teamReport(question) {
   const locale = /[\u0900-\u097f]/u.test(date) ? 'hi' : 'ta';
   const words = q.slice(date.length + 1).replace(/^(?:कृपया|தயவுசெய்து) /u, '');
   if (
+    /^(?:(?:ऑपरेटिंग |कारोबारी )?(?:खर्चे|खर्च)(?: कहाँ गए,?)? (?:कैटेगरी|श्रेणी) के हिसाब से(?: दिखाएं| बताओ)?|(?:செயல்பாட்டு )?செலவுகள் (?:என்னுடைய )?(?:கேடகரியால்|வகை வாரியாக)(?: எங்கு சென்றன| காட்டுங்கள்)?)$/u.test(
+      words
+    )
+  )
+    return { intent: 'expense_categories', period, locale };
+  if (
+    /^(?:(?:व्यवसाय में )?(?:पैसा इन और आउट|पैसा आया और गया|आवक और जावक)(?: का| की)? तुलना (?:क्या है|करें)|(?:வணிகத்தின் பட்சத்தில் )?பணம் உள்ளே (?:vs|மற்றும்) பணம் வெளியே (?:என்ன|ஒப்பிடுங்கள்))$/u.test(
+      words
+    )
+  )
+    return { intent: 'cash_flow', period, locale };
+  if (
     /^(?:(?:रेवेन्यू|राजस्व|बिक्री) (?:द्वारा|के हिसाब से) (?:टॉप|शीर्ष) (?:एम्प्लॉयी|कर्मचारी) कौन है|(?:ரெவென்யூவால்|வருவாயில்|விற்பனையில்) (?:டாப்|முதலிடம் பிடித்த) (?:ஊழியர்|பணியாளர்) யார்)$/u.test(
       words
     )
@@ -64,6 +77,20 @@ function teamReport(question) {
 
 function manualSteps(request, preference) {
   const locale = !preference || preference === 'auto' ? request.locale : preference;
+  if (request.intent === 'expense_categories') {
+    if (locale === 'hi')
+      return 'Cash Book में तारीख चुनें और केवल खर्च देखें।\nहर श्रेणी का खर्च अलग जोड़ें।';
+    if (locale === 'ta')
+      return 'Cash Book இல் தேதியைத் தேர்ந்தெடுத்து செலவுகளை மட்டும் பாருங்கள்.\nஒவ்வொரு வகைக்கும் செலவுகளைத் தனியாகக் கூட்டுங்கள்.';
+    return 'Choose the dates in Cash Book.\nGroup debit entries by expense category.';
+  }
+  if (request.intent === 'cash_flow') {
+    if (locale === 'hi')
+      return 'भुगतान की तारीख से बिक्री की प्राप्तियाँ और सप्लायर के भुगतान देखें।\nCash Book की बाकी आवक और जावक जोड़ें। एक ही भुगतान दो बार न गिनें।';
+    if (locale === 'ta')
+      return 'பணம் செலுத்திய தேதிப்படி விற்பனை வரவையும் சப்ளையர் செலவையும் பார்க்கவும்.\nCash Book இல் மற்ற வரவு, செலவுகளைச் சேர்க்கவும். ஒரே பதிவை இருமுறை எண்ணாதீர்கள்.';
+    return 'Compare sales receipts and supplier payments by payment date.\nInclude other Cash Book entries once, keeping currencies separate.';
+  }
   const attendance = request.intent === 'staff_attendance';
   const ranking = request.intent === 'employee_ranking';
   if (locale === 'hi') {
@@ -95,4 +122,4 @@ function manualSteps(request, preference) {
       : 'Compare Total Sales under Sales by employee.')
   );
 }
-module.exports = { teamReport, manualSteps };
+module.exports = { outletReport, manualSteps };

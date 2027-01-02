@@ -56234,11 +56234,11 @@ test('chat identifies the highest revenue employee per currency and retains ties
 });
 
 test('team report guides separate employee revenue from timecards without exposing figures',async()=>{
-  const {teamReport}=require('../../src/services/ai-assist-team-language');
+  const {outletReport}=require('../../src/services/ai-assist-outlet-language');
   for(const q of ['Compare today’s cash sales by each employee','Compare yesterday’s sales by each employee today','आज दिल्ली में बिक्री की तुलना करें','आज की टीम की उपस्थिति हटाओ','நேற்றைய குழுவின் வருகை பதிவுகளை அனுப்பு'])
-    assert.equal(teamReport(q),undefined,q);
-  assert.equal(teamReport('இந்த மாதம் ஒவ்வொரு ஊழியரின் விற்பனையை ஒப்பிடுங்கள்').period,'month');
-  assert.equal(teamReport('इस सप्ताह हर कर्मचारी की बिक्री दिखाएं').period,'week');
+    assert.equal(outletReport(q),undefined,q);
+  assert.equal(outletReport('இந்த மாதம் ஒவ்வொரு ஊழியரின் விற்பனையை ஒப்பிடுங்கள்').period,'month');
+  assert.equal(outletReport('इस सप्ताह हर कर्मचारी की बिक्री दिखाएं').period,'week');
   cloud=false;
   for(const state of ['community','unknown','expired']){
     subscriptionState=state;
@@ -65057,6 +65057,27 @@ test('operator metrics retain employee grouping even when the planner proposes o
   assert.equal(await select('cashierComparison',false),undefined);
 });
 
+test('operating report guidance distinguishes categories from payment dates',async()=>{
+  const {outletReport}=require('../../src/services/ai-assist-outlet-language');
+  for(const q of ['इस महीने दिल्ली के खर्चे कैटेगरी के हिसाब से दिखाएं','आज खर्चे कैटेगरी के हिसाब से हटाओ','இந்த மாதம் செலவுகள் வகை வாரியாக அனுப்பு'])
+    assert.equal(outletReport(q),undefined,q);
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [q,label] of [
+      ['इस महीने खर्चे कैटेगरी के हिसाब से दिखाएं',/श्रेणी/],
+      ['இந்த மாதம் செலவுகள் வகை வாரியாக காட்டுங்கள்',/வகைக்கும்/],
+      ['इस महीने आवक और जावक की तुलना करें',/भुगतान/],
+      ['இந்த மாதம் பணம் உள்ளே மற்றும் பணம் வெளியே என்ன?',/தேதிப்படி/]
+    ]){
+      const r=await ask(q);
+      assert.ok(!r.presentation&&!r.metrics&&!r.proposal&&!r.link);
+      if(state==='expired') assert.doesNotMatch(r.answer,label);
+      else {assert.match(r.answer,label);assert.equal(r.answer.split('\n').length,2);}
+    }
+  }
+});
+
 test('daily operating costs separate money out from sales, credits and other outlets',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
@@ -65064,6 +65085,14 @@ test('daily operating costs separate money out from sales, credits and other out
   const debit={...scope,date:today.clone().subtract(1,'hour').toDate(),category:'Fuel',type:'debit',amount:75};
   await db.collection('expenses').insertMany([debit,{...debit,type:'credit'},{...debit,branch_id:otherBranch},
     {...debit,date:today.toDate(),amount:22}]);
+  const baseline=await ask('Where did the operating expenses go by category this month?');
+  for(const question of ['इस महीने ऑपरेटिंग खर्चे कहाँ गए, कैटेगरी के हिसाब से?','இந்த மாதத்தில் செயல்பாட்டு செலவுகள் என்னுடைய கேடகரியால் எங்கு சென்றன?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'expense_categories',r.answer);
+    assert.equal(r.period,'month');
+    assert.deepEqual(r.presentation.rows,baseline.presentation.rows);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
   for(const [question,period,value] of [['costs yesterday','yesterday','75.00'],['Show me operating costs for today','today','22.00']]){
     const reply=await ask(question);
     assert.equal(reply.intent,'expense_categories',reply.answer);
@@ -66851,6 +66880,15 @@ test('operating cash flow separates later payments and product profitability inc
   const flow=await ask(question);
   assert.equal(flow.intent,'cash_flow',JSON.stringify(flow).slice(0,550));
   assert.deepEqual(flow.presentation.stats,[['Net flow','77.50'],['Money in','139.75'],['Money out','62.25']]);
+  const monthly=await ask('Show cash flow this month');
+  for(const q of ['इस महीने व्यवसाय में पैसा इन और आउट का तुलना क्या है?','இந்த மாதத்தில் வணிகத்தின் பட்சத்தில் பணம் உள்ளே vs பணம் வெளியே என்ன?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'cash_flow',r.answer);
+    assert.equal(r.period,'month');
+    assert.deepEqual(r.presentation.stats,monthly.presentation.stats);
+    assert.deepEqual(r.presentation.rows,monthly.presentation.rows);
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
   const route='reports/cash-flow';
   const query={report_branch:String(branch),from:flow.scope.from,to:flow.scope.to,check:flow.flow_export};
   assert.equal(flow.flow_rows,undefined);

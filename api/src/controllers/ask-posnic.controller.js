@@ -19,7 +19,7 @@ const campaignDraft = require('../services/ai-assist-campaign');
 const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const loyaltyReport = require('../services/ai-assist-loyalty');
-const teamLanguage = require('../services/ai-assist-team-language');
+const outletLanguage = require('../services/ai-assist-outlet-language');
 const visits = require('../services/ai-assist-customer-visits');
 const reversalReports = require('../services/ai-assist-reversal-review');
 const customerMatches = require('../services/ai-assist-customer-matches');
@@ -4797,9 +4797,9 @@ class AskPosnicController {
         rankingHours ||
         (intent === 'no_sale_items' && stockWindow.parse(question));
       const stockHours = requestedHours && !requestedHours.clarify && requestedHours;
-      const teamRequest = teamLanguage.teamReport(question);
+      const datedRequest = outletLanguage.outletReport(question);
       let period =
-        (teamRequest && teamRequest.intent === intent && teamRequest.period) ||
+        (datedRequest && datedRequest.intent === intent && datedRequest.period) ||
         stockHours?.period ||
         namedMeasure?.period ||
         rankingScope?.period ||
@@ -5566,8 +5566,8 @@ class AskPosnicController {
           const steps = visits.priorBuyerGuide(question, preferences.response_language);
           if (steps) data.answer = steps;
         }
-        if ((data.cloud_offer === 'signup' || unverifiedCloud) && teamRequest && teamRequest.intent === intent)
-          data.answer = teamLanguage.manualSteps(teamRequest, preferences.response_language);
+        if ((data.cloud_offer === 'signup' || unverifiedCloud) && datedRequest && datedRequest.intent === intent)
+          data.answer = outletLanguage.manualSteps(datedRequest, preferences.response_language);
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'customer_matches') {
           const steps = customerMatches.reviewText(question, preferences.response_language);
           if (steps) data.answer = steps;
