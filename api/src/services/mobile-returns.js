@@ -29,6 +29,15 @@ function mayMarkDamaged(user) {
 // A pending review can outlive both the role and the handset assignment.
 // Re-read them under the receipt lock before permitting any posting.
 async function stillAuthorized(req, filter, row, approval) {
+  return currentAuthority(
+    req,
+    filter,
+    row.amount,
+    approval,
+    row.payload.items_return.some((line) => line.refund_condition === 'damaged')
+  );
+}
+async function currentAuthority(req, filter, amount, approval, damaged) {
   const phone = await req.db.collection('handsets').findOne(
     {
       device_id: req.handsetDevice,
@@ -48,13 +57,17 @@ async function stillAuthorized(req, filter, row, approval) {
     !user ||
     (String(user.branch_id) !== String(filter.branchId) &&
       !user.branch_access?.some((b) => String(b.branch_id) === String(filter.branchId))) ||
-    (!approval && needsApproval(user, row.amount)) ||
-    (row.payload.items_return.some((line) => line.refund_condition === 'damaged') &&
-      !mayMarkDamaged(user))
+    (!approval && needsApproval(user, amount)) ||
+    (damaged && !mayMarkDamaged(user))
   )
     return false;
   const current = await mobile.context(req);
-  return eligible(user, current.branch);
+  return (
+    String(current.license) === String(filter.license) &&
+    String(current.branchId) === String(filter.branchId) &&
+    String(current.userId) === String(filter.userId) &&
+    eligible(user, current.branch)
+  );
 }
 function billAvailable(sale) {
   if (!sale || sale.payment_status !== 'Paid') return false;
@@ -314,7 +327,11 @@ async function confirm(req, deps = {}) {
     (replacementReceipt !== undefined && replacementReceipt !== 'EX-' + review)
   )
     fail('Review replacement before exchanging.', 409);
-  if (req.body.replacement !== undefined || (!row.transfer && req.body.destination !== undefined))
+  // Recovery and replay must carry the same destination as the original review.
+  if (
+    req.body.replacement !== undefined ||
+    req.body.destination !== (row.transfer ? 'original' : undefined)
+  )
     fail('Review the original payment before refunding.', 409);
   // The newer confirmation path must not finalize an incompatible recovery
   // plan as ordinary cash, even if the receipt contains a matching amount.
@@ -396,7 +413,7 @@ async function confirm(req, deps = {}) {
   if (row.state === 'settling') return digital.settle(req, row, deps);
   if (row.transfer) {
     const c = await mobile.context(req);
-    if (c.config.gateway?.id !== row.transfer.gatewayId || req.body.destination !== 'original')
+    if (c.config.gateway?.id !== row.transfer.gatewayId)
       fail('Review the original payment before refunding.', 409);
   }
   if (
@@ -731,4 +748,11 @@ async function finalize(req, row, deps, outcome) {
   }
   return outcome;
 }
-module.exports = { eligible, billAvailable, ownsPayment, mayMarkDamaged, preview, confirm };
+async function mayDispatch(req, row) {
+  return (
+    !!req.handsetDevice &&
+    req.handsetDevice === row.device &&
+    (await currentAuthority(req, row, row.amount, row.approvedBy, false))
+  );
+}
+module.exports = { eligible, billAvailable, ownsPayment, mayMarkDamaged, mayDispatch, preview, confirm };

@@ -98,7 +98,12 @@ async function settle(req, row, deps = {}, initial) {
     if (!claimed.modifiedCount) return pending;
   }
   try {
-    if (initial && !(await db.findOne(owned))) return pending;
+    const { mayDispatch } = require('./mobile-returns');
+    const authorized = async () => {
+      const current = await db.findOne(owned);
+      return current && mayDispatch(req, current);
+    };
+    if (!(await authorized())) return pending;
     let refund;
     if (row.refundId) refund = await payments.fetchRefund(paymentId, row.refundId);
     else {
@@ -107,7 +112,7 @@ async function settle(req, row, deps = {}, initial) {
       const count = 100;
       let skip = 0;
       for (;;) {
-        if (skip && !(await db.findOne(owned))) return pending;
+        if (skip && !(await authorized())) return pending;
         const list = await payments.fetchMultipleRefund(paymentId, { count, skip });
         if (!Array.isArray(list?.items) || list.items.length > count) return pending;
         for (const item of list.items) {
@@ -122,7 +127,7 @@ async function settle(req, row, deps = {}, initial) {
       if (!refund) {
         if (skip) return pending;
         if (!row.refundKey) return { ...pending, status: 'review' };
-        if (!initial) return pending;
+        if (!initial || !(await authorized())) return pending;
         const started = await db.updateOne(
           { ...owned, submittedAt: { $exists: false } },
           { $currentDate: { submittedAt: true } },
@@ -144,6 +149,7 @@ async function settle(req, row, deps = {}, initial) {
       (row.refundId && refund.id !== row.refundId)
     )
       return pending;
+    if (!(await authorized())) return pending;
     const reference = refund.id;
     if (refund.status !== 'processed') {
       const saved = await db.updateOne(owned, { $set: { refundId: reference } });

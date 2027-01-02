@@ -3341,7 +3341,75 @@ test('split exchange reconciles a delayed UPI response without a second submissi
     } }, { razorpay: { payments }, ...extra });
     const stock = async () => (await db.collection('items').findOne({ _id: item._id })).available_quantity;
     const opening = await stock();
+    const reviews = db.collection('mobile_return_reviews');
+    const active = { _id: new ObjectId(review.review), state: 'exchanging' };
+    const successor = { leaseId: crypto.randomUUID(), lease: new Date(Date.now() + 60000) };
+    // A replacement may finish after the original worker has lost its lease.
+    // Only the new worker may advance the review and release its reservation.
+    await assert.rejects(confirm({
+      async afterEffects() {
+        assert.equal((await reviews.updateOne(active, { $set: successor })).modifiedCount, 1);
+      },
+    }), { status: 409 });
+    assert.equal(replies.length, 0);
+    assert.ok(await reviews.findOne({ ...active, ...successor }));
+    await assert.rejects(confirm(), { status: 409 });
+    assert.equal(await stock(), opening - 1);
+    const moved = await db.collection('stocklogs').countDocuments();
+    await reviews.updateOne({ ...active, ...successor }, { $set: { lease: new Date(0) } });
+    const rejectRetarget = async () => {
+      const current = await reviews.findOne({ _id: active._id });
+      for (const destination of [undefined, 'cash', 'other']) {
+        await assert.rejects(
+          returns.confirm(
+            { ...req, body: { review: review.review, exchange: review.replacement.receipt, destination } },
+            { razorpay: { payments } }
+          ),
+          { status: 409 }
+        );
+        assert.deepEqual(await reviews.findOne({ _id: active._id }), current);
+      }
+    };
+    await rejectRetarget();
+    assert.equal(replies.length, 0);
+    const handsets = db.collection('handsets');
+    const phone = await handsets.findOne({
+      device_id: req.handsetDevice,
+      user_id: String(user._id),
+      branch_id: String(branch._id),
+    });
+    assert.ok(phone);
+    try {
+      await handsets.updateOne({ _id: phone._id }, { $set: { revoked: true } });
+      await assert.rejects(confirm(), { status: 403 });
+      assert.ok(await reviews.findOne(active));
+      assert.equal(replies.length, 0);
+      assert.equal(await db.collection('stocklogs').countDocuments(), moved);
+    } finally {
+      await handsets.replaceOne({ _id: phone._id }, phone);
+    }
+    const journals = db.collection('mobile_sales');
+    const replacement = await journals.findOne({ exchangeFor: draft.receipt });
+    const replacementKey = { _id: replacement._id };
+    const invoices = db.collection('sales');
+    const invoiceKey = { _id: replacement.serverId };
+    const invoice = await invoices.findOne(invoiceKey);
+    for (const [collection, target, original, patch] of [
+      [journals, replacementKey, replacement, { exchangeReturn: 'RFS' + new ObjectId() }],
+      [journals, replacementKey, replacement, { exchangeFor: 'Other receipt' }],
+      [invoices, invoiceKey, invoice, { paid_amount: invoice.paid_amount + 1 }],
+      [invoices, invoiceKey, invoice, { payment_correction_pending: true }],
+    ]) {
+      await collection.updateOne(target, { $set: patch });
+      await assert.rejects(confirm(), { status: 409 });
+      assert.ok(await reviews.findOne(active));
+      assert.equal(replies.length, 0);
+      assert.equal(await stock(), opening - 1);
+      assert.equal(await db.collection('stocklogs').countDocuments(), moved);
+      await collection.replaceOne(target, original);
+    }
     assert.equal((await confirm()).status, 'pending');
+    assert.equal(await db.collection('stocklogs').countDocuments(), moved);
     assert.equal(replies.length, 1);
     const after = await stock();
     assert.equal(after, opening - 1);
@@ -3350,10 +3418,25 @@ test('split exchange reconciles a delayed UPI response without a second submissi
     const hidden = await Promise.all([confirm(), confirm()]);
     assert.deepEqual(hidden.map((result) => result.status), ['pending', 'pending']);
     assert.equal(replies.length, 1);
+    await rejectRetarget();
+    const pending = await reviews.findOne({ _id: active._id });
+    try {
+      const late = await confirm({ razorpay: { payments: {
+        async fetchMultipleRefund() {
+          await handsets.updateOne({ _id: phone._id }, { $set: { revoked: true } });
+          return { items: replies };
+        },
+      } } });
+      assert.equal(late.status, 'pending');
+      assert.deepEqual(await reviews.findOne({ _id: active._id }), pending);
+    } finally {
+      await handsets.replaceOne({ _id: phone._id }, phone);
+    }
     visible = true;
     const settled = await confirm();
     assert.equal(settled.status, 'processed');
     assert.equal(settled.reference, 'rfnd_Exchange');
+    await rejectRetarget();
     assert.deepEqual(await confirm(), settled);
     assert.equal(await stock(), after);
     assert.equal(await db.collection('stocklogs').countDocuments(), logs);
