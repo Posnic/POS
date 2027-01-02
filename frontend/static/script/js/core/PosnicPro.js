@@ -7543,8 +7543,7 @@ PosnicPro.taxsummaryreport = {
                 }
                 save.prop('hidden',false).prop('disabled',false).on('click.gst',function () {
                     if (!current() || save.prop('disabled')) return;
-                    var desktop = !!window.electronAPI || /Electron/i.test(navigator.userAgent);
-                    if (!desktop || body.statement == null) return download();
+                    if (body.statement == null) return download();
                     // Recheck the original statement on the same outlets. Never replay a review write.
                     save.prop('disabled',true);
                     function rejectDownload(xhr) {
