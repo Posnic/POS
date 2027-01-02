@@ -2073,6 +2073,33 @@ test('authenticated handset only reconciles a committed cash refund once after a
     assert.equal(await stock(), opening);
   }
   await reviews.replaceOne(closedKey, bound);
+  // An incomplete restore can retain both original digest fields and alter
+  // the sale itself, including its currency or staff attribution.
+  const restoredSales = db.collection('mobile_sales');
+  const restoredKey = { _id: journal._id };
+  for (const changed of [
+    { 'sale.currency': 'USD' },
+    { 'sale.staffId': String(new ObjectId()) },
+    { 'sale.branchId': String(new ObjectId()) },
+    { 'sale.payment.received': 3000, 'sale.payment.change': 900 },
+  ]) {
+    await restoredSales.updateOne(restoredKey, { $set: changed });
+    try {
+      assert.equal((await check()).status, 409, Object.keys(changed).join());
+      assert.equal((await confirm()).status, 409);
+      const held = await status();
+      assert.equal(held.refundReviewRequired, true);
+      for (const field of ['returnJournal', 'pendingRefund', 'cashStatus', 'recordedCash', 'returnIds'])
+        assert.equal(held[field], undefined);
+      assert.deepEqual(await reviews.findOne(closedKey), bound);
+      assert.deepEqual(await bills.findOne(key), recorded);
+      assert.equal(await stock(), opening);
+      assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+      assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+    } finally {
+      await restoredSales.replaceOne(restoredKey, originalJournal);
+    }
+  }
   assert.deepEqual((await status()).cashStatus, recoverable.cashStatus);
   await reviews.replaceOne(closedKey, claim);
   // A matching return amount cannot establish how much cash was actually paid.
@@ -2164,9 +2191,11 @@ test('authenticated handset only reconciles a committed cash refund once after a
   await bills.replaceOne(key, recorded);
   const journalKey = { _id: journal._id };
   const journalStore = db.collection('mobile_sales');
+  const weighedSale = structuredClone(journal.sale);
+  Object.assign(weighedSale.cart.lines[0], { quantityScale: 1000, quantity: 0.3 });
   await journalStore.updateOne(journalKey, { $set: {
     'lines.0.quantityScale': 1000, 'lines.0.quantity': 0.3,
-    'sale.cart.lines.0.quantityScale': 1000, 'sale.cart.lines.0.quantity': 0.3,
+    sale: weighedSale, digest: mobile.hash(mobile.canonical(weighedSale)),
   } });
   await reviews.updateOne({ _id: claim._id }, { $set: { 'payload.items_return.0.item_quantity': 0.1 } });
   await bills.updateOne(key, { $set: {

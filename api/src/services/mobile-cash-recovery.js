@@ -166,6 +166,13 @@ async function status(req) {
 // Legacy cash-only reviews predate the recovery plan. If one exists,
 // require an exact cash allocation before offering or acknowledging status.
 function cashPlanMatches(row, entry) {
+  // Both stored digests may agree even when a restore changed the sale
+  // underneath them. Recheck the same immutable document used by ingest.
+  if (
+    Object.hasOwn(entry, 'digest') &&
+    (!entry.sale || entry.digest !== mobile.hash(mobile.canonical(entry.sale)))
+  )
+    return false;
   // Older postings have neither review field. A modern review must stay
   // bound to its exact sale even when only the refund history was restored.
   if (
