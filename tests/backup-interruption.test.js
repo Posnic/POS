@@ -115,9 +115,17 @@ test('restart only finishes validated stages and never repeats a published repla
   });
   await restart()._recordPublication(db, stages, true, digest);
   await restart()._publishStage(db, stages[0], true);
+  const reader = restart();
+  const read = reader._readBackupFile.bind(reader);
+  let reads = 0;
+  reader._readBackupFile = (...args) => {
+    reads++;
+    return read(...args);
+  };
   const second = entries.get(names[1]);
   second.bytes = Buffer.from('changed');
-  await assert.rejects(restart().recoverPublication(), /Keep the shop closed/);
+  await assert.rejects(reader.recoverPublication(), /Keep the shop closed/);
+  assert.equal(reads, 1);
   second.bytes = Buffer.from('verified');
   second.uuid = Buffer.alloc(16, 9);
   await assert.rejects(restart().recoverPublication(), /Keep the shop closed/);

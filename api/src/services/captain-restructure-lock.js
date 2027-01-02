@@ -217,6 +217,23 @@ async function reserve(db, scope, { requestId, actor, intent, sales }) {
     throw error;
   }
 }
+// The sale fence and destination claim live in different collections on
+// standalone tills. Finish with a real journalled write after both are visible.
+// A replay must also wait, even if it observed another caller's pending write.
+async function confirmPrepared(db, scope, requestId, actor) {
+  const result = await journals(db).updateOne(
+    {
+      _id: journalId(scope, requestId),
+      ...scopeFilter(scope),
+      purpose,
+      actor: String(actor),
+      stage: 'reserved',
+    },
+    { $inc: { preparationChecks: 1 } },
+    { writeConcern: { j: true } }
+  );
+  if (!result.modifiedCount) throw problem();
+}
 async function applying(db, scope, requestId, actor) {
   let journal = await read(db, scope, requestId, actor);
   if (['applying', 'completed'].includes(journal.stage)) return journal;
@@ -248,4 +265,4 @@ async function complete(db, scope, requestId, actor) {
   await clear(db, scope, journal);
   return { requestId, stage: 'completed' };
 }
-module.exports = { reserve, read, cancel, applying, complete, rejectIntent };
+module.exports = { reserve, read, cancel, confirmPrepared, applying, complete, rejectIntent };

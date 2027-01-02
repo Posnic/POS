@@ -799,7 +799,9 @@ class BackupManager {
     let client;
     try {
       client = new (require('mongodb').MongoClient)(this.getMongoUri());
-      const plan = JSON.parse(fs.readFileSync(this.restorePlan, 'utf8'));
+      const readPlan = () => this._readBackupFile(this.userDataPath, path.basename(this.restorePlan));
+      const bytes = readPlan();
+      const plan = JSON.parse(bytes.toString('utf8'));
       if (plan.version !== 1 || plan.database !== this.dbName || typeof plan.replace !== 'boolean' ||
           !/^[a-f0-9]{64}$/.test(plan.digest) || !Array.isArray(plan.entries) || !plan.entries.length)
         throw new Error('Invalid restore plan');
@@ -832,6 +834,7 @@ class BackupManager {
       if (pending.length) await this._checkPendingWork(db);
       for (const stage of pending) await this._publishStage(db, stage, plan.replace, true);
       const needsWizard = !(await db.collection('users').findOne({}, { projection: { _id: 1 } }));
+      if (!readPlan().equals(bytes)) throw new Error('Restore plan changed');
       if (clearSession) await clearSession();
       fs.unlinkSync(this.restorePlan);
       if (!plan.replace) for (const stage of pending) await stage.collection.drop().catch(() => {});
