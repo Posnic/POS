@@ -2746,4 +2746,63 @@ async function runJourney(t, paired = false) {
     ),
     false
   );
+
+  // A centrally required offline kit must respect the rollback even when
+  // it supplies a new ZIP containing the same quarantined worker.
+  const kit = path.join(root, '.rollback-kit');
+  const signing = crypto.generateKeyPairSync('ed25519');
+  const pem = key => key.export({ type: 'spki', format: 'pem' });
+  const signed = (value, key) => {
+    const payload = JSON.stringify(value);
+    return { payload, signature: crypto.sign(null, Buffer.from(payload), key).toString('base64') };
+  };
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const target = { license: String(license), branchId: String(branchId) };
+  const catalogue = signed({
+    schemaVersion: 1, expiresAt: new Date(expiresAt), appReleases: [],
+    extensions: [{ id, version, sha256, posnicVersions: '*', allowOfflineKit: true,
+      url: 'https://example.test/' + id + '/' + sha256 + '/bundle' }],
+  }, privateKey);
+  const manifest = signed({
+    kind: 'posnic.extension-kit.v1', issuedAt, expiresAt, ...target,
+    assignments: [{ ...target, extensionId: id, mode: 'required', revision: 1,
+      releaseId: sha256, catalogue }],
+  }, signing.privateKey);
+  fs.mkdirSync(kit);
+  const policyKey = path.join(root, '.rollback-policy.pem');
+  fs.writeFileSync(policyKey, pem(signing.publicKey));
+  fs.writeFileSync(path.join(kit, 'kit.json'), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(kit, sha256 + '.zip'), repacked);
+  for (const [name, value] of Object.entries({
+    POSNIC_EXTENSION_KIT_DIR: kit, POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE: policyKey,
+  })) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+  config.publicKey = pem(publicKey);
+  const { provision } = require('../api/src/services/extension-offline-kit');
+  const installations = db.collection('extension_installations');
+  const retained = await installations.findOne(key);
+  const saved = await states.findOne(key);
+  assert.ok(retained.quarantinedDigests.includes(candidate));
+  assert.equal(saved.lifecycle.enabled, true);
+  const transfers = download.mock.callCount();
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await provision(db, target), [{ id, state: 'quarantined' }]);
+    assert.equal(queue.read(root), null);
+    await started.release();
+    started = await loader.initializeInstalledExtensions({ ...config, db, desktopPolicy: 'kit' });
+    assert.deepEqual(started.failures, []);
+    assert.equal(runtime.get(id).packageDigest, current);
+    assert.deepEqual(await installations.findOne(key), retained);
+    assert.deepEqual(await states.findOne(key), saved);
+    assert.equal(queue.read(root), null);
+    assert.equal(download.mock.callCount(), transfers);
+  }
+
 }
