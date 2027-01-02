@@ -350,8 +350,10 @@ async function postExternalSale({
         : {}),
     },
   };
+  let inserted = false;
   try {
     await sales.insertOne(document);
+    inserted = true;
   } catch (error) {
     if (error.code !== 11000) throw error;
   }
@@ -359,7 +361,8 @@ async function postExternalSale({
   const result = receipt(saved);
   await ensureCreditTransaction(db, saved);
   // The periodic sales sync scan remains authoritative after process failure.
-  await notify(document).catch(() => {});
+  // Sales are events. Only the winning insert should enqueue a priority sync.
+  if (inserted) await notify(saved).catch(() => {});
   return result;
 }
 async function ensureCreditTransaction(db, sale) {
