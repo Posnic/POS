@@ -4985,8 +4985,32 @@ class SalesRepository {
         };
       }
 
-      if (saleDocument.refund_reconciliation_pending)
+      const reviewed = [
+        mobileReviewId,
+        expectedRefund,
+        expectedVersion,
+        reviewExpires,
+        beforeRefund,
+      ].some((value) => value !== undefined);
+      const recovery = require('../services/return-stock-recovery');
+      const identity =
+        !preview &&
+        !reviewed &&
+        recovery.scope(saleDocument, BaseModel.loggedUser, payload, deviceId, BaseModel);
+      if (saleDocument.refund_reconciliation_pending) {
+        if (
+          identity &&
+          (await recovery.resume(db, saleDocument, identity, payload.expected_return_count))
+        )
+          return {
+            status: false,
+            statusCode: 409,
+            data: null,
+            message:
+              'Refund already recorded. Stock restored. Reopen the receipt before another return.',
+          };
         return { status: false, statusCode: 409, data: null, message: incompleteRefund };
+      }
 
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
@@ -5100,13 +5124,6 @@ class SalesRepository {
       });
 
       // Only trusted caller options can turn a claimed handset review into a refund.
-      const reviewed = [
-        mobileReviewId,
-        expectedRefund,
-        expectedVersion,
-        reviewExpires,
-        beforeRefund,
-      ].some((value) => value !== undefined);
       const changed = () =>
         Object.assign(new Error('Review the return again before confirming.'), {
           status: 409,
@@ -5744,6 +5761,24 @@ class SalesRepository {
           },
           {}
         ));
+      let record = null;
+      if (identity && !drawer && !returnRegisterId) {
+        const plan = [];
+        await restoreStock(plan);
+        if (plan.length) {
+          const projected = {
+            ...saleDocument,
+            items_return: [...(saleDocument.items_return || []), itemsReturnData],
+          };
+          record = await recovery.stage(
+            db,
+            identity,
+            itemsReturnData.returnArray,
+            calculateTotals(projected),
+            plan
+          );
+        }
+      }
       // The invoice and the inventory marker must become visible together.
       // A lost reply may mean this write committed. Never advise a blind retry.
       const originalTax = require('../services/tax-reporting/snapshot').originalTaxSnapshot(
@@ -5805,6 +5840,7 @@ class SalesRepository {
         });
 
       if (!pushReturnResult.modifiedCount) {
+        await recovery.discard(db, record);
         if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
@@ -5815,7 +5851,8 @@ class SalesRepository {
         };
       }
 
-      try {
+      async function restoreStock(plan) {
+        const staged = new Map();
         const stockLogsRepository = new StockLogsRepository();
 
         for (const item of returnItems) {
@@ -5831,7 +5868,8 @@ class SalesRepository {
             ...(licenseId ? { license: licenseId } : {}),
           };
 
-          const itemDoc = await itemsCollection.findOne(itemFilter);
+          const itemDoc =
+            staged.get(String(itemObjectId)) || (await itemsCollection.findOne(itemFilter));
           if (!itemDoc) {
             continue;
           }
@@ -5857,12 +5895,7 @@ class SalesRepository {
           if (itemDoc.track_inventory === true || itemDoc.track_inventory === 'true') {
             const countStr = String(itemQty);
 
-            const restored = await itemsCollection.updateOne(
-              { ...itemFilter, available_quantity: itemDoc.available_quantity ?? null },
-              { $set: { available_quantity: closingBalance, updated_date: now } }
-            );
-            if (!restored.matchedCount) throw new Error(incompleteRefund);
-            const logged = await stockLogsRepository.createStockLog({
+            const log = {
               stocklog: true,
               branch_id: branchId,
               view_item_id: itemObjectId,
@@ -5878,19 +5911,38 @@ class SalesRepository {
               action: 'Add',
               changed_by_userid: BaseModel.loggedUser,
               changed_by: BaseModel.loggedUserName || 'System',
-            });
-
+            };
+            if (plan) {
+              const operationId = new ObjectId();
+              plan.push({
+                previous: itemDoc.last_return_stock_id ?? null,
+                raw: itemDoc.available_quantity ?? null,
+                log: { ...log, operationId },
+              });
+              staged.set(String(itemObjectId), {
+                ...itemDoc,
+                available_quantity: closingBalance,
+                last_return_stock_id: operationId,
+              });
+              continue;
+            }
+            const restored = await itemsCollection.updateOne(
+              { ...itemFilter, available_quantity: itemDoc.available_quantity ?? null },
+              { $set: { available_quantity: closingBalance, updated_date: now } }
+            );
+            if (!restored.matchedCount) throw new Error(incompleteRefund);
+            const logged = await stockLogsRepository.createStockLog(log);
             if (!logged?.status) throw new Error(incompleteRefund);
           }
         }
+      }
+      try {
+        if (record) await recovery.apply(db, record);
+        else await restoreStock();
       } catch (e) {
         throw Object.assign(new Error(incompleteRefund, { cause: e }), { status: 409 });
       }
-
-      try {
-        saleDocument =
-          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument;
-
+      function calculateTotals(saleDocument) {
         const extra_discount = Number(saleDocument.extra_discount || 0);
         let return_extra_discount = 0;
         let return_sale_amount = 0;
@@ -5928,7 +5980,7 @@ class SalesRepository {
             const itemDiscountPercentage = Number(documents.item_discount_percentage || 0);
             const taxTypeDoc = documents.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
 
-            let itemDiscountAmountMultiple = 0;
+            let itemDiscountAmountMultiple;
 
             if (itemDiscount > 0 && itemTax > 0) {
               itemDiscountAmountMultiple = itemDiscount * itemQuantity;
@@ -5987,7 +6039,6 @@ class SalesRepository {
                   subtotal_amount: taxQuantityMultiple + itemDiscountAmountMultiple,
                 });
               }
-              itemDiscountAmountMultiple = 0;
             } else if (itemTax > 0) {
               if (taxTypeDoc === 'exclusive') {
                 const itemSubTaxTotalCalculation = (itemAmount / 100) * itemTax;
@@ -6060,16 +6111,6 @@ class SalesRepository {
         );
         const base_sale_discount = Number(saleDocument.discount || 0);
         const base_sale_tax = Number(saleDocument.tax || 0);
-        let base_sale_company = Number(saleDocument.total_companyprice || 0);
-
-        if (!base_sale_company && Array.isArray(originalSaleItems)) {
-          base_sale_company = originalSaleItems.reduce(
-            (sum, line) =>
-              sum + Number(line && line.company_price_total ? line.company_price_total : 0),
-            0
-          );
-        }
-
         const sale_subtotal_amount = Math.max(base_sale_subtotal - return_sale_subtotal_amount, 0);
         const sale_discount_amount = Math.max(base_sale_discount - return_sale_discount_amount, 0);
         const sale_tax_amount = Math.max(base_sale_tax - return_sale_tax_amount, 0);
@@ -6114,7 +6155,7 @@ class SalesRepository {
         const finalItemsArray = updatedSaleProcess === 'FullReturn' ? [] : itemsArray;
         const finalNumberOfItems = updatedSaleProcess === 'FullReturn' ? 0 : itemsArray.length || 0;
 
-        const updateData = {
+        return {
           sale_process: updatedSaleProcess,
           gst: branchSettings && branchSettings.indian_gst === 'gst_on' ? 'enable' : 'disable',
           multi_payment:
@@ -6168,7 +6209,13 @@ class SalesRepository {
           return_extra_discount: round(Math.abs(return_extra_discount), currencyDigits),
           total_companyprice: sale_company_amount,
         };
-
+      }
+      try {
+        const updateData =
+          record?.updates ||
+          calculateTotals(
+            (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter })) || saleDocument
+          );
         const settled = await salesCollection.updateOne(
           {
             _id: saleObjectId,
@@ -6187,10 +6234,12 @@ class SalesRepository {
                   }
                 : {}),
             },
-          }
+          },
+          { writeConcern: { j: true } }
         );
         if (!settled.matchedCount) throw new Error('Refund totals were not saved.');
         if (drawer) await drawer.finish(updateData);
+        await recovery.discard(db, record);
       } catch (aggErr) {
         throw Object.assign(
           new Error(
