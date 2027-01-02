@@ -600,6 +600,22 @@ function groupingDirections(user, features, day, group) {
   if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
   if (group === 'employee_performance') return counterDirections(user, features, day, true);
   const dates = /^(week|month|year)$/.test(day) ? 'this ' + day : day.replace('_', ' ');
+  if (group === 'payment_mix')
+    return permittedDirections(
+      user,
+      'paymentreport',
+      'Open Payment Report for ' + dates + '.\nCompare the amounts by payment method.',
+      null,
+      features
+    );
+  if (group === 'hourly_sales')
+    return permittedDirections(
+      user,
+      'salereport',
+      'Open Sales Report for ' + dates + '.\nGroup the bills by hour and add the sales amounts.',
+      null,
+      features
+    );
   const text = {
     customer_breakdown:
       'Open Sales Report for ' + dates + '.\nUse Choose customer to filter the receipt list.',
