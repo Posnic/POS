@@ -46,6 +46,7 @@
     "tax_pack_jobs": "Temporary export metadata scoped to the user and source installation, expires after one day.",
     "tax_pack_parts": "Temporary export contents must not replicate independently of their access-controlled job.",
     "tax_report_reviews": "A review binds to an exact local source fingerprint and sync coverage, never a different installation's data.",
+    "_local_return_stock": "Only the originating installation may finish the inventory work for a recorded desktop refund.",
     "_local_checkout_stock_audit": "Only the originating till can complete its interrupted stock history. Completed sales and stocklogs already sync by branch.",
     "_local_parked_stock": "Only the writer that reserved stock can release it. A replicated cart cannot confer cancellation authority.",
     "owner_grants": "Verified account and company grants belong to this tenant authority. Never replicate permissions to a till.",
