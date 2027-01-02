@@ -165,6 +165,8 @@ async function reserve(db, scope, { requestId, actor, intent, sales }) {
         'seating_capacity_revision',
       ])
         expected[key] = sale[key] === undefined ? { $exists: false } : sale[key];
+      if (journal.intent.kind === 'transfer')
+        Object.assign(expected, require('./captain-sale-payment').transferPaymentFilter(sale));
       // A cover update may fence paid neighbours that still occupy seats.
       // Only the edited check must remain unpaid; never reopen a paid bill.
       const occupiedNeighbour = journal.intent.kind === 'covers' && id !== journal.intent.orderId;
