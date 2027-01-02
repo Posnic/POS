@@ -202,6 +202,39 @@ function cashPlanMatches(row, entry) {
   });
 }
 
+// A handset or staff assignment can change while the receipt is being
+// reconciled. Read current permissions before completion and before replying.
+async function requireCurrentAccess(req, c, amount) {
+  const { license, branchId, userId } = c;
+  const [phone, user, branch] = await Promise.all([
+    req.db.collection('handsets').findOne(
+      {
+        device_id: req.handsetDevice,
+        app: 'mobile-pos',
+        user_id: String(userId),
+        branch_id: String(branchId),
+        revoked: false,
+      },
+      { projection: { _id: 1 } }
+    ),
+    req.db
+      .collection('users')
+      .findOne({ _id: userId, license, activate: true }, { projection: { password: 0 } }),
+    req.db.collection('branches').findOne({ _id: branchId, license }),
+  ]);
+  const current = { user, handsetDevice: req.handsetDevice };
+  if (
+    !phone ||
+    !user ||
+    !branch ||
+    (String(user.branch_id) !== String(branchId) &&
+      !user.branch_access?.some((b) => String(b.branch_id) === String(branchId))) ||
+    !mobile.settings(branch).enabled ||
+    !eligible(current, { branch })
+  )
+    fail('Review this return at the till.', 403);
+  permittedAmount(current, amount);
+}
 async function reconcile(req, c, review, expected) {
   const filter = { ...identity(c), device: req.handsetDevice, _id: new ObjectId(review) };
   const reviews = req.db.collection('mobile_return_reviews');
@@ -286,7 +319,8 @@ async function reconcile(req, c, review, expected) {
     transfer: null,
     replacement: null,
   };
-  if (row.state !== 'complete')
+  if (row.state !== 'complete') {
+    await requireCurrentAccess(req, c, row.amount);
     await reviews.updateOne(
       {
         ...exact,
@@ -300,8 +334,10 @@ async function reconcile(req, c, review, expected) {
           : { state: 'complete', outcome },
       }
     );
+  }
   const persisted = await reviews.findOne({ ...exact, state: 'complete' });
   if (!isDeepStrictEqual(persisted?.outcome, outcome)) blocked();
+  await requireCurrentAccess(req, c, row.amount);
   return outcome;
 }
 // The original posting must explicitly record zero restock for damaged units.
