@@ -99,10 +99,16 @@ function windows(period, zone, at = new Date()) {
   return [prior, priorEnd, current, end];
 }
 
-async function read(req, intent, question, zone, requested, followPeriod) {
+async function read(req, intent, question, zone, requested, followPeriod, priorSegment) {
   const assistant = require('./ask-posnic.service');
   const period = assistant.periodFrom(question, requested, followPeriod || 'last_month');
-  const key = segment(question);
+  // Only a period-only follow-up can supply a previously selected group.
+  // Recompute membership from the current outlet's sales for the new dates.
+  const key =
+    segment(question) ||
+    (Object.hasOwn(patterns, priorSegment) && reportIntent(priorSegment) === intent
+      ? priorSegment
+      : undefined);
   if (
     !/^(?:last_)?(?:week|month|year)$/.test(period) ||
     (!key &&
@@ -286,6 +292,7 @@ async function read(req, intent, question, zone, requested, followPeriod) {
       branch_id: String(branchId),
       timezone: zone,
       from: prior.toISOString(),
+      ...(key ? { trendSegment: key } : {}),
       prior_end: priorEnd.toISOString(),
       current_start: current.toISOString(),
       to: end.toISOString(),

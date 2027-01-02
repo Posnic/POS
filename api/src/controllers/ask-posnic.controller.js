@@ -6312,6 +6312,10 @@ class AskPosnicController {
           });
         const ranking = intent === 'customer_ranking' || intent === 'customer_breakdown';
         const trend = customerTrendIntents.includes(intent);
+        if (trend && followup.trendSegment && followup.branch !== String(model.branchId))
+          return res
+            .status(403)
+            .json({ type: 'error', message: 'Reopen the comparison in the original outlet.' });
         if ((ranking || trend) && !dashboardController.canSeeFinancials(req.user))
           return res
             .status(403)
@@ -6326,7 +6330,8 @@ class AskPosnicController {
                 question,
                 model.timeZone,
                 modelPeriod ? period : req.body?.period,
-                followup.trendPeriod
+                followup.trendPeriod,
+                followup.trendSegment
               )
             : ranking
               ? await require('../services/ai-assist-customer-ranking').read(

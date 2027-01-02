@@ -977,7 +977,12 @@ function resolve(question, previous, { community = false } = {}) {
     periodOnly.test(question.trim()) &&
     require('./ai-assist-report-capabilities').customerTrendIntents.includes(previous?.intent)
   )
-    return { intent: previous.intent };
+    return {
+      intent: previous.intent,
+      ...(previous.scope?.trendSegment
+        ? { trendSegment: previous.scope.trendSegment, branch: previous.scope.branch_id }
+        : {}),
+    };
   if (
     previous?.intent === 'customer_ranking' &&
     (periodOnly.test(question.trim()) ||

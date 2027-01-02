@@ -63314,6 +63314,12 @@ test('customer spending changes reconcile calendar boundaries, segments and rete
   assert.deepEqual(names(lost),['Mira']);
   assert.equal(lost.scope.from,previous.toISOString());
   assert.deepEqual(names(await chat('Who spent more?')),['Dev']);
+  const changedPeriod=await chat('last week');
+  assert.equal(changedPeriod.period,'last_week');
+  assert.equal(changedPeriod.presentation.title,'Customers spending more');
+  const restoredPeriod=await chat('last month');
+  assert.deepEqual(names(restoredPeriod),['Dev']);
+  assert.equal(restoredPeriod.presentation.title,'Customers spending more');
   assert.deepEqual(names(await chat('Who spent the same?')),['Sam']);
   assert.deepEqual(names(await chat('Show only new customers')),['New']);
   const less=await chat('Who spent less?');
@@ -63333,6 +63339,10 @@ test('customer spending changes reconcile calendar boundaries, segments and rete
   // Someone who used a different currency is neither absent nor new.
   await sales.insertOne({...scope,customer_id:mira,date:current.toDate(),sales_total:8,sale_process:'Add',currencyCode:'KWD',currencyDigits:3});
   assert.deepEqual(names(await chat('Who stopped buying?')),[]);
+  const recheck=await chat('last month');
+  assert.equal(recheck.presentation.title,'Previous buyers with no purchases this period');
+  assert.deepEqual(names(recheck),[]);
+  assert.ok(!recheck.action&&!recheck.proposal);
   assert.deepEqual(names(await chat('Show only new customers')),['New']);
   assert.deepEqual((await snapshot()).filter(row=>!row._id.equals(returning)),original);
   const follow=await post('ask',{conversation_id:runs[0].reply.conversation_id,question:'Last week'});
