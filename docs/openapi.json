@@ -3,7 +3,7 @@
   "info": {
     "title": "Posnic API",
     "version": "1.11.1",
-    "description": "REST API for the Posnic point of sale.\n\nGenerated from the route table and express-validator chains by `npm run docs:api`. Do not edit by hand.\n\nRequest schemas are present for endpoints that carry validation middleware. The rest are listed with their path, method and handler but no body schema, because inventing one would be worse than the gap.",
+    "description": "REST API for the Posnic point of sale.\n\nGenerated from the route table, raw upload metadata and express-validator chains by `npm run docs:api`. Do not edit by hand.\n\nRequest schemas are present for endpoints that carry validation middleware or an explicit upload schema. The rest are listed with their path, method and handler but no body schema, because inventing one would be worse than the gap.",
     "license": {
       "name": "AGPL-3.0-only",
       "url": "https://www.gnu.org/licenses/agpl-3.0.html"
@@ -9995,6 +9995,757 @@
           }
         },
         "description": "Request body is not yet documented. This endpoint has no validation middleware, so its shape cannot be derived from the source. Adding validation improves both runtime safety and this document."
+      }
+    },
+    "/extensions/v1/installation/github-sources": {
+      "get": {
+        "summary": "List saved GitHub sources for installed extensions",
+        "operationId": "get_extensions_v1_installation_github_sources",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/github": {
+      "post": {
+        "summary": "Connect, list or stage a GitHub release, or disconnect",
+        "operationId": "post_extensions_v1_installation_github",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/offline-kit": {
+      "post": {
+        "summary": "Verify and apply the configured offline kit",
+        "operationId": "post_extensions_v1_installation_offline_kit",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/refresh-assignments": {
+      "post": {
+        "summary": "Refresh this branch’s assignments",
+        "operationId": "post_extensions_v1_installation_refresh_assignments",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/assignments": {
+      "get": {
+        "summary": "List assigned and recommended extensions",
+        "operationId": "get_extensions_v1_installation_assignments",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      },
+      "post": {
+        "summary": "Review an assigned package before activation",
+        "operationId": "post_extensions_v1_installation_assignments",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/recommendations": {
+      "post": {
+        "summary": "Respond to an extension recommendation",
+        "operationId": "post_extensions_v1_installation_recommendations",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/emergency": {
+      "get": {
+        "summary": "List extensions and emergency stop confirmations",
+        "operationId": "get_extensions_v1_installation_emergency",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      },
+      "post": {
+        "summary": "Disable an extension using the recovery confirmation",
+        "operationId": "post_extensions_v1_installation_emergency",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/stock-recovery": {
+      "get": {
+        "summary": "Review pending stock changes",
+        "operationId": "get_extensions_v1_installation_stock_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. Requires an active manager with item read access and item write access for changes."
+      },
+      "post": {
+        "summary": "Reconcile a pending stock change",
+        "operationId": "post_extensions_v1_installation_stock_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. Requires an active manager with item read access and item write access for changes."
+      }
+    },
+    "/extensions/v1/installation/recovery": {
+      "get": {
+        "summary": "List recovery options for this branch",
+        "operationId": "get_extensions_v1_installation_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      },
+      "post": {
+        "summary": "Disable an extension or review a previous version",
+        "operationId": "post_extensions_v1_installation_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/till-choices": {
+      "post": {
+        "summary": "Update a shop assignment for a till",
+        "operationId": "post_extensions_v1_installation_till_choices",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/marketplace": {
+      "get": {
+        "summary": "Browse available extensions and till assignments",
+        "operationId": "get_extensions_v1_installation_marketplace",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      },
+      "post": {
+        "summary": "Download or stage a catalogue release",
+        "operationId": "post_extensions_v1_installation_marketplace",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/updates": {
+      "get": {
+        "summary": "Check installed extensions for updates",
+        "operationId": "get_extensions_v1_installation_updates",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      },
+      "post": {
+        "summary": "Prepare an update or repair for review",
+        "operationId": "post_extensions_v1_installation_updates",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/check-paused-assignment": {
+      "post": {
+        "summary": "Recheck a paused installation",
+        "operationId": "post_extensions_v1_installation_check_paused_assignment",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/status": {
+      "get": {
+        "summary": "Check installation availability and pending requests",
+        "operationId": "get_extensions_v1_installation_status",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/stage": {
+      "post": {
+        "summary": "Stage a signed extension ZIP for review",
+        "operationId": "post_extensions_v1_installation_stage",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. Send raw ZIP bytes (maximum 24 MiB). Staging does not activate the extension.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/extensions/v1/installation/activate": {
+      "post": {
+        "summary": "Review approvals and queue activation on restart",
+        "operationId": "post_extensions_v1_installation_activate",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. Check restartRequired before restarting. A shared update may still need approval."
+      }
+    },
+    "/extensions/v1/installation/withdraw-shared": {
+      "post": {
+        "summary": "Withdraw approval for a shared update",
+        "operationId": "post_extensions_v1_installation_withdraw_shared",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/cancel": {
+      "post": {
+        "summary": "Cancel the pending installation for this branch",
+        "operationId": "post_extensions_v1_installation_cancel",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted."
+      }
+    },
+    "/extensions/v1/installation/cash-recovery": {
+      "get": {
+        "summary": "Review interrupted cash sales",
+        "operationId": "get_extensions_v1_installation_cash_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. An active manager with sales write access is required."
+      },
+      "post": {
+        "summary": "Reconcile a pending cash sale",
+        "operationId": "post_extensions_v1_installation_cash_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. An active manager with sales write access is required."
+      }
+    },
+    "/extensions/v1/installation/terminal-recovery": {
+      "get": {
+        "summary": "Review interrupted terminal payments",
+        "operationId": "get_extensions_v1_installation_terminal_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. An active manager with sales write access is required."
+      },
+      "post": {
+        "summary": "Reconcile a pending terminal payment",
+        "operationId": "post_extensions_v1_installation_terminal_recovery",
+        "tags": [
+          "Extensions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Management permission or branch access denied"
+          },
+          "500": {
+            "description": "Server error"
+          }
+        },
+        "description": "Requires a signed-in user with extension management permission for the selected branch. API keys are not accepted. An active manager with sales write access is required."
       }
     },
     "/extensions/v1/recovery": {
