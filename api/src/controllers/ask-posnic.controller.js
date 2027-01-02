@@ -2324,7 +2324,11 @@ class AskPosnicController {
         /^(?:(?:please|can you|could you|would you)\s+)*buy\s+.+?\bget\s+\w+ free\b/i.test(
           question.trim()
         );
-      let namedOrder = !buyOffer && !budgetRequest && inventoryChat.supplierOrder(question);
+      let namedOrder =
+        !reorderRequest?.stockReportOnly &&
+        !buyOffer &&
+        !budgetRequest &&
+        inventoryChat.supplierOrder(question);
       const cost = inventoryChat.unitCost(question);
       let purchase = namedOrder
         ? namedOrder.lines
@@ -2523,7 +2527,8 @@ class AskPosnicController {
           await requirePurchaseAccess(req, preferences);
           if (reorderRequest) requireReorderAccess(req, preferences);
           // Interpret references only inside the authorised purchase path.
-          const comparisonOrder = await supplierPrices.orderRequest(req, question);
+          const comparisonOrder =
+            !reorderRequest?.stockReportOnly && (await supplierPrices.orderRequest(req, question));
 
           const model = await dashboardController.ensureContext(req);
           const catalog = require('../services/ask-posnic-sale-draft.service');
@@ -2562,6 +2567,7 @@ class AskPosnicController {
           if (
             reorderRequest &&
             !reorderRequest.qualified &&
+            !reorderRequest.stockReportOnly &&
             !reorderRequest.single &&
             previous?.intent === 'purchase_budget' &&
             previous.scope?.budget &&
@@ -2620,7 +2626,9 @@ class AskPosnicController {
               );
             } else if (reorderRequest) {
               const review =
-                !reorderRequest.qualified && previous?.intent === 'reorder_suggestions'
+                !reorderRequest.stockReportOnly &&
+                !reorderRequest.qualified &&
+                previous?.intent === 'reorder_suggestions'
                   ? await reorder.fromReport(
                       model,
                       previous,

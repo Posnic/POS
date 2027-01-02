@@ -685,6 +685,24 @@ function isTenderCollection(question) {
 
 // Match the entire navigation request. Keep dates, outlet filters, item names
 // in any script and action requests out of the page shortcut.
+function fullRestock(text) {
+  const command =
+    /^(?:(?:please|can you|could you) )*(?:(?:order|restock|reorder|replenish) |(?:prepare|create|make|draft|raise) (?:a |the )?(?:purchase orders?|pos?) for )/.exec(
+      text
+    );
+  if (!command) return false;
+  const subject = text
+    .slice(command[0].length)
+    .replace(/[.!?]+$/, '')
+    .trim();
+  return (
+    /^(?:all )?(?:the )?low[ -]stock(?: products| items| skus)?$/.test(subject) ||
+    /^(?:everything|(?:all )?(?:the )?(?:items|products|skus)) (?:(?:that['’]s|that is|that are|which are) )?running low$/.test(
+      subject
+    )
+  );
+}
+
 function lowStockDirections(question) {
   const request = String(question || '')
     .toLowerCase()
@@ -698,6 +716,8 @@ function lowStockDirections(question) {
     .replace(/\blo (?=stock\b)/, 'low ')
     .replace(/\blow (?:stok|stck|stoc|sotck)\b/, 'low stock')
     .replace(/^(low stock(?: list| report)?) where$/, 'where is $1');
+  const how = /^(?:how|where) (?:to|(?:do|can) (?:i|we)) (.+)$/.exec(request);
+  if (how && fullRestock(how[1])) return true;
   const destination = request.replace(
     /^(?:where (?:is|are)|(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:find|check|open|see|view)) (?:the |my )?/,
     ''
@@ -1152,12 +1172,7 @@ function intentFrom(question) {
     /supplier (?:message|email)|message (?:to|for) (?:the |a |my )?supplier/.test(text)
   )
     return 'supplier_message_action';
-  if (
-    /^(?:order|restock|reorder|replenish) all (?:the )?low[ -]stock (?:products|items|skus)[.!?]*$/.test(
-      text
-    )
-  )
-    return 'purchase_order_action';
+  if (fullRestock(text)) return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /purchase order|reorder|\bpo\b/.test(text))
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))

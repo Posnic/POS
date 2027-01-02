@@ -51205,6 +51205,58 @@ test('stock report orders keep product identity, deduct outstanding units and sa
   assert.deepEqual(after,before);
 });
 
+test('stock report orders distinguish whole outlet top-ups, qualified requests and directions',async t=>{
+  const {orders}=await reportOrderFixture(t);
+  const initial=await orders.countDocuments({});
+  for(const q of ['Prepare POs for low stock','Draft purchase orders for all low stock items','Order everything that’s running low','Restock everything running low','Reorder all low stock']){
+    const result=await ask(q);
+    assert.equal(result.action?.type,'purchase_order',q+' '+result.answer);
+    assert.ok(!result.purchase_review);
+  }
+  for(const q of ['Prepare POs for low stock except Tea','Prepare purchase orders for low stock under ₹200','Prepare POs for low stock tomorrow']){
+    const result=await ask(q);
+    assert.ok(!result.action&&!result.purchase_review&&!result.proposal,q);
+    assert.match(result.answer,/specify/i);
+  }
+  const help=await ask('How do I prepare POs for low stock?');
+  assert.ok(!help.action&&!help.purchase_review);
+  assert.match(help.answer,/Low Stock/i);
+  assert.equal(await orders.countDocuments({}),initial);
+});
+
+test('stock report orders group each supplier from the current list and save drafts only after approval',async t=>{
+  const {orders,snapshot,follow}=await reportOrderFixture(t);
+  await item('BAGS',{name:'Paper bags',supplier_id:new ObjectId(),supplier_name:'Packaging',company_price:2,track_inventory:true,available_quantity:1,reorder_point:3});
+  const before=await snapshot(),initial=await orders.countDocuments({});
+  const report=()=>ask('Show low stock items');
+  for(const q of ['Order everything on that list under ₹100','Draft a PO for each supplier except Packaging','Prepare orders for those by supplier tomorrow']){
+    const answer=await follow(q,await report());
+    assert.ok(!answer.purchase_review&&!answer.action&&!answer.proposal,q);
+  }
+  const unrelated=await follow('Draft a PO for each supplier',await ask('How to find low stock?'));
+  assert.ok(!unrelated.purchase_review&&!unrelated.action);
+  assert.match(unrelated.answer,/current stock report/i);
+  const lines=[['Fine Drinks','Deficit',5,3.25],['Fine Drinks','Empty',4,3.25],['Packaging','Paper bags',2,2]];
+  for(const q of ['Reorder everything on that list','Prepare orders for those grouped by supplier','Make purchase orders per vendor','Draft one PO per supplier']){
+    const preview=await follow(q,await report());
+    assert.ok(preview.purchase_review,preview.answer);
+    assert.deepEqual(preview.presentation.rows.sort(),lines,q);
+    await post('actions/'+preview.purchase_action_id+'/cancel',{token:preview.purchase_review});
+  }
+  const review=await follow('Draft a PO for each supplier',await report());
+  assert.ok(review.purchase_review,review.answer);
+  assert.deepEqual(review.presentation.rows.sort(),lines);
+  assert.equal(await orders.countDocuments({}),initial);
+  const saved=await post('actions/confirm',{token:review.purchase_review});
+  const ids=saved.output.purchase_orders.map(order=>new ObjectId(order.id));
+  const stored=await orders.find({_id:{$in:ids}}).sort({supplier_name:1}).toArray();
+  assert.deepEqual(stored.map(row=>[row.supplier_name,row.status,row.items.map(i=>i.qty_ordered).sort(),row.grand_total]),[
+    ['Fine Drinks','draft',[4,5],29.25],['Packaging','draft',[2],4]
+  ]);
+  assert.equal(await orders.countDocuments({}),initial+2);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('stock report orders resolve list references and keep partial requests out of bulk ordering',async t=>{
   const {orders,follow}=await reportOrderFixture(t);
   const before=await orders.countDocuments({});

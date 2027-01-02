@@ -86,11 +86,17 @@ function reference(question) {
   const convert =
     /^(?:turn|convert) (.+?) (?:into|to) (?:a |an |the )?(?:purchase orders?|pos?)$/.exec(text);
   const verb =
-    /^(?:just )?(?:(?:prepare|create|make|draft|raise|place) (?:a |an |the )?(?:purchase orders?|pos?|orders?)(?: for| from)?|reorder|restock|order|replenish|buy(?: more of)?) /.exec(
+    /^(?:just )?(?:(?:prepare|create|make|draft|raise|place) (?:a |an |the |one )?(?:purchase orders?|pos?|orders?)(?: for| from)?|reorder|restock|order|replenish|buy(?: more of)?) /.exec(
       text
     );
   if (!verb && !convert) return null;
   const phrase = convert ? convert[1] : text.slice(verb[0].length);
+  // A partial low-stock order cannot become an order for the entire outlet.
+  if (
+    /^(?:all )?(?:the )?low[ -]stock\b/.test(phrase) &&
+    !/^(?:all )?(?:the )?low[ -]stock(?: products| items| skus)?$/.test(phrase)
+  )
+    return { qualified: true };
   const target = phrase.replace(/^all (?:of )?/, '');
   if (
     /^(?:these|those|the|your|the above|the listed|the previous) (?:(?:reorder |purchase |stock )?(?:recommendations|suggestions)|(?:recommended|suggested) (?:quantities|items|products))$/.test(
@@ -107,6 +113,19 @@ function reference(question) {
   if (/\b(?:recommendations?|suggestions?|recommended|suggested)\b/.test(target))
     return { qualified: true };
   if (convert) return null;
+  // The stock report already identifies the products. Group their top-ups by
+  // assigned supplier, without treating “each supplier” as a supplier name.
+  const bySupplier =
+    /^(?:each|every|per) (?:supplier|vendor)$/.test(phrase) ||
+    /^(?:these|those|them|these items|those items|the listed items|the above items) (?:grouped |split )?by (?:supplier|vendor)$/.test(
+      target
+    );
+  const wholeList =
+    /^(?:(?:everything|all|all items|all products) (?:on|in|from) |(?:the )?(?:items|products) (?:on|in|from) )(?:this|that|the) (?:list|report)$/.test(
+      phrase
+    );
+  if (wholeList || (bySupplier && /(?:purchase orders?|pos?|orders?)\b/.test(verb[0])))
+    return { qualified: false, stockReportOnly: true };
   const group =
     /^(?:(?:these|those|them)(?: (?:products|items|skus|ones))?|(?:the )?(?:(?:above|listed|shown|previous) (?:products|items|skus)|(?:items|products|skus) (?:above|shown|listed|in (?:the|this) (?:list|report))))$/.test(
       target
