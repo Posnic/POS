@@ -64370,11 +64370,14 @@ test('customer match guidance without live access never claims to have checked a
   cloud=false;
   for(const state of ['community','unknown','expired']){
     subscriptionState=state;
-    for(const question of ['डुप्लिकेट ग्राहक खाते दिखाएँ','ஒரே மாதிரியான வாடிக்கையாளர் கணக்குகளைச் சரிபார்க்கவும்']){
+    for(const question of ['Uh, could you check for um duplicate customer profiles? I mean, any duplicates in the system?','Which customers share the same phone?','Which clients share an e-mail?','डुप्लिकेट ग्राहक खाते दिखाएँ','ஒரே மாதிரியான வாடிக்கையாளர் கணக்குகளைச் சரிபார்க்கவும்']){
       const r=await ask(question);
       assert.ok(!r.presentation&&!r.metrics&&!r.link&&!r.action&&!r.proposal);
       if(state==='expired') assert.doesNotMatch(r.answer,/Customers/);
       else{
+        if(question.includes('phone')) assert.doesNotMatch(r.answer,/email/i);
+        if(question.includes('e-mail')) assert.doesNotMatch(r.answer,/phone/i);
+        if(question.startsWith('Uh,')) assert.match(r.answer,/email addresses or phone numbers/);
         assert.match(r.answer,/Customers/);
         assert.ok(r.answer.split('\n').length<=3);
       }

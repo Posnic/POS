@@ -25,8 +25,23 @@ function reviewLanguage(question) {
 
 function reviewText(question, preference, count) {
   const detected = reviewLanguage(question);
-  if (!detected) return;
-  const locale = !preference || preference === 'auto' ? detected : preference;
+  if (!detected && count !== undefined) return;
+  const locale = !preference || preference === 'auto' ? detected || 'en' : preference;
+  if (locale === 'en' && count === undefined) {
+    const phone = /\b(?:phone|mobile|telephone)s?\b/i.test(question);
+    const email = /\be-?mails?\b/i.test(question);
+    const field =
+      phone === email
+        ? 'email addresses or phone numbers'
+        : phone
+          ? 'phone numbers'
+          : 'email addresses';
+    return (
+      'Open Customers and compare ' +
+      field +
+      '.\nCheck names too. Different people can share contact details.'
+    );
+  }
   if (locale === 'hi') {
     if (count === undefined)
       return 'Customers में एक ही ईमेल या फ़ोन वाले खाते देखें।\nसाझा नंबर होने पर ग्राहक का नाम भी जाँचें।';
