@@ -48402,6 +48402,65 @@ test('missing selling prices report respects fixed price, outlet and item permis
   if(process.env.MISSING_PRICE_REPORT) fs.writeFileSync(process.env.MISSING_PRICE_REPORT,JSON.stringify({question,empty,result,larger},null,2));
 });
 
+test('unspecified catalog comparisons offer a short clarification and executable report choices',async()=>{
+  await setMode('read');
+  for(const [question,intents] of [
+    ['Which products are selling below price?',['below_purchase_cost']],
+    ['நாங்கள் தற்போது விலைக்கும் கீழே வழங்கும் பொருட்களை என்னவென்று சொல்லுங்கள்?',['below_purchase_cost']],
+    ['Check incorrect item fields',['incomplete_catalog','duplicate_products']],
+    ['பொருள் பட்டியலில் தவறான புலங்களை குறிப்பிடவும்.',['incomplete_catalog','duplicate_products']],
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'clarification',question+' '+reply.answer);
+    assert.ok(!reply.presentation&&!reply.proposal&&!reply.action);
+    assert.equal(reply.suggestions.length,intents.length);
+    for(const [i,choice] of reply.suggestions.entries()){
+      const result=await post('ask',{question:choice,conversation_id:reply.conversation_id});
+      assert.equal(result.intent,intents[i],choice);
+    }
+  }
+});
+
+test('spoken catalog checks distinguish below-cost prices from missing fields and restricted scopes',async()=>{
+  await setMode('read');
+  await item('LOSS',{selling_price:25,company_price:30,image:'a.jpg'});
+  await item('GAP',{selling_price:null,company_price:20,image:'b.jpg'});
+  await item('OK',{selling_price:40,company_price:30,image:'c.jpg'});
+  await item('OTHER',{selling_price:20,company_price:30,branch_id:otherBranch});
+  const read=()=>db.collection('items').find(scope).sort({_id:1}).toArray();
+  const before=await read();
+  for(const [intent,sku,questions] of [
+    ['below_purchase_cost','LOSS',[
+      'What items are we currently selling below their cost price?',
+      "Uh, could you check which items are priced below cost? I mean, items we're offering below cost right now?",
+      'क्या हम अभी किसी आइटम को उसकी लागत से कम पर दे रहे हैं?',
+      'நாங்கள் தற்போது கொள்முதல் விலைக்கும் கீழே விற்கும் பொருட்கள் எவை?',
+    ]],
+    ['incomplete_catalog','GAP',[
+      'Please locate any incomplete item listings and note the missing fields.',
+      'Could you, um, find incomplete listings? I mean, list items with missing fields, you know?',
+      'क्या आप अधूरी आइटम लिस्टिंग और गायब फील्ड्स ढूंढ सकते हैं?',
+      'விவரங்கள் விடுபட்ட பொருட்களை காட்டுங்கள்',
+    ]]
+  ])for(const question of questions){
+    const result=await ask(question);
+    assert.equal(result.intent,intent,question+' '+result.answer);
+    if(/[\u0900-\u097f]/u.test(question))assert.match(result.answer,/आइटम/);
+    if(/[\u0b80-\u0bff]/u.test(question))assert.match(result.answer,/பொருட்க/);
+    if(intent==='below_purchase_cost'){
+      assert.match(result.answer,/compare|तुलना|ஒப்பிட/);
+      await post('ask',{question},{bearer:staffToken,status:403});
+    }
+    assert.deepEqual(result.presentation.rows.map(row=>row[1]),[sku]);
+    assert.ok(!result.action&&!result.proposal);
+  }
+  for(const question of ['What items did we sell below cost yesterday?', 'Find incomplete listings for Tea',
+     'Find products below cost in outlet 2? I mean, items priced below cost?', 'List items priced below cost and change prices']){
+    assert.ok(!['below_purchase_cost','incomplete_catalog'].includes((await ask(question)).intent),question);
+  }
+  assert.deepEqual(await read(),before);
+});
+
 test('below-cost catalog compares recorded prices and protects the report when access changes',async()=>{
   await setMode('read');
   const question='Find products whose selling prices are below purchase costs.';

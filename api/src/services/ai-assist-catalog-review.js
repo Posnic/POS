@@ -523,6 +523,95 @@ async function refineGaps(req, question) {
   return { fields: [...new Set([...prior.fields, ...selection.fields])], match: prior.match };
 }
 
+// Read each spoken clause in full. A second clause can only restate the same
+// report, never discard a date, a product filter or an instruction to edit.
+function catalogQuestion(question) {
+  const parts = question
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!।]+$/u, '')
+    .replace(/\s+/g, ' ')
+    .split(/[?.,!] (?:sorry,? )?i mean,? /);
+  if (parts.length > 2) return;
+  const reports = parts.map((part) => {
+    const text = part
+      .replace(/^(?:hey|uh|um)[, ]+/, '')
+      .replace(/^(?:can|could|would) you(?:, (?:um|uh),)? /, '')
+      .replace(/^please /, '')
+      .replace(/, you know$/, '');
+    const price = text
+      .replace(/^check (?:which|what) /, 'which ')
+      .replace(/^what (items|products|skus) /, 'which $1 ')
+      .replace(/^(?:(which|any) )?(items|products|skus) (?:are we|we are|we['’]re) /, '$1 $2 ')
+      .trim()
+      .replace(/ offering /, ' selling ')
+      .replace(/ (?:right now|currently)$/, '')
+      .replace(/ cost prices?$/, ' cost');
+    if (
+      belowCostInquiry.test(price) ||
+      tamilBelowCost.test(text) ||
+      /^(?:क्या )?(?:हम )?(?:अभी )?(?:किसी|कौन से|किन) (?:आइटम|उत्पाद|उत्पादों) को (?:उसकी |उनकी )?(?:लागत|खरीद कीमत) से कम (?:पर |में )?(?:दे|बेच) रहे हैं$/u.test(
+        text
+      ) ||
+      /^(?:நாங்கள் )?(?:தற்போது )?(?:அடக்க|கொள்முதல்) விலை(?:க்கும்|க்கு) கீழே (?:வழங்கும்|விற்கும்) பொருட்கள்(?: எவை| என்ன| காட்டுங்கள்)$/u.test(
+        text
+      )
+    )
+      return 'below_purchase_cost';
+    const fields = text
+      .replace(/^(?:locate|find|list|show(?: me)?|identify) (?:any |all )?/, '')
+      .replace(/ and (?:note|list|show) (?:the )?missing fields$/, '');
+    if (
+      /^(?:incomplete (?:(?:item|product) )?(?:listings|items|products)|(?:items|products|listings) with missing fields)$/.test(
+        fields
+      ) ||
+      /^(?:क्या )?(?:आप )?(?:अधूरी|अधूरे) (?:आइटम|उत्पाद|प्रोडक्ट)(?: लिस्टिंग)?(?: और गायब फील्ड्स)? (?:ढूंढ सकते हैं|ढूँढ सकते हैं|दिखाएं|बताएं)$/u.test(
+        text
+      ) ||
+      /^(?:முழுமையற்ற|விவரங்கள் விடுபட்ட) பொருட்களை(?:யும் விடுபட்ட விவரங்களையும்)? (?:காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(
+        text
+      )
+    )
+      return 'incomplete_catalog';
+  });
+  if (reports.every((report) => report === reports[0])) return reports[0];
+}
+
+// "Below price" has no comparison basis. Incorrect entries are not necessarily
+// missing fields. Offer supported checks without reading any product records.
+function clarifyCatalog(question, locale) {
+  const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+  const price =
+    /^(?:show|list|find|which|what) (?:items|products) (?:are |are we )?(?:priced |selling )?(?:below|under) (?:the )?price[?.!]*$/u.test(
+      text
+    ) || /(?:^| )விலை(?:க்கும்|க்கு) கீழே (?:வழங்கும்|விற்கும்) பொருட்கள/u.test(text);
+  const fields =
+    /^(?:show|list|find|check) (?:incorrect|wrong|invalid) (?:item|product) (?:fields|listings|details)[?.!]*$/u.test(
+      text
+    ) ||
+    (/பொருள் பட்டியல/u.test(text) && /தவறான (?:புலங்|விவரங்)/u.test(text));
+  if (!price && !fields) return;
+  const tamil = locale === 'ta';
+  const answer = price
+    ? tamil
+      ? 'கொள்முதல் விலையை விடக் குறைவாக விற்கும் பொருட்களைக் கேட்கிறீர்களா?'
+      : 'Do you mean products selling below their purchase cost?'
+    : tamil
+      ? 'விடுபட்ட விவரங்களைப் பார்க்க வேண்டுமா அல்லது ஒரே பெயருள்ள பொருட்களைப் பார்க்க வேண்டுமா?'
+      : 'Should I check for missing details or duplicate product names?';
+  const suggestions = price
+    ? [
+        tamil
+          ? 'கொள்முதல் விலையை விட குறைவாக விற்கும் பொருட்கள் பட்டியல்'
+          : 'Show items selling below cost',
+      ]
+    : tamil
+      ? ['விவரங்கள் விடுபட்ட பொருட்களை காட்டுங்கள்', 'ஒரே பெயரில் உள்ள பொருட்கள் எவை?']
+      : ['List incomplete products', 'Show duplicate products'];
+  return { intent: 'clarification', answer, suggestions };
+}
+
 function duplicateInquiry(question) {
   const text = question
     .normalize('NFC')
@@ -652,12 +741,7 @@ async function fromChat(req, question, preferences, intent) {
         'I can value current stock at this outlet using recorded purchase costs and fixed selling prices. The requested period, filter or valuation method is unavailable.',
       suggestions: ['Show current stock valuation'],
     };
-  if (
-    !intent &&
-    (belowCostInquiry.test(question.trim()) ||
-      tamilBelowCost.test(question.normalize('NFC').trim()))
-  )
-    intent = 'below_purchase_cost';
+  if (!intent) intent = catalogQuestion(question);
   // Keep the existing single-field reports, permissions and export contracts.
   // Refinements use the combined report so the next turn can reuse the filter.
   const parsed = parseGaps(question);
@@ -707,6 +791,11 @@ async function fromChat(req, question, preferences, intent) {
         : intent === 'missing_selling_prices'
           ? priceCopy[locale]
           : undefined;
+  if (!intent && req.assistAccess.cloud) {
+    const clarification = clarifyCatalog(question, locale);
+    if (clarification && !catalogRestriction(req, preferences))
+      return saveReply(req, question, clarification);
+  }
   if (!reportIntents.includes(intent)) return null;
   if (!req.assistAccess.cloud) {
     if (
@@ -745,6 +834,15 @@ async function fromChat(req, question, preferences, intent) {
             ? 'Items பக்கத்தில் ஒரே பெயரில் உள்ள பொருட்களின் SKU குறியீடுகளை ஒப்பிடுங்கள்.\nநேரடி அறிக்கைக்கு Posnic Cloud தேவை.'
             : 'In Inventory → Items, compare SKUs for products with the same name.\nUse Posnic Cloud to run live shop reports in chat.';
       return saveReply(req, question, { intent: 'help', cloud_offer: 'signup', answer: step });
+    }
+    if (intent === 'below_purchase_cost' && req.assistAccess.state === 'community') {
+      const answer =
+        locale === 'hi'
+          ? 'Items में कर रहित बिक्री मूल्य की तुलना खरीद लागत से करें।\nलाइव रिपोर्ट के लिए Posnic Cloud चाहिए।'
+          : locale === 'ta'
+            ? 'Items பக்கத்தில் வரி நீக்கிய விற்பனை விலையைக் கொள்முதல் விலையுடன் ஒப்பிடுங்கள்.\nநேரடி அறிக்கைக்கு Posnic Cloud தேவை.'
+            : 'In Inventory → Items, compare the selling price before tax with the unit purchase cost.\nUse Posnic Cloud to run live shop reports in chat.';
+      return saveReply(req, question, { intent: 'help', cloud_offer: 'signup', answer });
     }
     const manualField =
       locale === 'en' && (reportFields.has(intent) || intent === 'incomplete_catalog');
@@ -797,6 +895,12 @@ async function fromChat(req, question, preferences, intent) {
     quantity
   );
   if (quantity) response.quantity = quantity;
+  if (intent === 'incomplete_catalog' && !gaps && (locale === 'hi' || locale === 'ta')) {
+    const count = response.presentation.catalogCount;
+    const title = locale === 'hi' ? 'अधूरी आइटम जानकारी' : 'விவரங்கள் விடுபட்ட பொருட்கள்';
+    response.presentation.title = title;
+    response.answer = title + ' · ' + count;
+  }
   if (localizedCopy && locale !== 'en') {
     const [title] = localizedCopy;
     response.presentation.title = title;
@@ -926,7 +1030,7 @@ async function readReport(
   const { branch_id, ...catalog } = context;
   const match = { ...catalog, ...require('../utils/item-barcodes').branchScope(branch_id) };
   if (intent === margin.intent) return margin.read(req, items, match, exportPage, bps);
-  if (intent === 'below_purchase_cost') return belowCost(req, items, match, exportPage);
+  if (intent === 'below_purchase_cost') return belowCost(req, items, match, exportPage, locale);
   if (Object.hasOwn(stockBalances, intent) || intent === 'stock_quantity')
     return depletedStock(items, match, exportPage, model, intent, quantity);
   const names = nameReports.includes(intent);
@@ -996,7 +1100,30 @@ function costComparison(item, currency, table) {
   };
 }
 
-async function belowCost(req, items, match, exportPage) {
+function comparisonSummary(locale, count, skipped) {
+  if (locale === 'hi')
+    return (
+      (count
+        ? count + ' आइटम का कर रहित बिक्री मूल्य खरीद लागत से कम है।'
+        : 'जाँचे गए आइटम में कोई भी लागत से कम पर नहीं बिक रहा है।') +
+      (skipped
+        ? '\n' + skipped + ' आइटम की तुलना नहीं हो सकी। कीमत, लागत, मुद्रा और कर जाँचें।'
+        : '')
+    );
+  if (locale === 'ta')
+    return (
+      (count
+        ? count + ' பொருட்களின் வரி நீக்கிய விற்பனை விலை கொள்முதல் விலையை விடக் குறைவு.'
+        : 'சரிபார்த்த பொருட்களில் எதுவும் கொள்முதல் விலைக்குக் கீழே இல்லை.') +
+      (skipped
+        ? '\n' +
+          skipped +
+          ' பொருட்களை ஒப்பிட முடியவில்லை. விலை, செலவு, நாணயம், வரியைச் சரிபார்க்கவும்.'
+        : '')
+    );
+}
+
+async function belowCost(req, items, match, exportPage, locale) {
   const { branchId, licenseId } = req.tenantContext;
   const outlet = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!outlet) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
@@ -1056,6 +1183,7 @@ async function belowCost(req, items, match, exportPage) {
     source: 'Outlet item catalog',
     link: '#/items',
     answer:
+      comparisonSummary(locale, count, skipped) ||
       (count
         ? count +
           (count === 1 ? ' product is' : ' products are') +
