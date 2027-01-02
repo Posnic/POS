@@ -6553,5 +6553,6 @@
   "lang_rd_move_quote_number_up": "Citation {number} – Monter",
   "lang_rd_move_quote_number_down": "Citation {number} – Descendre",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Saisissez une citation dans chaque ligne ou supprimez les lignes vides. Chaque citation peut contenir jusqu'à 600 caractères.",
-  "lang_rd_count_200_quotes": "Citations ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citations ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Dans Stock → Articles, vérifiez chaque SKU de la facture et ajoutez les articles manquants.\nEnregistrez la réception séparément. L’import depuis une photo nécessite Cloud."
 }

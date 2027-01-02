@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "คำคม {number} – ขึ้น",
   "lang_rd_move_quote_number_down": "คำคม {number} – ลง",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "ป้อนคำคมในแต่ละแถว หรือลบแถวว่างออก คำคมแต่ละรายการสามารถมีอักขระได้สูงสุด 600 ตัว",
-  "lang_rd_count_200_quotes": "คำคม ({count} / 200)"
+  "lang_rd_count_200_quotes": "คำคม ({count} / 200)",
+  "lang_assist_manual_invoice_items": "ในสินค้าคงคลัง → รายการสินค้า ให้ตรวจสอบ SKU แต่ละรายการในใบแจ้งหนี้และเพิ่มสินค้าที่ขาดไป\nบันทึกการรับสินค้าแยกต่างหาก การนำเข้าจากรูปภาพต้องใช้ Cloud"
 }

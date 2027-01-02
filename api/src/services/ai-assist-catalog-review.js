@@ -11,7 +11,9 @@ const dashboard = require('../controllers/dashboard.controller');
 const { photoList } = require('../utils/online-ordering');
 
 const incompleteInquiry =
-  /^(?:(?:please )?(?:find|list|show(?: me)?|identify|which) )?(?:all )?(?:incomplete (?:items|products|listings)|(?:items|products|listings) (?:with incomplete (?:details|information)|(?:are )?missing (?:information|details)|are incomplete))[?.!]?$/i;
+  /^(?:(?:please )?(?:find|list|show(?: me)?|identify|which) )?(?:all )?(?:incomplete (?:items|products|listings)|(?:items|products|listings) (?:(?:(?:with|have|that have) (?:missing|incomplete)|(?:are )?missing) (?:information|details|info)|are incomplete))[?.!]?$/i;
+const catalogInquiry =
+  /^what(?:['’]?s| is) missing (?:in|from) (?:my |our |the )?(?:product |item )?catalog(?:ue)?[?.!]?$/i;
 const singleGapReports = new Map([
   ['price', 'missing_selling_prices'],
   ['cost', 'missing_purchase_costs'],
@@ -122,7 +124,6 @@ async function catalogPages(cursor, columns, exportPage, rowFor, compare) {
 async function depletedStock(items, match, exportPage, model, intent, quantity) {
   const balance =
     intent === 'stock_quantity' ? quantities.describe(quantity) : stockBalances[intent];
-  const { branch_id: outlet, ...catalog } = match;
   const demo = await require('./demo-data').filter({
     branchId: model.branchId,
     licenseId: model.licenseId,
@@ -131,12 +132,8 @@ async function depletedStock(items, match, exportPage, model, intent, quantity) 
     [
       {
         $match: {
-          ...catalog,
+          ...match,
           ...demo,
-          $or: [
-            { 'branch_access.branch_id': outlet },
-            { 'branch_access.0': { $exists: false }, branch_id: outlet },
-          ],
           track_inventory: { $in: [true, 'true'] },
           available_quantity: { $type: ['string', 'int', 'long', 'double', 'decimal'] },
           ...(exportPage?.after ? { _id: { $gt: exportPage.after } } : {}),
@@ -241,7 +238,17 @@ function savedNameReview(payload, req, preferences, mode) {
 }
 
 const duplicateNotice = 'Check each SKU. Ask someone with merge access to review the stock.';
-function duplicateAnswer(count, canMerge) {
+function duplicateAnswer(count, canMerge, locale) {
+  if (locale === 'hi')
+    return count
+      ? count + ' आइटम के नाम इस दुकान में दोहराए गए हैं। हर आइटम का SKU जाँचें।'
+      : 'इस दुकान में कोई नाम दोहराया नहीं गया है।';
+  if (locale === 'ta')
+    return count
+      ? 'இந்தக் கிளையில் ' +
+          count +
+          ' பொருட்களின் பெயர்கள் மீண்டும் வருகின்றன. ஒவ்வொரு SKU குறியீட்டையும் சரிபார்க்கவும்.'
+      : 'இந்தக் கிளையில் ஒரே பெயரில் பல பொருட்கள் இல்லை.';
   if (!count) return 'No duplicate product names found at this outlet.';
   return (
     count +
@@ -250,7 +257,7 @@ function duplicateAnswer(count, canMerge) {
   );
 }
 
-async function reviewNames(items, match, canEdit, exportPage, duplicates, canMerge) {
+async function reviewNames(items, match, canEdit, exportPage, duplicates, canMerge, locale) {
   // Mongo's default PCRE whitespace classes miss non-ASCII separators.
   // Match the editor's JS trim and whitespace rules, including imported BOMs.
   const separator = String.raw`\p{Z}\x09-\x0d\x{feff}`;
@@ -313,7 +320,7 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates, canMer
     link: '#/items',
     source: 'Outlet item catalog',
     answer: duplicates
-      ? duplicateAnswer(count, canMerge)
+      ? duplicateAnswer(count, canMerge, locale)
       : count
         ? count +
           (count === 1 ? ' product name needs' : ' product names need') +
@@ -354,8 +361,8 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates, canMer
 const gapFields = {
   name: /^(?:(?:product|item) )?names?$/,
   sku: /^(?:skus?|item codes?)$/,
-  price: /^(?:(?:selling|sale|retail) )?prices?$/,
-  cost: /^(?:costs?|(?:purchase|supplier|buying|purchasing|acquisition) (?:costs?|prices?))$/,
+  price: /^(?:(?:selling|sale|retail) )?prices?(?: set)?$/,
+  cost: /^(?:costs?|cost prices?|(?:purchase|supplier|buying|purchasing|acquisition) (?:costs?|prices?))$/,
   image: /^(?:(?:item|product) )?(?:images?|photos?|pictures?)$/,
 };
 function validGaps(gaps) {
@@ -386,6 +393,53 @@ const photoCopy = {
   hi: ['बिना फ़ोटो वाले उत्पाद', 'Inventory → Items में उत्पाद खोलकर उसकी फ़ोटो देखें।'],
   ta: ['படம் இல்லாத பொருட்கள்', 'Inventory → Items இல் பொருளைத் திறந்து படத்தைச் சரிபாருங்கள்.'],
 };
+const costCopy = {
+  hi: ['बिना खरीद लागत वाले उत्पाद', 'Inventory → Items में उत्पाद खोलकर उसकी खरीद लागत देखें।'],
+  ta: [
+    'கொள்முதல் விலை இல்லாத பொருட்கள்',
+    'Inventory → Items இல் பொருளைத் திறந்து கொள்முதல் விலையைச் சரிபாருங்கள்.',
+  ],
+};
+const priceCopy = {
+  hi: [
+    'बिना बिक्री मूल्य वाले उत्पाद',
+    'Inventory → Items में उत्पाद खोलकर उसका बिक्री मूल्य देखें।',
+  ],
+  ta: [
+    'விற்பனை விலை இல்லாத பொருட்கள்',
+    'Inventory → Items இல் பொருளைத் திறந்து விற்பனை விலையைச் சரிபாருங்கள்.',
+  ],
+};
+const catalogTerms = new Map([
+  [
+    'image',
+    /^(?:तस्वीरें|तस्वीर|फ़ोटो|फोटो|चित्र|பிக்சர்கள்|படம்|புகைப்படம்|படங்கள்|புகைப்படங்கள்)$/u,
+  ],
+  [
+    'cost',
+    /^(?:अधिग्रहण लागत|खरीद लागत|खरीद मूल्य|खरीद की कीमत|பெறப்பட்ட விலை|கொள்முதல் விலை|வாங்கிய விலை)$/u,
+  ],
+  [
+    'price',
+    /^(?:बिक्री मूल्य|बिक्री कीमतें|बेचने की कीमत|விற்பனை விலைகள்|விற்பனை விலை|விற்கும் விலை)$/u,
+  ],
+]);
+function localizedGap(text) {
+  const field =
+    /^क्या आप उन (?:प्रोडक्ट्स|उत्पादों|आइटम्स) को (?:ढूंढ|दिखा) सकते हैं जिनकी (.+?) (?:गायब|नहीं) (?:है|हैं)$/u.exec(
+      text
+    )?.[1] ||
+    /^(?:(?:सिस्टम|कैटलॉग) में )?जिन (?:प्रोडक्ट्स|उत्पादों|आइटम्स|सामान) (?:का|की|के) (.+?) (?:गायब|नहीं|दर्ज नहीं) (?:है|हैं),? (?:उन्हें |उनकी सूची )?(?:बताएं|बताएँ|दिखाएं|दिखाएँ|पहचानें|दिखाओ)$/u.exec(
+      text
+    )?.[1] ||
+    /^(?:(?:சிஸ்டத்தில்|பட்டியலில்) )?(.+?) இல்லாத (?:ப்ராடக்ட்ஸை|பொருட்களை|தயாரிப்புகளை|பொருட்களின் பட்டியலை) (?:கண்டுபிடிக்கவும்|அடையாளம் காணுங்கள்|காட்டுங்கள்|காட்டு|பட்டியலிடுங்கள்)$/u.exec(
+      text
+    )?.[1];
+  if (!field) return;
+  for (const [key, pattern] of catalogTerms)
+    if (pattern.test(field)) return { fields: [key], match: 'any' };
+}
+
 function parseGaps(question) {
   const text = question
     .normalize('NFC')
@@ -394,13 +448,21 @@ function parseGaps(question) {
     .replace(/\s+/g, ' ')
     .replace(/[?.! ]+$/, '')
     .replace(/^(?:hi|hello|oi|ei+), /u, '');
-  if (missingPhoto.some((pattern) => pattern.test(text))) return parseFieldList('photo');
+  const localized = localizedGap(text.replace(/।$/u, ''));
+  if (localized) return localized;
+  const spoken = text
+    .replace(/^(?:hmm|uh|um|hey),? /, '')
+    .replace(/^(?:can|could|would) you,? /, '')
+    .replace(/, (?:uh|um), /g, ' ')
+    .replace(/(?:[.?!],? )?(?:yeah, |yes, )?those ones$/, '')
+    .trim();
+  if (missingPhoto.some((pattern) => pattern.test(spoken))) return parseFieldList('photo');
   const request =
     /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:catalog(?:ue)? )?(?:items?|products?|skus?) (?:in the catalog(?:ue)? )?(?:still )?(?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing|need)) (.+?)(?: in the (?:system|catalog(?:ue)?))?$/.exec(
-      text
+      spoken
     );
   if (!request) return;
-  return parseFieldList(request[1]);
+  return parseFieldList(request[1].replace(/ (?:recorded|set)$/, ''));
 }
 function parseFieldList(text) {
   const list = text.replace(/, (and|or) /g, ' $1 ');
@@ -437,11 +499,16 @@ async function refineGaps(req, question) {
   const append = /^(?:also include|include) (?:missing )?(.+?)(?: too| as well)?$/.exec(text);
   const selection = !mode && (replace || append) && parseFieldList((replace || append)[1]);
   if (!mode && !selection) return;
-  const previous = await platform.previousAnswer(req, req.body.conversation_id);
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
   if (!previous || previous.catalog_branch !== String(req.tenantContext.branchId)) return;
   const field = reportFields.get(previous.intent);
   const prior = field ? { fields: [field], match: 'any' } : previous.gaps;
   if (!field && previous.intent !== 'incomplete_catalog') return;
+  // The full catalog review has no saved field filter. An explicit
+  // replacement can start one, while "both" still needs a prior selection.
+  if (replace && previous.intent === 'incomplete_catalog' && prior == null) return selection;
   if (!validGaps(prior)) return;
   if (mode) {
     if (['all', 'any'].includes(mode[1]) && !/\b(?:missing|fields)\b/.test(text)) return;
@@ -454,6 +521,130 @@ async function refineGaps(req, question) {
   }
   if (replace) return selection;
   return { fields: [...new Set([...prior.fields, ...selection.fields])], match: prior.match };
+}
+
+// Read each spoken clause in full. A second clause can only restate the same
+// report, never discard a date, a product filter or an instruction to edit.
+function catalogQuestion(question) {
+  const parts = question
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!।]+$/u, '')
+    .replace(/\s+/g, ' ')
+    .split(/[?.,!] (?:sorry,? )?i mean,? /);
+  if (parts.length > 2) return;
+  const reports = parts.map((part) => {
+    const text = part
+      .replace(/^(?:hey|uh|um)[, ]+/, '')
+      .replace(/^(?:can|could|would) you(?:, (?:um|uh),)? /, '')
+      .replace(/^please /, '')
+      .replace(/, you know$/, '');
+    const price = text
+      .replace(/^check (?:which|what) /, 'which ')
+      .replace(/^what (items|products|skus) /, 'which $1 ')
+      .replace(/^(?:(which|any) )?(items|products|skus) (?:are we|we are|we['’]re) /, '$1 $2 ')
+      .trim()
+      .replace(/ offering /, ' selling ')
+      .replace(/ (?:right now|currently)$/, '')
+      .replace(/ cost prices?$/, ' cost');
+    if (
+      belowCostInquiry.test(price) ||
+      tamilBelowCost.test(text) ||
+      /^(?:क्या )?(?:हम )?(?:अभी )?(?:किसी|कौन से|किन) (?:आइटम|उत्पाद|उत्पादों) को (?:उसकी |उनकी )?(?:लागत|खरीद कीमत) से कम (?:पर |में )?(?:दे|बेच) रहे हैं$/u.test(
+        text
+      ) ||
+      /^(?:நாங்கள் )?(?:தற்போது )?(?:அடக்க|கொள்முதல்) விலை(?:க்கும்|க்கு) கீழே (?:வழங்கும்|விற்கும்) பொருட்கள்(?: எவை| என்ன| காட்டுங்கள்)$/u.test(
+        text
+      )
+    )
+      return 'below_purchase_cost';
+    const fields = text
+      .replace(/^(?:locate|find|list|show(?: me)?|identify) (?:any |all )?/, '')
+      .replace(/ and (?:note|list|show) (?:the )?missing fields$/, '');
+    if (
+      /^(?:incomplete (?:(?:item|product) )?(?:listings|items|products)|(?:items|products|listings) with missing fields)$/.test(
+        fields
+      ) ||
+      /^(?:क्या )?(?:आप )?(?:अधूरी|अधूरे) (?:आइटम|उत्पाद|प्रोडक्ट)(?: लिस्टिंग)?(?: और गायब फील्ड्स)? (?:ढूंढ सकते हैं|ढूँढ सकते हैं|दिखाएं|बताएं)$/u.test(
+        text
+      ) ||
+      /^(?:முழுமையற்ற|விவரங்கள் விடுபட்ட) பொருட்களை(?:யும் விடுபட்ட விவரங்களையும்)? (?:காட்டுங்கள்|பட்டியலிடுங்கள்)$/u.test(
+        text
+      )
+    )
+      return 'incomplete_catalog';
+  });
+  if (reports.every((report) => report === reports[0])) return reports[0];
+}
+
+// "Below price" has no comparison basis. Incorrect entries are not necessarily
+// missing fields. Offer supported checks without reading any product records.
+function clarifyCatalog(question, locale) {
+  const text = question.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+  const price =
+    /^(?:show|list|find|which|what) (?:items|products) (?:are |are we )?(?:priced |selling )?(?:below|under) (?:the )?price[?.!]*$/u.test(
+      text
+    ) || /(?:^| )விலை(?:க்கும்|க்கு) கீழே (?:வழங்கும்|விற்கும்) பொருட்கள/u.test(text);
+  const fields =
+    /^(?:show|list|find|check) (?:incorrect|wrong|invalid) (?:item|product) (?:fields|listings|details)[?.!]*$/u.test(
+      text
+    ) ||
+    (/பொருள் பட்டியல/u.test(text) && /தவறான (?:புலங்|விவரங்)/u.test(text));
+  if (!price && !fields) return;
+  const tamil = locale === 'ta';
+  const answer = price
+    ? tamil
+      ? 'கொள்முதல் விலையை விடக் குறைவாக விற்கும் பொருட்களைக் கேட்கிறீர்களா?'
+      : 'Do you mean products selling below their purchase cost?'
+    : tamil
+      ? 'விடுபட்ட விவரங்களைப் பார்க்க வேண்டுமா அல்லது ஒரே பெயருள்ள பொருட்களைப் பார்க்க வேண்டுமா?'
+      : 'Should I check for missing details or duplicate product names?';
+  const suggestions = price
+    ? [
+        tamil
+          ? 'கொள்முதல் விலையை விட குறைவாக விற்கும் பொருட்கள் பட்டியல்'
+          : 'Show items selling below cost',
+      ]
+    : tamil
+      ? ['விவரங்கள் விடுபட்ட பொருட்களை காட்டுங்கள்', 'ஒரே பெயரில் உள்ள பொருட்கள் எவை?']
+      : ['List incomplete products', 'Show duplicate products'];
+  return { intent: 'clarification', answer, suggestions };
+}
+
+function duplicateInquiry(question) {
+  const text = question
+    .normalize('NFC')
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!।]+$/u, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:hey|uh|um)[, ]+/, '')
+    .replace(/^please /, '')
+    .replace(/^(?:can|could|would) (?:we|you) /, '');
+  // Keep the catalogue subject when a dictated question restates it as “in it”.
+  const english = text
+    .replace(
+      /^(?:check for|find|list) duplicates in (?:the |our |my )?catalog(?:ue)?[?.!, ]+(?:sorry[, ]+)?i mean[, ]+/,
+      ''
+    )
+    .replace(
+      /^(?:please )?(?:(?:find|identify|list|show(?: me)?|check(?: for)?|merge|combine|consolidate)(?: and merge)?|are there|do (?:we|i) have|what are) /,
+      ''
+    )
+    .replace(/^(?:all|any|the) /, '');
+  return (
+    /^(?:duplicate (?:items|products|skus)(?: in (?:the |our |my |this )?(?:catalog(?:ue)?|item list|product list|outlet|shop))?|duplicates in (?:the |our |my |this )?(?:catalog(?:ue)?|item list|product list))$/.test(
+      english
+    ) ||
+    (text.includes('i mean') && english === 'duplicate items in it') ||
+    /^(?:क्या )?(?:(?:हमारे |मेरे )?(?:कैटालॉग|कैटलॉग|कैटेलॉग|दुकान) में )?(?:डुप्लीकेट|डुप्लिकेट|एक जैसे नाम वाले) (?:आइटम(?:्स)?|उत्पाद|प्रोडक्ट)(?: हैं(?: क्या)?| दिखाएं| दिखाएँ| खोजें| बताओ)?$/u.test(
+      text
+    ) ||
+    /^(?:(?:நமது |எங்கள் )?(?:பட்டியலில்|கடையில்) )?(?:நகல் ?பொருட்கள்|ஒரே பெயரில் உள்ள பொருட்கள்)(?: என்னவென்று| என்ன| எவை| உள்ளதா| உள்ளனவா)?(?: கண்டறிய முடியுமா| காட்டுங்கள்| காட்டவும்)?$/u.test(
+      text
+    )
+  );
 }
 
 async function fromChat(req, question, preferences, intent) {
@@ -550,12 +741,7 @@ async function fromChat(req, question, preferences, intent) {
         'I can value current stock at this outlet using recorded purchase costs and fixed selling prices. The requested period, filter or valuation method is unavailable.',
       suggestions: ['Show current stock valuation'],
     };
-  if (
-    !intent &&
-    (belowCostInquiry.test(question.trim()) ||
-      tamilBelowCost.test(question.normalize('NFC').trim()))
-  )
-    intent = 'below_purchase_cost';
+  if (!intent) intent = catalogQuestion(question);
   // Keep the existing single-field reports, permissions and export contracts.
   // Refinements use the combined report so the next turn can reuse the filter.
   const parsed = parseGaps(question);
@@ -568,26 +754,21 @@ async function fromChat(req, question, preferences, intent) {
     /\b(?:items?|products?|skus?|stock|inventory|quantity on hand)\b/i.test(question)
   ) {
     const balance =
-      /^(?:(?:please|show|me|list|find|identify|which|what|are|there|the|all|any|currently)\s+)*(?:(?:items?|products?|skus?)\s+(?:(?:with|are|have|a|whose|stock|is|quantity|on hand|currently)\s+)*)?(negative|below zero|less than zero|zero|exactly zero)(?:\s+(?:stock|inventory|balances?|quantity|units?|on hand|items?|products?|skus?))*(?:\s+(?:today|now|at this outlet))?[?.!]*$/i.exec(
+      /^(?:(?:do (?:we|i) have|please|show|me|list|find|identify|which|what|are|there|the|all|any|currently)\s+)*(?:(?:items?|products?|skus?)\s+(?:(?:with|are|have|a|whose|stock|is|quantity|on hand|currently)\s+)*)?(negative|below zero|less than zero|zero|exactly zero)(?:\s+(?:stock|inventory|balances?|quantity|units?|on hand|items?|products?|skus?))*(?:\s+(?:today|now|at this outlet))?[?.!]*$/i.exec(
         question.trim()
       );
     if (balance) intent = /^(?:exactly )?zero$/i.test(balance[1]) ? 'zero_stock' : 'negative_stock';
   }
   if (
     !intent &&
-    /^(?:(?:please|show|me|list|find|which|what|are|the|all|any|currently)\s+)*(?:(?:out[ -]of[ -]stock|sold[ -]out|zero[ -]stock)(?:\s+(?:products?|items?|skus?))?|(?:items?|products?|skus?)\s+(?:(?:are|with|have|currently)\s+)*(?:out[ -]of[ -]stock|sold[ -]out|no stock|zero stock))(?:\s+(?:now|today|at this outlet))?[?.!]*$/i.test(
+    /^(?:(?:do (?:we|i) have|please|show|me|list|find|which|what|are|the|all|any|currently|of (?:our|my))\s+)*(?:(?:out[ -]of[ -]stock|sold[ -]out|zero[ -]stock)(?:\s+(?:products?|items?|skus?))?|(?:items?|products?|skus?)\s+(?:(?:are|with|have|currently)\s+)*(?:out[ -]of[ -]stock|sold[ -]out|no stock|zero stock))(?:\s+(?:now|today|at this outlet))?[?.!]*$/i.test(
       question.trim()
     )
   )
     intent = 'out_of_stock';
-  if (!intent && incompleteInquiry.test(question.trim())) intent = 'incomplete_catalog';
-  if (
-    !intent &&
-    /^(?:please )?(?:(?:find|identify|list|show(?: me)?|check|merge|combine|consolidate)(?: and merge)? )?(?:all )?duplicate (?:items|products|skus)[?.!]?$/i.test(
-      question.trim()
-    )
-  )
-    intent = 'duplicate_products';
+  if (!intent && (incompleteInquiry.test(question.trim()) || catalogInquiry.test(question.trim())))
+    intent = 'incomplete_catalog';
+  if (!intent && duplicateInquiry(question)) intent = 'duplicate_products';
   if (
     !intent &&
     /^(?:(?:please )?(?:find|identify|review|list|show(?: me)?|check) )?(?:(?:incorrect|inconsistent|duplicate|shared)(?: (?:or|and) (?:incorrect|inconsistent|duplicate|shared))? (?:item|product) names|(?:product|item) nam(?:es|ing)(?: inconsistencies| issues)?)[?.!]?$/i.test(
@@ -602,11 +783,87 @@ async function fromChat(req, question, preferences, intent) {
     )
   )
     intent = 'catalog_name_review';
+  const localizedCopy =
+    intent === 'missing_product_images'
+      ? photoCopy[locale]
+      : intent === 'missing_purchase_costs'
+        ? costCopy[locale]
+        : intent === 'missing_selling_prices'
+          ? priceCopy[locale]
+          : undefined;
+  if (!intent && req.assistAccess.cloud) {
+    const clarification = clarifyCatalog(question, locale);
+    if (clarification && !catalogRestriction(req, preferences))
+      return saveReply(req, question, clarification);
+  }
   if (!reportIntents.includes(intent)) return null;
   if (!req.assistAccess.cloud) {
-    if (!reportFields.has(intent) && intent !== 'incomplete_catalog') return null;
-    if (intent === 'missing_product_images' && req.assistAccess.state === 'community') {
-      const [, step] = photoCopy[locale] || photoCopy.en;
+    if (
+      locale === 'en' &&
+      req.assistAccess.state === 'community' &&
+      ['out_of_stock', 'negative_stock', 'zero_stock'].includes(intent)
+    ) {
+      const level =
+        intent === 'negative_stock'
+          ? 'below zero'
+          : intent === 'zero_stock'
+            ? 'exactly zero'
+            : 'zero or below';
+      return saveReply(req, question, {
+        intent: 'help',
+        answer:
+          'Open Inventory → Items for this branch.\nLook for tracked products with stock levels ' +
+          level +
+          '.',
+      });
+    }
+    const duplicateList =
+      intent === 'duplicate_products' && !/\b(?:merge|combine|consolidate)\b/i.test(question);
+    if (
+      !reportFields.has(intent) &&
+      intent !== 'incomplete_catalog' &&
+      intent !== 'below_purchase_cost' &&
+      !duplicateList
+    )
+      return null;
+    if (duplicateList && req.assistAccess.state === 'community') {
+      const step =
+        locale === 'hi'
+          ? 'Items में एक जैसे नाम वाले आइटम के SKU मिलाएँ।\nलाइव रिपोर्ट के लिए Posnic Cloud चाहिए।'
+          : locale === 'ta'
+            ? 'Items பக்கத்தில் ஒரே பெயரில் உள்ள பொருட்களின் SKU குறியீடுகளை ஒப்பிடுங்கள்.\nநேரடி அறிக்கைக்கு Posnic Cloud தேவை.'
+            : 'In Inventory → Items, compare SKUs for products with the same name.\nUse Posnic Cloud to run live shop reports in chat.';
+      return saveReply(req, question, { intent: 'help', cloud_offer: 'signup', answer: step });
+    }
+    if (intent === 'below_purchase_cost' && req.assistAccess.state === 'community') {
+      const answer =
+        locale === 'hi'
+          ? 'Items में कर रहित बिक्री मूल्य की तुलना खरीद लागत से करें।\nलाइव रिपोर्ट के लिए Posnic Cloud चाहिए।'
+          : locale === 'ta'
+            ? 'Items பக்கத்தில் வரி நீக்கிய விற்பனை விலையைக் கொள்முதல் விலையுடன் ஒப்பிடுங்கள்.\nநேரடி அறிக்கைக்கு Posnic Cloud தேவை.'
+            : 'In Inventory → Items, compare the selling price before tax with the unit purchase cost.\nUse Posnic Cloud to run live shop reports in chat.';
+      return saveReply(req, question, { intent: 'help', cloud_offer: 'signup', answer });
+    }
+    const manualField =
+      locale === 'en' && (reportFields.has(intent) || intent === 'incomplete_catalog');
+    if (
+      (manualField || localizedCopy || intent === 'missing_product_images') &&
+      req.assistAccess.state === 'community'
+    ) {
+      let [, step] = localizedCopy || photoCopy.en;
+      if (manualField && intent !== 'missing_product_images') {
+        const labels = {
+          name: 'name',
+          sku: 'SKU',
+          price: 'selling price',
+          cost: 'purchase cost',
+          image: 'photo',
+        };
+        const singleField = reportFields.get(intent);
+        const keys = singleField ? [singleField] : gaps?.fields || Object.keys(labels);
+        const list = new Intl.ListFormat('en').format(keys.map((key) => labels[key]));
+        step = 'In Inventory → Items, open a product and check its ' + list + '.';
+      }
       return saveReply(req, question, {
         intent: 'help',
         cloud_offer: 'signup',
@@ -638,8 +895,14 @@ async function fromChat(req, question, preferences, intent) {
     quantity
   );
   if (quantity) response.quantity = quantity;
-  if (intent === 'missing_product_images' && locale !== 'en' && Object.hasOwn(photoCopy, locale)) {
-    const [title] = photoCopy[locale];
+  if (intent === 'incomplete_catalog' && !gaps && (locale === 'hi' || locale === 'ta')) {
+    const count = response.presentation.catalogCount;
+    const title = locale === 'hi' ? 'अधूरी आइटम जानकारी' : 'விவரங்கள் விடுபட்ட பொருட்கள்';
+    response.presentation.title = title;
+    response.answer = title + ' · ' + count;
+  }
+  if (localizedCopy && locale !== 'en') {
+    const [title] = localizedCopy;
     response.presentation.title = title;
     response.answer = title + ' · ' + response.presentation.catalogCount;
   }
@@ -759,11 +1022,15 @@ async function readReport(
 
   const model = await dashboard.ensureContext(req);
   const items = await model.getCollection('items');
-  const match = model.getContextMatch({ ...activeCatalog(), is_deleted: { $ne: true } });
-  if (intent === margin.intent) return margin.read(req, items, match, exportPage, bps);
+  const context = model.getContextMatch(activeCatalog());
   if (intent === valuation.intent)
-    return valuation.read(req, items, match, exportPage, category, basis, locale);
-  if (intent === 'below_purchase_cost') return belowCost(req, items, match, exportPage);
+    return valuation.read(req, items, context, exportPage, category, basis, locale);
+  // Catalog reports and their downloads follow current assignments. Use
+  // the original outlet only for items without an explicit assignment.
+  const { branch_id, ...catalog } = context;
+  const match = { ...catalog, ...require('../utils/item-barcodes').branchScope(branch_id) };
+  if (intent === margin.intent) return margin.read(req, items, match, exportPage, bps);
+  if (intent === 'below_purchase_cost') return belowCost(req, items, match, exportPage, locale);
   if (Object.hasOwn(stockBalances, intent) || intent === 'stock_quantity')
     return depletedStock(items, match, exportPage, model, intent, quantity);
   const names = nameReports.includes(intent);
@@ -778,7 +1045,8 @@ async function readReport(
         canEditNames,
         exportPage,
         intent === 'duplicate_products',
-        canEditNames && mayReviewMerge(req, preferences)
+        canEditNames && mayReviewMerge(req, preferences),
+        locale
       )
     : reviewFields(
         items,
@@ -790,6 +1058,7 @@ async function readReport(
           cost,
           images,
           financials: dashboard.canSeeFinancials(req.user),
+          locale,
           timeZone: model.timeZone,
         },
         exportPage
@@ -831,7 +1100,30 @@ function costComparison(item, currency, table) {
   };
 }
 
-async function belowCost(req, items, match, exportPage) {
+function comparisonSummary(locale, count, skipped) {
+  if (locale === 'hi')
+    return (
+      (count
+        ? count + ' आइटम का कर रहित बिक्री मूल्य खरीद लागत से कम है।'
+        : 'जाँचे गए आइटम में कोई भी लागत से कम पर नहीं बिक रहा है।') +
+      (skipped
+        ? '\n' + skipped + ' आइटम की तुलना नहीं हो सकी। कीमत, लागत, मुद्रा और कर जाँचें।'
+        : '')
+    );
+  if (locale === 'ta')
+    return (
+      (count
+        ? count + ' பொருட்களின் வரி நீக்கிய விற்பனை விலை கொள்முதல் விலையை விடக் குறைவு.'
+        : 'சரிபார்த்த பொருட்களில் எதுவும் கொள்முதல் விலைக்குக் கீழே இல்லை.') +
+      (skipped
+        ? '\n' +
+          skipped +
+          ' பொருட்களை ஒப்பிட முடியவில்லை. விலை, செலவு, நாணயம், வரியைச் சரிபார்க்கவும்.'
+        : '')
+    );
+}
+
+async function belowCost(req, items, match, exportPage, locale) {
   const { branchId, licenseId } = req.tenantContext;
   const outlet = await req.db.collection('branches').findOne({ _id: branchId, license: licenseId });
   if (!outlet) throw Object.assign(new Error('Outlet unavailable.'), { statusCode: 403 });
@@ -891,6 +1183,7 @@ async function belowCost(req, items, match, exportPage) {
     source: 'Outlet item catalog',
     link: '#/items',
     answer:
+      comparisonSummary(locale, count, skipped) ||
       (count
         ? count +
           (count === 1 ? ' product is' : ' products are') +
@@ -914,7 +1207,7 @@ async function reviewFields(
   items,
   match,
   intent,
-  { gaps, combined, cost, images, financials, timeZone },
+  { gaps, combined, cost, images, financials, timeZone, locale },
   exportPage
 ) {
   const blank = (field) => ({ $or: [{ [field]: null }, { [field]: /^\s*$/ }] });
@@ -1015,22 +1308,45 @@ async function reviewFields(
           label +
           '.';
   const checkedAt = new Date();
-  const checkedDate = checkedAt.toLocaleDateString('en-GB', {
+  const localized = !combined && !gaps && (locale === 'hi' || locale === 'ta');
+  const checkedDate = checkedAt.toLocaleDateString(localized ? locale : 'en-GB', {
     timeZone: timeZone || 'UTC',
     dateStyle: 'medium',
   });
   const labels = checks.map((check) => check.label);
-  const note = gaps
-    ? labels.length === 1
-      ? 'Missing ' + labels[0].toLowerCase() + '.'
-      : 'Missing ' + (gaps.match === 'all' ? 'all of' : 'any of') + ': ' + labels.join(', ') + '.'
-    : combined
-      ? 'Fields checked: ' + checks.map((check) => check.label).join(', ') + '.'
-      : images
-        ? 'Checked the cover photo and gallery at this outlet.'
-        : cost
-          ? 'Item catalog checked on ' + checkedDate + '. Zero is a recorded cost.'
-          : 'Zero is a recorded price. Open-price items are excluded.';
+  const notes = localized
+    ? {
+        hi: {
+          limit: 'पहले 50 उत्पाद दिखाए गए हैं। ',
+          image: 'इस शाखा में मुख्य फ़ोटो और गैलरी दोनों जाँची गई हैं।',
+          cost: checkedDate + ' को जाँच की गई। शून्य भी दर्ज लागत है।',
+          price: 'शून्य भी दर्ज मूल्य है। बिक्री के समय कीमत तय होने वाले उत्पाद शामिल नहीं हैं।',
+        },
+        ta: {
+          limit: 'முதல் 50 பொருட்கள் காட்டப்பட்டுள்ளன. ',
+          image: 'இந்தக் கிளையில் முதன்மைப் படமும் படத் தொகுப்பும் சரிபார்க்கப்பட்டன.',
+          cost:
+            checkedDate +
+            ' அன்று சரிபார்க்கப்பட்டது. பூஜ்ஜியம் எனப் பதிவிட்ட கொள்முதல் விலையும் கணக்கில் சேரும்.',
+          price:
+            'பூஜ்ஜியம் எனப் பதிவிட்ட விலையும் கணக்கில் சேரும். விற்பனையின்போது விலை நிர்ணயிக்கும் பொருட்கள் சேர்க்கப்படவில்லை.',
+        },
+      }[locale]
+    : undefined;
+  const limit = notes?.limit || 'Showing the first 50 products. ';
+  const note = notes
+    ? notes[images ? 'image' : cost ? 'cost' : 'price']
+    : gaps
+      ? labels.length === 1
+        ? 'Missing ' + labels[0].toLowerCase() + '.'
+        : 'Missing ' + (gaps.match === 'all' ? 'all of' : 'any of') + ': ' + labels.join(', ') + '.'
+      : combined
+        ? 'Fields checked: ' + checks.map((check) => check.label).join(', ') + '.'
+        : images
+          ? 'Checked the cover photo and gallery at this outlet.'
+          : cost
+            ? 'Item catalog checked on ' + checkedDate + '. Zero is a recorded cost.'
+            : 'Zero is a recorded price. Open-price items are excluded.';
   const suggestions =
     gaps && labels.length > 1 && !exportPage
       ? [
@@ -1063,7 +1379,7 @@ async function reviewFields(
             : 'Missing selling prices',
       ...table,
       catalogCount: count,
-      note: (count > 50 ? 'Showing the first 50 products. ' : '') + note,
+      note: (count > 50 ? limit : '') + note,
     },
   };
 }

@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citát {number} – Nahoru",
   "lang_rd_move_quote_number_down": "Citát {number} – Dolů",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Zadejte citát do každého řádku nebo odstraňte prázdné řádky. Každý citát může mít až 600 znaků.",
-  "lang_rd_count_200_quotes": "Citáty ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citáty ({count} / 200)",
+  "lang_assist_manual_invoice_items": "V části Sklad → Položky zkontrolujte každý kód SKU na faktuře a přidejte chybějící položky.\nPříjem zboží zaevidujte zvlášť. Import z fotky vyžaduje Cloud."
 }

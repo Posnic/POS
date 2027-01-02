@@ -494,6 +494,7 @@
   "lang_assist_private_provider": "Connect this provider on your private Cloud shop.",
   "lang_assist_profit_inconsistent": "Profit comparison unavailable. The amounts or periods do not agree. Run the report again.",
   "lang_assist_read_desc": "Look up records and run reports.",
+  "lang_assist_reader_unavailable": "Could not load the file reader. Choose the file again to retry.",
   "lang_assist_receipt_incomplete": "The receipt details are incomplete. Reopen the sale to review the items and total.",
   "lang_assist_reconnect": "The shop, outlet or employee changed. Reconnect and check pending transactions before retrying.",
   "lang_assist_report_changed": "Report changed",
@@ -5411,6 +5412,8 @@
   "lang_sl_valid_copies": "Copies must be between 1 and 999.",
   "lang_sl_wait_loading": "Wait for products to finish loading.",
   "lang_sl_was": "Was",
+  "lang_slow_moving_stock": "Slow-moving stock",
+  "lang_slow_stock_period_note": "Shows up to ten stocked products with the fewest units sold in the last complete period. Includes products with no sales.",
   "lang_small": "Small",
   "lang_sms": "SMS",
   "lang_sms_is_sent_through": "SMS is sent through",
@@ -5943,6 +5946,7 @@
   "lang_units": "units",
   "lang_units_sold": "Units sold",
   "lang_units_title": "Units",
+  "lang_unknown": "Unknown",
   "lang_unpaid": "Unpaid",
   "lang_unpaid_2": "UNPAID",
   "lang_unregisterd_consumer": "Unregisterd - consumer",
@@ -6266,5 +6270,6 @@
   "lang_rd_remove": "Remove",
   "lang_rd_saved_with_each_new_sale_reprints_keep_the_same_": "Saved with each new sale. Reprints keep the same quote. Random may repeat a quote. Bill-number order can skip numbers and runs separately on offline tills. Remove your greeting text block if you want only a quote.",
   "lang_rd_use_a_specific_number": "Use a specific number",
-  "lang_rd_use_this_quote_on_every_new_bill_until_you_chang": "Use this quote on every new bill until you change it."
+  "lang_rd_use_this_quote_on_every_new_bill_until_you_chang": "Use this quote on every new bill until you change it.",
+  "lang_assist_manual_invoice_items": "In Inventory → Items, check each invoice SKU and add missing items.\nReceive stock separately. Photo import requires Cloud."
 }

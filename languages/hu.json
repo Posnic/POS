@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Idézet {number} – Fel",
   "lang_rd_move_quote_number_down": "Idézet {number} – Le",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Írjon be egy idézetet minden sorba, vagy távolítsa el az üres sorokat. Minden idézet legfeljebb 600 karakterből állhat.",
-  "lang_rd_count_200_quotes": "Idézetek ({count} / 200)"
+  "lang_rd_count_200_quotes": "Idézetek ({count} / 200)",
+  "lang_assist_manual_invoice_items": "A Készlet → Termékek alatt ellenőrizze a számlán szereplő SKU-kat, és adja hozzá a hiányzó termékeket.\nA bevételezést külön rögzítse. A fényképes importhoz Cloud szükséges."
 }

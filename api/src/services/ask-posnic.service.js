@@ -42,6 +42,120 @@ function comparisonDays(question) {
   return { days, complete: Boolean(m[2]) };
 }
 
+function productComparison(question) {
+  const original = String(question || '').trim();
+  let end = original.length;
+  while (end && '?!.'.includes(original[end - 1])) end--;
+  const text = original.slice(0, end).replace(/\s+/g, ' ');
+  if (!/^(?:please )?compare /i.test(text)) return;
+  // A complete unfiltered question must win before treating any of its
+  // words (e.g. "the" in "for the last seven days") as an item name.
+  if (
+    comparisonDays(text)?.days ||
+    adjacentCalendarPeriods(text) ||
+    require('./ai-assist-income-language').periodComparison(text)
+  )
+    return;
+  // Token positions separate an item from its period without reinterpreting
+  // the name. Keep the original spelling when building the catalogue query.
+  const words = text.split(' ');
+  const lower = words.map((word) => word.toLowerCase());
+  const lastFor = lower.lastIndexOf('for');
+  const after =
+    lastFor > 0 && lastFor < words.length - 1
+      ? [text, words.slice(0, lastFor).join(' '), words.slice(lastFor + 1).join(' ')]
+      : null;
+  const start = lower[0] === 'please' ? 2 : 1;
+  const metric = (word) => word === 'sales' || word === 'revenue';
+  let before, named;
+  if (
+    metric(lower[start]) &&
+    ['for', 'of', 'from'].includes(lower[start + 1]) &&
+    words[start + 2]
+  ) {
+    const first = start + 2;
+    let date = first + 1;
+    for (; date < words.length; date++) {
+      const word = lower[date];
+      if (
+        date === words.length - 1
+          ? ['today', 'yesterday'].includes(word)
+          : ['for', 'in', 'over', 'this', 'last', 'previous', 'past'].includes(word) ||
+            (word === 'the' &&
+              ['last', 'past'].includes(lower[date + 1]) &&
+              date + 2 < words.length) ||
+            /^\d+$/.test(word)
+      )
+        break;
+    }
+    before = [text, words.slice(first, date).join(' '), words.slice(date).join(' ')];
+  }
+  const metricAt = lower.findIndex((word, index) => index > start && metric(word));
+  if (metricAt !== -1) {
+    let date = metricAt + 1;
+    if (date + 1 < words.length && ['for', 'in', 'over'].includes(lower[date])) date++;
+    named = [text, words.slice(start, metricAt).join(' '), words.slice(date).join(' ')];
+  }
+  for (const match of [after, before, named]) {
+    // Keep unfiltered totals and other report dimensions with their normal routes.
+    if (
+      match &&
+      match === named &&
+      /^(?:(?:my|our|the|all|overall|total|gross|net|shop|business|outlet|store|branch|daily|weekly|monthly|annual|cash|card|online|credit|staff|customer|employee|product|item|category|team|cashier)(?: |$))+$/i.test(
+        match[1]
+      )
+    )
+      continue;
+    // A weekday grouping is a report dimension. Preserve longer product
+    // names and explicit "sales for <item>" requests for catalog matching.
+    if (
+      match &&
+      match === named &&
+      /^(?:(?:my|our|the|total|average|daily) )*(?:weekdays?(?: (?:and|vs\.?|versus) weekends?)?|weekends? (?:and|vs\.?|versus) weekdays?|days? of (?:the )?week|day-of-week)$/i.test(
+        match[1]
+      )
+    )
+      continue;
+    if (!match) continue;
+    const name = match === after ? match[2] : match[1];
+    const dates = (match[2] || '').replace(/^(?:for|over|in) /i, '');
+    const base = match === after ? match[1] : 'Compare ' + dates;
+    if (!/^(?:please )?compare\b/i.test(base) || /\b(?:profit|margin)\b/i.test(base)) continue;
+    const period = adjacentCalendarPeriods(base);
+    if (
+      name.length > 120 ||
+      (/\b(?:versus|vs|against|days?|previous|past|last|the)\s*$/i.test(name) && match === before)
+    )
+      continue;
+    if (period) return { name, period };
+    if (match !== after) {
+      // Date-only, tender, employee and outlet requests are not product names.
+      if (
+        /^(?:today|yesterday|(?:this|previous|last|past|the last|the past) .+|(?:all|my|our|the) (?:branches|stores|outlets)|(?:cash|card|upi|credit)(?: only)?)$/i.test(
+          name
+        ) ||
+        /\b(?:days?|months?|weeks?|years?|branches|outlets|cashiers?|employees?|customers?|profit|margin|category)\b/i.test(
+          name
+        )
+      )
+        continue;
+      if (!dates) return { name };
+      if (/^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i.test(dates))
+        return {
+          name,
+          period: dates
+            .toLowerCase()
+            .replace(/^this /, '')
+            .replace(/^(?:last|previous) /, 'last_'),
+        };
+    }
+    // Parse the period separately from the product. Use the same bounds and
+    // equal-length validation as an outlet comparison, including full days.
+    const window = comparisonDays(match === after ? base : 'Compare sales for ' + dates);
+    if (window?.days) return { name, window };
+  }
+}
+
 function adjacentCalendarPeriods(question) {
   const text = String(question || '')
     .trim()
@@ -226,12 +340,17 @@ function activityPeriod(question, proposed) {
 
 function periodFrom(question, requested, fallback = 'today') {
   if (PERIODS.has(requested)) return requested;
-  const comparisonPeriod = adjacentCalendarPeriods(question);
+  const comparisonPeriod = productComparison(question)?.period || adjacentCalendarPeriods(question);
   if (comparisonPeriod) return comparisonPeriod;
   const localized = localPeriod(question);
   if (localized) return localized;
   const text = String(question || '').toLowerCase();
-  const match = text.match(
+  const periodText =
+    require('./ai-assist-profit-statement').matches(text) &&
+    /\b(?:today|yesterday|(?:this|last|previous) (?:week|month|year))\b/.test(text)
+      ? text.replace(/\b(?:weekly|monthly|yearly)\b/g, '')
+      : text;
+  const match = periodText.match(
     /\b(today|yesterday|(?:(this|last|previous)\s+)?(week|month|year)(?:ly)?)\b/
   );
   if (match)
@@ -548,6 +667,12 @@ function collectedTaxRequest(question) {
 
 function isTenderCollection(question) {
   const text = question.toLowerCase();
+  if (
+    /^how much (?:(?:cash|upi|(?:credit |debit )?card) did (?:we|i) take(?: in)?|did (?:we|i) (?:take|collect|receive) (?:in cash|by (?:card|upi))) (?:today|yesterday|(?:this|last|previous) (?:week|month|year))(?: after (?:returns|refunds))?[?!.]*$/.test(
+      text.trim().replace(/\s+/g, ' ')
+    )
+  )
+    return true;
   return (
     /\b(?:net|gross) (?:cash|upi|(?:(?:credit|debit) )?card) (?:payments?|collections?|takings)\b/.test(
       text
@@ -560,6 +685,24 @@ function isTenderCollection(question) {
 
 // Match the entire navigation request. Keep dates, outlet filters, item names
 // in any script and action requests out of the page shortcut.
+function fullRestock(text) {
+  const command =
+    /^(?:(?:please|can you|could you) )*(?:(?:order|restock|reorder|replenish) |(?:prepare|create|make|draft|raise) (?:a |the )?(?:purchase orders?|pos?) for )/.exec(
+      text
+    );
+  if (!command) return false;
+  const subject = text
+    .slice(command[0].length)
+    .replace(/[.!?]+$/, '')
+    .trim();
+  return (
+    /^(?:all )?(?:the )?low[ -]stock(?: products| items| skus)?$/.test(subject) ||
+    /^(?:everything|(?:all )?(?:the )?(?:items|products|skus)) (?:(?:that['’]s|that is|that are|which are) )?running low$/.test(
+      subject
+    )
+  );
+}
+
 function lowStockDirections(question) {
   const request = String(question || '')
     .toLowerCase()
@@ -571,21 +714,26 @@ function lowStockDirections(question) {
     .replace(/^wher /, 'where ')
     .replace(/\bchek\b/, 'check')
     .replace(/\blo (?=stock\b)/, 'low ')
-    .replace(/\blow (?:stok|stck|stoc|sotck)\b/, 'low stock')
+    .replace(/\blow (?:stok|stck|stk|stoc|sotck)\b/, 'low stock')
     .replace(/^(low stock(?: list| report)?) where$/, 'where is $1');
+  const how = /^(?:how|where) (?:to|(?:do|can) (?:i|we)) (.+)$/.exec(request);
+  if (how && fullRestock(how[1])) return true;
   const destination = request.replace(
     /^(?:where (?:is|are)|(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:find|check|open|see|view)) (?:the |my )?/,
     ''
   );
   return (
     destination !== request &&
-    /^(?:low ?stock(?: list| report| page| items| products)?|(?:what(?: is|['’]?s)|wats|(?:items|products)(?: that are)?) running low)$/.test(
+    /^(?:low ?stock(?: list| report| page| items| products)?|(?:what(?: is|['’]?s)|wats|(?:items|products)(?: that are)?) running low|(?:nearly|almost) finished stock|(?:(?:which|what) )?(?:items|products)(?: that)?(?: are)? (?:getting over|running short|(?:almost|nearly) finished))$/.test(
       destination
     )
   );
 }
 
 function intentFrom(question) {
+  const ranking = require('./ask-posnic-outlet-insights.service').rankingRequest(question);
+  if (ranking) return ranking.intent;
+  if (productComparison(question)) return 'comparison';
   if (lowStockDirections(question)) return 'low_stock_help';
   if (require('./ai-assist-team-metrics').cashierMetric(question)) return 'cashier_comparison';
   if (require('./ai-assist-income-language').soldCost(question)) return 'cost_of_goods_sold';
@@ -597,8 +745,18 @@ function intentFrom(question) {
     return 'reorder_suggestions';
   const daily = require('./ai-assist-daily-measure').dailyMeasure(question);
   if (daily && activityPeriod(question, null)) return daily;
+  const measure = reportLanguage.namedMeasure(question);
+  if (measure) return measure.intent;
   if (reportLanguage.receiptProduct(question)) return 'top_items';
   if (reportLanguage.salesActivity(question)) return 'sales';
+  // Only a single outlet day can offer a Day-End PDF.
+  if (
+    /^(?:(?:show|get|open)(?: me)? (?:the |my )?)?(?:(?:today|yesterday)['’]s )?day[ -]end (?:report|summary)(?: for (?:today|yesterday))?[.!?]*$/i.test(
+      question.trim()
+    ) &&
+    (question.match(/\b(?:today|yesterday)\b/gi) || []).length < 2
+  )
+    return 'recorded_total';
   if (require('./ask-posnic-reorder.service').coverWindow(question)) return 'stock_cover';
   if (reportLanguage.tradingWindow(question)) return 'unknown';
   const timedMeasure = reportLanguage.salesHours(question);
@@ -638,12 +796,19 @@ function intentFrom(question) {
   const stockAcross = require('./ai-assist-branch-stock').intentFrom(question);
   if (stockAcross) return stockAcross;
   if (
+    require('./ai-assist-profit-statement').matches(question) &&
+    !/\b(?:branches|compare|versus|vs|change|why|how to|how do|email|send|schedule|every|each|explain|what is an?|forecast|next|by|cancel|stop|delete|remove)\b/i.test(
+      question
+    )
+  )
+    return 'financial_summary';
+  if (
     !/\b(?:products?|items?|employees?|customers?|branches|compare|versus|vs|change|why|how to|how do|email|send|schedule|weekly|monthly|daily)\b/i.test(
       question
     )
   ) {
     if (
-      /\b(?:financial (?:performance|overview|summary|report|health)|profit and loss|p&l|gross and net profits?)\b/i.test(
+      /\b(?:financial (?:performance|overview|summary|report|health)|gross and net profits?)\b/i.test(
         question
       )
     )
@@ -708,6 +873,7 @@ function intentFrom(question) {
   if (review) return review;
   if (require('./ai-assist-customer-matches').accountName(question)) return 'customer_exists';
   if (require('./ai-assist-customer-matches').matches(question)) return 'customer_matches';
+  if (require('./ai-assist-team-metrics').discountMetric(question)) return 'employee_discounts';
   if (
     /\b(?:cashiers?|employees?|staff|salespeople|salesperson|team)\b/i.test(question) &&
     !/\b(?:how to|can i|enable|change|set|apply|create|give me|allow|limit|permission|commission|salary|wages?|attendance)\b/i.test(
@@ -755,12 +921,22 @@ function intentFrom(question) {
     )
       return 'product_margin';
   }
-  if (
-    /\b(?:salesperson|salespeople|cashiers?|employees?|sales rep|staff member)\b/i.test(question) &&
-    /\b(?:top|best(?:[ -]performing)?|highest sales|most revenue|sold (?:the )?most)\b/i.test(
+  // "Who made the highest sales?" asks for revenue by person, not the
+  // largest individual receipt. Don't silently drop a product or tender.
+  const people =
+    /\b(?:salesperson|salespeople|salesm[ae]n|saleswom[ae]n|cashiers?|employees?|sales rep|staff(?: members?)?)\b/i.test(
       question
-    ) &&
-    !/\b(?:profit|margin|commission|items|bills|units|growth|lowest|worst|cash|card|upi|credit|transactions|quantity)\b/i.test(
+    );
+  const leader =
+    /\b(?:top|best(?:[ -]performing)?|highest (?:sales|revenue)|most (?:sales|revenue))\b/i;
+  const rankQuestion = question
+    .trim()
+    .replace(/(?: for)? (?:today|yesterday|(?:this|last) (?:week|month|year))[.!? ]*$/i, '');
+  if (
+    ((people && leader.test(question)) ||
+      require('./ask-posnic-conversation').cashierRanking.test(rankQuestion) ||
+      (people && /\bsold (?:the )?most\s*[?.!]*$/i.test(rankQuestion))) &&
+    !/\b(?:profit|margin|commissions?|products?|skus?|items?|bills?|receipts?|invoices?|units?|growth|lowest|worst|cash|card|upi|credit|transactions?|quantity|discounts?|refunds?|customers?|suppliers?|branches|outlets|categories|pieces?|packs?)\b/i.test(
       question
     )
   )
@@ -833,10 +1009,7 @@ function intentFrom(question) {
     /\b(sales|revenue|takings)\b/.test(text)
   )
     return 'peak_sales_day';
-  if (
-    /\b(?:business|shop|store|outlet)\s+(?:performance|overview|doing|performing)\b/.test(text) &&
-    !/\b(?:how to|all outlets|all stores|across|compare|customer|employee)\b/.test(text)
-  )
+  if (require('./ai-assist-business-review').performanceQuestion(text))
     return 'business_performance';
   if (/\b(?:inventory|stock) (?:health|overview)\b/.test(text)) return 'inventory_health';
   if (
@@ -1000,16 +1173,16 @@ function intentFrom(question) {
     /supplier (?:message|email)|message (?:to|for) (?:the |a |my )?supplier/.test(text)
   )
     return 'supplier_message_action';
-  if (
-    /^(?:order|restock|reorder|replenish) all (?:the )?low[ -]stock (?:products|items|skus)[.!?]*$/.test(
-      text
-    )
-  )
-    return 'purchase_order_action';
+  if (fullRestock(text)) return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /purchase order|reorder|\bpo\b/.test(text))
     return 'purchase_order_action';
   if (/prepare|create|make/.test(text) && /campaign|promotion message|marketing message/.test(text))
     return 'campaign_action';
+  if (
+    /\bbill\b/.test(text) &&
+    require('./ask-posnic-sale-request').linesFromQuestion(text, { shortOnly: true })
+  )
+    return 'sale_checkout_action';
   // A receipt can also mean an existing payment. Only open a new
   // checkout preview for a complete, explicitly counted basket.
   if (
@@ -1253,33 +1426,79 @@ function answerOverview(intent, overview, period, currency) {
     const below = lowStockSummary.belowReorderPoint;
     const exact = lowStockSummary.atReorderPoint;
     const comparison = exact ? 'exactly at' : 'below';
-    const title = exact ? 'At reorder point' : 'Below reorder point';
+    const positive = lowStockSummary.positiveStock;
+    const title = positive
+      ? 'Low stock with units left'
+      : exact
+        ? 'At reorder point'
+        : 'Below reorder point';
     const thresholds =
       lowStock.length > 0 && lowStock.every((item) => Number.isFinite(item.threshold));
+    const summary = positive
+      ? count === 0
+        ? 'No low-stock items have stock left.'
+        : count +
+          (count === 1 ? ' low-stock item is' : ' low-stock items are') +
+          ' still available.'
+      : below || exact
+        ? (count
+            ? count +
+              ' product' +
+              (count === 1 ? ' is' : 's are') +
+              ' ' +
+              comparison +
+              ' the reorder point right now.'
+            : 'No products are ' + comparison + ' the reorder point right now.') +
+          (count > preview.length ? ' Showing the lowest ' + preview.length + '.' : '')
+        : count
+          ? count + ' low-stock item' + (count === 1 ? '' : 's') + '.'
+          : 'No low-stock items need attention.';
+    // Keep the reply useful without opening the table. The report retains
+    // every preview row, full names and the total for the whole outlet.
+    const lines = preview.slice(0, summary.length > 38 ? 1 : 2).flatMap((row, index) => {
+      const item = lowStock[index];
+      const label = String(row.label).replace(/\s+/g, ' ').trim();
+      const qty = item.qty ?? item.available_quantity ?? item.quantity;
+      if (
+        !label ||
+        !['string', 'number'].includes(typeof qty) ||
+        String(qty).trim() === '' ||
+        !Number.isFinite(Number(qty))
+      )
+        return [];
+      const short = Array.from(label);
+      const name = short.length > 25 ? short.slice(0, 24).join('') + '…' : label;
+      return [
+        name +
+          ' · ' +
+          Number(qty) +
+          ' on hand' +
+          (Number.isFinite(item.threshold) ? ' · alert ' + item.threshold : ''),
+      ];
+    });
     return {
-      answer:
-        below || exact
-          ? (count
-              ? `${count} product${count === 1 ? ' is' : 's are'} ${comparison} the reorder point right now.`
-              : `No products are ${comparison} the reorder point right now.`) +
-            (count > preview.length ? ' Showing the lowest ' + preview.length + '.' : '')
-          : count
-            ? `${count} item${count === 1 ? ' needs' : 's need'} attention. The lowest-stock items are shown below.`
-            : 'No low-stock items need attention.',
+      answer: [
+        !below && !exact && lines.length && count > lines.length
+          ? summary.slice(0, -1) + ' · Lowest ' + lines.length
+          : summary,
+        ...lines,
+      ].join('\n'),
       metrics: preview,
-      link: exact
-        ? '#/lowstockitems/filter/at'
-        : below
-          ? '#/lowstockitems/filter/below'
-          : '#/lowstockitems',
+      link: positive
+        ? '#/lowstockitems/filter/positive'
+        : exact
+          ? '#/lowstockitems/filter/at'
+          : below
+            ? '#/lowstockitems/filter/below'
+            : '#/lowstockitems',
       presentation: {
         version: 1,
-        title: below || exact ? title : 'Items requiring attention',
+        title: positive || below || exact ? title : 'Items requiring attention',
         columns: thresholds ? ['Product', 'On hand', 'Reorder point'] : ['Product', 'On hand'],
         rows: preview.map((row, i) =>
           thresholds ? [row.label, row.value, lowStock[i].threshold] : [row.label, row.value]
         ),
-        stats: [[below || exact ? title : 'Low-stock products', count]],
+        stats: [[positive || below || exact ? title : 'Low-stock products', count]],
       },
       source: 'Live inventory',
     };
@@ -1720,6 +1939,7 @@ function answerComparison(
     answer = `${title} changed from ${amountText(previousAmount)} to ${amountText(currentAmount)}. Percentage change is unavailable because the previous total was zero.`;
   } else {
     answer = `${title} ${change > 0 ? 'increased' : 'decreased'} ${Math.abs(change).toFixed(1)}% from ${amountText(previousAmount)} to ${amountText(currentAmount)}.`;
+    if (metric === 'sales') answer += ' Change: ' + delta + '.';
   }
   if (metric === 'profit') {
     if (previousAmount < 0 && currentAmount > 0)
@@ -1842,6 +2062,7 @@ module.exports = {
   PERIODS,
   periodFrom,
   comparisonDays,
+  productComparison,
   salesComparisonGuide,
   localPeriod,
   activityPeriod,

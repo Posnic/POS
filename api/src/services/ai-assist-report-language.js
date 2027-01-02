@@ -224,6 +224,17 @@ function averageIntent(question) {
 }
 function averageMeasure(text) {
   text = text.replace(/, end to end$/, '');
+  // Require an explicit bill unit and a single day. Leave tender and buyer
+  // qualifiers intact for the more specific reports.
+  if (
+    /^(?:आज|बीते कल) (?:का |की )?औसत (?:बिल|रसीद|लेनदेन) (?:खर्च|राशि|मूल्य|भुगतान)(?: (?:क्या|कितना|कितनी) (?:है|था|थी))?।?$/u.test(
+      text
+    ) ||
+    /^(?:இன்று|நேற்று) சராசரி (?:பில்|ரசீது|பரிவர்த்தனை) (?:தொகை|மதிப்பு)(?: (?:எவ்வளவு|என்ன))?$/u.test(
+      text
+    )
+  )
+    return 'receipt_average';
   // The denominator is the bill even when the speaker mentions a buyer.
   if (
     /^(?:आज|बीते कल) (?:का |की )?(?:हर|प्रति|प्रत्येक) (?:बिल|रसीद|लेनदेन)(?: पर)? (?:ग्राहक का )?औसत (?:खर्च|भुगतान|मूल्य)(?: ग्राहक का)? (?:क्या|कितना) (?:है|था)।?$/u.test(
@@ -1162,8 +1173,62 @@ function revenueRanking(question) {
       ')$'
   ).test(subject);
 }
+// Unquoted promotion subjects belong to coupon reporting. A quoted catalog
+// name can still contain the same words without changing the report type.
+function promotionSubject(term) {
+  return /^(?:the |my |our )?(?:coupons?|promos?|promotions?|offers?|campaigns?)\b|\b(?:coupons?|promos?|promotions?|offers?|campaigns?)$/i.test(
+    term
+  );
+}
 // Use the same date vocabulary as the quantity ranking. A named product
 // is a receipt filter, never a request for the entire outlet's turnover.
+function namedMeasure(question) {
+  if (/\b(?:today|yesterday|(?:this|last) (?:week|month|year))[?.!]*$/i.test(question.trim())) {
+    question = question
+      .trim()
+      .replace(/ for the (last (?:week|month|year))(?=[?.!]*$)/i, ' $1')
+      .replace(/^how much ((?:gross )?profit (?:on|for|from) )/i, '$1')
+      .replace(
+        /^what(?:['’]s| is| was) (?:my|our) ((?:gross )?(?:profit )?(?:margin|profit) (?:on|for) )/i,
+        '$1'
+      );
+  }
+  const profit = namedProfit(question);
+  if (profit) return { ...profit, intent: 'product_profit' };
+  const text = question
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.]+$/u, '')
+    .replace(/^please /i, '');
+  const dated = /^(.+?) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))$/i.exec(text);
+  // "Revenue for Alice" can identify a customer. Require an item qualifier for revenue.
+  const match =
+    /^(?:show (?:me )?|what (?:was|is) (?:the )?)?(?:(?:gross (?:profit )?|profit )?margin (?:on|for) (?:(?:item|product) )?(.+)|(?:sales|revenue) (?:for|from) (?:item|product) (.+))$/i.exec(
+      dated?.[1] || text
+    );
+  if (!match) return;
+  if (match[1] && promotionSubject(match[1])) return;
+  const subject = receiptSubject(match[1] || match[2], dated);
+  if (subject) return { ...subject, intent: match[1] ? 'product_margin' : 'product_revenue' };
+}
+function namedProfit(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?!.]+$/u, '')
+    .trim()
+    .replace(/^please /i, '');
+  const dated = /^(.+?) (?:for )?(today|yesterday|(?:this|last) (?:week|month|year))$/i.exec(text);
+  const match =
+    /^(?:(?:how much (?:gross profit )?did (?:we|i) (?:make|earn)|(?:show (?:me )?|what (?:was|is) (?:the )?)?(?:gross )?profit) (?:on|from|for) (.+)|how much (?:gross )?profit did (.+) (?:make|earn))$/i.exec(
+      dated?.[1] || text
+    );
+  if (!match) return;
+  const term = match[1] || match[2];
+  if (promotionSubject(term)) return;
+  if (/\b(?:net|margin|sku|skus|overall|each|per|discounts?|expenses?)\b/i.test(term)) return;
+  return receiptSubject(term, dated);
+}
 function receiptProduct(question) {
   const text = question
     .trim()
@@ -1184,6 +1249,9 @@ function receiptProduct(question) {
     .slice(1)
     .find(Boolean)
     .replace(/ (?:units|pieces)$/i, '');
+  return receiptSubject(term, dated);
+}
+function receiptSubject(term, dated) {
   const quoted = /^["“](.+?)["”]$/.exec(term);
   const product = quoted?.[1] || term;
   if (!validReceiptProduct(product)) return;
@@ -1239,6 +1307,45 @@ function quantityLeaderScope(question) {
     .toLowerCase()
     .replace(/\s+/gu, ' ')
     .replace(/[?!.]+$/u, '');
+  if (/^(?:इस|पिछले|पिछली) /u.test(text))
+    return require('./ai-assist-daily-measure').hindiRanking(text);
+  const tamil =
+    /^(இன்று|நேற்று|இந்த வாரம்|கடந்த வாரம்|இந்த மாதம்|கடந்த மாதம்) (?:மிக )?அதிகம் (?:விற்கப்பட்ட|விற்ற|விற்பனையான) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்கள்) (?:என்ன|எவை|யாவை)$/u.exec(
+      text
+    );
+  if (tamil)
+    return {
+      period: {
+        இன்று: 'today',
+        நேற்று: 'yesterday',
+        'இந்த வாரம்': 'week',
+        'கடந்த வாரம்': 'last_week',
+        'இந்த மாதம்': 'month',
+        'கடந்த மாதம்': 'last_month',
+      }[tamil[1]],
+      rankingLocale: 'ta',
+    };
+  // Consume the entire utterance, including exactly one period. Never
+  // silently discard a named product, branch, value metric or comparison.
+  const spoken = text
+    .replace(/^(?:okay|ok|yes),? /, '')
+    .replace(/^(?:please |(?:can|could) you (?:tell|show) me |show me )/, '')
+    .replace(/,? (?:yes|please)$/, '')
+    .replace(/[?,] by /, ' by ');
+  const time = /^(today|yesterday|(?:this|last) (?:week|month|year)) (.+)$/.exec(spoken);
+  const end = !time && /^(.+) (today|yesterday|(?:this|last) (?:week|month|year))$/.exec(spoken);
+  const subject = time?.[2] || end?.[1];
+  if (
+    subject &&
+    /^(?:(?:the )?(?:highest|top|best)[ -]selling (?:items|products|skus)|what sold (?:the )?most|(?:which|what) (?:products?|items?|skus?) (?:(?:sold|moved) (?:the )?most|(?:is|are) selling fast))(?: by (?:qty|quantity|units(?: sold)?))?$/.test(
+      subject
+    )
+  ) {
+    return {
+      rankingLocale: 'en',
+      period: (time?.[1] || end[2]).replace('this ', '').replace(' ', '_'),
+    };
+  }
   const named =
     /^(?:(?:please )?show (?:me )?(?:the )?)?(?:best[- ]selling|top) (?:items|products)(?: by (?:units|quantity))? (?:in|for) (?:the )?category (?:["“]([^"“”]{1,80})["”]|([\p{L}\p{N}&+'-]+(?: [\p{L}\p{N}&+'-]+){0,5})) (today|yesterday|(?:this|last) (?:week|month|year))$/u.exec(
       text
@@ -1393,6 +1500,8 @@ const restockQuestions = [
   /^(?:இன்று |இப்போது )?எந்த (?:பொருட்களின்|தயாரிப்புகளின்) இருப்பை (?:மீண்டும் )?நிரப்ப வேண்டும்$/,
 ];
 function inventoryIntent(question) {
+  if (require('./ask-posnic-commerce-insights.service').unsoldHistory(question))
+    return 'no_sale_items';
   const current = question
     .normalize('NFC')
     .toLowerCase()
@@ -1548,6 +1657,8 @@ module.exports = {
   clockFilter,
   validRankingCategory,
   receiptProduct,
+  namedProfit,
+  namedMeasure,
   validReceiptProduct,
   salesActivity,
   unresolvedQuantity,

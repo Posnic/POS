@@ -80,6 +80,7 @@ module.exports.quotedBasket = function quotedBasket(req, last) {
   if (
     last?.intent !== 'price_estimate' ||
     last.taxReviewId ||
+    last.priceReviewId ||
     last.checkout_draft_active ||
     req.body.checkout_draft ||
     req.body.cart_review ||

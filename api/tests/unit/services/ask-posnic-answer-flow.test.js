@@ -29,6 +29,7 @@ jest.mock('../../../src/repositories/invoice.repository', () => ({}));
 jest.mock('../../../src/services/knowledge-document.service', () => ({}));
 jest.mock('../../../src/services/managed-ai-credits.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-schedule.service', () => ({
+  ...jest.requireActual('../../../src/services/ask-posnic-schedule.service'),
   managementRequest: () => false,
   setupFromQuestion: () => null,
 }));
@@ -41,7 +42,8 @@ jest.mock('../../../src/controllers/loyalty.controller', () => ({ _customerAcces
 jest.mock('../../../src/services/campaign.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-runner.service', () => ({}));
 jest.mock('../../../src/services/ask-posnic-outlet-insights.service', () => ({
-  asksBranchCount: () => false,
+  ...jest.requireActual('../../../src/services/ask-posnic-outlet-insights.service'),
+  historyAccess: jest.fn(async () => new Set(['outlet'])),
 }));
 
 const platform = require('../../../src/services/ask-posnic-platform.service');
@@ -67,6 +69,20 @@ beforeEach(() => {
   platform.retrieve.mockResolvedValue([]);
   platform.currentMatches.mockImplementation(async (_req, matches) => matches);
   sync.sync.mockResolvedValue();
+});
+
+test('outlet visibility is checked on the server and returned only for open cards', async () => {
+  const { historyAccess } = require('../../../src/services/ask-posnic-outlet-insights.service');
+  for (const requested of [false, true]) {
+    const req = request('Hello');
+    req.body.recheck_outlets = requested;
+    const res = response();
+    await controller.ask(req, res);
+    expect(historyAccess).toHaveBeenCalledWith(req);
+    const [payload] = res.json.mock.calls[0];
+    expect(payload.visible_outlets).toEqual(requested ? ['outlet'] : undefined);
+  }
+  expect(historyAccess).toHaveBeenCalledTimes(2);
 });
 
 test('a greeting needs no provider or knowledge synchronization', async () => {
@@ -148,29 +164,31 @@ describe('Low Stock directions', () => {
     const data = res.json.mock.calls[0][0].data;
     expect(data).toMatchObject({
       intent: 'help',
+      mode: 'directory',
       conversation_id: 'conversation',
       link: '#/lowstockitems',
     });
-    expect(['directory', 'direct']).toContain(data.mode);
-    expect(data.citations ?? []).toEqual([]);
+    expect(data.citations).toBeUndefined();
     expect(data.answer).toMatch(/^Open Low Stock.*branch.*\n.*Restock/);
     expect(data.answer.length).toBeLessThan(155);
     expect(platform.retrieve).not.toHaveBeenCalled();
     expect(sync.sync).not.toHaveBeenCalled();
     expect(ai.available).not.toHaveBeenCalled();
-    expect(platform.saveMessage).toHaveBeenLastCalledWith(
-      req,
-      'conversation',
-      'assistant',
-      data.mode === 'directory' ? { ...data, stock_guide: 'low' } : data
-    );
+    const saved = { ...data };
+    delete saved.link;
+    expect(platform.saveMessage).toHaveBeenLastCalledWith(req, 'conversation', 'assistant', {
+      ...saved,
+      stock_guide: 'low',
+    });
   });
 
   test('respects inventory read, receiving write and the help policy', async () => {
     const req = request('How do I find low stock?');
     const limited = response();
     await controller.ask(req, limited);
-    expect(limited.json.mock.calls[0][0].data.answer).toMatch(/permission|admin for access/i);
+    expect(limited.json.mock.calls[0][0].data.answer).toMatch(
+      /ask your shop admin for access to low stock/i
+    );
     expect(limited.json.mock.calls[0][0].data.link).toBeUndefined();
     req.user.access = { item: { read: true } };
     const reader = response();
@@ -181,11 +199,7 @@ describe('Low Stock directions', () => {
     const denied = response();
     await controller.ask(req, denied);
     expect(denied.status).toHaveBeenCalledWith(403);
-    expect(platform.capabilityAllowed).toHaveBeenLastCalledWith(
-      expect.anything(),
-      'help',
-      req.user
-    );
+    expect(platform.capabilityAllowed).toHaveBeenCalledWith(expect.anything(), 'help', req.user);
   });
 
   test('keeps live data and qualified requests separate from page directions', () => {

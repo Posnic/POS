@@ -1,10 +1,11 @@
 'use strict';
-const { calculateSaleHeader } = require('../../../src/services/sale-header');
+const { calculateSaleHeader, percentageSplit } = require('../../../src/services/sale-header');
 
 describe('canonical sale header used by checkout and decision previews', () => {
   test.each([
     [0, 105, 10, 95],
     [2, 10.35, 1.03, 9.32],
+    [2, 60.05, 6, 54.05],
     [3, 1.035, 0.103, 0.932],
     [4, 0.1035, 0.0103, 0.0932],
   ])(
@@ -148,5 +149,9 @@ test.each([
     );
     expect(result.salesTotalForDoc).toBe(total);
     expect(result.salesExtraDiscount + result.salesTotalForDoc).toBeCloseTo(subtotal, 8);
+    expect(percentageSplit(subtotal, rate, currencyDigits)).toEqual({
+      payable: result.salesTotalForDoc,
+      discount: result.salesExtraDiscount,
+    });
   }
 );

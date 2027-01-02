@@ -38,4 +38,38 @@ function pendingLine() {
   };
 }
 
-module.exports = { orderQuantity, pendingLine };
+async function incomingForItem(model, id) {
+  const orders = await model.getCollection('purchase_orders');
+  const [totals] = await orders
+    .aggregate(
+      [
+        {
+          $match: model.getContextMatch({
+            status: { $in: ['ordered', 'partial'] },
+            'items.item_id': { $in: [id, String(id)] },
+            deleted: { $ne: true },
+            is_deleted: { $ne: true },
+            training: { $ne: true },
+            is_training: { $ne: true },
+          }),
+        },
+        { $unwind: '$items' },
+        { $project: pendingLine() },
+        { $match: { _id: String(id) } },
+        {
+          $group: {
+            _id: null,
+            incoming: { $sum: '$incoming' },
+            invalid: { $sum: '$incoming_invalid' },
+          },
+        },
+      ],
+      { maxTimeMS: 5000 }
+    )
+    .toArray();
+  if (!totals) return 0;
+  if (totals.invalid || !Number.isSafeInteger(Math.ceil(totals.incoming * 1000))) return null;
+  return Number(totals.incoming.toFixed(9));
+}
+
+module.exports = { orderQuantity, pendingLine, incomingForItem };

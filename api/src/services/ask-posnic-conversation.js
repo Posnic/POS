@@ -83,10 +83,72 @@ const downloadOnly =
 const earningsMeasure =
   /^(?:i (?:mean|meant)\s+)?(?:the\s+)?(sales|revenue|turnover|total sales|profit|net profit)[.!?]*$/i;
 
+const incomeSubject =
+  /^(how much (?:did|have) (?:i|we|the (?:shop|business)) (?:earn(?:ed)?|ma[dk]e)|(?:what (?:are|were) |show (?:me )?)?(?:my|our|shop|business) earnings)\b/i;
 function earningsQuestion(question) {
-  return /^(?:how much (?:did|have) (?:i|we|the (?:shop|business)) (?:earn(?:ed)?|ma[dk]e)|(?:what (?:are|were) |show (?:me )?)?(?:my|our|shop|business) earnings)(?:\s+(?:so far|today|yesterday|(?:(?:this|last|previous) (?:week|month|year))))*[?.!]*$/i.test(
-    question.trim()
+  const text = question.trim();
+  const subject = incomeSubject.exec(text);
+  return (
+    !!subject &&
+    /^(?:\s+(?:so far|today|yesterday|(?:(?:this|last|previous) (?:week|month|year))))*[?.!]*$/i.test(
+      text.slice(subject[0].length)
+    )
   );
+}
+
+// Consume the entire time expression. A product, customer or tender
+// qualifier must never silently turn into an outlet-wide earnings report.
+function datedEarnings(question, previous, branch) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ');
+  const subject = incomeSubject.exec(text);
+  const pending =
+    !subject &&
+    previous?.intent === 'clarification' &&
+    branch &&
+    previous.pending_earnings_day === branch;
+  const paired =
+    !subject &&
+    previous?.paired_sales &&
+    previous.scope?.branch_id === branch &&
+    branch &&
+    ['gross_profit', 'profit'].includes(previous.intent);
+  if (!subject && !pending && !paired) return;
+  const intent = paired
+    ? previous.intent
+    : pending && previous.pending_earnings_basis === 'gross_profit'
+      ? 'gross_profit'
+      : 'profit';
+  const when = text
+    .slice(subject?.[0].length || 0)
+    .trim()
+    .replace(/^(?:and|what about|how about) /i, '')
+    .replace(/^(?:(?:in|over|for|during|on) )?(?:the )?/i, '')
+    .replace(/^past (day|week)$/i, 'past one $1');
+  if (!when) return;
+  const day = require('./ai-assist-weekday').request('profit on ' + when);
+  if (day?.intent === 'profit' && Number.isInteger(day.weekday))
+    return { ...day, intent, includeSales: 'en' };
+  if (day?.clarification && day.suggestions?.length === 1 && /^[a-z]+$/i.test(when)) {
+    return {
+      clarification: day.clarification,
+      earningsDay: intent,
+      suggestions: [
+        (intent === 'gross_profit' ? 'Show gross profit' : subject?.[0] || 'How much did I earn') +
+          ' last ' +
+          when,
+      ],
+    };
+  }
+  const calendar = require('./ai-assist-largest-bill');
+  const rolling = calendar.rollingWindows(when);
+  if (
+    (rolling.length === 1 && rolling[0][0] === when) ||
+    calendar.calendarOnly.test(when.replace(/^from /i, ''))
+  )
+    return { intent, includeSales: 'en', earningsWindow: when };
 }
 
 const visitWindow =
@@ -95,34 +157,103 @@ const planningWindow =
   /^(?:(?:and|what about|how about|show me|for|in|the)\s+)*(?:(?:next|last|past|previous)\s+(?:\d+|one|two|three|four)\s+(?:days?|weeks?)|next week)[?.!]*$/i;
 const regroup =
   /^(?:(?:and|now|how about|what about|group it|break it down|show it) )?(by|per|for each) (?:product )?(customers?|clients?|buyers?|shoppers?|employees?|cashiers?|staff(?: members?)?|categories|category|branch(?:es)?|outlets?|locations?)(?: instead)?[?.!]*$/i;
+const cashierRanking =
+  /^(?:and |so )?(?:who(?: is|['’]s| was) (?:my |our |the )?(?:top|best) seller|(?:who|(?:which|what) (?:cashier|employee|staff(?: member)?|salesperson|sales rep|salesman|saleswoman)) (?:(?:sold|billed) (?:the )?most|(?:did|made|had|has|generated|brought in|got us) (?:the )?(?:highest|most) (?:sales|revenue)))[?!.]*$/i;
 const groupingChoices =
   /^(?:show |give me |list )?(?:sales|revenue) by ((?:customer|employee|category|branch)(?:(?:,\s*(?:or )?| or )(?:customer|employee|category|branch))+)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?[?.!]*$/i;
-function groupingReply(question) {
+function groupingMenu(question) {
+  const choices = groupingChoices.exec(question);
+  if (choices)
+    return {
+      salesGrouping: true,
+      clarification: 'How would you like to group sales?',
+      suggestions: [
+        ...new Set(choices[1].toLowerCase().match(/customer|employee|category|branch/g)),
+      ].map((key) => 'Show sales by ' + key + (choices[2] ? ' ' + choices[2] : '')),
+    };
+}
+
+function groupingReply(question, menu = true) {
   const text = question
     .trim()
     .toLowerCase()
     .replace(/[?.!]+$/, '')
     .replace(/\s+/g, ' ');
-  const parts = /^(.*?)(?: (today|yesterday|(?:last|this) (?:week|month|year)))?$/.exec(text);
-  const ordinal = /^(?:the |option )?(first|second|third|fourth|[1-4])(?: one)?$/.exec(parts[1]);
-  if (ordinal) {
-    const words = ['first', 'second', 'third', 'fourth'];
-    return { position: Number(ordinal[1]) || words.indexOf(ordinal[1]) + 1, when: parts[2] };
+  const parts = /^(.*?)(?: (?:for )?(today|yesterday|(?:last|this) (?:week|month|year)))?$/.exec(
+    text.replace(/,? please$/, '').replace(/ instead$/, '')
+  );
+  const prefix = /^(?:and |now )?(today|yesterday|(?:last|this) (?:week|month|year)) (.+)$/.exec(
+    parts[1]
+  );
+  if (prefix && parts[2]) return;
+  const choice = (prefix?.[2] || parts[1])
+    .replace(/^(?:can you |could you |please )/, '')
+    .replace(
+      /^(?:and |now )?(?:show (?:me|it)|break (?:it|that) down|(?:group|split) (?:it|that)) /,
+      ''
+    )
+    .replace(/^show by /, 'by ');
+  const selected = menu
+    ? choice.replace(/^(?:go with|choose|select|let['’]s (?:go with|use)|i['’]ll take) /, '')
+    : choice;
+  const subject = selected
+    .replace(/^(?:do |show )?(?:the )?same(?: thing| report)? (?:for each|for|by|per) /, 'by ')
+    .replace(/^(?:and |now )?([a-z]+)[ -]?wise$/, 'by $1');
+  if (menu) {
+    const pair =
+      /^(?:by )?(customer|employee|branch|category) (?:and|&) (?:by )?(customer|employee|branch|category)$/.exec(
+        selected
+      );
+    if (pair || /^(?:both|all(?: of them| four| three)?|all options)$/.test(selected))
+      return { multiple: pair ? pair.slice(1) : [], when: prefix?.[1] || parts[2] };
+    const ordinal =
+      /^(?:the )?(?:(?:option|number|choice) )?(first|second|third|fourth|last|1st|2nd|3rd|4th|[1-4])(?: one| option| choice)?$/.exec(
+        selected
+      );
+    const numbered = /^(?:option|number|choice) (one|two|three|four)$/.exec(selected);
+    const when = prefix?.[1] || parts[2];
+    if (ordinal?.[1] === 'last') return { last: true, when };
+    if (ordinal || numbered) {
+      const words = numbered
+        ? ['one', 'two', 'three', 'four']
+        : ['first', 'second', 'third', 'fourth'];
+      const token = (ordinal || numbered)[1];
+      return { position: Number(token[0]) || words.indexOf(token) + 1, when };
+    }
   }
-  const dimension = regroup.exec(parts[1]) || regroup.exec('by ' + parts[1]);
-  if (dimension) return { dimension: dimension[2], when: parts[2] };
+  const dimension = regroup.exec(subject) || (menu && regroup.exec('by ' + subject));
+  if (dimension) return { dimension: dimension[2], when: prefix?.[1] || parts[2] };
 }
 
-function resolveGrouping(reply, previous, branch) {
+function resolveGrouping(reply, previous, branch, manual = false) {
   if (
     !reply ||
-    previous?.intent !== 'clarification' ||
-    !previous.sales_grouping ||
-    previous.grouping_branch !== branch ||
+    (manual
+      ? previous?.intent !== 'help' ||
+        previous.manual_sales_day?.branch !== branch ||
+        !previous.manual_sales_day?.grouping
+      : previous?.intent !== 'clarification' ||
+        !previous.sales_grouping ||
+        previous.grouping_branch !== branch) ||
     !Array.isArray(previous.suggestions)
   )
     return;
   const { salesGrouping } = require('./ai-assist-report-capabilities');
+  if (reply.multiple) {
+    const suggestions = [];
+    for (const label of previous.suggestions) {
+      const key = /^Show sales by (customer|employee|branch|category)\b/.exec(label)?.[1];
+      if (!key || (reply.multiple.length && !reply.multiple.includes(key))) continue;
+      suggestions.push(reply.when ? 'Show sales by ' + key + ' ' + reply.when : label);
+    }
+    if (suggestions.length < 2) return;
+    return {
+      salesGrouping: true,
+      clarification: 'Each breakdown is a separate report. Which should I show first?',
+      suggestions,
+    };
+  }
+  const position = reply.last ? previous.suggestions.length : reply.position;
   const wanted = reply.dimension && salesGrouping('sales by ' + reply.dimension);
   for (const [index, label] of previous.suggestions.entries()) {
     const match =
@@ -131,7 +262,7 @@ function resolveGrouping(reply, previous, branch) {
       );
     if (!match) continue;
     const intent = salesGrouping('sales by ' + match[1]);
-    if (!intent || (reply.position ? index + 1 !== reply.position : intent !== wanted)) continue;
+    if (!intent || (position ? index + 1 !== position : intent !== wanted)) continue;
     const when = reply.when || match[2] || 'today';
     return {
       intent,
@@ -147,7 +278,10 @@ function relativeFollowup(question) {
     .replace(/^¿/, '')
     .replace(/[?.!।]+$/u, '')
     .trim()
-    .replace(/^(?:what about|how about|and|aur|और|அப்போ|e|y|et|und)\s+/iu, '');
+    .replace(
+      /^(?:what about|how about|(?:do |show )?(?:the )?same(?: thing| report)? for|and|aur|और|அப்போ|e|y|et|und)\s+/iu,
+      ''
+    );
   // Only unwrap short conversational replies when what remains is a
   // complete date. Never strip product names or filters from a new request.
   const date = phrase
@@ -155,8 +289,9 @@ function relativeFollowup(question) {
     .replace(/\s+/gu, ' ')
     .replace(/^(?:just|only|sirf|bas|सिर्फ़?|बस|solo|só|seulement|nur) /iu, '')
     .replace(/,? (?:please|por favor|merci|bitte|s’il vous plaît|s'il vous plaît)$/iu, '')
-    .replace(/ (?:only|ही|மட்டும்)$/iu, '')
-    .replace(/^(aaj|beete kal) (?:ka|ki|ke)$/iu, '$1')
+    .replace(/ (?:only|ही|மட்டும்|instead)$/iu, '')
+    .replace(/^(this (?:week|month|year)) (?:till now|until now|so far|to date)$/i, '$1')
+    .replace(/^(aaj|beete kal|pichh?le mahine) (?:ka|ki|ke)$/iu, '$1')
     .replace(/^(आज|बीते कल) (?:का|की|के)$/u, '$1');
   if (/^(?:today|yesterday|(?:this|last|previous) (?:week|month|year))$/i.test(date))
     return date.toLowerCase();
@@ -211,7 +346,114 @@ function productMeasureReply(question) {
 }
 
 const paymentDay = /^(?:e )?(?:hoje|ontem)[?.!]*$|^(?:இன்று|இன்றைக்கு|நேற்று|நேத்து)[?.!]*$/iu;
+// Accept only complete changes to a receipt total. Keep names and extra
+// conditions on the normal report path.
+function paymentChange(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:and|how about|what about|same for|same report for) /, '')
+    .replace(/,? please$/, '');
+  if (/^(?:include|including|with) split payments?$/.test(text)) return { split: true };
+  const pair = /^(cash|card|upi) (?:and|&|\+) (cash|card|upi)(?: together| combined)?$/.exec(text);
+  if (pair && pair[1] !== pair[2]) {
+    const names = { cash: 'Cash', card: 'Card', upi: 'UPI' };
+    return { modes: [names[pair[1]], names[pair[2]]] };
+  }
+  const dated = text.replace(/^(.+) (?:by|via|in|with) (cash|card|upi)(?: only)?$/, '$2 $1');
+  const match = /^(?:(?:only|by|in|via|with) )?(cash|card|upi)(?: only)?(?: (?:for )?(.+))?$/.exec(
+    dated
+  );
+  if (!match) return null;
+  const period = match[2] ? salesGuidePeriod(match[2]) : null;
+  if (match[2] && !period) return null;
+  return { method: match[1], period };
+}
+
+function manualPayment(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:show(?: me)? |what (?:are|were) (?:the )?)/, '');
+  const match =
+    /^(?:(?:total )?(cash|card|upi)(?:-only)? sales|(gross|net) (cash|card|upi) payments) (today|yesterday)$/.exec(
+      text
+    );
+  if (match) return { method: match[1] || match[3], basis: match[2] || 'receipts', day: match[4] };
+  const bills = /^(?:how many (?:bills|receipts)|bill count) (today|yesterday)$/.exec(text);
+  if (bills) return { basis: 'receipts', count: true, day: bills[1] };
+}
+
+function manualPaymentChange(change, saved) {
+  if (change?.modes) return { modes: change.modes, basis: 'mix' };
+  if (change?.method)
+    return {
+      method: change.method,
+      basis: saved?.basis === 'mix' ? 'receipts' : saved?.basis || 'receipts',
+      count: !!saved?.count,
+    };
+  if (change?.split && saved?.method && !saved.count)
+    return { ...saved, basis: saved.basis === 'gross' ? 'gross' : 'net' };
+  if (change?.amount && saved?.count) return { ...saved, count: false };
+  if (change?.count && saved?.basis === 'receipts') return { ...saved, count: true };
+}
+
+function receiptChange(question, previous) {
+  if (
+    !['sales', 'recorded_total', 'tender_collections'].includes(previous?.intent) ||
+    !previous.scope?.branch_id ||
+    !previous.scope.to
+  )
+    return;
+  const change = paymentChange(question);
+  const { measure, tender, collection_basis: basis, branch_id: receiptBranch } = previous.scope;
+  const collecting = previous.intent === 'tender_collections';
+  if (collecting && !['net', 'gross'].includes(basis)) return;
+  if (
+    change?.modes &&
+    !measure &&
+    !collecting &&
+    /^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(previous.period)
+  ) {
+    return {
+      intent: 'payment_mix',
+      receiptBranch,
+      period: previous.period,
+      paymentSelection: { locale: 'en', modes: change.modes },
+      paymentWindow: previous.scope,
+    };
+  }
+  const period = change?.period || (collecting && salesGuidePeriod(question));
+  const method = change?.method || tender;
+  const addingSplits = change?.split && !measure;
+  if (!method || !(change?.method || period || addingSplits)) return;
+  if (
+    !collecting &&
+    !period &&
+    previous.intent === 'recorded_total' &&
+    tenderOnly.test(question.trim())
+  )
+    return;
+  return {
+    intent: collecting || change?.split ? 'tender_collections' : 'recorded_total',
+    receiptBranch,
+    period: period || previous.period,
+    reuseReportWindow: !period,
+    measure,
+    // A receipt total already reflects returns. Adding split portions
+    // must not silently turn it into pre-refund collections.
+    paymentPhrase: (basis === 'net' || (!collecting && change?.split) ? 'net ' : '') + method,
+  };
+}
+
 function needsContext(question) {
+  if (paymentChange(question)) return true;
   if (paymentDay.test(question.trim())) return true;
   if (productMeasureReply(question)) return true;
   if (require('./ai-assist-stock-window').rangeReply(question)) return true;
@@ -228,7 +470,13 @@ function needsContext(question) {
     promotions.replyCode(question)
   )
     return true;
-  if (regroup.test(question) || groupingChoices.test(question)) return true;
+  if (
+    groupingReply(question, false) ||
+    groupingChoices.test(question) ||
+    cashierRanking.test(question.trim()) ||
+    require('./ai-assist-team-metrics').billLeader.test(question.trim())
+  )
+    return true;
   if (require('./ai-assist-outlet-exceptions').needsContext(question)) return true;
   if (require('./ai-assist-staff-sales').follow.test(question.trim())) return true;
   const purchasing = require('./ai-assist-purchase-budget');
@@ -236,6 +484,7 @@ function needsContext(question) {
     purchasing.revision(question) ||
     purchasing.quantityEdit(question) ||
     purchasing.stockList.test(question.trim()) ||
+    purchasing.capReply(question) ||
     purchasing.spendingReply(question) ||
     purchasing.shortfallRequest(question) ||
     purchasing.followAmount(question) ||
@@ -259,6 +508,7 @@ function needsContext(question) {
     planningWindow.test(question.trim()) ||
     !!require('./ask-posnic-reorder.service').coverRefinement(question) ||
     require('./ai-assist-largest-bill').calendarOnly.test(question.trim()) ||
+    !!require('./ai-assist-tax-statement').relativeWindow(question) ||
     rollingPeriodOnly.test(question.trim()) ||
     allTimeOnly.test(question.trim()) ||
     periodOnly.test(question.trim()) ||
@@ -271,6 +521,30 @@ function explicitReportPeriod(question) {
   return (
     calendar.calendarOnly.test(question.trim()) ||
     (rollingPeriodOnly.test(question.trim()) && calendar.hasExplicitWindow(question))
+  );
+}
+
+function salesGuidePeriod(question) {
+  const normalized = relativeFollowup(question);
+  return periodOnly.test(normalized.trim()) ? assistant.periodFrom(normalized) : null;
+}
+
+function payableGuide(question, period) {
+  const unit = require('./ai-assist-tax-statement').requestedWindow(question);
+  let label = 'the requested period';
+  if (unit === 'day') label = 'the day before yesterday';
+  else if (unit === 'quarter') label = 'last calendar quarter';
+  else if (
+    periodOnly.test(relativeFollowup(question)) ||
+    /\b(?:today|yesterday|(?:this|previous|last) (?:week|month|year))\b/i.test(question)
+  )
+    label = ['week', 'month', 'year'].includes(period)
+      ? 'this ' + period
+      : period.replace('_', ' ');
+  return (
+    'Open Tax Payable and set the dates for ' +
+    label +
+    '.\nSelect Run to see the amount after eligible purchase credits.'
   );
 }
 
@@ -291,6 +565,11 @@ function taxGuide(question) {
       : period.replace('_', ' ');
   }
   return 'Open Reports → Tax and select ' + range + '.\nCheck Sales Tax Collected for this outlet.';
+}
+
+function comparedItems(scope) {
+  if (scope?.product_ids) return { product_ids: scope.product_ids };
+  return scope?.product_id ? { product_id: scope.product_id } : {};
 }
 
 function resolve(question, previous, { community = false } = {}) {
@@ -412,7 +691,22 @@ function resolve(question, previous, { community = false } = {}) {
       };
     }
   }
+  if (
+    community &&
+    previous?.intent === 'help' &&
+    previous.report_guide === 'tax_payable' &&
+    (periodOnly.test(relativeFollowup(question)) ||
+      require('./ai-assist-tax-statement').relativeWindow(question))
+  )
+    return { intent: 'tax_payable', period: assistant.periodFrom(relativeFollowup(question)) };
+  if (
+    previous?.intent === 'tax_payable' &&
+    require('./ai-assist-tax-statement').relativeWindow(question)
+  )
+    return { intent: 'tax_payable' };
   question = relativeFollowup(question);
+  const payment = receiptChange(question, previous);
+  if (payment) return payment;
   // Carry the selected measure, never the previous result. Changing the
   // payment filter retains the exact previous window and vice versa.
   if (
@@ -571,21 +865,18 @@ function resolve(question, previous, { community = false } = {}) {
       ),
     };
   }
-  const choices = groupingChoices.exec(question);
-  if (choices)
-    return {
-      salesGrouping: true,
-      clarification: 'How would you like to group sales?',
-      suggestions: [
-        ...new Set(choices[1].toLowerCase().match(/customer|employee|category|branch/g)),
-      ].map((key) => 'Show sales by ' + key + (choices[2] ? ' ' + choices[2] : '')),
-    };
-  const dimension = regroup.exec(question);
+  const menu = groupingMenu(question);
+  if (menu) return menu;
+  const grouping = groupingReply(question, false);
+  const rank = cashierRanking.test(question.trim());
+  const byBills = require('./ai-assist-team-metrics').billLeader.test(question.trim());
   if (
-    dimension &&
+    (grouping || rank || byBills) &&
     [
       'customer_breakdown',
       'employee_performance',
+      'employee_ranking',
+      'cashier_comparison',
       'category_performance',
       'outlet_comparison',
       'recorded_total',
@@ -599,13 +890,25 @@ function resolve(question, previous, { community = false } = {}) {
       return {
         clarification:
           'Which period should I use for the new breakdown across all payment methods?',
-        suggestions: ['today', 'yesterday', 'this month'].map(
-          (label) => 'Show sales by ' + dimension[2] + ' ' + label
+        suggestions: ['today', 'yesterday', 'this month'].map((label) =>
+          byBills
+            ? 'Which cashier handled the most bills ' + label + '?'
+            : rank
+              ? 'Which cashier sold the most ' + label + '?'
+              : 'Show sales by ' + grouping.dimension + ' ' + label
         ),
       };
     return {
-      intent: require('./ai-assist-report-capabilities').salesGrouping('sales by ' + dimension[2]),
-      period: previous.period,
+      intent: byBills
+        ? 'cashier_comparison'
+        : rank
+          ? 'employee_ranking'
+          : require('./ai-assist-report-capabilities').salesGrouping(
+              'sales by ' + grouping.dimension
+            ),
+      period: grouping?.when
+        ? require('./ask-posnic.service').periodFrom(grouping.when)
+        : previous.period,
     };
   }
   const exception = require('./ai-assist-outlet-exceptions').resolve(
@@ -674,7 +977,12 @@ function resolve(question, previous, { community = false } = {}) {
     periodOnly.test(question.trim()) &&
     require('./ai-assist-report-capabilities').customerTrendIntents.includes(previous?.intent)
   )
-    return { intent: previous.intent };
+    return {
+      intent: previous.intent,
+      ...(previous.scope?.trendSegment
+        ? { trendSegment: previous.scope.trendSegment, branch: previous.scope.branch_id }
+        : {}),
+    };
   if (
     previous?.intent === 'customer_ranking' &&
     (periodOnly.test(question.trim()) ||
@@ -695,27 +1003,54 @@ function resolve(question, previous, { community = false } = {}) {
     return { intent: previous.intent };
   const purchasing = require('./ai-assist-purchase-budget');
   const lowGuide = previous?.intent === 'help' && previous.stock_guide === 'low';
+  const purchaseCostQuestion = purchasing.costQuestion(question);
+  if (purchaseCostQuestion || purchasing.spendingReply(question)) {
+    const filteredGuide =
+      previous?.intent === 'help' && ['positive', 'below', 'exact'].includes(previous.stock_guide);
+    if ((lowGuide || filteredGuide) && (community || purchasing.spendingReply(question)))
+      return { intent: 'purchase_budget' };
+    const stockCost =
+      previous?.intent === 'low_stock'
+        ? previous.scope?.restock_all
+          ? 'all'
+          : {
+              '#/lowstockitems/filter/below': 'below',
+              '#/lowstockitems/filter/at': 'at',
+              '#/lowstockitems/filter/positive': 'positive',
+            }[previous.link]
+        : previous?.intent === 'reorder_suggestions' && previous.scope?.stockCost;
+    // A bare amount after a filtered list does not authorize a plan.
+    // Keep that filter once the user has explicitly requested a quote.
+    if (
+      stockCost &&
+      previous.scope?.branch_id &&
+      (purchaseCostQuestion || previous.intent === 'reorder_suggestions' || stockCost === 'all')
+    )
+      return {
+        intent: 'purchase_budget',
+        planning: { branch_id: previous.scope.branch_id, stockCost },
+      };
+  }
   if (
     community &&
     previous?.intent === 'help' &&
     previous.report_guide === 'purchase_budget' &&
-    (purchasing.revision(question) ||
+    (purchasing.supplierFollow.test(question.trim()) ||
+      purchasing.lotFollow.test(question.trim()) ||
+      purchasing.revision(question) ||
       purchasing.quantityEdit(question) ||
       purchasing.spendingReply(question) ||
       purchasing.followAmount(question) ||
+      purchasing.capReply(question) ||
       purchasing.shortfallRequest(question))
   )
     return { intent: 'purchase_budget' };
   if (lowGuide && purchasing.stockList.test(question.trim())) return { intent: 'low_stock' };
   if (
-    (lowGuide || (previous?.intent === 'low_stock' && previous.scope?.restock_all)) &&
-    purchasing.spendingReply(question)
-  )
-    return { intent: 'purchase_budget' };
-  if (
     previous?.intent === 'clarification' &&
     previous.scope?.pendingBudget &&
     (purchasing.revision(question) ||
+      purchasing.capReply(question) ||
       purchasing.followAmount(question) ||
       purchasing.spendingReply(question))
   )
@@ -724,6 +1059,7 @@ function resolve(question, previous, { community = false } = {}) {
     previous?.intent === 'purchase_budget' &&
     previous.scope?.budget &&
     (purchasing.revision(question) ||
+      purchasing.capReply(question) ||
       purchasing.quantityEdit(question) ||
       purchasing.followAmount(question) ||
       purchasing.spendingReply(question) ||
@@ -788,6 +1124,7 @@ function resolve(question, previous, { community = false } = {}) {
         comparison_metric: 'sales',
         sales_window: days,
         sales_branch: previous.scope?.branch_id,
+        ...comparedItems(previous.scope),
         explain_sales_change: previous.explain_sales_change,
       };
   }
@@ -800,11 +1137,15 @@ function resolve(question, previous, { community = false } = {}) {
       intent: 'comparison',
       comparison_metric: 'sales',
       sales_branch: previous.scope?.branch_id,
+      ...comparedItems(previous.scope),
       ...(previous.period === 'custom'
         ? {
             sales_window: previous.scope?.sales_window || { invalid: true },
             sales_until: previous.scope?.to,
           }
+        : {}),
+      ...(previous.scope?.product_id || previous.scope?.product_ids
+        ? { product_period: previous.scope }
         : {}),
       explain_sales_change: true,
       period: previous.period,
@@ -1173,6 +1514,9 @@ function resolve(question, previous, { community = false } = {}) {
           return {
             intent: 'comparison',
             comparison_metric: metric,
+            ...(previous.scope?.product_id || previous.scope?.product_ids
+              ? { ...comparedItems(previous.scope), sales_branch: previous.scope.branch_id }
+              : {}),
             period: assistant.periodFrom(question),
             ...(previous.explain_profit
               ? { explain_profit: true, profit_branch: previous.scope?.branch_id }
@@ -1249,6 +1593,8 @@ function outsideScope(question) {
 }
 
 const reportLabels = Object.freeze({
+  default_tax: 'What is the default tax?',
+  tax: 'How much tax did we collect today?',
   low_stock: 'Show low stock',
   negative_stock: 'Find products with negative inventory',
   cash_balance: "Show today's cash balance",
@@ -1266,7 +1612,15 @@ function fallback(question, reason) {
     .trim()
     .replace(/[?!.]+$/, '')
     .replace(/\s+/g, ' ');
-  if (/^(?:what (?:do (?:i|we) need to|should (?:i|we)) top up|what needs topping up)$/.test(topic))
+  if (require('./ai-assist-product-price-question').taxFollowUp(topic))
+    return {
+      answer: 'Tax on an item, shop default or tax collected? For an item, give its name or SKU.',
+      suggestions: [reportLabels.default_tax, reportLabels.tax],
+    };
+  if (
+    /^top[ -]?up$/.test(topic) ||
+    /^(?:what (?:do (?:i|we) need to|should (?:i|we)) top up|what needs topping up)$/.test(topic)
+  )
     return {
       answer: 'Are you checking stock to replenish or cash in the till?',
       suggestions: [reportLabels.low_stock, reportLabels.cash_balance],
@@ -1290,6 +1644,15 @@ function fallback(question, reason) {
       answer:
         'I have not changed or sent anything. Tell me which record or workflow you mean. I can explain the steps or show the supported actions for you to review.',
       suggestions: ['What can you do?', 'How do I return a sale?'],
+    };
+  if (
+    /\bbill\b/i.test(question) &&
+    require('./ask-posnic-sale-request').needsItemSeparator(question)
+  )
+    return {
+      answer:
+        'Separate the items with “and” so I can tell where each product name ends.\nFor example, “Bill 2 apples and 3 oranges”.',
+      suggestions: [],
     };
   if (/\b(?:stock|product|item|inventory)\b/i.test(question))
     return {
@@ -1316,6 +1679,22 @@ function fallback(question, reason) {
 // into an action or substitute a static reorder point for sales velocity.
 function operationChoice(question) {
   const text = question.normalize('NFC').toLowerCase();
+  // A customer can return to shop or return merchandise. A named item,
+  // an explicit visit or an action belongs to its usual handler.
+  const visits = text.trim().replace(/\s+/g, ' ');
+  const periods = visits.match(/\b(?:today|yesterday|(?:this|last) (?:week|month|year))\b/g) || [];
+  if (
+    periods.length <= 1 &&
+    /^(?:which|(?:please )?(?:list|show(?: me)?|identify)(?: the)?) (?:customers|shoppers|buyers|clients) (?:who )?(?:(?:have )?(?:made purchases|bought|shopped) and )?(?:have )?returned(?: before| again)?[?.!]*$/.test(
+      periods.length ? visits.replace(' ' + periods[0], '') : visits
+    )
+  ) {
+    const [period] = periods;
+    return {
+      answer: 'Do you mean customers who shopped again or customers who returned an item?',
+      suggestions: period ? ['List repeat buyers ' + period] : [],
+    };
+  }
   const tamil =
     /திரும்ப|ரிட்டர்ன்|திருப்பி/.test(text) &&
     /பில்|விற்பனை|ரசீது/.test(text) &&
@@ -1410,12 +1789,26 @@ function operationChoice(question) {
 }
 
 module.exports = {
+  groupingMenu,
   groupingReply,
+  cashierRanking,
   resolveGrouping,
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
   earningsQuestion,
+  datedEarnings,
   explicitReportPeriod,
+  manualPayment,
+  manualPaymentChange,
+  manualMeasureChange: (question) =>
+    countOnly.test(question.trim())
+      ? { count: true }
+      : amountOnly.test(question.trim())
+        ? { amount: true }
+        : null,
+  paymentChange,
+  salesGuidePeriod,
+  payableGuide,
   taxGuide,
   needsContext,
   resolve,

@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "Alıntı {number} – Yukarı",
   "lang_rd_move_quote_number_down": "Alıntı {number} – Aşağı",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Her satıra bir alıntı girin veya boş satırları kaldırın. Her alıntı en fazla 600 karakterden oluşabilir.",
-  "lang_rd_count_200_quotes": "Alıntılar ({count} / 200)"
+  "lang_rd_count_200_quotes": "Alıntılar ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Stok → Ürünler bölümünde faturadaki her SKU’yu kontrol edin ve eksik ürünleri ekleyin.\nMal girişini ayrıca kaydedin. Fotoğraftan içe aktarmak için Cloud gerekir."
 }

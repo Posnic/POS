@@ -4772,6 +4772,8 @@
   "lang_sl_type_foot": "Aanvullende details",
   "lang_sl_valid_copies": "Het aantal exemplaren moet tussen 1 en 999 liggen.",
   "lang_sl_wait_loading": "Wacht totdat alle producten zijn geladen.",
+  "lang_slow_moving_stock": "Langzaam verkopende voorraad",
+  "lang_slow_stock_period_note": "Toont maximaal tien producten op voorraad waarvan in de laatste volledige periode de minste stuks zijn verkocht. Ook producten zonder verkopen tellen mee.",
   "lang_slow_moving_products": "Langzaam verkopende producten",
   "lang_small": "Klein",
   "lang_sms": "SMS",
@@ -5238,6 +5240,7 @@
   "lang_unit_title": "Eenheid",
   "lang_units": "eenheden",
   "lang_units_title": "Eenheden",
+  "lang_unknown": "Onbekend",
   "lang_unpaid": "Onbetaald",
   "lang_unpaid_2": "ONBETAALD",
   "lang_unregisterd_consumer": "Niet-geregistreerd - consument",
@@ -5929,6 +5932,7 @@
   "lang_assist_profit_inconsistent": "Winstvergelijking niet beschikbaar. De bedragen of periodes komen niet overeen. Voer het rapport opnieuw uit.",
   "lang_assist_prepare_report": "Nieuw rapport voorbereiden",
   "lang_assist_receipt_incomplete": "De ontvangstgegevens zijn onvolledig. Open de verkoop opnieuw om de artikelen en het totaal te bekijken.",
+  "lang_assist_reader_unavailable": "De bestandslezer kon niet worden geladen. Kies het bestand opnieuw om het nogmaals te proberen.",
   "lang_assist_reconnect": "De winkel, het verkooppunt of de medewerker is veranderd. Maak opnieuw verbinding en controleer openstaande transacties voordat u het opnieuw probeert.",
   "lang_assist_report_changed": "Rapport gewijzigd",
   "lang_assist_response_time": "Reactie ontvangen in {time}",
@@ -6656,5 +6660,6 @@
   "lang_rd_move_quote_number_down": "Citaat {number} – Omlaag",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Voer in elke rij een citaat in of verwijder lege rijen. Elk citaat mag maximaal 600 tekens bevatten.",
   "lang_rd_count_200_quotes": "Citaten ({count} / 200)",
-  "lang_rd_saved_with_each_new_sale_reprints_keep_the_same_": "Het citaat wordt bij elke verkoop opgeslagen en blijft bij een herdruk gelijk. Bij willekeurige keuze kan een citaat terugkomen. De volgorde op bonnummer kan nummers overslaan en geldt per offline kassa. Verwijder de begroeting als u alleen een citaat wilt."
+  "lang_rd_saved_with_each_new_sale_reprints_keep_the_same_": "Het citaat wordt bij elke verkoop opgeslagen en blijft bij een herdruk gelijk. Bij willekeurige keuze kan een citaat terugkomen. De volgorde op bonnummer kan nummers overslaan en geldt per offline kassa. Verwijder de begroeting als u alleen een citaat wilt.",
+  "lang_assist_manual_invoice_items": "Controleer bij Voorraad → Artikelen elke SKU op de factuur en voeg ontbrekende artikelen toe.\nBoek de ontvangst apart. Voor import uit een foto is Cloud nodig."
 }

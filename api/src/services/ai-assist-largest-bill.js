@@ -797,6 +797,12 @@ async function read(
   )
     tenderQuestion = '';
   const customerProduct = invoiceSelector?.field === 'product' && recent?.customerInvoices;
+  const settlement = customerProduct ? invoiceSelector.settlement : invoiceSelector?.field;
+  const savedSelector = invoiceSelector && {
+    field: invoiceSelector.field,
+    value: invoiceSelector.value,
+    ...(customerProduct && settlement ? { settlement } : {}),
+  };
   if (recent?.creditKind) tenderQuestion = '';
   const tender = recent?.correctedCustomer
     ? recent.tender
@@ -854,7 +860,7 @@ async function read(
       : periodLabel;
   // Count posted bills by sale date. A tender name alone does not prove settlement.
   const paidOnly =
-    (recent?.customerInvoices && invoiceSelector?.field === 'paid') ||
+    (recent?.customerInvoices && settlement === 'paid') ||
     (intent === 'recorded_total' &&
       (measure === 'paid_count' ||
         measure === 'paid_amount' ||
@@ -1088,6 +1094,7 @@ async function read(
       (recent?.customerInvoices || phone) && hits.length !== 1 && !savedCustomer
         ? {
             invoice_retry: {
+              ...(!phone && !suffixMatch && !recent?.profile ? { lookupName: customerName } : {}),
               ...(recent?.profile && { profile: recent.profile }),
               ...(recent?.customerLimit && { customerLimit: recent.customerLimit }),
               branch: String(branchId),
@@ -1097,7 +1104,7 @@ async function read(
               period: range.period,
               tender,
               ...(customerProduct || ['paid', 'unpaid'].includes(invoiceSelector?.field)
-                ? { selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
+                ? { selector: savedSelector }
                 : {}),
             },
           }
@@ -1161,11 +1168,31 @@ async function read(
         timezone,
         when,
       });
+    if (recent?.profile && recent.receiptIds) {
+      const ids = recent.receiptIds
+        .filter((id) => ObjectId.isValid(id))
+        .map((id) => new ObjectId(id));
+      match.$and = [...(match.$and || []), { _id: { $in: ids } }];
+      const selected = await model.getCollection('sales');
+      if (
+        !ids.length ||
+        ids.length !== recent.receiptIds.length ||
+        (await selected.countDocuments(match, { maxTimeMS: 10000 })) !== ids.length
+      )
+        return {
+          period: range.period,
+          metrics: [],
+          answer: !recent.receiptIds.length
+            ? 'There are no receipts in that selection.'
+            : 'The selected receipts have changed. Refresh the customer’s bills before checking their items.',
+        };
+    }
     if (recent?.profile)
       return require('./ai-assist-customer-purchases').read({
         model,
         match,
         mode: recent.profile,
+        itemsRequested: recent.itemsRequested,
         customerName,
         id: resolvedCustomerId,
         range,
@@ -1176,7 +1203,7 @@ async function read(
       });
   }
   const sales = await model.getCollection('sales');
-  const unpaid = invoiceSelector?.field === 'unpaid';
+  const unpaid = settlement === 'unpaid';
   // Invoice debt and tender allocations have their own amount definitions.
   const verifyReceipts = !unpaid && !collections && !resolvedEmployeeId;
   const validatedStages = [
@@ -1244,6 +1271,75 @@ async function read(
         : [{ $match: match }, ...invoiceAmounts({ grossCollections: collections })]),
     ...tenderStages,
   ];
+  if (intent === 'recorded_total' && measure === 'units_sold') {
+    // Count every posted line before projection or ranking. A missing quantity
+    // cannot be treated as zero, even on an otherwise valid receipt.
+    const [summary] = await sales
+      .aggregate(
+        [
+          ...pipeline,
+          { $set: { items: { $cond: [{ $isArray: '$items' }, '$items', []] } } },
+          { $unwind: { path: '$items', preserveNullAndEmptyArrays: true } },
+          { $set: { rawUnits: { $ifNull: ['$items.item_quantity', '$items.quantity'] } } },
+          {
+            $set: {
+              units: {
+                $convert: { input: '$rawUnits', to: 'decimal', onNull: null, onError: null },
+              },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: '$units' },
+              invalid: {
+                $max: {
+                  $or: [
+                    '$invalidReceipt',
+                    {
+                      $not: [
+                        {
+                          $in: [
+                            { $type: '$rawUnits' },
+                            ['int', 'long', 'double', 'decimal', 'string'],
+                          ],
+                        },
+                      ],
+                    },
+                    { $not: [{ $gt: ['$units', 0] }] },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+        { maxTimeMS: 10000 }
+      )
+      .toArray();
+    const units = Number(summary?.total ?? 0);
+    if (
+      summary?.invalid ||
+      !Number.isSafeInteger(Math.round(units * 1000)) ||
+      Math.round(units * 1000) / 1000 !== units
+    )
+      return {
+        answer: 'I can’t verify the unit count. Check the quantities on the recorded receipts.',
+        period: range.period,
+      };
+    return {
+      answer: units + (units === 1 ? ' unit' : ' units') + ' sold ' + when + '.',
+      period: range.period,
+      metrics: [{ label: 'Units sold', value: String(units) }],
+      scope: {
+        measure,
+        period_label: range.label,
+        branch_id: String(branchId),
+        from: start?.toISOString() ?? null,
+        to: end.toISOString(),
+        timezone,
+      },
+    };
+  }
   const outletLabel = currencyCode(branch.currency) || currencySymbol(branch.currency);
   const outletCurrency = outletLabel === '₹' ? 'INR' : outletLabel;
   if (intent === 'export_sales') {
@@ -1465,6 +1561,7 @@ async function read(
       : unpaid
         ? (entries.length ? 'Outstanding invoices' : 'No outstanding invoices') +
           (customerList ? ' for ' + customerName : '') +
+          (customerProduct ? ' containing ' + invoiceSelector.value : '') +
           ' · ' +
           when +
           (more ? ' (latest 50)' : '')
@@ -1485,11 +1582,8 @@ async function read(
                   : 'No invoices') +
               ' for ' +
               customerName +
-              (customerProduct
-                ? ' containing ' + invoiceSelector.value
-                : paidOnly
-                  ? ' (paid)'
-                  : '') +
+              (customerProduct ? ' containing ' + invoiceSelector.value : '') +
+              (paidOnly ? ' (paid)' : '') +
               ' · ' +
               when +
               (more ? ' (latest ' + count + ')' : '')
@@ -1525,7 +1619,7 @@ async function read(
         to: end.toISOString(),
         timezone,
         ...(unpaid || paidOnly || customerProduct || (invoiceSelector && !customerList)
-          ? { invoice_selector: { field: invoiceSelector.field, value: invoiceSelector.value } }
+          ? { invoice_selector: savedSelector }
           : {}),
         ...(tender ? { tender } : {}),
       },
@@ -1634,6 +1728,11 @@ async function read(
     collections ||
     average
   ) {
+    const summaryDay =
+      range.period === 'today' ||
+      (range.period === 'yesterday' &&
+        !sessionStart &&
+        /\bday[ -]end (?:report|summary)\b/i.test(question));
     const summaries = await sales
       .aggregate(
         [
@@ -1648,7 +1747,7 @@ async function read(
               amount: { $sum: verifyReceipts ? '$receiptAmount' : '$amount' },
               count: { $sum: 1 },
               ...(collections && { uncertain: { $max: '$uncertain' } }),
-              ...(intent === 'recorded_total' && range.period === 'today'
+              ...(intent === 'recorded_total' && summaryDay
                 ? { highest: { $max: '$amount' } }
                 : {}),
               ...(average ? { firstDate: { $min: '$date' } } : {}),
@@ -1659,25 +1758,34 @@ async function read(
         { maxTimeMS: 10000 }
       )
       .toArray();
+    const activity = intent === 'customer_revenue' && measure === 'customer_activity';
     if (
-      intent === 'recorded_total' &&
-      (measure === 'receipt_count' || measure === 'paid_count' || receiptCountRequest(question))
+      activity ||
+      (intent === 'recorded_total' &&
+        (measure === 'receipt_count' || measure === 'paid_count' || receiptCountRequest(question)))
     ) {
       if (summaries.some((row) => row.invalidReceipt)) throw receiptError();
       const bills = summaries.reduce((total, row) => total + row.count, 0);
       const label = ['week', 'month', 'year'].includes(when) ? 'this ' + when : when;
       return {
-        answer:
-          bills +
-          (paidOnly ? ' paid' : '') +
-          (bills === 1 ? ' bill' : ' bills') +
-          ' recorded for ' +
-          label +
-          '.',
+        ...(activity && { customer_name: customerName, customer_id: resolvedCustomerId }),
+        answer: activity
+          ? (bills ? bills + (bills === 1 ? ' bill' : ' bills') : 'No bills') +
+            ' recorded for ' +
+            customerName +
+            ' · ' +
+            label +
+            '.'
+          : bills +
+            (paidOnly ? ' paid' : '') +
+            (bills === 1 ? ' bill' : ' bills') +
+            ' recorded for ' +
+            label +
+            '.',
         period: range.period,
         metrics: [{ label: paidOnly ? 'Paid bills' : 'Bills', value: String(bills) }],
         scope: {
-          measure: paidOnly ? 'paid_count' : 'receipt_count',
+          measure: activity ? 'customer_activity' : paidOnly ? 'paid_count' : 'receipt_count',
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),
@@ -1820,7 +1928,7 @@ async function read(
             }
           : {}),
         ...(!paidOnly &&
-        ['today', 'all_time'].includes(range.period) &&
+        (summaryDay || range.period === 'all_time') &&
         intent === 'recorded_total' &&
         !tender
           ? {
@@ -1830,7 +1938,7 @@ async function read(
                 bills: count,
                 outlet: branch.branch_name,
                 period: when,
-                ...(range.period === 'today'
+                ...(summaryDay
                   ? {
                       day: moment(end).tz(timezone).format('YYYY-MM-DD'),
                       average: count
@@ -1844,6 +1952,7 @@ async function read(
           : {}),
         scope: {
           ...(paidOnly && { measure: 'paid_amount' }),
+          ...(collections && { collection_basis: net ? 'net' : 'gross' }),
           ...(tender ? { tender } : {}),
           period_label: range.label,
           branch_id: String(branchId),

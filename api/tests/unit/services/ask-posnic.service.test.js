@@ -130,7 +130,9 @@ describe('AI Assist service', () => {
       { lowStock: { count: 7, items: [{ name: 'Milk', qty: 2 }] } },
       'today'
     );
-    expect(result.answer).toContain('7 items');
+    expect(result.answer).toBe('7 low-stock items · Lowest 1\nMilk · 2 on hand');
+    expect(result.presentation.stats).toEqual([['Low-stock products', 7]]);
+    expect(result.presentation.rows).toEqual([['Milk', 2]]);
     expect(result.metrics).toEqual([{ label: 'Milk', value: 2 }]);
   });
 

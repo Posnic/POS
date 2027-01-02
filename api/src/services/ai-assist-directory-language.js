@@ -84,6 +84,34 @@ const employees = [
   /^(?:(?:இந்த|எங்கள்) (?:கடையில்|அங்காடியில்|கிளையில்)(?: உள்ள)? )?(?:அனைத்து |எல்லா )?(?:ஊழியர்களின்|பணியாளர்களின்) (?:பட்டியல்|பட்டியலை)(?: (?:கொடுக்க|காட்ட|தர) முடியுமா| காட்டு| காட்டுங்கள்)?$/u,
 ];
 
+exports.branchDirectoryRequest = (question) => {
+  const text = normalize(question).replace(
+    /^(?:please |can you |could you )*(?:tell me |show me )?/,
+    ''
+  );
+  if (
+    /^(?:which|what) (?:branch|outlet|store|location) (?:am i|are we) (?:in|at|using)(?: (?:now|right now|currently))?$/.test(
+      text
+    ) ||
+    /^(?:what is|what's|which is) (?:my|our|the) (?:current|active) (?:branch|outlet|store|location)$/.test(
+      text
+    )
+  )
+    return 'current';
+  if (
+    /^(?:which|what) (?:branches|outlets|stores|locations) (?:can (?:i|we) access|do (?:i|we) have access to)$/.test(
+      text
+    ) ||
+    /^how many (?:active )?(?:branches|outlets|locations|stores) (?:has (?:this|our|my|the) (?:shop|store|business|company)|have we got)$/.test(
+      text
+    )
+  )
+    return 'list';
+  if (/^(?:and )?which ones (?:can (?:i|we) access|do (?:i|we) have access to)$/.test(text))
+    return 'followup';
+  return null;
+};
+
 exports.branchCount = (question) => {
   const text = normalize(question)
     .replace(/^(?:please |can you |could you )*(?:tell me |show me )?/, '')

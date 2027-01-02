@@ -142,7 +142,7 @@ function reportPermissionError(user, report) {
   if (['low_stock', 'stock_expiry'].includes(report) && !moduleAccessAllowed(user, 'item', 'read'))
     return 'Inventory read permission is required for this scheduled report.';
   if (
-    ['dormant_stock', 'clearance_review'].includes(report) &&
+    ['dormant_stock', 'clearance_review', 'slow_items'].includes(report) &&
     (!canSeeFinancials(user) ||
       user.access?.report?.read !== true ||
       user.access.sales?.session_filter ||

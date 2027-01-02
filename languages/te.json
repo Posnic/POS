@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "సూక్తి {number} – పైకి",
   "lang_rd_move_quote_number_down": "సూక్తి {number} – కిందికి",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "ప్రతి అడ్డు వరుసలో కోట్‌ని నమోదు చేయండి లేదా ఖాళీ అడ్డు వరుసలను తీసివేయండి. ప్రతి కోట్‌లో గరిష్టంగా 600 అక్షరాలు ఉండవచ్చు.",
-  "lang_rd_count_200_quotes": "సూక్తులు ({count} / 200)"
+  "lang_rd_count_200_quotes": "సూక్తులు ({count} / 200)",
+  "lang_assist_manual_invoice_items": "ఇన్వెంటరీ → వస్తువులలో ఇన్‌వాయిస్‌లోని ప్రతి SKUని తనిఖీ చేసి, లేని వస్తువులను జోడించండి.\nస్టాక్ అందినట్లు విడిగా నమోదు చేయండి. ఫోటో నుంచి దిగుమతి చేయడానికి Cloud అవసరం."
 }

@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citata {number} – Aukštyn",
   "lang_rd_move_quote_number_down": "Citata {number} – Žemyn",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Kiekvienoje eilutėje įveskite citatą arba pašalinkite tuščias eilutes. Kiekvieną citatą gali sudaryti iki 600 simbolių.",
-  "lang_rd_count_200_quotes": "Citatos ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citatos ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Skiltyje Atsargos → Prekės patikrinkite kiekvieną sąskaitos SKU ir pridėkite trūkstamas prekes.\nPrekių gavimą registruokite atskirai. Importui iš nuotraukos reikia Cloud."
 }

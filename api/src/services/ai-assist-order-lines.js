@@ -80,6 +80,15 @@ function tailCount(name) {
   const hit = name.match(trailingCount);
   return hit && [hit[0], hit[1], hit[2] ?? hit[3]];
 }
+// A delimiter starts at the first space in a run. Keep catalog whitespace intact.
+const conjunction = /(?<!\s)\s+and\s+/i;
+function counterPair(text) {
+  const end = /\s([1-9]\d?)$/.exec(text);
+  if (!end) return null;
+  const label = text.slice(0, end.index).trimEnd();
+  if (!label || /[\d,]/.test(label) || counted.test(text)) return null;
+  return [text, label, end[1]];
+}
 function normalizedNumber(value) {
   return (
     spokenNumber(value) ??
@@ -92,8 +101,15 @@ const separator = new RegExp(
   '(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?=' + quantity + '(?:\\s*[x×])?\\s+)',
   'i'
 );
+const quoteSeparator = new RegExp(
+  '(?:,\\s*(?:and\\s+)?|\\s+(?:and|plus)\\s+|(?<![+&])\\s*[&+]\\s*)(?=' +
+    quantity +
+    '(?:\\s*[x×])?\\s+)',
+  'i'
+);
+const quoteBoundary = new RegExp('\\s+(?=(?:' + numeric + '|' + spokenQuantity + ')\\s+)', 'ig');
 const basketSeparator = new RegExp(
-  '(?:[,;]\\s*(?:and\\s+)?|\\s+and\\s+)(?=(?:' +
+  '(?:[,;]\\s*(?:and\\s+)?|\\s+(?:and|[+&])\\s+)(?=(?:' +
     numeric +
     '|' +
     spokenQuantity +
@@ -101,7 +117,7 @@ const basketSeparator = new RegExp(
   'i'
 );
 const packageSize =
-  /\b(\d+(?:\.\d+)?)\s*-?\s*(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
+  /\b(\d+(?:\.\d+)?)\s*(?:-\s*)?(millilit(?:er|re)s?|ml|kilograms?|kg|grams?|g|lit(?:er|re)s?|l)\b/i;
 const unitNames = {
   m: 'ml|millilit(?:er|re)s?',
   k: 'kg|kilograms?',
@@ -127,7 +143,15 @@ function spokenNumber(value) {
 async function chatLines(
   req,
   text,
-  { deferChoices = false, forSale = false, channel, lookupItem, shortPlurals = false } = {}
+  {
+    deferChoices = false,
+    forSale = false,
+    channel,
+    lookupItem,
+    quoteOnly = false,
+    shortPlurals = false,
+    defaultQty = 1,
+  } = {}
 ) {
   const dashboard = require('../controllers/dashboard.controller');
   const drafts = require('./ask-posnic-sale-draft.service');
@@ -156,7 +180,7 @@ async function chatLines(
         '^' +
         literal(query.slice(0, size.index)) +
         literal(size[1]) +
-        '\\s*-?\\s*(?:' +
+        '\\s*(?:-\\s*)?(?:' +
         alternatives +
         ')' +
         literal(query.slice(size.index + size[0].length)) +
@@ -189,7 +213,8 @@ async function chatLines(
       channel !== 'pos' ||
       Number(qty) <= 1 ||
       (!/^[a-z][a-z -]*[a-z]{3}s$/i.test(query) && !(shortPlurals && /^[a-z]{3}s$/i.test(query))) ||
-      /(?:ss|us|is)$/i.test(query)
+      /(?:ss|us)$/i.test(query) ||
+      (!quoteOnly && /is$/i.test(query))
     )
       return;
     if (await lookup(query)) return;
@@ -243,7 +268,9 @@ async function chatLines(
     const first = counted.exec(row);
     if (!first || row.length > 200 || /,|\s+and\s+/i.test(row)) return;
     const starts = [0];
-    const boundary = new RegExp('\\s+(?=(?:' + spokenQuantity + ')\\s+)', 'ig');
+    const boundary = quoteOnly
+      ? quoteBoundary
+      : new RegExp('\\s+(?=(?:' + spokenQuantity + ')\\s+)', 'ig');
     for (const hit of row.matchAll(boundary)) {
       if (hit.index > row.length - first[3].length) starts.push(hit.index + hit[0].length);
     }
@@ -269,7 +296,7 @@ async function chatLines(
   for (const input of text.trim().split(/\r?\n/)) {
     const row = input.trim();
     if (!row) continue;
-    let parts = row.split(separator);
+    let parts = row.split(quoteOnly ? quoteSeparator : separator);
     if (forSale && channel === 'pos' && parts.length === 1 && !lines.length)
       parts = (await spokenBasket(row)) ?? parts;
     if (forSale && channel === 'pos' && !lookupItem && parts.length > 1 && parts.length <= 30) {
@@ -290,14 +317,14 @@ async function chatLines(
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     const expanded = [];
     for (const part of parts) {
-      if (!/,|\s+and\s+/i.test(part) || (await catalogLine(part))) {
+      if ((!part.includes(',') && !conjunction.test(part)) || (await catalogLine(part))) {
         expanded.push(part);
         continue;
       }
       // A comma marks an item boundary. Keep numeric punctuation inside a catalog name.
       const commaParts = part.split(/,(?!\d)\s*(?:and\s+)?/i);
       for (const group of commaParts) {
-        const candidates = group.split(/\s+and\s+/i);
+        const candidates = group.split(conjunction);
         if (candidates.length === 1 || (commaParts.length > 1 && (await catalogLine(group))))
           expanded.push(group);
         else if (candidates.length === 2) expanded.push(...candidates);
@@ -307,17 +334,13 @@ async function chatLines(
     parts = expanded;
     // Only repeated name-count pairs indicate counter shorthand. A lone
     // trailing number stays in the name. Exact numbered products still win.
-    const paired =
-      forSale &&
-      channel === 'pos' &&
-      parts.length > 1 &&
-      parts.every((part) => /^[^\d,]+\s+[1-9]\d?$/.test(part) && !counted.test(part));
+    const paired = forSale && channel === 'pos' && parts.length > 1 && parts.every(counterPair);
     if (lines.length + parts.length > 30)
       throw Object.assign(new Error('Enter up to 30 item lines.'), { statusCode: 400 });
     for (const part of parts) {
       const name = part.trim(),
         match = name.match(counted) || name.match(compact);
-      const tail = tailCount(name) || (paired && /^(.+?)\s+([1-9]\d?)$/.exec(name));
+      const tail = tailCount(name) || (paired && counterPair(name));
       const measured = forSale && channel === 'pos' && measure(name);
       const exact = (measured || match || tail) && (await lookup(name));
       if (measured && !exact) {
@@ -343,7 +366,7 @@ async function chatLines(
           : normalizedNumber(match[1])
         : suffix
           ? normalizedNumber(suffix[2])
-          : 1;
+          : defaultQty;
       const matched = await countedProduct(query, qty);
       lines.push(qty + ' x ' + (matched ? String(matched._id) : query));
     }
@@ -442,6 +465,15 @@ module.exports = {
   checkoutLines,
   cartQuantity,
   chatLines,
+  isCounterBasket(text) {
+    if (!text) return false;
+    const parts = text.split(/,(?!\d)\s*(?:and\s+)?/i).flatMap((part) => part.split(conjunction));
+    return parts.length > 1 && parts.length <= 30 && parts.every(counterPair);
+  },
+  isCountedQuote(text) {
+    const first = counted.exec(text);
+    return !!first && (quoteSeparator.test(text) || first[3].search(quoteBoundary) > 0);
+  },
   spokenNumber,
   // A new receipt needs a leading quantity on every line. Unlike an edit,
   // a trailing number may be part of the product name.
@@ -469,6 +501,13 @@ module.exports = {
     };
   },
   hasTrailingSpokenQuantity: (text) => trailingCount.test(text.trim()),
+  measure,
+  measuredQuantity(text) {
+    const match = /^(.+?)\s+(?:of\s+)?(?:a\s+)?(\S+)$/.exec(text);
+    const quantity = match && measures.get(match[1]);
+    const units = quantity && require('./ask-posnic-sale-draft.service').sellingUnit(match[2]);
+    if (units && ['kg', 'l'].includes(units[0])) return { quantity, units };
+  },
   startsWithQuantity: (text) => {
     const first = text.split(/\r?\n/, 1)[0].trim();
     return counted.test(first) || compact.test(first) || !!measure(first);

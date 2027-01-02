@@ -51,15 +51,20 @@ async function workbookRows(buffer, extension) {
     sheet.columnCount > fields.length + 1
   )
     catalog.fail('Use one worksheet with headers and up to 500 item rows.');
+  // Match only explicit field names. "Price" could be cost, MRP or selling price.
+  const aliases = new Map([
+    ['sku', 'itemid'],
+    ['item_id', 'itemid'],
+    ['item_name', 'name'],
+    ['barcode', 'barcode_id'],
+  ]);
   const headers = sheet
     .getRow(1)
     .values.slice(1)
-    .map((h) =>
-      String(h)
-        .replace(/^\uFEFF/, '')
-        .trim()
-        .toLowerCase()
-    );
+    .map((value) => {
+      const key = String(value).trim().toLowerCase().replace(/\s+/g, '_');
+      return aliases.get(key) || key;
+    });
   const priceOnly =
     headers.length === 2 && headers.includes('itemid') && headers.includes('selling_price');
   const template = headers.includes('stock_locations') ? [...fields, 'stock_locations'] : fields;
@@ -300,14 +305,12 @@ async function preview(req, res) {
           counts.create +
           (counts.create === 1 ? ' new product' : ' new products') +
           ' at zero stock? Record the delivery separately in Receiving.'
-        : 'Validated ' +
-          rows.length +
-          ' rows. Create ' +
-          counts.create +
-          (counts.create === 1 ? ' item and update ' : ' items and update ') +
-          counts.update +
-          (counts.update === 1 ? ' existing item.' : ' existing items.') +
-          ' Import applies prices and stock quantities at this outlet.';
+        : [
+            counts.create && 'Create ' + counts.create + (counts.create === 1 ? ' item' : ' items'),
+            counts.update && 'Update ' + counts.update + (counts.update === 1 ? ' item' : ' items'),
+          ]
+            .filter(Boolean)
+            .join(' · ') + '.\nCheck prices, taxes and stock at this outlet before approving.';
     }
   } else if (extension === 'png') {
     await catalog.authorize(req, 'file');

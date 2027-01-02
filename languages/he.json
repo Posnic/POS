@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "ציטוט {number} – למעלה",
   "lang_rd_move_quote_number_down": "ציטוט {number} – למטה",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "הזן ציטוט בכל שורה, או הסר שורות ריקות. כל ציטוט יכול להכיל עד 600 תווים.",
-  "lang_rd_count_200_quotes": "ציטוטים ({count} / 200)"
+  "lang_rd_count_200_quotes": "ציטוטים ({count} / 200)",
+  "lang_assist_manual_invoice_items": "במלאי ← פריטים יש לבדוק כל מק״ט (SKU) בחשבונית ולהוסיף פריטים חסרים.\nיש לרשום את קבלת המלאי בנפרד. ייבוא מתמונה דורש Cloud."
 }

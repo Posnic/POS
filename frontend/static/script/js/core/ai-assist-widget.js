@@ -49,11 +49,11 @@ $(function () {
     }
     const launcher=$('<button type="button" id="ai-assist-launch" aria-controls="ai-assist-chat" aria-expanded="false" aria-label="Open AI Assist" data-t-aria-label="lang_open_ai_assist" title="AI Assist" data-t-title="lang_ai_assist">').html(icon('spark')).appendTo('body');
     const panel=$(`<section id="ai-assist-chat" aria-label="AI Assist" data-t-aria-label="lang_ai_assist" hidden>
-<header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang> <span class="assist-beta-badge"><lang class="lang_assist_beta">Beta</lang></span></strong><span class="assist-thread-title" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="capture" hidden aria-label="Save chat screenshot" title="Save chat screenshot" data-t-title="lang_save_chat_screenshot" data-t-aria-label="lang_save_chat_screenshot">${icon('camera')}</button><button type="button" data-do="expand" aria-pressed="false" aria-label="Full screen" title="Full screen" data-t-title="lang_rd_full_screen" data-t-aria-label="lang_rd_full_screen">${icon('expand')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
+<header><button type="button" data-do="history" aria-label="Chat history" data-t-aria-label="lang_chat_history" title="Chat history" data-t-title="lang_chat_history" aria-expanded="false" aria-controls="assist-drawer">${icon('history')}</button><div class="assist-heading"><strong><lang class="lang_ai_assist">AI Assist</lang> <span class="assist-beta-badge"><lang class="lang_assist_beta">Beta</lang></span></strong><span class="assist-thread-title" dir="auto" hidden></span></div><button type="button" data-do="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" title="Search recent chats (Ctrl/⌘ K)" data-t-title="lang_search_recent_chats_ctrl_k">${icon('search')}</button><button type="button" data-do="fresh" aria-label="New chat" data-t-aria-label="lang_new_chat" title="New chat" data-t-title="lang_new_chat">${icon('compose')}</button><button type="button" data-do="capture" hidden aria-label="Save chat screenshot" title="Save chat screenshot" data-t-title="lang_save_chat_screenshot" data-t-aria-label="lang_save_chat_screenshot">${icon('camera')}</button><button type="button" data-do="expand" aria-pressed="false" aria-label="Full screen" title="Full screen" data-t-title="lang_rd_full_screen" data-t-aria-label="lang_rd_full_screen">${icon('expand')}</button><button type="button" data-do="close" aria-label="Close chat" data-t-aria-label="lang_close_chat" title="Close chat" data-t-title="lang_close_chat">${icon('close')}</button></header>
 <div class="assist-history-shade" hidden aria-hidden="true"></div><aside id="assist-drawer" aria-label="Chat history" data-t-aria-label="lang_chat_history" hidden><div class="assist-drawer-top"><strong><lang class="lang_recent_chats">Recent chats</lang></strong><button type="button" data-do="history" aria-label="Close chat history" data-t-aria-label="lang_close_chat_history">${icon('close')}</button></div><label class="assist-search">${icon('search')}<input type="search" aria-label="Search recent chats" data-t-aria-label="lang_search_recent_chats" placeholder="Search recent chats" data-t-placeholder="lang_search_recent_chats" maxlength="120"></label><div class="assist-history-status" role="status" aria-atomic="true"></div><div class="assist-history"></div></aside>
 <section class="assist-start" aria-label="Start a conversation" data-t-aria-label="lang_start_a_conversation"><h2><lang class="lang_how_can_i_help">How can I help?</lang></h2><button type="button" data-prompt="How do I get started with AI Assist?"><lang class="lang_getting_started">Getting started</lang></button><button type="button" data-prompt="How do I import items?"><lang class="lang_how_do_i_import_items">How do I import items?</lang></button><button type="button" data-prompt="How do I record a cash sale?"><lang class="lang_how_do_i_record_a_cash_sale">How do I record a cash sale?</lang></button></section>
 <div class="assist-feed" role="log" tabindex="0" aria-label="Conversation" data-t-aria-label="lang_assist_conversation" aria-live="polite"></div><div class="assist-queue" aria-label="Queued messages" data-t-aria-label="lang_queued_messages" hidden></div>
-<form><small class="assist-voice-status" role="status" hidden></small><textarea rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
+<form><small class="assist-voice-status" role="status" hidden></small><textarea dir="auto" rows="2" aria-label="Message AI Assist" data-t-aria-label="lang_message_ai_assist" maxlength="1000" placeholder="Message AI Assist…" data-t-placeholder="lang_message_ai_assist_2"></textarea><div class="assist-file-popover" hidden></div><div class="assist-tools">
 <button disabled type="button" data-do="attach" aria-label="Add a file or photo" data-t-aria-label="lang_add_a_file_or_photo">${icon('plus')}</button>
 <button type="button" class="assist-picker-trigger" data-picker="access" aria-haspopup="dialog" aria-expanded="false" disabled></button>
 <button type="button" class="assist-picker-trigger" data-picker="model" aria-haspopup="dialog" aria-expanded="false"></button><input type="file" hidden><button disabled type="button" data-do="mic" aria-label="Dictate" data-t-aria-label="lang_dictate">${icon('mic')}</button><button type="submit" aria-label="Send message" data-t-aria-label="lang_send_message" title="Send message" data-t-title="lang_send_message">${icon('send')}</button></div></form></section>`).appendTo('body');
@@ -181,7 +181,7 @@ $(function () {
     function stopWatch(){clearInterval(orderWatch);orderWatch=null;feed.find('[data-watch]').text(i18n.t('lang_watch_orders', 'Watch orders'));}
     const picker=$('<div class="assist-picker" role="dialog" hidden>').appendTo(composer);
     const accessTrigger=panel.find('[data-picker=access]'),modelTrigger=panel.find('[data-picker=model]');
-    let openPicker=null,modelChoice='standard';
+    let openPicker=null,pickerOpener=null,modelChoice='standard';
     const modes=[
         ['read',i18n.t('lang_read_only','Read only'),i18n.t('lang_assist_read_desc','Look up records and run reports.')],
         ['ask',i18n.t('lang_ask_before_changes','Ask before changes'),i18n.t('lang_assist_ask_desc','Review changes before they are saved.')],
@@ -252,17 +252,19 @@ $(function () {
     const pickerResize=typeof ResizeObserver==='function'?new ResizeObserver(fitPicker):null;
     function closePicker(restore=false){
         pickerResize?.disconnect();
-        const trigger=openPicker==='model'?modelTrigger:accessTrigger;
+        const trigger=pickerOpener?.[0]?.isConnected?pickerOpener:(openPicker==='model'?modelTrigger:accessTrigger);
+        pickerOpener=null;
         picker.prop('hidden',true).empty();openPicker=null;
         input.removeAttr('inert');
-        panel.find('[data-picker]').attr('aria-expanded','false');
+        panel.find('[data-picker],[data-assist-approval-picker]').attr('aria-expanded','false');
         if(restore)trigger.trigger('focus');
     }
-    function showPicker(kind){
+    function showPicker(kind,opener){
         const toggle=openPicker===kind;closePicker();if(toggle)return;
         openPicker=kind;
         input.attr('inert','');
-        const isModel=kind==='model',trigger=isModel?modelTrigger:accessTrigger;
+        const isModel=kind==='model',trigger=opener||(isModel?modelTrigger:accessTrigger);
+        pickerOpener=trigger;
         trigger.attr('aria-expanded','true');
         const heading=isModel?i18n.t('lang_assist_choose_model','Choose model'):i18n.t('lang_assist_approval_mode','Approval mode');
         picker.attr('aria-label',heading).toggleClass('assist-model-picker',isModel).prop('hidden',false);
@@ -484,7 +486,7 @@ $(function () {
     function line(text, user=false, local=false) {
         start.prop('hidden',true);
         if(user&&!title.text())title.text(text).attr('title',text).prop('hidden',false);
-        const message=$('<div>').addClass(user?'assist-user':'assist-answer').toggleClass('assist-device-only',local).text(text).appendTo(feed);
+        const message=$('<div dir="auto">').addClass(user?'assist-user':'assist-answer').toggleClass('assist-device-only',local).text(text).appendTo(feed);
         if(!user&&!local)PosnicPro.palette?.linkPageMentions?.(message[0]);
         feed.scrollTop(feed[0].scrollHeight);
         return message;
@@ -3941,10 +3943,14 @@ $(function () {
                 fields.push(['Current',data.previous===null?'Unset':money(data.previous)],['Proposed',money(data.amount)]);
             }else{
                 if(data.stock!==0)return;
+                if(reply.includesCost){
+                    if(!valid(data.purchaseCost)||data.purchaseCost>data.amount)return;
+                    fields.push(['Purchase cost',money(data.purchaseCost)]);
+                }
                 fields.push(['Selling price',money(data.amount)],['Opening stock','0']);
                 if(data.includedTax)fields.push(['Tax included',data.includedTax]);
-                if(data.additionalTax)fields.push(['Tax added',data.additionalTax]);
             }
+            if(data.additionalTax)fields.push(['Tax added',data.additionalTax]);
         }
         start.prop('hidden',true);
         const card=$('<div class="assist-approval-card" role="group" data-state="review">')
@@ -4101,7 +4107,7 @@ $(function () {
         refreshApprovalButtons();
     }
 
-    function openSource(opener, citation) {
+    function openSource(opener, citation, publishedText) {
         if(reportWorkspace || !opener.isConnected)return;
         const dialog=$('<dialog class="assist-source-reader">').attr('aria-label',citation.title).appendTo(panel);
         const top=$('<div class="assist-source-heading">').appendTo(dialog);
@@ -4122,6 +4128,10 @@ $(function () {
         dialog.on('cancel',e=>{e.preventDefault();finish();}).on('close',()=>finish())
             .on('keydown',e=>e.stopPropagation());
         dialog[0].showModal();
+        if(publishedText){
+            $('<p dir="auto">').text(publishedText).appendTo(body);
+            return;
+        }
         async function load(){
             if(body.find('button').length)close.trigger('focus');
             body.empty().attr('aria-busy','true');
@@ -4372,6 +4382,13 @@ $(function () {
             }
         }
         let views = Array.isArray(reply.presentations) ? reply.presentations : [reply.presentation];
+        if(reply.intent==='price_estimate' && views.length===1 &&
+            reply.summary && reply.summary===answer && views[0]?.layout==='basketCheck' &&
+            views[0].summaryComplete===true && views[0].rows?.length===1 && !views[0].note)
+            views=[];
+        if(reply.intent==='purchase_budget' && reply.scope?.shortfalls && !reply.budget_review &&
+            views.length===1 && views[0]?.layout==='stockPlanning' && views[0].summaryComplete===true)
+            views=[];
         // Employee reports split one ordered directory into transport pages.
         // Keep a single search and pager across those pages, without merging
         // unrelated report sections or modifying the stored response.
@@ -4416,18 +4433,20 @@ $(function () {
             const readable=/^[a-f0-9]{24}$/.test(citation.document_id) &&
                 /^[a-f0-9]{64}$/.test(citation.source_version) && Number.isSafeInteger(citation.chunk);
             const key=readable?citation.document_id:title.toLowerCase();
-            if(!titles.has(key))titles.set(key,{title,citation,readable});
+            const publishedText=!readable && citations.length===1 && citation.central===true &&
+                typeof reply.reference_text==='string' && reply.reference_text;
+            if(!titles.has(key))titles.set(key,{title,citation,readable,publishedText});
         }
         if(!titles.size)return;
         const sources=$('<div class="assist-references">').appendTo(feed);
         $('<span>').text(i18n.t('lang_reference_title','Reference')).appendTo(sources);
-        for(const {title,citation,readable} of titles.values()){
-            if(!readable){
+        for(const {title,citation,readable,publishedText} of titles.values()){
+            if(!readable && !publishedText){
                 $('<span dir="auto">').text(title).appendTo(sources);
                 continue;
             }
             const button=$('<button type="button" aria-haspopup="dialog">').html(icon('folder'))
-                .on('click',function(){openSource(this,citation);}).appendTo(sources);
+                .on('click',function(){openSource(this,citation,publishedText);}).appendTo(sources);
             $('<span dir="auto">').text(title).appendTo(button);
         }
     }
@@ -5239,6 +5258,16 @@ $(function () {
             scheduleReview(report);
             return;
         }
+        if(!saved && report.intent==='help' && report.approval_picker===true && access.cloud){
+            const generation=scopeRevision;
+            $('<button type="button" class="assist-choose-file" data-assist-approval-picker aria-expanded="false" aria-haspopup="dialog">')
+                .text(i18n.t('lang_assist_approval_mode','Approval mode')).appendTo(feed)
+                .on('click',function(){
+                    if(generation!==scopeRevision || !currentChatSession() || !access.cloud || changingAccess || accessTrigger.prop('disabled'))return;
+                    showPicker('access',$(this));
+                });
+            return;
+        }
         if(report.backup_action==='local' && window.electronAPI){
             recordLink($('<div class="assist-record-actions">').appendTo(feed),'#/settings/backups',i18n.t('lang_desktop_backups','Backup & Recovery'));
             return;
@@ -5252,7 +5281,7 @@ $(function () {
             recordLink(actions,'#/expenses','Open Cash Book');
             if(report.expense_export && report.scope?.branch_id)downloadButton(actions,report.scope.branch_id,async current=>{
                 const verified=await request('reports/expenses',{report_branch:report.scope.branch_id,intent:report.intent,
-                    period:report.period,check:report.expense_export});
+                    period:report.period,expense_category:report.scope.expense_category,expense_window:report.scope.expense_window,check:report.expense_export});
                 if(!current())return 0;
                 const {view,scope,check,summary}=verified||{};
                 if(check!==report.expense_export || scope?.branch_id!==report.scope.branch_id || !Array.isArray(view?.rows) || !view.rows.length)
@@ -5506,6 +5535,10 @@ $(function () {
                 downloadButton(actions,report.catalog_branch,current=>exportCatalog(report,current));
             return;
         }
+        if(report.intent==='current_inventory' && report.link==='#/items'){
+            recordLink(reportControls(report),'#/items',i18n.t('lang_items','Items'));
+            return;
+        }
         if(report.intent==='employee_list' && report.link==='#/users'){
             recordLink(reportControls(report).addClass('assist-employee-directory'),'#/users',i18n.t('lang_user_title','Employees'));
             return;
@@ -5682,7 +5715,7 @@ $(function () {
         const oldEmptyTotal=report.intent==='recorded_total' && report.sales_export?.empty===undefined && / across 0 bills\./.test(report.answer||'');
         if(!report.scope || oldEmptyTotal || report.sales_export?.empty || report.sales_summary?.bills===0 || report.recent_sales?.entries?.length===0)return;
         if(!report.sales_export&&!reportTables[report.intent]){
-            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems','#/lowstockitems/filter/below','#/lowstockitems/filter/at'];
+            const pages=['#/registerreport','#/expiryreport','#/receivings','#/taxpayable','#/taxreport','#/paymentreport','#/itemreport','#/categoryreport','#/lowstockitems','#/lowstockitems/filter/below','#/lowstockitems/filter/at','#/lowstockitems/filter/positive'];
             const page=String(report.link||'').toLowerCase();
             const expiryPage = report.intent === 'expiry_report' && /^#\/expiryreport\/range\/(?:any|\d{4}-\d{2}-\d{2})\/\d{4}-\d{2}-\d{2}$/.test(page);
             if(pages.includes(page) || expiryPage)recordLink(reportControls(report),page,i18n.t('lang_view_report','View report'));
@@ -6601,7 +6634,11 @@ $(function () {
             $('<p>').text('Purchase order draft · Beta Drinks · ₹90 total').appendTo(example);
             $('<small>').text(i18n.t('lang_in_cloud_check_the_matched_items_supplier', 'In Cloud, check the matched items, supplier and total before saving the draft.')).appendTo(example);
         }
-        const options=$('<div class="assist-cloud-options">').appendTo(feed);
+        // Keep one set of links per conversation and destination, including
+        // when reopening saved messages. A PDF sample has its own destination.
+        const key=offer+'-'+surface;
+        if(feed.children('.assist-cloud-options[data-offer="'+key+'"]').length)return;
+        const options=$('<div class="assist-cloud-options">').attr('data-offer',key).appendTo(feed);
         $('<a class="assist-cloud-offer" target="_blank" rel="noopener noreferrer">').attr('href',url).text(renew?'Renew Cloud subscription':'Sign up for Cloud').appendTo(options);
         if(!renew&&window.electronAPI?.desktop?.open&&PosnicPro.userACL?.branch?.write)
             $('<button type="button">').text(i18n.t('lang_connect_this_shop_to_cloud', 'Connect this shop to Cloud')).appendTo(options).on('click',async()=>{
@@ -7025,7 +7062,17 @@ $(function () {
     let zipLibrary;
     async function openArchive(file){
         if(!window.JSZip){
-            zipLibrary ||= $.getScript('script/lazy/assist-jszip.js').catch(error=>{zipLibrary=null;throw error;});
+            // Load as a script so a missing asset is never evaluated as document text.
+            zipLibrary ||= new Promise((resolve,reject)=>{
+                const script=document.createElement('script');
+                script.src='script/lazy/assist-jszip.js';
+                script.onload=script.onerror=()=>{
+                    script.remove();
+                    if(window.JSZip?.loadAsync)resolve();
+                    else reject(Error(i18n.t('lang_assist_reader_unavailable','Could not load the file reader. Choose the file again to retry.')));
+                };
+                document.head.appendChild(script);
+            }).catch(error=>{zipLibrary=null;throw error;});
             await zipLibrary;
         }
         return window.JSZip.loadAsync(file);
@@ -7126,7 +7173,12 @@ $(function () {
         return {rows,rowNumbers,invalid,styledNumbers,percentages,unlabelledRow,importable:sheets.length===1&&source.length<=501};
     }
     function spreadsheetActions(card,sheet,revision){
-        const {rows}=sheet,headers=(rows[0]||[]).map(value=>value.trim().toLowerCase());
+        // Keep these explicit names aligned with ai-assist-files. Never infer a selling price from "Price".
+        const aliases=new Map([['sku','itemid'],['item_id','itemid'],['item_name','name'],['barcode','barcode_id']]);
+        const {rows}=sheet,headers=(rows[0]||[]).map(value=>{
+            const key=value.trim().toLowerCase().replace(/\s+/g,'_');
+            return aliases.get(key)||key;
+        });
         if(!sheet.importable||rows.length<2||rows.length>501){
             $('<small>').text(i18n.t('lang_for_import_use_one_worksheet_with_a_header', 'For import, use one worksheet with a header and 1 to 500 data rows.')).appendTo(card);return;
         }
@@ -7176,7 +7228,9 @@ $(function () {
             });
         }
         offer(['itemid','selling_price'],'Review SKU and selling price only');
-        offer(importFields,'Review 18 item import columns');
+        const locations=headers.includes('stock_locations');
+        offer(locations?[...importFields,'stock_locations']:importFields,
+            'Review 18 item import columns'+(locations?' + '+i18n.t('lang_stock_locations','Stock locations'):''));
         if(!options)$('<small>').text('For a price update, include itemid and selling_price. For an item import, use the Items template.').appendTo(card);
     }
     function showText(card,text){
@@ -7272,12 +7326,29 @@ $(function () {
             body.empty();
             for(const item of changes.slice(page*10,page*10+10)){
                 const row=$('<tr>').appendTo(body);
-                const change=(before,after)=>item.action==='create'?after:(before??'Unknown')+' → '+after;
+                const change=(before,after)=>item.action==='create'||before===after?after:(before??'Unknown')+' → '+after;
                 const values=prices?
                     [item.before===item.after?'No change':saved?'Reviewed':'Update',item.before??'Unknown',item.after]:
                     [item.action==='create'?(saved?'Created':'Create'):(saved?'Updated':'Update'),change(item.priceBefore,item.priceAfter),change(item.stockBefore,item.stockAfter)];
                 for(const value of [item.row,[item.name,item.sku].filter(Boolean).join(' · '),...values]){
                     $('<td>').attr('data-field',head[0].cells[row[0].cells.length].textContent).text(value).appendTo(row);
+                }
+                if(!prices&&item.taxAfter){
+                    const taxLabel=tax=>{
+                        if(tax?.rate==null)return i18n.t('lang_unknown','Unknown');
+                        const basis=tax.type==='inclusive'?i18n.t('lang_inclusive','Inclusive'):
+                            tax.type==='exclusive'?i18n.t('lang_exclusive','Exclusive'):i18n.t('lang_unknown','Unknown');
+                        return tax.rate+'% '+basis;
+                    };
+                    const before=taxLabel(item.taxBefore),after=taxLabel(item.taxAfter);
+                    const tax=item.action==='create'||before===after?after:before+' → '+after;
+                    $('<div>').text(i18n.t('lang_module_tax','Tax')+' · '+tax).appendTo(row[0].cells[1]);
+                }
+                if(!prices&&item.locationsAfter?.length){
+                    const before=item.locationsBefore?.join(' · ')||'—';
+                    const after=item.locationsAfter.join(' · ');
+                    const locations=item.action==='create'||before===after?after:before+' → '+after;
+                    $('<div>').text(i18n.t('lang_stock_locations','Stock locations')+' · '+locations).appendTo(row[0].cells[1]);
                 }
             }
             wrapper.scrollTop(0);
@@ -8221,6 +8292,8 @@ $(function () {
                 if(!active())return finish('Outlet changed','Request a new preview from the sending outlet.');
                 if(error.status===403||error.status===409){
                     status.attr('data-error','true');
+                    if(error.status===409&&error.code==='ASSIST_TRANSFER_CHANGED')
+                        return finish('Recommendation changed',error.message);
                     const title=error.status===403?'Transfer access changed':'Transfer needs review';
                     return finish(title,error.message+' Check the stock log before retrying. Reference '+id);
                 }
@@ -9860,11 +9933,11 @@ $(function () {
             if(!value)return null;
             if(parking){
                 if(/^(?:back|back to checkout|cancel|no)$/.test(value))return 'back';
-                if(/^(?:yes|ok|confirm|confirm hold|cash received|yes,? cash received)$/.test(value))return 'review-hold';
+                if(/^(?:yes|ok|confirm|confirm hold|cash received|yes,? cash received|yes,? got the cash)$/.test(value))return 'review-hold';
             }
             if(bill?.can_hold && /^(?:please )?(?:hold|park|save) (?:this |the |my )?(?:cart|sale|bill|order|it)(?: for later)?$/.test(value))return 'park';
             const aliases={
-                yes:method?['yes',method+' received',labels.yes]:bill?.credit?['yes',labels.yes]:bill?.allocation?['yes','all payments received',labels.yes]:['yes','cash received','yes cash received','yes, cash received',labels.yes],
+                yes:method?['yes',method+' received',labels.yes]:bill?.credit?['yes',labels.yes]:bill?.allocation?['yes','all payments received',labels.yes]:['yes','cash received','yes cash received','yes, cash received','yes, got the cash','yes got the cash',labels.yes],
                 no:['no','not yet',labels.no],
                 cancel:['cancel',labels.cancel]
             };
@@ -9893,6 +9966,9 @@ $(function () {
             if(!unnamed && !matches.length)return false;
             if(stale){line('Recheck the items before changing quantities.');return true;}
             if(bill.bundle_offer){line('This bundle has fixed quantities.');return true;}
+            // The server checks the immediate conversation and bill revision before
+            // applying a correction. Other multi-item bills still use the picker.
+            if(unnamed && matches.length>1 && bill.can_correct_last_item===true)return false;
             const delta=relative && relative[1]==='decrease'?-amount:amount;
             const proposed=row=>relative?(Math.round(Number(row.qty)*1000)+Math.round(delta*1000))/1000:amount;
             const valid=qty=>qty>0 && qty<=100000;
@@ -10804,11 +10880,15 @@ $(function () {
         if(!currentChatSession()||pendingCash?.awaitingResolution())return;
         const named=namedDocument(question,cards);
         if(named?.card)attachment=named.card;
-        const importPhoto=/\b(?:import|add|create|extract)\b/i.test(question)&&
+        const invoiceAttached=attachment?.isConnected&&$(attachment).data('openInvoice');
+        const importPhoto=(/\b(?:import|add|create|extract)\b/i.test(question)||
+            invoiceAttached&&/\b(?:bring in|load)\b/i.test(question))&&
             /\b(?:items?|products?|skus?)\b/i.test(question)&&
-            /\b(?:invoice|bill|receipt)\b/i.test(question)&&
-            (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||attachment&&/\bfrom\b/i.test(question))&&
-            !/\b(?:how|never|not|don't|without|cancel)\b/i.test(question);
+            /\b(?:invoices?|bills?|receipts?)\b/i.test(question)&&
+            (/\b(?:photo|image|picture|scan|attached|uploaded)\b/i.test(question)||
+                attachment&&/\bfrom\b/i.test(question)||
+                invoiceAttached&&/\b(?:pics?|photos|pictures|images|scanned|read|extract)\b/i.test(question))&&
+            !/\b(?:how|never|not|don['’]t|without|cancel|pdfs?|xlsx|csv|excel|spreadsheet|gallery)\b/i.test(question);
         const local=importPhoto||named||fileQuestion(question)&&(attachment||/\b(above|attached|uploaded|this|that)\b|\bpage\s+\d+\b|\b(?:the|my) (?:pdf|file|document|spreadsheet)\b/i.test(question));
         feed.find('.assist-wallet-refresh,.assist-profile-switch,.assist-price-setup,.assist-period-selection,.assist-supplier-choices,.assist-purchase-choices,.assist-basket-choices').remove();
         feed.find('[data-quote-percentage]').remove();
@@ -10857,6 +10937,10 @@ $(function () {
             if(local){
                 if(!access.cloud){
                     const offer=access.state==='expired'?'renew':access.state==='community'?'signup':null;
+                    if(importPhoto&&offer==='signup'){
+                        line(i18n.t('lang_assist_manual_invoice_items','In Inventory → Items, check each invoice SKU and add missing items.\nReceive stock separately. Photo import requires Cloud.'),false,true);
+                        cloudOffer(offer);return;
+                    }
                     line(offer==='renew'?'Renew Posnic Cloud to read attachments on this device.':offer?'Reading attachments on this device is available with Posnic Cloud.':'Reopen AI Assist to check file access for this outlet.',false,true);
                     cloudOffer(offer);return;
                 }
@@ -11427,7 +11511,7 @@ $(function () {
                     const catalogFilter=r.intent==='incomplete_catalog' && r.gaps?.fields?.length>1 &&
                         /^Show products missing (?:product name|sku|selling price|purchase cost|product image)(?: (?:or|and) (?:product name|sku|selling price|purchase cost|product image))+$/.test(prompt);
                     const filterLabel=r.gaps?.match==='all'?'Match any field':'Match all fields';
-                    $('<button type="button">').text(catalogFilter?filterLabel:label).appendTo(choices).on('click',()=>{
+                    $('<button type="button" dir="auto">').text(catalogFilter?filterLabel:label).appendTo(choices).on('click',()=>{
                         if(revision!==turn||conversation!==r.conversation_id||sending)return;
                         if((mergeChoice || catalogFilter) && r.catalog_branch!==String(PosnicPro.local.get('branch_id_set')))return;
                         if((profileSwitch||contact||cashierPicker) && r.scope?.branch_id!==String(PosnicPro.local.get('branch_id_set')))return;
@@ -11736,6 +11820,15 @@ $(function () {
                 }
                 const review=$('<div class="assist-catalog-decision" role="group" aria-label="Review changes" data-t-aria-label="lang_review_changes">').appendTo(approvalView?.card||feed);
                 review.attr('data-catalog-review',r.proposal);
+                if(['create','price','cost'].includes(r.catalog_kind) && /^[a-f0-9]{24}$/i.test(r.supersedes)){
+                    feed.find('[data-catalog-review]').filter(function(){
+                        return this.dataset.catalogReview===r.supersedes;
+                    }).each(function(){
+                        // Cost tables have standalone controls, while selling prices use a card.
+                        const card=$(this).closest('.assist-approval-card');
+                        (card.length?card:$(this)).remove();
+                    });
+                }
                 if(r.catalog_kind==='quantity_coupon'){
                     if(/^[a-f0-9]{24}$/i.test(r.supersedes)){
                         feed.find('[data-quantity-review]').filter(function(){
@@ -11896,7 +11989,7 @@ $(function () {
                         approvalView?.state('closed','Cancelled');
                         notice.text(result.answer);
                         if(edit){
-                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request" data-t-aria-label="lang_revised_request">').val(question).appendTo(review);
+                            const field=$('<textarea rows="2" maxlength="1000" aria-label="Revised request" data-t-aria-label="lang_revised_request">').val(r.catalog_kind==='create' && r.edit_request ? r.edit_request : question).appendTo(review);
                             const revise=$('<button type="button" class="assist-revise">').text(i18n.t('lang_send_revision', 'Send revision')).appendTo(review);
                             field.on('input',()=>revise.prop('disabled',!field.val().trim()));
                             revise.on('click',()=>{

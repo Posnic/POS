@@ -506,8 +506,22 @@ function classifyGap(question, intent) {
 // A name is data for the customer lookup. It never becomes a database expression.
 // Keep the customer's spelling for lookups and masked disambiguation prompts.
 // Extract the date separately so a translated date never becomes an all-time search.
+function customerSalesReply(question) {
+  const text = question
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/^(?:and|so) /i, '');
+  if (
+    /^(?:how much(?: (?:in total|altogether|did (?:he|she|they) spend))?|what (?:was|is) the total|total amount)$/i.test(
+      text
+    )
+  )
+    return 'amount';
+  if (/^how many (?:receipts|bills|invoices)(?: (?:was|is) that)?$/i.test(text)) return 'count';
+  return null;
+}
 function customerReceiptReply(question) {
-  return /^(?:(?:please|can you|could you) )?(?:show(?: me)?|list|display|pull up|find) (?:his|her|their|that customer['’]s) (?:receipts|bills|invoices)[?.!]*$/i.test(
+  return /^(?:(?:please|can you|could you) )?(?:show(?: me)?|list|display|pull up|find) (?:his|her|their|the|those|these|that customer['’]s) (?:receipts|bills|invoices)[?.!]*$/i.test(
     question.trim()
   );
 }
@@ -527,8 +541,13 @@ function invoiceWording(question) {
     );
 }
 
-function customerInvoices(question) {
-  const text = invoiceWording(question).replace(/[.!?]+$/, '');
+function customerInvoices(question, allowShorthand = false) {
+  const text = invoiceWording(question)
+    .replace(/[.!?]+$/, '')
+    .replace(/,? (?:please|pls|plz)$/i, '')
+    .replace(/^(?:pls|plz) /i, '')
+    .replace(/^y['’]day /i, 'yesterday ')
+    .replace(/ y['’]day$/i, ' yesterday');
   const result = (name, period) =>
     name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? { name, period } : null;
   const romance =
@@ -550,7 +569,7 @@ function customerInvoices(question) {
     return result(hindi[2], day && (day === 'कल' ? 'yesterday' : 'today'));
   }
   const romanHindi =
-    /^(?:(aaj|kal) )?(?:customer )?(.+?) (?:ke|ki) (?:(aaj|kal) (?:ke|ki) )?(?:bills?|receipts?|invoices?)(?: dikhao| dikhaiye)?$/iu.exec(
+    /^(?:(aaj|kal) )?(?:customer )?(.+?) (?:ka|ke|ki) (?:(aaj|kal) (?:ka|ke|ki) )?(?:bills?|receipts?|invoices?)(?: dikhao| dikhaiye)?$/iu.exec(
       text
     );
   if (romanHindi) {
@@ -565,23 +584,27 @@ function customerInvoices(question) {
   if (tamil)
     return result(tamil[2], tamil[1] && (tamil[1].startsWith('நே') ? 'yesterday' : 'today'));
   const body = text
+    .replace(/^(?:(?:i )?need|any|are there any) /i, '')
     .replace(
       /^(?:(?:can|could|would) you )?(?:please )?(?:(?:can|could|may) (?:i|we) (?:see|get|view)|(?:find|show|display|list|get|pull up|look up|search(?: for)?)(?: me)?) /i,
       ''
     )
     .replace(/^(?:the|all(?: of)?(?: the)?) /i, '');
-  const period = '(?:today|yesterday|(?:this|last) (?:week|month|year))';
-  const suffix = new RegExp(' (?:for |from )?(' + period + ')$', 'i').exec(body);
+  const period = '(?:today|yesterday|yday|(?:this|last) (?:week|month|year))';
+  const normalizeDay = (value) => (/^yday$/i.test(value) ? 'yesterday' : value);
+  const suffix = new RegExp(' (?:for |from |frm )?(' + period + ')$', 'i').exec(body);
   const phrase = suffix ? body.slice(0, suffix.index) : body;
   const prefix = new RegExp('^(' + period + ")(?:['’]s)? ", 'i').exec(phrase);
   if (prefix && suffix) return null;
   const rest = prefix ? phrase.slice(prefix[0].length) : phrase;
-  const day = prefix?.[1] || suffix?.[1];
+  const day = normalizeDay(prefix?.[1] || suffix?.[1]);
   const document = '(?:(?:cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:invoices?|bills?|receipts?)';
   // Keep the count attached to the customer, never to a shop-wide list.
   const latest =
     '(?:last|latest|most recent) ([0-9]+|[a-z]+(?:[ -][a-z]+)?) (?:receipts|bills|invoices)';
-  const owned = new RegExp("^(?:customer )?(.+?)['’]s " + latest + '$', 'iu').exec(rest);
+  const single =
+    /^(?:customer )?(.+?)['’]s (?:last|latest|most recent) (?:invoice|bill|receipt)$/iu.exec(rest);
+  const owned = single || new RegExp("^(?:customer )?(.+?)['’]s " + latest + '$', 'iu').exec(rest);
   const requested = new RegExp(
     '^' + latest + ' (?:for|from|belonging to) (?:customer )?(.+)$',
     'iu'
@@ -597,9 +620,9 @@ function customerInvoices(question) {
         return null;
     }
     const customer = result(owned ? owned[1] : requested[2], day);
-    const count = require('./ai-assist-largest-bill').reportQuantity(
-      owned ? owned[2] : requested[1]
-    );
+    const count = single
+      ? 1
+      : require('./ai-assist-largest-bill').reportQuantity(owned ? owned[2] : requested[1]);
     if (
       !customer ||
       /^(?:me|my|our|us|today|yesterday|this|last|all|the shop|the outlet)$/i.test(customer.name) ||
@@ -615,22 +638,42 @@ function customerInvoices(question) {
   }
   const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
   if (owner) return result(owner[1], day);
+  // A dated name can sit on either side of the document label. Keep report
+  // filters and actions out of the implicit customer slot.
+  const short =
+    (day &&
+      /^(?:bills?|invoices?|receipts?) (?:customer )?([\p{L}\p{M}.’'-]+(?: [\p{L}\p{M}.’'-]+){0,2})$/iu.exec(
+        rest
+      )) ||
+    /^(?:customer )?([\p{L}\p{M}.’'-]+(?: [\p{L}\p{M}.’'-]+){0,2}?) (?:(today|yesterday|yday) )?(?:bills?|receipts?|invoices?|inv)$/iu.exec(
+      rest
+    );
+  if (
+    allowShorthand &&
+    short &&
+    (day || short[2]) &&
+    !(day && short[2]) &&
+    !/\b(?:today|yesterday|yday|this|last|latest|previous|first|recent|most|all|new|any|my|our|your|a|an|the|to|in|is|was|has|did|are|anyone|which|what|where|who|when|from|for|of|and|or|by|with|customer|customers|employee|staff|supplier|vendor|products?|items?|cashier|branch|outlet|shop|summary|details|report|history|status|design(?:er)?|settings?|format(?:ting)?|layout|logo|headers?|footers?|templates?|paper|printer|fonts?|width|margins?|sales?|total|how|many|count|number|highest|lowest|biggest|largest|smallest|top|average|cash|card|discount|tax|credit|debit|upi|paid|unpaid|pending|due|outstanding|open|cancelled|canceled|void|refunded|returned|refund|return|reprint|print|send|email|create|make|add|delete|edit|change|cancel|update|copy|show|find|get|list|check)\b/i.test(
+      short[1]
+    )
+  )
+    return result(short[1], day || normalizeDay(short[2]));
   const target = new RegExp(
     '^' +
       document +
       ' (?:(?:from |for )?(' +
       period +
-      ') )?(?:for|from) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
+      ') )?(?:for|from|of) (?:(?:the )?customer (?:(?:called|named) )?)?(.+)$',
     'iu'
   ).exec(rest);
   if (!target || (day && target[1])) return null;
-  return result(target[2], day || target[1]);
+  return result(target[2], day || normalizeDay(target[1]));
 }
 // Parse the boundaries of receipt filters before customer or tender matching.
 // Keep product and customer labels literal, including words like Cash and Card.
 function customerProductSearch(text, trailingPeriod) {
   const head =
-    /^(?:(?:please )?(?:find|look up|search(?: for)?|show|list|get)(?: me)? )?(?:(?:the|all|an?) )?(?:(today|yesterday|(?:this|last) (?:week|month|year))(?:['\u2019]s)? )?(?:(cash|(?:(?:credit|debit)[ -])?card|upi) )?(?:sales? )?(?:invoices?|bills?|receipts?) (.+)$/iu.exec(
+    /^(?:(?:please )?(?:find|look up|search(?: for)?|show|list|get)(?: me)? )?(?:(?:the|all|an?) )?(?:(today|yesterday|(?:this|last) (?:week|month|year))(?:['\u2019]s)? )?(?:(cash|(?:(?:credit|debit)[ -])?card|upi|paid|unpaid|outstanding|unsettled) )?(?:sales? )?(?:invoices?|bills?|receipts?) (.+)$/iu.exec(
       text
     );
   if (!head || (head[1] && trailingPeriod)) return null;
@@ -654,12 +697,17 @@ function customerProductSearch(text, trailingPeriod) {
       head[3].match(/^(?:for|from) (?:customer )?/i)[0].length +
       customer.length
     : text.length;
+  const settlement = /^(?:paid|unpaid|outstanding|unsettled)$/i.test(head[2])
+    ? head[2].toLowerCase() === 'paid'
+      ? 'paid'
+      : 'unpaid'
+    : null;
   return {
     field: 'product',
     value,
     customer,
     period: head[1] || trailingPeriod,
-    tender: head[2] || '',
+    ...(settlement ? { settlement, tender: '' } : { tender: head[2] || '' }),
     customerEnd,
   };
 }
@@ -697,7 +745,7 @@ function invoiceRefinement(question) {
         phrase
       );
   const product =
-    /^(?:(?:show|list|find)(?: me)? )?(?:(?:only|just) )?(?:the )?(?:ones|invoices|bills|receipts) (?:with|containing) (.{1,100})$/i.exec(
+    /^(?:(?:show|list|find)(?: me)? )?(?:(?:only|just) )?(?:the )?(?:(paid|unpaid|outstanding) )?(?:ones|invoices|bills|receipts) (?:with|containing) (.{1,100})$/i.exec(
       phrase
     );
   const person =
@@ -705,7 +753,7 @@ function invoiceRefinement(question) {
       phrase
     ) ||
     (/ instead$/i.test(text) && /^(.+)$/.exec(phrase));
-  const value = product?.[1] || person?.[1];
+  const value = product?.[2] || person?.[1];
   if (filter) {
     const kind = filter[1].toLowerCase();
     return {
@@ -724,7 +772,17 @@ function invoiceRefinement(question) {
     )
   )
     return null;
-  if (product) return { selector: { field: 'product', value }, period: date?.[1] };
+  if (product)
+    return {
+      selector: {
+        field: 'product',
+        value,
+        ...(product[1]
+          ? { settlement: product[1].toLowerCase() === 'paid' ? 'paid' : 'unpaid' }
+          : {}),
+      },
+      period: date?.[1],
+    };
   if (
     /\b(?:cash|card|upi|paid|unpaid|outstanding)\b/i.test(value) ||
     (/^just /i.test(phrase) && !/['’]s$/i.test(phrase))
@@ -732,6 +790,22 @@ function invoiceRefinement(question) {
     return null;
   return { name: value, period: date?.[1] };
 }
+function invoiceFilters(edit, prior, tender) {
+  // Item and settlement are independent dimensions of the same invoice list.
+  // Changing one must not silently drop the other, including on refresh.
+  const product =
+    edit.selector?.field === 'product' ? edit.selector : prior?.field === 'product' ? prior : null;
+  const status = (selection) =>
+    selection?.field === 'product' ? selection.settlement : selection?.field;
+  const settlement = status(edit.selector) || status(prior);
+  const selector =
+    product && ['paid', 'unpaid'].includes(settlement)
+      ? { field: 'product', value: product.value, settlement }
+      : edit.selector || prior;
+  if (settlement === 'unpaid' && (edit.tender || tender)) return { unsupported: true };
+  return { selector };
+}
+
 function refineCustomerInvoices(edit, previous) {
   if (
     !edit ||
@@ -761,15 +835,12 @@ function refineCustomerInvoices(edit, previous) {
         }
       : null;
   }
-  const prior = previous.scope.invoice_selector;
-  const selector = edit.selector || prior;
-  if (
-    (prior &&
-      edit.selector &&
-      (prior.field === 'product') !== (edit.selector.field === 'product')) ||
-    (selector?.field === 'unpaid' && (edit.tender || previous.scope.tender))
-  )
-    return { unsupported: true };
+  const { selector, unsupported } = invoiceFilters(
+    edit,
+    previous.scope.invoice_selector,
+    previous.scope.tender
+  );
+  if (unsupported) return { unsupported: true };
   return {
     intent: 'customer_revenue',
     receiptBranch: previous.scope.branch_id,
@@ -784,10 +855,34 @@ function refineCustomerInvoices(edit, previous) {
   };
 }
 
+function invoiceDateReply(question) {
+  return /^(?:(?:what|how) about |and |for )?(today|yesterday|(?:last|this) (?:week|month|year))(?: instead)?[?!.]*$/i.exec(
+    question.trim()
+  );
+}
+
 function invoiceCorrection(question, previous, branch) {
   const retry = previous?.invoice_retry;
   if (previous?.intent !== 'customer_revenue' || !retry || retry.branch !== String(branch))
     return null;
+  const dateOnly = invoiceDateReply(question);
+  const edit = dateOnly ? { period: dateOnly[1] } : invoiceRefinement(question);
+  if (edit && !edit.name && (edit.selector || edit.tender || edit.period)) {
+    // A filter is not a correction to the spelling of the customer's name.
+    // Repeat the scoped lookup so a duplicate still needs a fresh selection.
+    if (!retry.lookupName || retry.profile) return null;
+    const { selector, unsupported } = invoiceFilters(edit, retry.selector, retry.tender);
+    if (unsupported) return { unsupported: true };
+    return {
+      ...retry,
+      name: retry.lookupName,
+      selector,
+      tender: edit.tender || retry.tender,
+      ...(edit.period
+        ? { newPeriod: require('./ask-posnic.service').periodFrom(edit.period) }
+        : {}),
+    };
+  }
   const value = question
     .trim()
     .replace(/^(?:i meant\b|sorry[ ,]+(?:i meant )?|customer(?: name)?[ :]+|it['’]s)\s*/i, '')
@@ -860,6 +955,25 @@ function invoiceSearch(question) {
   const identifier = number?.[1] || (/^(?=[\w./-]*\d)[\w./-]{1,100}$/.test(selector) && selector);
   if (identifier) return { field: 'number', value: identifier, period: period?.[1] };
   return null;
+}
+function customerActivity(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?.!]+$/, '')
+    .replace(/ (?:today|yesterday|(?:this|last) (?:week|month|year)|all time)$/i, '');
+  const subject = text.replace(/^(?:(?:can you|please) )?(?:check|see) (?:whether|if) /i, 'did ');
+  const questionForm =
+    /^(?:did|has) (?:customer )?(.+?) (?:has )?(?:(?:buy|bought|purchase|purchased) (?:anything|something)|(?:make|made) (?:a purchase|any purchases)|shop(?: here)?)$/iu;
+  const requestForm = /^(?:are there )?any purchases by (?:customer )?(.+)$/iu;
+  const name = (questionForm.exec(subject) || requestForm.exec(subject))?.[1];
+  return name &&
+    /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) &&
+    !/\b(?:i|me|we|us|you|they|them|he|she|it|anyone|anybody|someone|everyone|customers?|staff|supplier|vendor|employee|cashier|business|shop|store|outlet|branch|except|excluding|including|between|since|and|or|during|from|for|today|yesterday|week|month|year)\b/i.test(
+      name
+    )
+    ? name
+    : null;
 }
 function lifetimeSpend(question) {
   const text = question
@@ -3389,10 +3503,13 @@ module.exports = {
   clarify,
   namedRevenue,
   lifetimeSpend,
+  customerActivity,
   customerInvoices,
   invoiceWording,
   customerReceiptReply,
+  customerSalesReply,
   invoiceSearch,
+  invoiceDateReply,
   invoiceCorrection,
   invoiceRefinement,
   refineCustomerInvoices,

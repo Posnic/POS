@@ -37,17 +37,62 @@ function rank(rows, terms, names) {
     .filter((r) => !terms.length || r.score === terms.length)
     .map((r) => r.row);
 }
+const stockVerbPattern =
+  /^((?:how|where) (?:(?:do|can) (?:i|we)|to) )([a-z]{3,6})(?= (?:the |my )?low ?[a-z]{4,6}\b)/;
+// Normalize short navigation questions only when the whole destination is
+// the current outlet's stock page. Keep item names and date filters intact.
+function stockNavigation(text) {
+  const destination = text
+    .replace(/^hw /, 'how ')
+    .replace(/^wher /, 'where ')
+    .replace(/\blo (?=stock\b)/, 'low ')
+    .replace(/\blow ([a-z]{4,6})\b/, stockPageSpelling)
+    .replace(stockVerbPattern, stockNavigationVerb)
+    .replace(/^(low stock(?: list| report| page)?) where$/, 'where is $1')
+    .replace(/ (?:in|for|at) (?:my|our|this|the current) (?:shop|store|branch|outlet)$/, '')
+    .replace(
+      /^low ?stock (where|how) (?:can|do) (?:i|we) (see|find|check|view|open) (?:it|this)$/,
+      '$1 can i $2 low stock'
+    )
+    .replace(/^(how|where) (i|we) (can|do) /, '$1 $3 $2 ')
+    .replace(/^how (find|see|check|view|open) /, 'how to $1 ')
+    .replace(/ (?:wats|whats) running low$/, ' what is running low');
+  return (
+    /^(?:(?:how|where) (?:to|(?:can|do) (?:i|we)) (?:find|see|check|view|open)|where is) (?:(?:the |my )?low ?stock(?: items| products| list| report| page)?|what is running low)$/.test(
+      destination
+    ) ||
+    /^(?:how|where) (?:to|(?:do|can) (?:i|we)) (?:know|find out|find|see|check|view) (?:which|what) (?:items|products) (?:to (?:reorder|restock)|need (?:reordering|restocking|to be (?:reordered|restocked))|are (?:about|going) to run out)$/.test(
+      destination
+    ) ||
+    /^how (?:to|(?:do|can) (?:i|we)) (?:check|know|find out) (?:if|whether) (?:i|we) need to (?:order|buy) more stock$/.test(
+      destination
+    )
+  );
+}
+
 function directionQuestion(question) {
   // Strip courtesy phrases only around a question. "Show me low stock" still
   // asks for live data, and a branch or product name remains part of the query.
+  // Keep product and outlet qualifiers in every script. Directory indexing
+  // folds to ASCII, which would turn "low stock 茶" into a page request.
+  const request = String(question)
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/^please /, '');
+  if (stockNavigation(request.replace(/ please$/, ''))) return 'how to find low stock';
   return (
-    words(question)
-      .replace(/^please /, '')
+    request
       .replace(/^(?:(?:can|could|would) you (?:please )?)?(?:tell|show) me (?=where |how )/, '')
       // At the counter people often name the page before asking how to open it.
       // Only invert an explicit navigation question, never a plain data request.
       .replace(/^(.+?) (where to|how to) (find|check|see|view|open|access)$/, '$2 $3 $1')
       .replace(/^where s /, 'where is ')
+      .replace(
+        /^(?:which|what) (?:menu|screen|page|tab) (?:shows|lists|has|displays) /,
+        'where can i see '
+      )
       .replace(/^what (?:s|is) the way to (?:see|find|check) /, 'how to see ')
       .replace(/^where (?:do (?:i|we) go )?to /, 'where can i ')
       .replace(/ please$/, '')
@@ -133,6 +178,70 @@ function branchDirections(topic) {
 
 // General checkout instructions only. Keep identified bills, vendor payments
 // and commands in their own lookup, payment and printing workflows.
+// Match a whole request for retail instructions. Keep real baskets, named
+// invoices, amounts and mixed instructions with their transaction handlers.
+function retailCheckoutDirections(topic) {
+  const request =
+    /^(?:how (?:to|(?:do|can|should) (?:i|we))|where (?:do|can) (?:i|we)|steps to) (.+)$/.exec(
+      topic
+    )?.[1];
+  if (!request) return;
+  if (
+    /^(?:check|find|view|see|open) (?:the )?(?:sale |sales )?payment (?:history|transactions|report)$/.test(
+      request
+    )
+  )
+    return 'sale payment history';
+  if (
+    /^(?:do (?:the )?billing|bill (?:a |the )?customer)$/.test(request) ||
+    (topic.startsWith('where ') &&
+      /^(?:make|create|add|start|record|enter) (?:a )?(?:new )?(?:sale|bill|sales invoice)$/.test(
+        request
+      ))
+  )
+    return 'retail sale entry';
+  if (
+    /^(?:park|hold|pause|resume|retrieve) (?:a |the )?(?:parked |held )?(?:sale|bill|cart|transaction)$/.test(
+      request
+    )
+  )
+    return 'park and resume checkout';
+  if (
+    /^(?:sell|(?:record|create|make|complete) (?:a )?(?:sale|bill)) without (?:taking |collecting )?payment$/.test(
+      request
+    )
+  )
+    return 'unpaid checkout options';
+  if (
+    /^(?:sell on credit|(?:make|create|record|enter) (?:a )?(?:credit sale|sale on credit))$/.test(
+      request
+    )
+  )
+    return 'credit checkout directions';
+  if (
+    /^(?:sell|(?:record|make|create) (?:a )?sale) (?:when|if|with) (?:stock is zero|no stock|zero stock|an? (?:item|product) is out of stock)$/.test(
+      request
+    )
+  )
+    return 'empty stock checkout';
+  if (
+    /^(?:split(?: (?:the |a )?(?:payment|tender)|(?= between ))|(?:do|take|accept|record|process|make) (?:a )?split (?:payment|sale))(?: (?:by|between|using|with) (?:cash|card|upi)(?: and (?:cash|card|upi)){1,2})?$/.test(
+      request
+    )
+  )
+    return 'split checkout directions';
+  const tender =
+    /^(?:pay (?:via|by|with|in)|accept|take) (cash|card|upi)$/.exec(request) ||
+    /^(?:take|accept|record|process|enter) (?:a |the )?(?:(cash|card|upi) payment|payment (?:via|by|with|in) (cash|card|upi))$/.exec(
+      request
+    ) ||
+    /^(?:make|record|create|complete|enter|process) (?:a |an )?(?:(card|upi) sale|(?:sale|bill) (?:by|via|with|using) (card|upi))$/.exec(
+      request
+    );
+  const method = tender?.[1] || tender?.[2];
+  return method && method + ' checkout directions';
+}
+
 function checkoutDirections(topic) {
   if (
     /\d/.test(topic) ||
@@ -287,6 +396,34 @@ function purchaseDirections(req, question) {
     ? pageDirections(question, req.user, req.assistFeatureValues, destination)
     : null;
 }
+
+// One missed, repeated or transposed keystroke in a stock page request.
+// Never apply spelling changes to a product name, SKU or write action.
+function navigationSpelling(word, target) {
+  if (word === target) return true;
+  for (let i = 0; i < target.length; i++) {
+    const before = target.slice(0, i);
+    const after = target.slice(i + 1);
+    if (
+      (i > 0 && word === before + after) ||
+      word === before + target[i] + target.slice(i) ||
+      (after && word === before + after[0] + target[i] + after.slice(1))
+    )
+      return true;
+  }
+  return false;
+}
+
+function stockNavigationVerb(_, prefix, verb) {
+  return (
+    prefix + (['check', 'find', 'open', 'view'].find((v) => navigationSpelling(verb, v)) || verb)
+  );
+}
+
+function stockPageSpelling(original, word) {
+  return word !== 'sock' && navigationSpelling(word, 'stock') ? 'low stock' : original;
+}
+
 function directionDestination(question) {
   if (expiryDirections(question)) return 'expired stock entry';
   const topic = directionQuestion(question);
@@ -359,6 +496,9 @@ function directionDestination(question) {
   )
     return 'low stock';
   if (
+    /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set(?: up)?|configure) (?:a |the |my )?low stock alerts?(?: for (?:an item|a product))?$/.test(
+      topic
+    ) ||
     /^(?:how (?:to|(?:do|can) (?:i|we))|where (?:do|can) (?:i|we)) (?:set|change|edit|adjust|update) (?:the |an? (?:item|product) s )?(?:(?:low )?stock alert level|reorder point)(?: for (?:an item|a product))?$/.test(
       topic
     )
@@ -366,26 +506,30 @@ function directionDestination(question) {
     return 'item reorder point';
   // Match the whole destination. Keep product names, dates and other qualifiers
   // intact so requests for business data cannot silently become page directions.
-  const destination = topic.match(
-    /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
-  )?.[1];
+  const destination = topic
+    .replace(/^(how (?:to|(?:do|can) (?:i|we))) tell (?=(?:if|whether) stock is low$)/, '$1 check ')
+    .replace(/^where (?:do|can) (?:i|we) go for /, 'where can i find ')
+    .replace(stockVerbPattern, stockNavigationVerb)
+    .replace(
+      /^((?:how|where) (?:(?:do|can) (?:i|we)|to)) (?:look for|pull up|get a list of) /,
+      '$1 find '
+    )
+    .match(
+      /^(?:how (?:to|(?:do|can) (?:i|we)) (?:find|check|see|view|reach|open|access|get to)|where (?:(?:do|can) (?:i|we) (?:find|check|see|view|open|access)|is|are)) (?:the |my |an? )?(.+?)(?: page| screen)?$/
+    )?.[1];
   // Informal questions can name a stock condition instead of the page.
   // Only accept an unqualified condition after a request for directions.
   const condition =
     destination || topic.match(/^how (?:to|(?:do|can) (?:i|we)) (?:know|get) (.+)$/)?.[1];
+  if (/^(?:no stock (?:items|products)|(?:items|products) with no stock)$/.test(destination))
+    return 'out of stock items';
   if (!condition) return null;
   const subject = condition
     .replace(/^lowstock\b/, 'low stock')
     // Limit typo correction to the stock page, never product names or SKUs.
     .replace(
-      /^low ([a-z]{5})(?= (?:list|report|alerts?|option|items|products)$|$)/,
-      (original, word) => {
-        for (let i = 1; i < word.length; i++) {
-          if (word.slice(0, i - 1) + word[i] + word[i - 1] + word.slice(i + 1) === 'stock')
-            return 'low stock';
-        }
-        return original;
-      }
+      /^low ([a-z]{4,6})(?= (?:list|report|alerts?|option|items|products)$|$)/,
+      stockPageSpelling
     )
     .replace(/^low stock (?:option|menu|button|tab)$/, 'low stock')
     .replace(/ (?:in (?:my|our) (?:shop|store|branch|outlet)|on mobile|in (?:the )?pos)$/, '')
@@ -400,11 +544,11 @@ function directionDestination(question) {
   if (
     (destination &&
       /^(?:stock alerts?|(?:all (?:the )?)?low stock (?:products|items|skus))$/.test(subject)) ||
-    /^(?:what to (?:refill|replenish|restock)|(?:less|low) stock (?:items|products)|(?:what )?stock (?:is )?(?:getting over|running out))$/.test(
+    /^(?:what to (?:refill|replenish|restock|reorder)|(?:less|low) stock (?:items|products)|(?:what )?stock (?:is )?(?:getting over|running out))$/.test(
       subject
     ) ||
     /^(?:low stocks?|(?:if |whether )?stock is low)$/.test(subject) ||
-    /^(?:what(?: ?s| is)|(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
+    /^(?:what(?: ?s| is)|(?:(?:which|what) )?(?:items|products)(?: (?:are|that are))?) (?:running low(?: on stock)?|low (?:in|on) stock)$/.test(
       subject
     ) ||
     stock
@@ -419,6 +563,93 @@ function mobileReport(question, user, destination = directionDestination(questio
   if (!user || !access || !guide?.mobileReport) return null;
   return canNavigate(user, guide.page) ? guide.mobileReport : null;
 }
+function paymentDirections(user, features, day, payment) {
+  const { method, basis, modes } = payment;
+  const dates = ['today', 'yesterday'].includes(day)
+    ? day
+    : day.startsWith('last_')
+      ? day.replace('_', ' ')
+      : 'this ' + day;
+  const name = method === 'upi' ? 'UPI' : method;
+  const only = basis === 'receipts';
+  const salesReport = only && !method;
+  const detail = only
+    ? !method
+      ? payment.count
+        ? 'Count each recorded bill once, even if the payment was split.'
+        : 'Check the total after returns for this branch.'
+      : payment.count
+        ? 'Count paid ' + name + '-only bills. Skip split payments.'
+        : 'Total paid ' + name + '-only bills after returns. Skip split payments.'
+    : modes
+      ? 'Add the ' + modes.join(' and ') + ' portions once, including split payments.'
+      : 'Include the ' +
+        name +
+        ' portion of split payments ' +
+        (basis === 'gross' ? 'before refunds.' : 'after returns.');
+  return permittedDirections(
+    user,
+    salesReport ? 'salereport' : 'paymentreport',
+    'Open ' + (salesReport ? 'Sales Report' : 'Payment Report') + ' for ' + dates + '.\n' + detail,
+    null,
+    features
+  );
+}
+
+function groupingDirections(user, features, day, group) {
+  if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
+  if (group === 'employee_performance') return counterDirections(user, features, day, true);
+  const dates = /^(week|month|year)$/.test(day) ? 'this ' + day : day.replace('_', ' ');
+  const text = {
+    customer_breakdown:
+      'Open Sales Report for ' + dates + '.\nUse Choose customer to filter the receipt list.',
+    outlet_comparison:
+      'Open Sales Report for ' +
+      dates +
+      ' in each assigned branch.\nCompare totals in the same currency.',
+    category_performance:
+      'Open Category Reports for ' + dates + '.\nCompare sales by category for the same branch.',
+  }[group];
+  return text && permittedDirections(user, 'salereport', text, null, features);
+}
+
+function counterDirections(user, features, day, byEmployee, request) {
+  if (!/^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(day)) return null;
+  if (request?.units || request?.bestSelling) {
+    const step = request.units
+      ? 'Add the quantities on all receipt lines. A line with three units counts as three.'
+      : 'Total the quantities for each product across receipts. The highest total is the bestseller.';
+    return permittedDirections(
+      user,
+      'salereport',
+      'Open Sales Report for ' + day + ' at this branch.\n' + step,
+      null,
+      features
+    );
+  }
+  const page = byEmployee
+    ? 'Open Employee Reports → Sales by employee.'
+    : 'Open Sales Report and select Filter.';
+  let next;
+  if (day === 'today' || day === 'yesterday') {
+    const label = day === 'today' ? 'Today' : 'Yesterday';
+    next =
+      'Choose ' +
+      label +
+      (byEmployee ? ' for the same branch.' : ' for this branch, then select Apply.');
+  } else {
+    const dates = day.startsWith('last_') ? day.replace('_', ' ') : 'this ' + day;
+    next = 'Set the dates for ' + dates + ', then select Apply.';
+  }
+  return permittedDirections(
+    user,
+    byEmployee ? 'userreport' : 'salereport',
+    page + '\n' + next,
+    null,
+    features
+  );
+}
+
 function pageDirections(question, user, features, destination = directionDestination(question)) {
   if (destination) {
     const guide = workflows.find((w) => w.aliases.includes(destination));
@@ -683,8 +914,34 @@ function saleRegisterGuide(question) {
   );
 }
 
+function arabicLowStockHelp(question) {
+  const text = String(question)
+    .normalize('NFKC')
+    .replace(/[\u0640\p{M}]/gu, '')
+    .replace(/[أإآ]/gu, 'ا')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/[؟?!.]+$/u, '')
+    .trim();
+  return /^(?:من فضلك )?(?:(?:اين|وين) (?:يمكنني ان |اقدر )?(?:اجد|الاقي|اشوف|ارى|افتح)|كيف (?:يمكنني |اقدر )?(?:اعرف|اتحقق من|اراجع|اشوف|اجد|ارى|افتح)) (?:صفحة |قائمة |تقرير )?(?:المخزون (?:المنخفض|القليل)|الاصناف (?:التي اوشكت على النفاد|منخفضة المخزون)|المنتجات منخفضة المخزون|low stock)$/iu.test(
+    text
+  );
+}
+
 async function answer(req, question, extensions = visibleExtensions) {
   if (privateCredentialQuestion(question)) return null;
+  if (arabicLowStockHelp(question)) {
+    const workflow = workflows.find((w) => w.aliases.includes('low stock'));
+    if (!workflow) return null;
+    const readOnlyGuide = 'افتح المخزون المنخفض (Low Stock) للفرع الحالي.';
+    return permittedDirections(
+      req.user,
+      workflow.page,
+      readOnlyGuide + '\nللطلب، اختر Restock بجانب الصنف.',
+      { ...workflow, readOnlyGuide },
+      req.assistFeatureValues
+    );
+  }
   // Match configuration instructions only when the entire task is covered.
   // A request to print a specific bill still belongs to the receipt workflow.
   const settings = matchedGuide(
@@ -706,7 +963,12 @@ async function answer(req, question, extensions = visibleExtensions) {
   }
   const attendance = attendanceControl(question);
   if (attendance) return attendanceDirections(req, attendance);
-  const destination = workflowDirections(directionQuestion(question));
+  const helpTopic = directionQuestion(question);
+  if (!req.assistAccess?.restaurant && req.body?.client?.surface !== 'mobile') {
+    const retail = retailCheckoutDirections(helpTopic);
+    if (retail) return pageDirections(question, req.user, req.assistFeatureValues, retail);
+  }
+  const destination = workflowDirections(helpTopic);
   const trackingGuide =
     destination && helpWorkflows.find((w) => w.requiresTracking && w.aliases.includes(destination));
   if (trackingGuide) {
@@ -864,6 +1126,9 @@ function needsDirections(question) {
   );
 }
 module.exports = {
+  paymentDirections,
+  counterDirections,
+  groupingDirections,
   saleHistoryGuide,
   approvalGuide,
   purchaseDirections,

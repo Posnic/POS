@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Sipi {number} – Pataas",
   "lang_rd_move_quote_number_down": "Sipi {number} – Pababa",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Maglagay ng quote sa bawat row, o alisin ang mga walang laman na row. Ang bawat quote ay maaaring magkaroon ng hanggang 600 character.",
-  "lang_rd_count_200_quotes": "Mga sipi ({count} / 200)"
+  "lang_rd_count_200_quotes": "Mga sipi ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Sa Imbentaryo → Mga item, suriin ang bawat SKU sa invoice at idagdag ang mga kulang na item.\nItala nang hiwalay ang pagtanggap ng stock. Kailangan ang Cloud para mag-import mula sa larawan."
 }

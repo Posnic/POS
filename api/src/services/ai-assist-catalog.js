@@ -63,6 +63,434 @@ function containsPrice(name) {
   return false;
 }
 
+// Only explicit cost labels start an intake. Reuse the catalog parser for
+// currency and tax treatment, and keep a bare number out of this conversation.
+function creationCost(text) {
+  const m =
+    /^(?:add|create|new) (?:(?:a |an |new )?(?:item|product) )?([\p{L}\p{N}][\p{L}\p{N} .&'’-]{0,99}?) (?:with )?(?:purchase (?:price|cost|rate)|cost (?:price|rate)|buying (?:price|rate)|cost) (?:of |is )?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)(?:,? (?:and )?(?:selling|sale|retail|sell) (?:price|rate) (.+?))?[.!]?$/iu.exec(
+      text
+    );
+  if (
+    !m ||
+    /\b(?:bill|cart|sale|order|stock|quantity|qty|price|cost|tax|gst|discount|if|unless|and|or|purchase|customer|supplier|invoice)\b/i.test(
+      m[1]
+    )
+  )
+    return;
+  const cost = parse('add item ' + m[1] + ' price ' + m[2]);
+  if (cost?.kind !== 'create' || cost.setup || cost.name !== m[1] || !Number.isFinite(cost.amount))
+    return;
+  const pending = { name: cost.name, amount: cost.amount, currency: cost.currency };
+  if (m[3]) return withSellingPrice(pending, m[3]);
+  return { kind: 'create', setup: true, nonSellingPrice: true, costInput: pending };
+}
+
+function withSellingPrice(pending, value) {
+  if (
+    !/^(?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d/i.test(value) ||
+    /[\r\n?]|\b(?:purchase|cost|buying|stock)\b/i.test(value)
+  )
+    return;
+  const item = parse('add item ' + pending.name + ' price ' + value);
+  if (item?.kind !== 'create' || item.setup || item.name !== pending.name) return;
+  return { ...item, purchaseCost: pending.amount, costCurrency: pending.currency };
+}
+
+async function resumeBundle(req, question) {
+  if (
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    question.length > 600 ||
+    /[?\n;]/.test(question)
+  )
+    return;
+  const text = question
+    .trim()
+    .replace(/[.!]+$/, '')
+    .replace(/^(?:call it|name it|named|called)\s+/i, '');
+  const match =
+    /^([\p{L}\p{N}][\p{L}\p{M}\p{N} '&.-]{0,78}?)(?:\s+(?:with|containing|made of)\s+|\s*[:,]\s*)(.+)$/iu.exec(
+      text
+    );
+  if (
+    !match ||
+    /\b(?:show|check|what|how|when|where|why|can|could|would|sell|buy|order|bill|charge|pay|cash|if|not|without|instead|never|cancel|delete|remove|change|update|edit|add|create|make|give|apply|send|print)\b/i.test(
+      match[1]
+    )
+  )
+    return;
+  const op = parse('Create bundle ' + match[1] + ' with ' + match[2]);
+  if (
+    op?.kind !== 'bundle' ||
+    op.setup ||
+    !require('./ai-assist-order-lines').startsWithQuantity(op.contents)
+  )
+    return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    if (prior?.intent === 'help' && prior.bundle_guide === String(req.tenantContext.branchId))
+      return op;
+    return;
+  }
+  if (
+    prior?.intent === 'catalog_setup' &&
+    prior.catalog_kind === 'bundle' &&
+    prior.catalog_branch === String(req.tenantContext.branchId)
+  )
+    return op;
+}
+
+async function resumeCreation(req, question) {
+  if (
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft
+  )
+    return;
+  const match = /^(?:the )?(?:selling|sale|retail|sell) (?:price|rate)(?: is| of|:)?\s+(.+)$/i.exec(
+    question.trim()
+  );
+  if (!match) return;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    // The Community guide remembers the subject, never a pending write.
+    if (prior?.intent !== 'help' || prior.item_cost_guide !== String(req.tenantContext.branchId))
+      return;
+    const price = parse('add item ' + prior.item_cost_name + ' price ' + match[1]);
+    if (price?.kind === 'create' && !price.setup && price.name === prior.item_cost_name)
+      return { ...price, manualCostGuide: true };
+    return;
+  }
+  const pending = prior?.costInput;
+  if (
+    prior?.intent !== 'catalog_setup' ||
+    prior.catalog_kind !== 'create' ||
+    prior.catalog_branch !== String(req.tenantContext.branchId) ||
+    !pending ||
+    !(pending.until > Date.now()) ||
+    pending.session !== access.session(req)
+  )
+    return;
+  return withSellingPrice(pending, match[1]);
+}
+
+// A Community guide remembers only the user's item and selling terms.
+// Never carry a cost, a live record or an approval into a manual guide.
+function manualCreation(req, op) {
+  if (op?.kind !== 'create' || op.setup || !op.name || !Number.isFinite(op.amount)) return;
+  const { name, amount, currency, inclusive, exclusive, taxChoice } = op;
+  return {
+    branch: String(req.tenantContext.branchId),
+    name,
+    amount,
+    currency,
+    inclusive,
+    exclusive,
+    taxChoice,
+    ...(op.sellingUnit ? { sellingUnit: op.sellingUnit } : {}),
+    separateCost: !!op.manualCostGuide || op.purchaseCost !== undefined || !!op.separateCost,
+  };
+}
+
+// A same-item existence check can carry the review reference, never the proposed values.
+function creationContext(last) {
+  if (!['item_availability', 'price_estimate'].includes(last?.intent) || !last.creationReviewId)
+    return last;
+  return {
+    intent: 'catalog_review',
+    catalog_kind: 'create',
+    catalog_branch: last.catalog_branch,
+    proposal: last.creationReviewId,
+    includesCost: !!last.includesCost,
+  };
+}
+
+function creationFilter(req, last) {
+  if (
+    last?.intent !== 'catalog_review' ||
+    last.catalog_kind !== 'create' ||
+    last.catalog_branch !== String(req.tenantContext.branchId) ||
+    !last.proposal ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    last.checkout_draft_active
+  )
+    return;
+  return {
+    ...reviewFilter(req, last.proposal),
+    state: 'pending',
+    conversation_id: String(req.body.conversation_id),
+    'op.kind': 'create',
+  };
+}
+
+async function pendingCreationName(req, previous, prefs) {
+  const last = creationContext(previous);
+  const filter = creationFilter(req, last);
+  if (
+    !filter ||
+    !canReadHistory(req, last, prefs) ||
+    !platform.capabilityAllowed(prefs, 'actions', req.user)
+  )
+    return;
+  const db = await Base.getDb();
+  const row = await db
+    .collection('assist_proposals')
+    .findOne(filter, { projection: { 'op.name': 1 } });
+  if (row) return { name: row.op.name, id: last.proposal, includesCost: !!last.includesCost };
+}
+
+async function pendingCreationQuote(req, question, prefs) {
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const last = creationContext(prior);
+  const filter = creationFilter(req, last);
+  if (!filter) return;
+  if (
+    !canReadHistory(req, last, prefs) ||
+    !platform.capabilityAllowed(prefs, 'insights', req.user) ||
+    !platform.capabilityAllowed(prefs, 'actions', req.user)
+  )
+    fail('Your POS role does not have this permission.', 403);
+  right(req, 'sales', 'read');
+  const db = await Base.getDb();
+  const row = await db.collection('assist_proposals').findOne(filter);
+  if (!row) return;
+  const { op } = row;
+  const current = await lookup(db, req, op);
+  if (current.item) fail('The item changed. Request a fresh review.');
+  if (op.taxId) {
+    const [rate] = await itemTax(db, req, null, op.taxId);
+    if (
+      !rate ||
+      !usableItemTax(rate) ||
+      Number(rate.rate) !== op.taxRate ||
+      rate.name !== op.taxName ||
+      (op.useDefaultTax && String(current.defaultTax) !== op.taxId)
+    )
+      fail('The reviewed tax changed. Request a fresh item review.');
+  } else if (current.defaultTax) fail('The reviewed tax changed. Request a fresh item review.');
+  const branch = await db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currency_digits: 1,
+        currencyDigits: 1,
+        roundOff: 1,
+      },
+    }
+  );
+  if (!branch) fail('Choose an available outlet.', 403);
+  const money = require('../utils/currency');
+  const quote = require('./ai-assist-cash-sales').priceBasket(branch, [
+    {
+      item_name: op.name,
+      unit_price: op.amount,
+      qty: 1,
+      tax_value: op.taxRate || 0,
+      tax_type: op.exclusive ? 'exclusive' : 'inclusive',
+    },
+  ]);
+  const answer =
+    op.name +
+    ' · Proposed total ' +
+    money.format(quote.header.salesTotalForDoc, branch) +
+    ' for one, including ' +
+    money.format(quote.tax, branch) +
+    ' tax' +
+    (op.taxId ? ' (' + op.taxRate + '%)' : '') +
+    '.\nThe new item is awaiting approval.';
+  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+    question,
+  });
+  const data = { intent: 'price_estimate', answer, conversation_id };
+  await platform.saveMessage(req, conversation_id, 'assistant', {
+    ...data,
+    creationReviewId: last.proposal,
+    catalog_branch: last.catalog_branch,
+    includesCost: !!last.includesCost,
+  });
+  return data;
+}
+
+async function reviseCreation(req, question) {
+  if (
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft
+  )
+    return;
+  const match =
+    /^(?:(?:actually|no|please),?\s+)?(?:(?:set|change|update|make)\s+)?(?:(?:its|the)\s+)?(purchase price|purchase cost|buying price|cost price|cost|selling price|sale price|retail price|price|tax|gst)(?:\s+(?:is|to|of)|:)?\s+(.+?)[.!]?$/i.exec(
+      question.trim()
+    );
+  if (question.includes('?')) return;
+  const short =
+    !match &&
+    /^(?:(?:actually|no),? (?:make (?:it|that) )?|(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that) to) )((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)(?: instead)?[.!]?$/i.exec(
+      question.trim()
+    );
+  const rate =
+    !match &&
+    /^(?:(?:actually|no),? )?(?:with|use|make (?:it|that)|(?:change|set) it to) (\d{1,2}(?:\.\d{1,2})?\s*(?:%|percent))\s*(?:gst|tax)(?: instead)?[.!]?$/i.exec(
+      question.trim()
+    );
+  if (!match && !short && !rate) return;
+  const field = match ? match[1].toLowerCase() : rate ? 'tax' : 'price';
+  const value = match ? match[2].replace(/\s+(?:please|instead)$/i, '') : (rate || short)[1];
+  const tax = /^(?:tax|gst)$/.test(field);
+  if (
+    tax
+      ? !/^(?:default|\d{1,2}(?:\.\d{1,2})?\s*(?:%|percent))$/i.test(value)
+      : !/^(?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d/i.test(value)
+  )
+    return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    const guide = last?.manual_creation;
+    if (last?.intent !== 'help' || guide?.branch !== String(req.tenantContext.branchId)) return;
+    const op = correctCreation(guide, field, value, tax);
+    if (!op) return;
+    op.separateCost = guide.separateCost;
+    const price = op.currency ? op.currency + ' ' + op.amount : op.amount + ' in shop currency';
+    const basis = op.exclusive ? ' plus ' : op.inclusive ? ' including ' : ' with ';
+    const rate = op.taxChoice ? op.taxChoice + '% tax' : 'the default tax';
+    const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+      question,
+    });
+    const manual_creation = manualCreation(req, op);
+    const data = {
+      intent: 'help',
+      conversation_id,
+      cloud_offer: 'signup',
+      answer:
+        'Nothing was added. Open Inventory → Items and check “' +
+        op.name +
+        '”.\nIf new, enter ' +
+        price +
+        priceUnit(op) +
+        basis +
+        rate +
+        '.' +
+        (manual_creation.separateCost ? ' Enter cost separately.' : ''),
+    };
+    await platform.saveMessage(req, conversation_id, 'assistant', { ...data, manual_creation });
+    return data;
+  }
+  const review = creationContext(last);
+  const filter = creationFilter(req, review);
+  if (!filter) return;
+  await authorize(req, 'create');
+  const row = await (await Base.getDb()).collection('assist_proposals').findOne(filter);
+  if (!row) fail('This review is no longer pending. Check the item before starting again.', 409);
+  const original = row.op;
+  if (original.purchaseCost !== undefined) await authorize(req, 'cost');
+  const op = correctCreation(original, field, value, tax);
+  if (op) return propose(req, question, op, review.proposal);
+}
+
+function correctCreation(original, field, value, tax) {
+  const op = {
+    kind: 'create',
+    name: original.name,
+    currency: original.currency,
+    amount: original.amount,
+    ...(original.sellingUnit
+      ? {
+          sellingUnit: original.sellingUnit,
+          unitId: original.unitId,
+          unitValue: original.unitValue,
+        }
+      : {}),
+    ...(original.purchaseCost !== undefined ? { purchaseCost: original.purchaseCost } : {}),
+    inclusive: original.inclusive,
+    exclusive: original.exclusive,
+    taxChoice: original.taxChoice,
+  };
+  if (tax) {
+    op.taxChoice = /^default$/i.test(value) ? null : value.split(/\s*(?:%|percent)/i)[0];
+    if (!op.inclusive && !op.exclusive) op.outletBasis = true;
+  } else {
+    const price = parse('add item ' + original.name + ' price ' + value);
+    if (price?.kind !== 'create' || price.name !== original.name || price.setup) return;
+    if (price.sellingUnit && price.sellingUnit !== original.sellingUnit) return;
+    if (price.currency && original.currency && price.currency !== original.currency)
+      fail('Use the outlet currency for both prices.');
+    if (/cost|purchase|buying/.test(field)) {
+      if (price.exclusive || price.inclusive || price.outletBasis) return;
+      op.purchaseCost = price.amount;
+    } else {
+      op.amount = price.amount;
+      if (price.currency) op.currency = price.currency;
+      if (price.exclusive || price.inclusive || price.outletBasis) {
+        op.exclusive = price.exclusive;
+        op.inclusive = price.inclusive;
+        op.outletBasis = price.outletBasis;
+        op.taxChoice = price.taxChoice;
+      }
+    }
+  }
+  return op;
+}
+
+function priceUnit(op) {
+  return op.sellingUnit ? ' per ' + op.sellingUnit : '';
+}
+
+// Resolve the outlet's own unit record. Never equate a pack to a piece,
+// or convert between different weight or volume denominations.
+async function outletUnit(db, scope, requested) {
+  const aliases = require('./ask-posnic-sale-draft.service').sellingUnit(requested) || [requested];
+  const units = await db
+    .collection('unit')
+    .find(
+      {
+        ...scope,
+        is_deleted: { $ne: true },
+        is_active: { $ne: false },
+        del_status: { $nin: [1, '1', true] },
+        value: { $in: aliases },
+      },
+      { projection: { value: 1 } }
+    )
+    .collation({ locale: 'en', strength: 2 })
+    .limit(2)
+    .toArray();
+  return units.length === 1 && typeof units[0].value === 'string' ? units[0] : null;
+}
+
+function creationRequest(op, currency) {
+  const basis = op.exclusive ? ' plus ' : op.inclusive ? ' including ' : '';
+  const tax = basis ? basis + (op.useDefaultTax ? '' : op.taxRate + '% ') + 'tax' : '';
+  return (
+    'Add item ' +
+    op.name +
+    (op.purchaseCost === undefined
+      ? ' price '
+      : ' purchase price ' + currency + ' ' + op.purchaseCost + ' selling price ') +
+    currency +
+    ' ' +
+    op.amount +
+    priceUnit(op) +
+    tax
+  );
+}
+
 function parse(question) {
   const correction = require('./ai-assist-item-tax').parse(question);
   if (correction) return correction;
@@ -114,6 +542,8 @@ function parse(question) {
       /^(?:please|for (?:us|me|(?:my|our|this|the) (?:shop|store|outlet|branch)))(?:,? please)?$/i;
     return { kind: 'category', name: !explicit && filler.test(name) ? '' : name };
   }
+  const adjustment = singlePriceChange(setupRequest);
+  if (adjustment) return adjustment;
   const priceBatch =
     batches.merge_items.parse(text) ||
     batches.cost_prices.parse(text) ||
@@ -140,9 +570,13 @@ function parse(question) {
       field: restore[1].toLowerCase() === 'sku' ? 'itemid' : 'name',
       name: restore[2].trim(),
     };
+  const availabilityText = text.replace(
+    /^((?:(?:please|can you|could you)\s+)*)take\s+(.+?)\s+off sale[.!?]?$/i,
+    '$1take off sale $2'
+  );
   const availabilityGroup =
     /^(?:(?:please|can you|could you|would you)\s+)*(archive|discontinue|stop selling|take off sale|restore|unarchive|reactivate|resume selling)\s+(?:(?:all|the|our|my|these|those|a|an|discontinued|archived|inactive|unavailable)\s+)*(products?|items?|skus?)[.!?]?$/i.exec(
-      text
+      availabilityText
     );
   if (availabilityGroup)
     return {
@@ -153,7 +587,7 @@ function parse(question) {
     };
   const archive =
     /^(?:(?:please|can you|could you)\s+)*(?:archive|discontinue|stop selling|take off sale)\s+(?:the\s+)?(?:(?:discontinued\s+)?(sku|product|item)\s+)?(.+?)\s*[.!?]?$/i.exec(
-      text
+      availabilityText
     );
   if (archive)
     return {
@@ -163,7 +597,7 @@ function parse(question) {
     };
   const setup = text.replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
   if (
-    /^(?:create|add|define|make|set up) (?:(?:a|new|some) )*(?:(?:item|product) )?(?:bundles?|combos?)(?: offers?)?$/i.test(
+    /^(?:create|add|define|make|set up) (?:(?:a|new|some) )*(?:(?:item|product) )?(?:bundles?|combos?|kits?)(?: offers?)?$/i.test(
       setup
     )
   )
@@ -175,8 +609,8 @@ function parse(question) {
   )
     return { kind: 'branch_share', setup: true };
   const bundle =
-    /^(?:create|add|define|make)\s+(?:a\s+)?(?:product\s+)?bundle\s+(?:offer\s+)?(?:named\s+|called\s+)?(.+?)\s+(?:with|containing|made of)\s+(.+)$/i.exec(
-      text
+    /^(?:create|add|define|make)\s+(?:a\s+)?(?:reusable\s+)?(?:product\s+)?(?:bundle|kit|combo)\s+(?:offer\s+)?(?:named\s+|called\s+)?(.+?)\s+(?:with|containing|made of)\s+(.+)$/i.exec(
+      setupRequest
     );
   if (bundle) {
     const offer =
@@ -240,14 +674,33 @@ function parse(question) {
     text.match(
       /^(?:please )?(?:add|create) (?:a )?(.{3,20}?) tax(?: rate)? (?:at |of )?(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!]?$/i
     );
+  // A cost is not a shelf price. Never absorb a cost label into the
+  // product name or silently apply the last number in a multi-price request.
+  if (
+    /^(?:add|create|new (?:item|product)) /i.test(text) &&
+    /\b(?:(?:purchase|buying|buy|wholesale|unit|supplier|landing|landed) (?:price|cost|rate)|cost(?: price| rate)?|mrp|bought|purchased)\b\s*(?:(?:of|is|at|to|for)\s+|[:=]\s*)?(?=(?:rs\.?|[a-z]{3}|[₹$€£])?\s*\d)/i.test(
+      text
+    )
+  )
+    return creationCost(text) || { kind: 'create', setup: true, nonSellingPrice: true };
   // A default selects a rate. Only an explicit price basis overrides the outlet's tax treatment.
   const defaultClause = /,\s*use (?:the )?default(?: (?:tax|gst))?[.!]?$/i;
   const useDefault = defaultClause.test(text);
-  const taxSuffix = text
+  // Normalize trailing price qualifiers without rewriting the product name.
+  const pricedText = text
+    .replace(/^new (item|product) (?=.+\d)/i, 'create $1 ')
     .replace(defaultClause, '')
+    .replace(
+      /(\d(?:\s*(?:rs\.?|inr|rupees?))?)\s+(?:plsu|puls)\s+(?=(?:\d+(?:\.\d+)?%\s+)?(?:gst|tax)[.!]?$)/i,
+      '$1 plus '
+    )
+    .replace(/\s+(tax|gst)\s+(extra|exclusive|included|inclusive)[.!]?$/i, (_, tax, basis) =>
+      /^(?:extra|exclusive)$/i.test(basis) ? ' plus ' + tax : ' including ' + tax
+    );
+  const taxSuffix = pricedText
     .trimEnd()
     .match(
-      /(?:\s+(including|inclusive of|inclusive|with|plus|before|exclusive of|excluding)\s+|\s*(\+)\s*)((?:the )?default\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
+      /(?:\s+(including|incl\.?|inclusive of|inclusive|with|plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add)\s+|\s*(\+)\s*)((?:(?:the|my|our) )?(?:(?:shop|outlet|branch)(?:[’']s)?(?: default)?|default)\s+)?(?:(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b)\s*)?(?:tax|gst)(?:\s+(\d+(?:\.\d+)?)\s*(?:%|per\s*cent\b))?[.!]?$/i
     );
   const defaultRequested = useDefault || Boolean(taxSuffix?.[3]);
   const explicitRate = taxSuffix?.[4] || taxSuffix?.[5];
@@ -255,34 +708,145 @@ function parse(question) {
   if (
     taxSuffix &&
     ((taxSuffix[4] && taxSuffix[5]) || (defaultRequested && explicitRate)) &&
-    /^(?:please )?(?:add|create) /i.test(text)
+    /^(?:please )?(?:add|create) /i.test(pricedText)
   )
     return { kind: 'create', setup: true, conflictingTax: true };
-  if (tax && !containsPrice(tax[1]))
+  // "Add <product> for 40 plus tax 5%" is an item, even without a currency symbol.
+  // A named tax definition still starts with "add tax" or has no item price.
+  const hasItemPrice =
+    taxSuffix &&
+    !/^(?:add|create) (?:a )?tax /i.test(text) &&
+    /\d\s*$/.test(pricedText.slice(0, taxSuffix.index));
+  if (tax && !hasItemPrice && !containsPrice(tax[1]))
     return { kind: 'tax', name: tax[1].trim(), amount: Number(tax[2]) };
   const exclusive =
-    taxSuffix && /^(?:plus|before|exclusive of|excluding|\+)$/i.test(taxSuffix[1] || taxSuffix[2]);
-  let itemText = taxSuffix ? text.slice(0, taxSuffix.index) : text;
+    taxSuffix &&
+    /^(?:plus|before|excl\.?|exclusive of|excluding|(?:pls|please)\s+add|\+)$/i.test(
+      taxSuffix[1] || taxSuffix[2]
+    );
+  let itemText = taxSuffix ? pricedText.slice(0, taxSuffix.index) : pricedText;
+  // Treat a terminal @ amount as a shelf price only with catalog or tax context.
+  // A checkout line can also use @ for the price of each unit.
+  if (/^(?:add|create) /i.test(itemText) && /\s@/.test(itemText)) {
+    const marker = itemText.indexOf('@');
+    const subject = itemText.slice(0, marker).trim();
+    const amount = itemText.slice(marker + 1).trim();
+    const product = subject.replace(
+      /^(?:add|create)\s+(?:(?:a new|a|an|the|new)\s+)?(?:(?:item|product)\s+)?/i,
+      ''
+    );
+    if (
+      require('./ai-assist-order-lines').countedItem(product) ||
+      !/^(?:(?:rs\.?|inr|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?)|\/-)?[.!]?$/i.test(
+        amount
+      ) ||
+      /\b(?:cart|basket|bill|invoice|sale|order|ticket|kot|checkout|table|purchase|cost|buying|mrp|qty|quantity|stock|price|rate)\b/i.test(
+        subject
+      ) ||
+      /(?:^|\s)(?:\d+(?:\.\d+)?(?:[x×])?|[x×]\d+|and|or)(?:\s|$)|[,+;]/i.test(subject) ||
+      /^(?:rs\.?|inr|[₹$€£]).*(?:rs\.?|inr|rupees?)[.!]?$/i.test(amount) ||
+      (!taxSuffix && !/\b(?:items?|products?|catalog(?:ue)?)\b/i.test(subject))
+    )
+      return null;
+    itemText = subject + ' price ' + amount;
+  }
+  // A spoken currency amount after an explicit price marker belongs to
+  // the price. Never convert numbers in the product name or a cart line.
+  if (
+    /^(?:add|create) /i.test(itemText) &&
+    !/\b(?:cart|basket|bill|invoice|order|sale|checkout)\b/i.test(itemText)
+  )
+    itemText = itemText.replace(
+      / (at|for|price) ([a-z]+(?:[ -][a-z]+)?) rupees?$/i,
+      (original, marker, words) => {
+        const amount = require('./ai-assist-order-lines').spokenNumber(words);
+        return amount ? ' ' + marker + ' ' + amount + ' rupees' : original;
+      }
+    );
+  // Require an amount after the catalog marker so names like
+  // "Art as an Item for Kids" survive unchanged.
+  const catalogTarget =
+    /^(add|create) (.+?) as (?:an? (?:new )?|new )?(?:item|product),?\s+(?=(?:(?:(?:with )?(?:selling )?price(?: is| of)?|at|for|priced at)\s+)?(?:rs\.?|inr|usd|eur|gbp|[₹$€£])?\s*\d)/i.exec(
+      itemText
+    );
+  if (
+    catalogTarget &&
+    !/\b(?:cart|basket|bill|invoice|order|sale|checkout|ticket|kot)\b/i.test(itemText)
+  ) {
+    const name = catalogTarget[2].replace(/^(?:(?:an?|the|new|a new) )?(?:item|product) /i, '');
+    if (require('./ai-assist-order-lines').countedItem(name) || /^\d+\s/.test(name))
+      return { kind: 'create', setup: true, stockQuantity: true };
+    itemText = catalogTarget[1] + ' item ' + name + ' ' + itemText.slice(catalogTarget[0].length);
+  }
+  // "Each" can also describe a checkout line. Require a catalog target
+  // before dropping the qualifier, and never discard a weight or pack unit.
+  let sellingUnit;
+  const perItem =
+    /(\d(?:\s*(?:rs\.?|inr|rupees?|usd|eur|gbp|[₹$€£]))?) (?:each|per (?:piece|item|unit|kg|kilo|kilogram|g|gram|litre|liter|l|ml|pack|cup|box|bottle))[.!]?$/i;
+  if (/^(?:add|create) /i.test(itemText) && perItem.test(itemText)) {
+    if (/\b(?:cart|bill|order|sale|invoice|basket|ticket|kot|checkout)\b/i.test(itemText))
+      return null;
+    const explicitItem =
+      /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product) /i.test(itemText) ||
+      / (?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?\b/i.test(
+        itemText
+      );
+    sellingUnit = / per (?!piece\b|item\b|unit\b)([a-z]+)[.!]?$/i.exec(itemText)?.[1].toLowerCase();
+    if (
+      !explicitItem ||
+      /^(?:add|create) (?:(?:a new|a|an|the|new) )?(?:(?:item|product) )?\d+\s/i.test(itemText)
+    )
+      return {
+        kind: 'create',
+        setup: true,
+        unitPrompt:
+          'Nothing was added. To create a product, say “add item” followed by its name and price.\nFor a sale, open New Sale and enter the quantity.',
+      };
+    itemText = itemText.replace(perItem, '$1');
+  }
+  // Only interpret a terminal rate followed by money as a catalog price.
+  // Qualifiers like "tax rate" and "dealer rate" don't specify a shelf price.
+  if (/^(?:add|create) /i.test(itemText)) {
+    if (
+      /\b(?:tax|gst|vat|discount|exchange|dealer|trade|list|mrp|flat|shipping) rate\b\s*(?:(?:is|of|at)\s+|[:=]\s*)?(?=(?:rs\.?|[a-z]{3}|[₹$€£])?\s*\d)/i.test(
+        itemText
+      )
+    )
+      return { kind: 'create', setup: true, missingPrice: true };
+    itemText = itemText.replace(
+      / (?:at the rate of|(?:with )?(?:(?:selling|sale|sell|retail) )?rate(?: is| of)?)(?:\s*[:=]\s*|\s+)(?=(?:(?:rs\.?|[a-z]{3}|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|[a-z]{3}|[₹$€£]))?[.!]?$)/i,
+      ' price '
+    );
+  }
   if (/^(?:add|create) /i.test(itemText))
     itemText = itemText
       .replace(/\s+/g, ' ')
       .trim()
+      .replace(/(\d)\s*\/-[.!]?$/, '$1')
       .replace(/^((?:add|create) (?:(?:a new|a|an|the|new) )?(?:item|product)),\s+/i, '$1 ')
       .replace(
-        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
+        /,? priced at (?=(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:[a-z]{3}|rs\.?|[₹$€£]))?[.!]?$)/i,
         ' at '
       )
       .replace(
-        /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
+        /\s+(?:to|into) (?:the |my |our )?(?:items?|itmes|itms|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
         ' '
       )
       .replace(
         /\s+(?:with )?(?:selling )?price\s*(?:of |is |[:=]\s*)?(?=(?:rs\.?|inr|₹|\d))/i,
         ' price '
       );
+  // A field and amount alone must never resolve "buying" or "the selling" as an item.
+  // The normal previous-item lookup requests an SKU if there is no current product.
+  const fieldOnly =
+    !taxSuffix &&
+    /^(?:please )?(?:make|set|change|edit|update) (?:the )?((?:selling|retail|sale|purchase|buying|cost) price|(?:selling|retail|purchase|buying) rate|(?:unit |purchase )?cost) (?:to |at )?((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)[.!]?$/i.exec(
+      text
+    );
+  if (fieldOnly) return namedPriceRequest('set its ' + fieldOnly[1] + ' to ' + fieldOnly[2]);
   // Treat an unspecified product as a missing target, never as a literal catalog name.
   const fieldRequest =
-    /^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?))?[.!]?$/i.exec(
+    /^(?:please )?(?:edit|update|change|set|modify|revise) (?:the )?(?:(?:item|product) )?(selling price|retail price|sale price|price|purchase cost|unit cost|purchase price|buying price|cost price|cost)(?: (?:of|for|on) (?:(?:(?:a|an|the|one|particular|specific|single) )*(?:item|product)|sku ([\w-]{1,64})))?(?: to ((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?))?[.!]?$/i.exec(
       text
     );
   if (fieldRequest) {
@@ -305,13 +869,17 @@ function parse(question) {
     itemText = 'Edit ' + (costRequest[1] || costRequest[2]) + ' to ' + costRequest[3];
   } else if (/^(?:change|edit|update)\b.*\b(?:cost|purchase price|buying price)\b/i.test(itemText))
     return null;
-  // A counted pack size alone is not a price. Only use the shop currency
-  // for an explicit price with a tax qualifier on a new catalog item.
+  // An explicit selling-price label uses the outlet currency. Bare numbers
+  // can be pack sizes or quantities, especially in checkout commands.
   const local =
-    taxSuffix &&
-    /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,2})?$/i.test(itemText);
+    /^(?:add|create) .+ price \d{1,8}(?:\.\d{1,4})?[.!]?$/i.test(itemText) ||
+    /^(?:add|create) (?:a |an |the |new )?(?:item|product) .+ (?:at|for) \d{1,8}(?:\.\d{1,4})?[.!]?$/i.test(
+      itemText
+    ) ||
+    (taxSuffix &&
+      /^(?:please )?(?:create|add) .+ (?:at|price|for) \d{1,8}(?:\.\d{1,4})?$/i.test(itemText));
   const match = itemText.match(
-    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,2})?)|(\d{1,8}(?:\.\d{1,2})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
+    /^(?:please )?(add|create|edit|update|change) (?:(?:(?:a new|a|an|the|new) )?(?:item|product) (?:called |named )?)?([^<>\r\n]{1,200}?) (?:price )?(?:(?:at|to|for) )?(?:((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])\s*(\d{1,8}(?:\.\d{1,4})?)|(\d{1,8}(?:\.\d{1,4})?)\s*((?:indian )?rupees?|rs\.?|[a-z]{3}|[$₹€£])?)(?: item)?[.!]?$/i
   );
   if (!match) return null;
   const token = (match[3] || match[6])?.toUpperCase();
@@ -324,9 +892,39 @@ function parse(question) {
   if (currency && currency !== '$' && !knownCurrencies.has(currency)) return null;
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
-  const name = match[2].trim();
+  // A bare item label immediately before a currency amount is a type marker.
+  // Preserve names explicitly supplied after "item", "called" or "named".
+  const name =
+    kind === 'create' &&
+    currency &&
+    taxSuffix &&
+    /^add [\p{L}\p{M}]+ item (?=(?:rs\.?|inr|₹|\d))/iu.test(itemText)
+      ? match[2].trim().replace(/ item$/i, '')
+      : match[2].trim();
   if (kind === 'create' && local && !currency && /^\d+\s/.test(name))
     return { kind: 'create', setup: true, missingPrice: true };
+  if (kind === 'create') {
+    if (
+      /^add /i.test(itemText) &&
+      !/\b(?:items?|products?|catalog(?:ue)?)\b/i.test(pricedText) &&
+      require('./ai-assist-order-lines').countedItem(name)
+    )
+      return null;
+    // Do not turn a document, price comparison or stock count into a product.
+    if (
+      /^(?:(?:a|an|the|new) )*(?:bill|receipt|invoice|sale|discount|coupon|voucher|payment|credit|refund|order|quotation|purchase|expense|tax|gst|offer|promotion|cart|basket|ticket|table|kot)$/i.test(
+        name
+      )
+    )
+      return null;
+    if (/\b(?:price|priced at|rate)\s*[:=]?\s*\d/i.test(name)) return { kind, setup: true };
+    if (
+      /\b(?:qty|quantity|stock|inventory|opening balance)\s*[:=]?\s*\d|\b\d+\s*(?:pcs|pieces|units)\b/i.test(
+        name
+      )
+    )
+      return { kind, setup: true, stockQuantity: true };
+  }
   if (kind === 'create' && containsPrice(name)) return { kind, setup: true };
   if (
     kind === 'create' &&
@@ -340,6 +938,7 @@ function parse(question) {
   return {
     kind,
     name,
+    ...(sellingUnit ? { sellingUnit } : {}),
     ...(taxSuffix
       ? {
           ...(defaultRequested && /^with$/i.test(taxSuffix[1])
@@ -428,9 +1027,34 @@ function priceRuleMessage(req, violation, currency) {
   const mrp = violation.rule === 'exceeds_mrp';
   if (!mrp && !canReadCost(req))
     return 'does not meet the pricing rules. Ask a manager to review it.';
+  if (violation.rule === 'invalid_cost')
+    return 'requires a valid purchase cost. Check the product in Items.';
   const amount = currency ? currency + ' ' + violation.limit : violation.limit;
   return (mrp ? 'exceeds MRP' : 'is below cost') + ' (' + amount + ').';
 }
+// Older imports may store the purchase cost under either legacy key.
+// Match report precedence, including an explicit zero on the current field.
+function priceViolation(repo, item, field, amount) {
+  const violation = repo._priceRuleViolation(item, field, amount);
+  if (field !== 'selling_price' || violation?.rule === 'exceeds_mrp') return violation;
+  const raw = [item.company_price, item.cost_price, item.purchase_price].find(
+    (value) => value != null && !(typeof value === 'string' && !value.trim())
+  );
+  if (raw == null) return violation;
+  const { decimal } = require('./ai-assist-stock-value');
+  const cost = decimal(raw, 10);
+  const selling = decimal(amount, 10);
+  if (!cost || cost.units < 0n || !selling) return { rule: 'invalid_cost' };
+  // A fractional unit cost can round down to the proposed price as a Number.
+  return selling.units * cost.divisor < cost.units * selling.divisor
+    ? { rule: 'below_cost', selling: amount, limit: cost.text }
+    : violation;
+}
+
+function legacyCostGuard(item) {
+  return { cost_price: item.cost_price ?? null, purchase_price: item.purchase_price ?? null };
+}
+
 function priceField(op) {
   return op.kind === 'cost' ? 'company_price' : 'selling_price';
 }
@@ -589,6 +1213,36 @@ async function bundleImpact(db, scope, itemId) {
   return { bundles, bundleDigest: digest.digest('hex') };
 }
 
+const priceTaxFields = [
+  'tax_method',
+  'hsncode',
+  'tax_type',
+  'tax_id',
+  'tax_name',
+  'tax_fields',
+  'tax',
+];
+async function checkPriceTax(db, req, op, item, proposing) {
+  const { isDeepStrictEqual } = require('node:util');
+  const snapshot = Object.fromEntries(priceTaxFields.map((key) => [key, item[key] ?? null]));
+  const rates = item.tax_id ? await itemTax(db, req, null, item.tax_id) : [];
+  const rate = rates[0];
+  if (
+    item.tax_method !== 'default' ||
+    item.hsncode ||
+    item.tax_type !== 'exclusive' ||
+    (op.plusTax.rate !== null && op.plusTax.rate !== item.tax) ||
+    rates.length !== 1 ||
+    !usableItemTax(rate) ||
+    Number(rate.rate) !== item.tax ||
+    rate.name !== item.tax_name ||
+    !Array.isArray(rate.tax_fields ?? []) ||
+    !isDeepStrictEqual(rate.tax_fields ?? [], item.tax_fields ?? []) ||
+    (!proposing && !isDeepStrictEqual(snapshot, op.reviewedTax))
+  )
+    fail('Check the item’s tax in Items before changing the price. Nothing changed.', 409);
+  if (proposing) op.reviewedTax = snapshot;
+}
 async function lookup(db, req, op, allowChoice = false) {
   if (op.kind === 'archive' || op.kind === 'restore') {
     const scope = outlet(req);
@@ -683,12 +1337,19 @@ async function lookup(db, req, op, allowChoice = false) {
     };
   }
   const scope = outlet(req);
-  const branch = await db
-    .collection('branches')
-    .findOne(
-      { _id: scope.branch_id, license: scope.license },
-      { projection: { currency: 1, branch_name: 1, default_tax: 1, tax_type: 1 } }
-    );
+  const branch = await db.collection('branches').findOne(
+    { _id: scope.branch_id, license: scope.license },
+    {
+      projection: {
+        currency: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        branch_name: 1,
+        default_tax: 1,
+        tax_type: 1,
+      },
+    }
+  );
   if (!branch) fail('The current outlet is unavailable.');
   if (op.kind === 'category') {
     if (
@@ -746,6 +1407,7 @@ async function lookup(db, req, op, allowChoice = false) {
   }
   const currency =
     currencyCode(branch.currency) || aliases.get(String(branch.currency).toUpperCase());
+  if (allowChoice && op.adjustment && !op.currency) op.currency = currency;
   const requested = op.currency || 'INR'; // Existing reviews were denominated in rupees.
   if (!knownCurrencies.has(currency)) fail('Set the outlet currency before entering a price.');
   if (requested !== currency) {
@@ -758,6 +1420,21 @@ async function lookup(db, req, op, allowChoice = false) {
       .find((part) => part.type === 'currency')?.value;
     if (requested !== '$' || symbol !== '$')
       fail('This outlet uses ' + currency + '. Request a new price in ' + currency + '.');
+  }
+  // Validate against the current outlet again when a review is confirmed.
+  // Do not silently round a catalog price or purchase cost.
+  const { currencyDigits: digits } = require('../utils/currency').policy({
+    ...branch,
+    currencyCode: currency,
+  });
+  for (const value of [op.amount, op.purchaseCost]) {
+    if (value !== undefined && (!Number.isFinite(value) || Number(value.toFixed(digits)) !== value))
+      fail(
+        'Use ' +
+          currency +
+          ' amounts with ' +
+          (digits ? 'at most ' + digits + ' decimal places.' : 'no decimal places.')
+      );
   }
   const selector = op.sku ? { itemid: op.sku } : { name: op.name };
   const cursor = db.collection('items').find(
@@ -774,9 +1451,13 @@ async function lookup(db, req, op, allowChoice = false) {
         selling_price: 1,
         company_price: 1,
         mrp_price: 1,
+        unit: 1,
+        unit_id: 1,
         branch_access: 1,
         cost_price: 1,
         purchase_price: 1,
+        ...(op.adjustment ? { open_price: 1, selling_price_hold_until: 1 } : {}),
+        ...(op.plusTax ? Object.fromEntries(priceTaxFields.map((key) => [key, 1])) : {}),
       },
     }
   );
@@ -788,6 +1469,35 @@ async function lookup(db, req, op, allowChoice = false) {
     fail('Multiple items match. Open Items and choose the correct SKU.');
   if (op.kind === 'price' || op.kind === 'cost') {
     if (matches.length !== 1) {
+      // Never expand an unmatched single-item change to the whole category.
+      // Offer a separate category review only for an exact, unique outlet match.
+      if (
+        !matches.length &&
+        allowChoice &&
+        op.kind === 'price' &&
+        !op.sku &&
+        op.adjustment?.basis > 0 &&
+        op.adjustment.basis <= 10000 &&
+        /^[\p{L}\p{M}\p{N}_&() -]{1,100}$/u.test(op.name)
+      ) {
+        const groups = await db
+          .collection('categories')
+          .find(
+            {
+              ...outlet(req),
+              ...activeCatalog(),
+              ...(await require('./demo-data').filter(req.tenantContext)),
+              name: op.name,
+            },
+            { projection: { name: 1 } }
+          )
+          .collation({ locale: 'en', strength: 2 })
+          .limit(2)
+          .toArray();
+        if (groups.length === 1) return { categoryOption: groups[0].name };
+      }
+      if (op.adjustment)
+        fail('Choose one active product by its exact name or SKU before adjusting the price.');
       if (op.sku)
         fail(
           matches.length
@@ -808,6 +1518,12 @@ async function lookup(db, req, op, allowChoice = false) {
     }
     if (op.selectedItemId && op.selectedItemId !== String(matches[0]._id))
       fail('The selected product changed. Ask for a new price review.', 409);
+    if (op.adjustment) {
+      const next = adjustedPrice(matches[0], op, digits, scope.branch_id);
+      if (allowChoice) op.amount = next;
+      else if (op.amount !== next) fail('The price changed. Request a fresh review.');
+    }
+    if (op.plusTax) await checkPriceTax(db, req, op, matches[0], allowChoice);
     if (op.kind === 'cost') {
       const product = matches[0];
       if (
@@ -821,11 +1537,7 @@ async function lookup(db, req, op, allowChoice = false) {
       if (Number(product.selling_price) < op.amount)
         fail('Purchase cost exceeds the selling price. Review both prices in Items.');
     }
-    const violation = new ItemRepository()._priceRuleViolation(
-      matches[0],
-      priceField(op),
-      op.amount
-    );
+    const violation = priceViolation(new ItemRepository(), matches[0], priceField(op), op.amount);
     if (violation) fail('The selling price ' + priceRuleMessage(req, violation, currency));
   }
   const item = matches[0];
@@ -859,9 +1571,11 @@ function existingItem(req, item, branch, currency, op, conversation_id) {
     (price == null ? '' : ' Its selling price is ' + currency + ' ' + price + '.') +
     (item.active === false
       ? ' This item is outside the active catalog. Open Items and check its status.'
-      : price == null || Number(price) !== op.amount
-        ? ' To change it, ask “Edit ' + item.name + ' to ' + currency + ' ' + op.amount + '”.'
-        : '');
+      : op.sellingUnit && (item.unit !== op.unitValue || String(item.unit_id) !== op.unitId)
+        ? ' This item has a different selling unit. Check it in Items before changing the price.'
+        : price == null || Number(price) !== op.amount
+          ? ' To change it, ask “Edit ' + item.name + ' to ' + currency + ' ' + op.amount + '”.'
+          : '');
   return {
     intent: 'catalog_existing',
     ...(item.active === true ? { catalog_kind: 'create' } : {}),
@@ -1032,6 +1746,7 @@ function reviewDetails(op, branch, item, currency) {
         ...(op.sku ? { sku: String(item.itemid) } : {}),
         currency,
         previous: item.selling_price ?? null,
+        ...(op.plusTax ? { additionalTax: item.tax + '%' } : {}),
         amount: op.amount,
       };
     case 'create':
@@ -1039,7 +1754,11 @@ function reviewDetails(op, branch, item, currency) {
         ...common,
         currency,
         amount: op.amount,
+        ...(op.sellingUnit
+          ? { name: op.name + ' · per ' + op.sellingUnit, sellingUnit: op.sellingUnit }
+          : {}),
         stock: 0,
+        ...(op.purchaseCost !== undefined ? { purchaseCost: op.purchaseCost } : {}),
         ...(op.exclusive
           ? { additionalTax: taxLabel(op) }
           : op.inclusive
@@ -1140,21 +1859,110 @@ async function resumeAvailability(req, question) {
 
 // Parse the field separately so "the price of ..." and pronouns cannot become
 // literal product names. Leave a currency-free amount for outlet resolution.
-function namedPriceRequest(text) {
+// Only singular price instructions target a product. Plural prices and
+// explicit categories stay with the batch reviewer.
+function singlePriceChange(text) {
+  const costRequest =
+    /^(raise|increase|lower|decrease|reduce|cut) (?:the )?(?:(?:purchase cost|buying rate|purchase price|cost) (?:for|of|on) (.+?)|(.+?) (?:purchase cost|buying rate|purchase price|cost)) by (.+)$/i.exec(
+      text
+    );
   const request =
-    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:to|at)\s+((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,2})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
+    costRequest ||
+    /^(raise|increase|lower|decrease|reduce|cut) (?:the )?(?:(?:selling )?price (?:for|of|on) (.+?)|(.+?) (?:selling )?price) by (.+)$/i.exec(
+      text
+    );
+  if (!request) return;
+  const name = request[2] || request[3];
+  if (
+    name.length > 200 ||
+    /\b(?:all|every|category|categories|items|products|cost|purchase|buying|supplier|mrp|except|excluding|unless|branches|outlets|discount|wholesale|and|or|it|its|this|that)\b/i.test(
+      name
+    )
+  )
+    return;
+  const sku = /^sku ([\w-]{1,64})$/i.exec(name)?.[1];
+  const op = priceDelta(request[1], request[4], name, sku);
+  if (op && costRequest) op.kind = 'cost';
+  return op;
+}
+
+function priceDelta(verb, amount, name, sku) {
+  const percent = /^(\d{1,3})(?:\.(\d{1,2}))?\s*(?:%|percent)$/i.exec(amount);
+  const increase = /^(?:raise|increase)$/i.test(verb);
+  if (percent)
+    return {
+      kind: 'price',
+      name,
+      sku,
+      adjustment: {
+        increase,
+        basis: Number(percent[1]) * 100 + Number((percent[2] || '').padEnd(2, '0')),
+      },
+    };
+  const value = amount.replace(/^(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|rupees?)$/i, 'INR $1');
+  const money = pricedItem('price', sku, value, name || 'price');
+  if (!money && !/^\d{1,8}(?:\.\d{1,4})?$/.test(value)) return;
+  return {
+    kind: 'price',
+    name,
+    sku,
+    currency: money?.currency,
+    adjustment: { increase, delta: money?.amount ?? Number(value) },
+  };
+}
+
+function adjustedPrice(item, op, digits, branchId) {
+  const change = op.adjustment;
+  if (
+    (item.branch_access || []).some((b) => String(b.branch_id) !== String(branchId)) ||
+    [true, 1, '1', 'true'].includes(item.open_price)
+  )
+    fail('Review shared or open prices in Items.');
+  const minor = (value) => {
+    const text = String(value);
+    const [whole, fraction = ''] = text.split('.');
+    if (!/^\d{1,8}(?:\.\d{1,4})?$/.test(text) || fraction.length > digits)
+      fail('Check the price and outlet currency precision.');
+    return BigInt(whole + fraction.padEnd(digits, '0'));
+  };
+  const before = minor(item[priceField(op)]);
+  const direction = change.increase ? 1n : -1n;
+  if (
+    change.basis !== undefined &&
+    (!Number.isInteger(change.basis) || change.basis <= 0 || change.basis >= 10000)
+  )
+    fail('Enter a percentage above zero and below 100.');
+  const next =
+    change.basis === undefined
+      ? before + direction * minor(change.delta)
+      : (before * (10000n + direction * BigInt(change.basis)) + 5000n) / 10000n;
+  const price = Number(next) / 10 ** digits;
+  if (next === before || next <= 0n || price >= 100000000)
+    fail('Choose a change that results in a different positive price within the supported range.');
+  if (op.kind === 'price' && require('../utils/selling-price-hold').active(item, price))
+    fail('This item has a price hold. Review it in Edit prices.');
+  return price;
+}
+
+function namedPriceRequest(text) {
+  text = text.replace(/^make /i, 'set ');
+  const request =
+    /^(?:edit|update|change|set|modify|revise)\s+(.+?)\s+(?:(?:to|at)\s+)?((?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?)$/i.exec(
       text
     );
   if (!request) return;
   const prefix =
-    /^(?:the )?((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost) (?:of|for|on) (.+)$/i.exec(
+    /^(?:the )?((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost|(?:buying|purchase|selling|retail) rate) (?:of|for|on) (.+)$/i.exec(
       request[1]
     );
   const suffix =
-    /^(.+?) ((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost)$/i.exec(
+    /^(.+?) ((?:selling |retail |sale |purchase |buying |cost )?price|(?:purchase |unit )?cost|(?:buying|purchase|selling|retail) rate)$/i.exec(
       request[1]
     );
   if (!prefix && !suffix) return;
+  // Without a delimiter, a trailing number can be part of the product name.
+  if (prefix && /^\d+(?:\.\d+)?$/.test(request[2]) && !/\s(?:to|at)\s+\d+(?:\.\d+)?$/i.test(text))
+    return;
   const field = prefix ? prefix[1] : suffix[2];
   const target = (prefix ? prefix[2] : suffix[1]).trim();
   if (target.length > 200 || /[<>\r\n]/.test(target)) return;
@@ -1171,7 +1979,7 @@ function namedPriceRequest(text) {
 // Use the catalog's amount and currency parser for both fields. The requested
 // field remains fixed even if the next message contains only a number.
 function pricedItem(kind, sku, value, name) {
-  const match = /^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,2})?)$/i.exec(value);
+  const match = /^([a-z]{3}|rs\.?|[₹$€£])\s*(\d{1,8}(?:\.\d{1,4})?)$/i.exec(value);
   if (!match || (!sku && !name) || (sku && !/^[\w-]{1,64}$/.test(sku))) return null;
   const token = match[1].toUpperCase();
   const currency = aliases.get(token) || token;
@@ -1184,42 +1992,127 @@ function pricedItem(kind, sku, value, name) {
   };
 }
 
-async function relativePrice(req, question) {
+// Spoken amounts are review requests only in the context of one current product.
+// Keep historical purchases, conditional questions and checkout drafts out of edits.
+function spokenPrice(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:actually|no),? /i, '');
+  const request =
+    /^(?:(?:can|could|would) you )?(?:please )?(make (?:it|that)|(?:change|set|update) (?:it|that) to|(?:it|that) should be|(?:my|our|its|the) (?:selling price|retail price|sale price|buying price|purchase price|purchase cost|cost) is|(?:i|we) (?:buy|sell) (?:it|this|that) for|it costs (?:me|us)) (.+?)(?: instead)?[.!?]*$/i.exec(
+      text
+    );
+  if (!request || (question.includes('?') && !/^(?:can|could|would) you /i.test(text))) return;
+  const cost = /\b(?:buy|buying|purchase|costs?)\b/i.test(request[1]);
+  const plus = /^(.+?)(?:\s*\+\s*| plus )(?:(\d+(?:\.\d+)?)% )?(?:tax|gst)$/i.exec(request[2]);
+  if (cost && plus) return;
+  const value = plus ? plus[1] : request[2];
   if (
-    !req.assistAccess.cloud ||
-    !req.body.conversation_id ||
-    req.body.checkout_draft ||
-    req.body.cart_review
+    !/^(?:[a-z]{3}|rs\.?|[₹$€£])?\s*\d{1,8}(?:\.\d{1,4})?(?:\s*(?:rs\.?|inr|rupees?))?$/i.test(
+      value
+    )
   )
     return;
+  const op = namedPriceRequest('change its ' + (cost ? 'cost' : 'price') + ' to ' + value);
+  if (!op) return;
+  if (plus) op.plusTax = { rate: plus[2] === undefined ? null : Number(plus[2]) };
+  return { op, taxChoice: plus && /^make /i.test(request[1]) };
+}
+
+async function relativePrice(req, question) {
+  if (!req.body.conversation_id || req.body.checkout_draft || req.body.cart_review) return;
+  const correction = /^(?:actually|no),? (?:make (?:it|that) )?(.{1,32}?)(?: instead)?[.!]?$/i.exec(
+    question
+  );
+  const adjust =
+    /^(raise|increase|lower|decrease|reduce|cut) (?:it|that|its price) by (.{1,32}?)(?: instead)?[.!]?$/i.exec(
+      question
+    );
   const match =
     /^(?:please )?(?:make (?:it|that)|(?:change|set|update) (?:it|that|(?:the )?(?:selling |retail |sale )?price) to) (.{1,32}?)(?: instead)?[.!]?$/i.exec(
       question
     );
-  if (!match) return;
-  const op = namedPriceRequest('change its price to ' + match[1]);
-  if (!op) return;
+  const spoken = spokenPrice(question);
+  if (!correction && !adjust && !match && !spoken) return;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  // Never infer a selling price from a stock count, purchase cost or checkout.
+  if (!last || last.checkout_draft_active) return;
+  if (spoken && req.assistAccess.cloud) {
+    const id = require('./ai-assist-product-context').productForRead(req, last);
+    if (id && !spoken.taxChoice) return spoken.op;
+    // "Make it 40 plus tax" can also ask to switch from inclusive to exclusive.
+    // Preserve that workflow unless the item already uses exclusive tax.
+    if (id && ObjectId.isValid(id) && hasRight(req, 'item', 'read')) {
+      const db = await Base.getDb();
+      const current = await db
+        .collection('items')
+        .findOne(
+          { ...outlet(req), ...activeCatalog(), _id: new ObjectId(id) },
+          { projection: { tax_type: 1 } }
+        );
+      if (current?.tax_type === 'exclusive') return spoken.op;
+    }
+  }
+  const branch = String(req.tenantContext.branchId);
+  const manual = !req.assistAccess.cloud && last.intent === 'help';
   if (
-    last?.checkout_draft_active ||
+    manual &&
+    req.assistAccess.state === 'community' &&
+    spoken &&
+    last.manualPriceGuide &&
+    last.manualPriceBranch === branch
+  )
+    return spoken.op;
+  const review =
+    req.assistAccess.cloud && last.intent === 'catalog_review' && last.catalog_branch === branch;
+  const cost =
+    (manual && last.manualPurchaseCost === branch) || (review && last.catalog_kind === 'cost');
+  const price =
+    (manual && last.manualSellingPrice === branch) || (review && last.catalog_kind === 'price');
+  if (adjust) {
+    if ((!cost && !price) || (cost && /its price/i.test(question))) return;
+    const change = priceDelta(adjust[1], adjust[2]);
+    if (change)
+      return {
+        kind: cost ? 'cost' : 'price',
+        previousItem: true,
+        adjustment: change.adjustment,
+        currency: change.currency,
+      };
+    return;
+  }
+  if (cost) {
+    if (match && !/^(?:please )?(?:make|change|set|update) (?:it|that)\b/i.test(question)) return;
+    return namedPriceRequest('change its cost to ' + (correction || match)[1]);
+  }
+  if (correction)
+    return price ? namedPriceRequest('change its price to ' + correction[1]) : undefined;
+  if (
+    !price &&
     !(
-      last?.catalogTargetId ||
-      last?.intent === 'price_estimate' ||
-      (['catalog_saved', 'catalog_existing', 'catalog_review'].includes(last?.intent) &&
-        ['create', 'price'].includes(last.catalog_kind))
+      req.assistAccess.cloud &&
+      (last.catalogTargetId ||
+        last.intent === 'price_estimate' ||
+        (['catalog_saved', 'catalog_existing', 'catalog_review'].includes(last.intent) &&
+          ['create', 'price'].includes(last.catalog_kind) &&
+          last.catalog_branch === branch))
     )
   )
     return;
+  const plus =
+    !/^(?:please )?make /i.test(question) &&
+    /^(.+?) plus (?:(\d+(?:\.\d+)?)% )?(?:tax|gst)$/i.exec(match[1]);
+  const op = namedPriceRequest('change its price to ' + (plus ? plus[1] : match[1]));
+  if (op && plus) op.plusTax = { rate: plus[2] === undefined ? null : Number(plus[2]) };
   return op;
 }
 
 async function resumePrice(req, question) {
   if (!req.body.conversation_id) return;
   const product = /^sku\s+([\w-]{1,64})(?:\s+(?:to\s+|at\s+)?(.+))?$/i.exec(question);
-  const amount = /^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,2})?)[.!]?$/i;
+  const amount = /^(?:to\s+)?((?:(?:[a-z]{3}|rs\.?|[₹$€£])\s*)?\d{1,8}(?:\.\d{1,4})?)[.!]?$/i;
   const nameReply = !product && !amount.test(question);
   if (
     nameReply &&
@@ -1317,9 +2210,11 @@ async function priceInput(req, db, question, op) {
       }
     }
   }
+  if (op.plusTax && !selectedItemId) fail('Select an item before changing its price plus tax.');
   if ((op.sku || op.target) && value) {
     const edit = pricedItem(op.kind, op.sku, value, op.target);
     if (edit && selectedItemId) edit.selectedItemId = selectedItemId;
+    if (edit && op.plusTax) edit.plusTax = op.plusTax;
     if (!edit) fail('Check the SKU, amount and currency.');
     return { edit };
   }
@@ -1358,9 +2253,56 @@ async function priceInput(req, db, question, op) {
   };
 }
 
-async function propose(req, question, op) {
+async function pendingPriceReview(req, db, kind) {
+  const conversation_id = req.body.conversation_id;
+  if (
+    !['price', 'cost'].includes(kind) ||
+    typeof conversation_id !== 'string' ||
+    !/^[a-f0-9]{24}$/i.test(conversation_id) ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const last = await platform.previousAnswer(req, conversation_id, { requireLastMessage: true });
+  if (
+    last?.intent !== 'catalog_review' ||
+    last.catalog_kind !== kind ||
+    !last.proposal ||
+    last.checkout_draft_active ||
+    last.catalog_branch !== String(req.tenantContext.branchId)
+  )
+    return;
+  return db.collection('assist_proposals').findOne({
+    ...reviewFilter(req, last.proposal),
+    conversation_id: String(conversation_id),
+    state: 'pending',
+    'op.kind': kind === 'price' ? 'price' : 'cost',
+  });
+}
+
+async function propose(req, question, op, replaces) {
   const preferences = await authorize(req, op.kind);
   const db = await Base.getDb();
+  if (op.kind === 'create' && op.sellingUnit && !op.setup) {
+    const unit = await outletUnit(db, outlet(req), op.sellingUnit);
+    if (!unit || (op.unitId && (op.unitId !== String(unit._id) || op.unitValue !== unit.value))) {
+      if (replaces) fail('Check the selling unit in Items. The previous review is unchanged.');
+      op = {
+        kind: 'create',
+        setup: true,
+        unitPrompt:
+          'Nothing was added. Open Inventory → Items and check the selling unit for “' +
+          op.sellingUnit +
+          '” before setting the price.',
+      };
+    } else op = { ...op, unitId: String(unit._id), unitValue: unit.value };
+  }
+
+  if (op.kind === 'create' && op.purchaseCost !== undefined) {
+    await authorize(req, 'cost');
+    if (!Number.isFinite(op.purchaseCost) || op.purchaseCost < 0 || op.purchaseCost > op.amount)
+      fail('Purchase cost exceeds the selling price. Review both prices in Items.');
+  }
   if (op.kind === 'create' && op.useOutletCurrency) {
     const scope = outlet(req);
     const branch = await db
@@ -1396,7 +2338,7 @@ async function propose(req, question, op) {
       catalog_branch: String(req.tenantContext.branchId),
       catalog_kind: op.kind,
       answer: !sharing
-        ? 'Name the bundle and enter at least two products with quantities. Review the components before saving.'
+        ? 'Enter a bundle name and at least two products with quantities. Try “Picnic with 2 teas and 1 cake at 10% off”. You can review it before saving.'
         : branches.length
           ? 'Choose one product and destination at a time. Copying product details does not move stock.'
           : 'You need access to another outlet before you can copy products. Check branch access in Employees.',
@@ -1411,17 +2353,25 @@ async function propose(req, question, op) {
   }
   if (op.setup && !op.individual) {
     const prompts = {
-      create: op.missingPrice
-        ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
-        : op.conflictingTax
-          ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
-          : 'Nothing was added. I found more than one price. Send one item and its selling price per message.',
+      create:
+        op.unitPrompt ||
+        (op.stockQuantity
+          ? 'Nothing was added. Give the item name and selling price first.\nRecord the opening quantity separately in Items.'
+          : op.nonSellingPrice
+            ? 'Nothing was added. Give the item name and selling price first.\nSet the purchase cost separately in Items.'
+            : op.missingPrice
+              ? 'What is the selling price per item? Include “at” before the price so it is clear which number is the price.'
+              : op.conflictingTax
+                ? 'Nothing was added. Give one item price and one tax rate, or say “plus tax” to use the outlet default.'
+                : 'Nothing was added. I found more than one price. Send one item and its selling price per message.'),
       group_pricing:
-        'Choose the customer group and its ongoing discount. Only members of that group will receive the price list.',
-      seasonal_coupon:
-        'Choose a coupon code, discount and dates. The offer follows the outlet calendar.',
-      quantity_coupon:
-        'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.',
+        'What ongoing discount should Wholesale customers get? Reply with a percentage, or a different group name and percentage.',
+      seasonal_coupon: op.unmatchedTerms
+        ? 'No coupon was created. I couldn’t match all the dates or conditions.\nFor a storewide offer, send the code, percentage and dates with the month spelled out or in YYYY-MM-DD format.'
+        : 'Choose a coupon code, discount and dates. The offer follows the outlet calendar.',
+      quantity_coupon: op.unmatchedTerms
+        ? 'I couldn’t match all the offer conditions. No coupon was created.\nCheck the conditions in Marketing → Coupons before saving.'
+        : 'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.',
       customer_contact:
         'Identify the customer by their current name or phone number. Review one contact change at a time.',
     };
@@ -1429,6 +2379,17 @@ async function propose(req, question, op) {
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,
       });
+      // Advice must not open the percentage coupon editor or prime a creation follow-up.
+      if (op.kind === 'quantity_coupon' && op.quantityHelp) {
+        const guide = {
+          intent: 'guided_help',
+          page: 'settings/marketingmodule',
+          conversation_id,
+          answer: op.quantityHelp,
+        };
+        await platform.saveMessage(req, conversation_id, 'assistant', guide);
+        return guide;
+      }
       const data = {
         intent: 'catalog_setup',
         catalog_kind: op.kind,
@@ -1436,9 +2397,66 @@ async function propose(req, question, op) {
         conversation_id,
         answer: prompts[op.kind],
       };
+      if (op.wholesale) data.wholesaleSetup = true;
+      if (
+        op.costInput &&
+        preferences.store_conversations &&
+        canReadCost(req) &&
+        platform.capabilityAllowed(preferences, 'insights', req.user)
+      ) {
+        const c = op.costInput;
+        const { branch_id, license } = outlet(req);
+        const outletRow = await db
+          .collection('branches')
+          .findOne({ _id: branch_id, license }, { projection: { currency: 1 } });
+        const currency =
+          currencyCode(outletRow?.currency) ||
+          aliases.get(String(outletRow?.currency).toUpperCase());
+        if (knownCurrencies.has(currency) && (!c.currency || c.currency === currency)) {
+          data.answer =
+            'Nothing was added. What is the selling price for ' +
+            c.name +
+            '?\nReply “selling price” and the amount to review both prices.';
+          data.costInput = {
+            ...c,
+            currency,
+            session: access.session(req),
+            until: Date.now() + 600000,
+          };
+        }
+      }
       await platform.saveMessage(req, conversation_id, 'assistant', data);
-      return data;
+      const { costInput, ...reply } = data;
+      return reply;
     }
+  }
+  const pending =
+    ['price', 'cost'].includes(op.kind) && (await pendingPriceReview(req, db, op.kind));
+  if (op.previousItem && op.adjustment && !pending)
+    fail('The selected product changed. Ask for a new price review.', 409);
+  if (pending && op.previousItem) {
+    const { sku, name, currency, plusTax } = pending.op;
+    const selectedItemId = String(pending.itemId);
+    if (op.adjustment)
+      op = {
+        kind: op.kind,
+        sku,
+        name,
+        selectedItemId,
+        adjustment: op.adjustment,
+        currency: op.currency || currency,
+        ...(plusTax ? { plusTax } : {}),
+      };
+    else
+      op = {
+        ...op,
+        previousItem: false,
+        sku,
+        target: sku ? undefined : name,
+        selectedItemId,
+        expectedCurrency: currency,
+        plusTax: op.plusTax || plusTax,
+      };
   }
   if (op.priceIntake) {
     const { prompt, edit } = await priceInput(req, db, question, op);
@@ -1629,6 +2647,21 @@ async function propose(req, question, op) {
     return data;
   }
   const result = await lookup(db, req, op, true);
+  if (result.categoryOption) {
+    return categoryPrices.clarify(
+      req,
+      db,
+      {
+        singleMissing: true,
+        rate: String(op.adjustment.basis / 100),
+        increase: op.adjustment.increase,
+      },
+      question,
+      [result.categoryOption]
+    );
+  }
+  if (op.purchaseCost !== undefined && op.costCurrency && op.costCurrency !== result.currency)
+    fail('Use the outlet currency for both prices.');
   if (result.choices) return clarifyAvailability(req, question, op, result.choices);
   const {
     branch,
@@ -1642,9 +2675,22 @@ async function propose(req, question, op) {
     archive,
     existing,
   } = result;
-  const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
-    question,
-  });
+  if (pending && item && String(pending.itemId) === String(item._id)) {
+    if (
+      item[priceField(op)] !== pending.previous ||
+      currency !== pending.op.currency ||
+      (pending.reviewedName !== undefined && pending.reviewedName !== item.name) ||
+      (op.kind === 'cost' &&
+        (item.itemid !== pending.reviewedSku || item.selling_price !== pending.reviewedSelling))
+    )
+      fail('The selected product changed. Ask for a new price review.', 409);
+    replaces = String(pending._id);
+  }
+  // Keep the current review as the last turn when a correction fails validation.
+  const saveQuestion = () =>
+    platform.saveMessage(req, req.body.conversation_id, 'user', { question });
+  const conversation_id =
+    replaces && (!item || pending) ? req.body.conversation_id : await saveQuestion();
   if (op.kind === 'category' && existing) {
     const data = {
       intent: 'catalog_existing',
@@ -1681,6 +2727,7 @@ async function propose(req, question, op) {
         ? await itemTax(db, req, op.taxChoice, result.defaultTax)
         : [];
     if (rates.length !== 1 || !usableItemTax(rates[0])) {
+      if (replaces) fail('Choose a configured tax rate. The previous review is unchanged.');
       const available = await itemTax(db, req, null);
       const options = available.map((row) => row.name + ' (' + row.rate + '%)');
       const price =
@@ -1689,6 +2736,7 @@ async function propose(req, question, op) {
         currency +
         ' ' +
         op.amount +
+        priceUnit(op) +
         (op.exclusive ? ' plus tax' : ' including tax');
       const data = {
         intent: 'catalog_review',
@@ -1753,6 +2801,17 @@ async function propose(req, question, op) {
   }
   const proposals = db.collection('assist_proposals');
   await proposals.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  if (replaces) {
+    await saveQuestion();
+    const retired = await discardPending(proposals, {
+      ...reviewFilter(req, replaces),
+      conversation_id: String(conversation_id),
+      'op.kind': op.kind,
+      ...(pending ? { itemId: item._id, previous: item[priceField(op)] } : {}),
+    });
+    if (!retired.modifiedCount)
+      fail('This review is no longer pending. Check the item before starting again.', 409);
+  }
   const { insertedId } = await proposals.insertOne({
     session: access.session(req),
     op: currency ? { ...op, currency } : op,
@@ -1771,7 +2830,9 @@ async function propose(req, question, op) {
     expires: new Date(Date.now() + 600000),
   });
   if (
+    !replaces &&
     (!op.exclusive || op.useDefaultTax) &&
+    op.purchaseCost === undefined &&
     !op.contactReply &&
     ['create', 'customer'].includes(op.kind) &&
     (await access.get(req)) === 'auto'
@@ -1821,10 +2882,17 @@ async function propose(req, question, op) {
                     currency +
                     ' ' +
                     op.amount +
+                    priceUnit(op) +
                     (op.inclusive || op.exclusive
                       ? (op.exclusive ? ' plus ' : ' including ') + taxLabel(op)
                       : '') +
-                    ' with zero opening stock'
+                    (op.purchaseCost !== undefined
+                      ? ' with purchase cost ' +
+                        currency +
+                        ' ' +
+                        op.purchaseCost +
+                        ' and zero opening stock'
+                      : ' with zero opening stock')
                   : (op.kind === 'cost' ? 'Change purchase cost for ' : 'Change ') +
                     item.name +
                     (op.sku ? ' (SKU ' + item.itemid + ')' : '') +
@@ -1835,7 +2903,8 @@ async function propose(req, question, op) {
                     ' to ' +
                     currency +
                     ' ' +
-                    op.amount;
+                    op.amount +
+                    (op.plusTax ? ' plus ' + item.tax + '% tax' : '');
   const data = {
     intent: 'catalog_review',
     catalog_kind: op.kind,
@@ -1909,9 +2978,13 @@ async function propose(req, question, op) {
         : summary + ' in ' + branch + '?',
     conversation_id,
     proposal: String(insertedId),
+    ...(op.purchaseCost !== undefined ? { includesCost: true } : {}),
+    ...(replaces ? { supersedes: replaces } : {}),
   };
   await platform.saveMessage(req, conversation_id, 'assistant', data);
   const details = reviewDetails(op, branch, item, currency);
+  if (op.kind === 'create' && (replaces || op.purchaseCost !== undefined))
+    return { ...data, review_details: details, edit_request: creationRequest(op, currency) };
   return details ? { ...data, review_details: details } : data;
 }
 
@@ -1955,7 +3028,7 @@ async function reviewDiscount(req, rate, conversation_id) {
       title: 'Item discount',
       columns: ['Eligible items', 'Discount'],
       rows: [[items.length, rate + '%']],
-      note: 'Items with existing discounts are excluded. This applies to future sales until you change it.',
+      note: 'This outlet only, until changed. Skips discounted items.',
     },
     answer:
       'Set a ' +
@@ -2054,16 +3127,8 @@ async function reviewStatus(req, question, prefs) {
   const prior = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  // Only a direct price read tied to this review can keep it in scope.
-  const last =
-    prior?.intent === 'price_estimate' && prior.taxReviewId
-      ? {
-          intent: 'catalog_status',
-          catalog_kind: 'item_tax',
-          catalog_branch: prior.scope?.branch_id,
-          catalogReviewId: prior.taxReviewId,
-        }
-      : prior;
+  // Preserve only explicit links to the same review.
+  const last = creationContext(require('./ai-assist-item-tax').reviewContext(prior));
   if (
     !['catalog_review', 'catalog_saved', 'catalog_status'].includes(last?.intent) ||
     !['create', 'price', 'cost', 'item_tax'].includes(last.catalog_kind) ||
@@ -2214,7 +3279,7 @@ async function finishPriceReview(req, rows, filter, row, scope) {
           ' ' +
           op.amount +
           '. Selling price unchanged.'
-        : op.name + ' updated.',
+        : proof.name + ' selling price updated to ' + op.currency + ' ' + op.amount + '.',
   };
   const audit = {
     proposal: id,
@@ -2315,6 +3380,7 @@ async function applyReview(req, id, automatic) {
   const op = row.op;
   if (op.kind === 'bundle' && op.discountPercent) await authorize(req, 'discount');
   const preferences = await authorize(req, op.kind);
+  if (op.purchaseCost !== undefined) await authorize(req, 'cost');
   const verify = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   if (op.kind === 'bundle' && !automatic) {
     if (
@@ -2356,7 +3422,9 @@ async function applyReview(req, id, automatic) {
   }
   if (
     automatic &&
-    (!['customer', 'create'].includes(op.kind) || (await access.get(req)) !== 'auto')
+    (op.purchaseCost !== undefined ||
+      !['customer', 'create'].includes(op.kind) ||
+      (await access.get(req)) !== 'auto')
   )
     return null;
   if (op.kind === 'branch_share') {
@@ -2701,6 +3769,18 @@ async function applyReview(req, id, automatic) {
     const model = require('../controllers/settings.controller').createModelWithContext(req);
     result = await model.addTaxModel({ tax_name: op.name, tax_value: String(op.amount) });
   } else if (op.kind === 'create') {
+    if (op.sellingUnit) {
+      const unit = await outletUnit(db, scope, op.sellingUnit);
+      if (!unit || String(unit._id) !== op.unitId || unit.value !== op.unitValue) {
+        await rows.updateOne(filter, { $set: { state: 'invalidated' } });
+        fail('The selling unit changed. Request a fresh item review.');
+      }
+    }
+    // A preview without tax is stale if the outlet has since set its first default.
+    if (!op.inclusive && !op.exclusive && current.defaultTax) {
+      await rows.updateOne(filter, { $set: { state: 'invalidated' } });
+      fail('The reviewed tax changed. Request a fresh item review.');
+    }
     if (op.inclusive || op.exclusive) {
       const currentTax = await db.collection('grouptax').findOne({
         ...scope,
@@ -2723,6 +3803,8 @@ async function applyReview(req, id, automatic) {
       data: {
         name: op.name,
         selling_price: op.amount,
+        ...(op.sellingUnit ? { unit: op.unitValue, unit_id: op.unitId } : {}),
+        ...(op.purchaseCost !== undefined ? { company_price: op.purchaseCost } : {}),
         ...(op.inclusive || op.exclusive
           ? {
               tax: op.taxRate,
@@ -2770,13 +3852,9 @@ async function applyReview(req, id, automatic) {
         name: item.name,
         itemid: item.itemid ?? null,
         selling_price: item.selling_price ?? null,
-        ...(op.kind === 'cost'
-          ? {
-              branch_access: item.branch_access ?? null,
-              cost_price: item.cost_price ?? null,
-              purchase_price: item.purchase_price ?? null,
-            }
-          : {}),
+        ...(op.plusTax ? op.reviewedTax : {}),
+        ...(op.kind === 'cost' ? { branch_access: item.branch_access ?? null } : {}),
+        ...legacyCostGuard(item),
         company_price: item.company_price ?? null,
         mrp_price: item.mrp_price ?? null,
       },
@@ -2801,10 +3879,13 @@ async function applyReview(req, id, automatic) {
             op.currency +
             ' ' +
             op.amount +
+            priceUnit(op) +
             (op.exclusive ? ' plus ' : ' including ') +
             op.taxRate +
             (op.useDefaultTax ? '% default tax.' : '% tax.')
-          : op.name + ' created.',
+          : op.sellingUnit
+            ? op.name + ' created at ' + op.currency + ' ' + op.amount + priceUnit(op) + '.'
+            : op.name + ' created.',
     ...(itemId ? { itemId, catalog_branch: String(scope.branch_id) } : {}),
     ...(op.kind === 'tax' ? { taxId: result.data } : {}),
   };
@@ -2896,7 +3977,10 @@ function canReadHistory(req, payload, preferences, destinations) {
     )
       return false;
     if (
-      insightKinds.has(kind) &&
+      (insightKinds.has(kind) ||
+        payload.includesCost ||
+        payload.costInput ||
+        payload.pendingItemTax?.purchaseCost !== undefined) &&
       (!preferences ||
         !platform.capabilityAllowed(preferences, 'insights', req.user) ||
         !canReadCost(req))
@@ -2961,9 +4045,15 @@ module.exports = {
   reviewStatus,
   defaultTaxRead,
   resumeAvailability,
+  resumeBundle,
   resumeCustomer,
   relativePrice,
   resumePrice,
+  resumeCreation,
+  reviseCreation,
+  pendingCreationName,
+  pendingCreationQuote,
+  manualCreation,
   parse,
   propose,
   confirm,
@@ -2973,6 +4063,8 @@ module.exports = {
   authorize,
   canReadCost,
   priceRuleMessage,
+  priceViolation,
+  legacyCostGuard,
   right,
   outlet,
   fail,

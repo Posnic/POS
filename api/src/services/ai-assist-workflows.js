@@ -389,11 +389,9 @@ async function discountRequest(req, question, prefs) {
     catalog.right(req, 'item', 'read');
     data.page = 'items';
     data.answer =
-      'Open Items to check current discounts. To set ' +
+      'For future sales, ask “Apply a ' +
       rate +
-      '% for future sales, ask “Apply a ' +
-      rate +
-      '% discount to all items”. Review the eligible items at this outlet before approving. Items with existing discounts are excluded. For a temporary offer, use a coupon instead.';
+      '% discount to all items”.\nReview this outlet’s items before approving. Existing discounts stay unchanged.\nFor a temporary offer, use a coupon.';
     const language =
       prefs.response_language && prefs.response_language !== 'auto'
         ? prefs.response_language
@@ -404,14 +402,14 @@ async function discountRequest(req, question, prefs) {
             : 'en';
     if (language === 'hi')
       data.answer =
-        'Items खोलकर मौजूदा छूट देखें। भविष्य की बिक्री के लिए “पूरी दुकान पर ' +
+        'आगे की बिक्री के लिए “पूरी दुकान पर ' +
         rate +
-        '% छूट लगाएं” लिखें। मंज़ूरी से पहले इस दुकान के पात्र आइटम देखें। जिन पर पहले से छूट है वे नहीं बदलेंगे। सीमित समय के लिए कूपन इस्तेमाल करें।';
+        '% छूट लगाएं” लिखें।\nमंज़ूरी से पहले इस दुकान के आइटम देखें। मौजूदा छूट नहीं बदलेगी।\nसीमित समय के लिए कूपन इस्तेमाल करें।';
     if (language === 'ta')
       data.answer =
-        'Items பக்கத்தில் தற்போதைய தள்ளுபடிகளைப் பார்க்கவும். இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் ' +
+        'இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் ' +
         rate +
-        '% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள். ஒப்புதல் அளிக்கும் முன் இந்தக் கிளையில் தகுதியான பொருட்களைச் சரிபார்க்கவும். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது. குறிப்பிட்ட காலத்திற்கு மட்டும் கூப்பனைப் பயன்படுத்தவும்.';
+        '% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள்.\nஒப்புதல் தரும் முன் இந்தக் கிளையின் பொருட்களைப் பாருங்கள். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது.\nகுறுகிய காலச் சலுகைக்கு கூப்பனைப் பயன்படுத்தவும்.';
     if (req.assistAccess.cloud)
       data.suggestions = [
         language === 'hi'
@@ -513,11 +511,15 @@ async function answer(req, question, prefs) {
     /\b(?:orders?|sales?|purchases?|invoices?|quotations?)\b/.test(q) &&
     !/\b(?:barcodes?|reports?|history)\b/.test(q);
   const invoicePhoto =
-    /\b(?:import|extract|add|create|load)\b/.test(q) &&
+    /\b(?:import|extract|add|create|load|bring in)\b/.test(q) &&
     /\b(?:products?|items?|skus?)\b/.test(q) &&
     /\b(?:invoices?|bills?|receipts?)\b/.test(q) &&
-    /\b(?:photos?|pictures?|images?|scans?|scanned|jpg|png)\b/.test(q) &&
-    !/\b(?:pdf|never|not|don't|without|cancel|gallery)\b/.test(q);
+    (/\b(?:photos?|pics?|pictures?|images?|scans?|scanned|jpg|png)\b/.test(q) ||
+      (/\b(?:supplier|vendor|purchase) (?:invoices?|bills?)\b/.test(q) &&
+        /\b(?:read|extract|attached|from (?:this |the |my |our |a )?(?:vendor|supplier|purchase))\b/.test(
+          q
+        ))) &&
+    !/\b(?:pdfs?|xlsx|csv|excel|spreadsheet|never|not|don't|without|cancel|gallery)\b/.test(q);
   const supplierItems =
     /\b(?:create|add|load|import|bring in)\b.*\b(?:products?|items?|skus?)\b.*\bfrom\b.*\b(?:catalogues?|catalogs?|price lists?|uploaded files?)\b/.test(
       q
@@ -579,7 +581,7 @@ async function answer(req, question, prefs) {
     data.intent = 'help';
     data.answer =
       languages.saleAnswer(language) ||
-      '1. Open Sales → New Sale. Scan the barcode or search for the item by name or SKU.\n2. Add the item to the cart. Check the quantity, price and total. Choose a customer if needed.\n3. Open payment and select how the customer paid. For cash, choose Cash and enter the amount received.\n4. Complete the sale and print the receipt if requested. You can find the saved bill in Sales History.';
+      'Open New Sale. Scan the barcode or find the item. Check the quantity and total.\nChoose Pay and the payment method. For cash, enter the amount received. Complete the sale and print the receipt if needed.';
     if (mobile) {
       const locale =
         typeof req.body.client.locale === 'string'
@@ -603,7 +605,7 @@ async function answer(req, question, prefs) {
     }
     if (!req.assistAccess.cloud)
       data.answer +=
-        '\n\n' +
+        (language === 'en' && !mobile ? '\n' : '\n\n') +
         (mobile && language === 'en'
           ? 'Tip: In Cloud AI Assist you can type a sale, dictate it, or attach a written order for review.'
           : languages.saleTip(language));
@@ -639,7 +641,7 @@ async function answer(req, question, prefs) {
         ? 'Open AI Assist on the web or desktop and attach a JPG or PNG supplier invoice.'
         : 'Attach a JPG or PNG supplier invoice.';
       data.answer +=
-        ' Choose Import invoice products, check each SKU and price, then choose Review products. Only new items can be added. Receive the delivery separately to record stock.';
+        '\nChoose Import invoice products, check each SKU and price, then select Review products. Only new items are added. Receive stock separately.';
       if (!mobile) data.tool = 'attach';
     } else if (scannedOrderHelp) {
       const action = req.assistAccess.restaurant ? 'Kitchen order' : 'Cash sale';
@@ -708,16 +710,19 @@ async function answer(req, question, prefs) {
       delete data.tool;
     }
     if (!req.assistAccess.cloud) {
-      data.answer = scannedOrderHelp
-        ? 'Read the quantities from the order and enter the items in ' +
-          (req.assistAccess.restaurant
-            ? 'KOT for a restaurant order'
-            : 'New Sale for a retail sale') +
-          ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
-        : data.tool === 'sheet'
-          ? 'Inventory → Items → Import → Download CSV Sample.\nCheck stock and prices before importing the CSV. Matches can overwrite both.'
-          : 'To work with a file in chat, choose it from your device using + in Cloud.';
-      if (data.tool !== 'sheet') data.answer += ' Chat attachments are available with Cloud.';
+      data.answer = invoicePhoto
+        ? 'In Inventory → Items, check each invoice SKU and add missing items.\nReceive the delivery separately to update stock. Invoice photos require Cloud.'
+        : scannedOrderHelp
+          ? 'Read the quantities from the order and enter the items in ' +
+            (req.assistAccess.restaurant
+              ? 'KOT for a restaurant order'
+              : 'New Sale for a retail sale') +
+            ' or Purchase Orders for a supplier invoice. Check each quantity and price before saving.'
+          : data.tool === 'sheet'
+            ? 'Inventory → Items → Import → Download CSV Sample.\nCheck stock and prices before importing the CSV. Matches can overwrite both.'
+            : 'To work with a file in chat, choose it from your device using + in Cloud.';
+      if (!invoicePhoto && data.tool !== 'sheet')
+        data.answer += ' Chat attachments are available with Cloud.';
       delete data.tool;
       if (req.assistAccess.state === 'community') data.cloud_offer = 'signup';
       if (req.assistAccess.state === 'expired') data.cloud_offer = 'renew';

@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "Petikan {number} – Naik",
   "lang_rd_move_quote_number_down": "Petikan {number} – Turun",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Masukkan petikan dalam setiap baris atau alih keluar baris kosong. Setiap petikan boleh mempunyai sehingga 600 aksara.",
-  "lang_rd_count_200_quotes": "Petikan ({count} / 200)"
+  "lang_rd_count_200_quotes": "Petikan ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Dalam Inventori → Item, semak setiap SKU pada invois dan tambah item yang tiada.\nRekodkan penerimaan stok secara berasingan. Import daripada foto memerlukan Cloud."
 }

@@ -1552,6 +1552,7 @@ if(process.env.PROFIT_MATRIX)for(const width of [320,390,768,1440])test('profit 
  const browser=await puppeteer.launch({headless:true,pipe:true,executablePath:process.env.ASSIST_BROWSER_BIN});
  try{
   const {page,ask,panel}=await presentationFixture(browser);
+  await retainReportExchanges(page);
   await page.setViewport({width,height:width===320?568:850});
   const cards=panel+' .assist-business-report';
   const send=async(label,reply)=>ask(label,{...reply,scope:{...reply.scope,branch_id:'test-outlet'}});

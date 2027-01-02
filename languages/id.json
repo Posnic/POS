@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "Kutipan {number} – Naik",
   "lang_rd_move_quote_number_down": "Kutipan {number} – Turun",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Masukkan kutipan di setiap baris, atau hapus baris kosong. Setiap kutipan dapat memiliki hingga 600 karakter.",
-  "lang_rd_count_200_quotes": "Kutipan ({count} / 200)"
+  "lang_rd_count_200_quotes": "Kutipan ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Di Inventaris → Barang, periksa setiap SKU pada faktur dan tambahkan barang yang belum ada.\nCatat penerimaan stok secara terpisah. Impor dari foto memerlukan Cloud."
 }

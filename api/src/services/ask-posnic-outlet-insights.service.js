@@ -83,12 +83,21 @@ function asksBranchCount(question) {
   return require('./ai-assist-directory-language').branchCount(question);
 }
 
-async function countBranches(req) {
+async function countBranches(req, { currentOnly = false } = {}) {
   const { branches, scope } = await authorized(req, { directory: true });
   const outlets = branches.map((row) => ({
     branch_id: String(row._id),
     outlet: row.branch_name || 'Unnamed outlet',
   }));
+  if (currentOnly) {
+    const current = outlets.find((row) => row.branch_id === scope.branch_id);
+    return {
+      intent: 'branch_count',
+      mode: 'direct',
+      scope: { outlets: [current] },
+      answer: 'Your current branch is ' + current.outlet + '.',
+    };
+  }
   const preview = outlets
     .slice(0, 10)
     .map((row) => row.outlet + (row.branch_id === scope.branch_id ? ' (current)' : ''));
@@ -101,8 +110,8 @@ async function countBranches(req) {
       outlets.length +
       ' active ' +
       (outlets.length === 1 ? 'branch' : 'branches') +
-      ' in this shop.\n\n' +
-      preview.join('\n') +
+      ' in this shop.\n' +
+      preview.join(', ') +
       (outlets.length > preview.length
         ? '\n… and ' + (outlets.length - preview.length) + ' more.'
         : ''),
@@ -345,7 +354,150 @@ async function performance(req, prior, range, zone) {
   };
 }
 
-function rankingAnswer(result, period, countBills = false) {
+// Match a whole outlet comparison before receipt or product superlatives.
+// Leave named outlets, filters and other financial measures to their own reports.
+function rankingRequest(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .trim()
+    .replace(/^(?:please |can you |could you )/, '')
+    .replace(/(?:^| )(?:today|yesterday|(?:this|last) (?:week|month|year))$/, '')
+    .trim();
+  if (
+    /^compare (?:all )?(?:my |our |the )?(?:stores|branches|shops|outlets)(?: by (?:sales|revenue))?$/.test(
+      text
+    ) ||
+    /^how (?:are|were) (?:all )?(?:my |our |the )?(?:stores|branches|shops|outlets) (?:doing|performing)$/.test(
+      text
+    )
+  )
+    return { intent: 'outlet_comparison' };
+  const fullList =
+    /^(?:rank|compare|sort) (?:my |the |our )?(?:branches|stores|shops|outlets|locations) by (?:average|avg) (?:bill|receipt|sale|transaction)(?: size| value| amount)?$/.test(
+      text
+    );
+  if (fullList) return { intent: 'outlet_sales_ranking', highest: true, average: true };
+  const match =
+    /^(?:which|what) (?:of (?:my|our|the) )?(?:branch(?:es)?|outlets?|stores?|shops?|locations?) (.+)$/.exec(
+      text
+    );
+  if (!match) return;
+  const predicate = match[1]
+    .replace(/^(?:is|was|has|had|did|does|are|were) /, '')
+    .replace(/^the /, '');
+  const average =
+    /^(highest|lowest|largest|smallest|biggest|best|worst) (?:average|avg) (?:bill|sale|receipt|transaction)(?: value| amount| size)?$/.exec(
+      predicate
+    );
+  if (average)
+    return {
+      intent: 'outlet_sales_ranking',
+      highest: /^(?:highest|largest|biggest|best)$/.test(average[1]),
+      average: true,
+    };
+  const bills =
+    /^(most|fewest|least|highest number of|lowest number of) (?:recorded |completed )?(?:bills|transactions|receipts|checkouts)$/.exec(
+      predicate
+    );
+  if (bills) return { intent: 'outlet_bill_ranking', highest: /^(?:most|highest)/.test(bills[1]) };
+  const sales =
+    /^(?:sold|selling|sells|sell|made|making|makes|bringing in|brought in) (?:the )?(most|least)(?: (?:money|revenue|sales))?$/.exec(
+      predicate
+    ) ||
+    /^(highest|lowest|most|least|best|worst) (?:recorded |total )?(?:sales|revenue|takings)$/.exec(
+      predicate
+    ) ||
+    /^(?:(?:doing|performing|performed|performs) (?:the )?)?(best|worst|better|poorly|badly|weakest|strongest|lagging behind)(?: (?:in|by) (?:sales|revenue))?$/.exec(
+      predicate
+    );
+  if (sales)
+    return {
+      intent: 'outlet_sales_ranking',
+      highest: /^(?:highest|most|best|better|strongest)$/.test(sales[1]),
+    };
+}
+
+async function rankingFollowup(req, question) {
+  if (
+    !req.body.conversation_id ||
+    !req.assistAccess.cloud ||
+    req.body.checkout_draft ||
+    req.body.cart_review
+  )
+    return;
+  const match =
+    /^(?:(?:and|what about|how about) )?(?:the )?(highest|lowest|best|worst|most|fewest|by (?:number of )?(?:sales|revenue|bills|receipts|transactions|average (?:bill|sale|receipt|transaction)(?: value| size)?))(?: one| branch| outlet)?[?!]*$/i.exec(
+      question.trim()
+    );
+  // A comparison lists several measures. Only select a ranking when the
+  // follow-up identifies one, and always read fresh figures for this outlet.
+  const one = /^(?:(?:and|so) )?which one (.+)$/i.exec(question.trim());
+  if (!match && !one) return;
+  const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (previous?.rankingBranch !== String(req.tenantContext.branchId)) return;
+  if (
+    one &&
+    ['outlet_comparison', 'outlet_sales_ranking', 'outlet_bill_ranking'].includes(previous.intent)
+  ) {
+    const explicit = 'which outlet ' + one[1];
+    const requested = rankingRequest(explicit);
+    if (!requested)
+      return unsupportedRanking(explicit) ? { unsupportedOutletRanking: true } : undefined;
+    const dated = /\b(?:today|yesterday|(?:last|this) (?:week|month|year))[?!.]*$/i.test(
+      one[1].trim()
+    );
+    return {
+      ...requested,
+      ...(!dated && !req.body.period ? { period: previous.period } : {}),
+    };
+  }
+  if (!match || !['outlet_sales_ranking', 'outlet_bill_ranking'].includes(previous.intent)) return;
+  const phrase = match[1].toLowerCase();
+  return {
+    average: phrase.startsWith('by ')
+      ? phrase.startsWith('by average ')
+      : previous.averageBill === true,
+    intent: phrase.startsWith('by ')
+      ? /sales|revenue|average/.test(phrase)
+        ? 'outlet_sales_ranking'
+        : 'outlet_bill_ranking'
+      : previous.intent,
+    highest: phrase.startsWith('by ')
+      ? previous.highest === true
+      : /^(?:highest|best|most)$/.test(phrase),
+    ...(!req.body.period ? { period: previous.period } : {}),
+  };
+}
+
+function unsupportedRanking(question) {
+  return (
+    /^(?:which|what) (?:branch|shop|store|outlet|location) .*\b(?:highest|lowest|most|least|fewest|worst|best)\b/i.test(
+      question.trim()
+    ) &&
+    /\b(?:sales|profit|revenue|bills?|customers|margin|transactions|receipts|items|orders)\b/i.test(
+      question
+    ) &&
+    !rankingRequest(question)
+  );
+}
+
+function averageMinor(row) {
+  if (!row.transactions) return null;
+  const amount = toMinor(row.amount, { currencyDigits: row.digits });
+  return Number(
+    (BigInt(amount) + BigInt(Math.floor(row.transactions / 2))) / BigInt(row.transactions)
+  );
+}
+
+function rankingAnswer(result, period, countBills = false, highest = false, averageBill = false) {
+  const order = (a, b) => (highest ? b[1] - a[1] : a[1] - b[1]) || a[0].localeCompare(b[0]);
+  const rank = highest ? (countBills ? 'most' : 'highest') : countBills ? 'fewest' : 'lowest';
   if (countBills) {
     const outlets = new Map();
     for (const record of result.outlets) {
@@ -353,9 +505,7 @@ function rankingAnswer(result, period, countBills = false) {
       outlet.bills += record.transactions;
       outlets.set(record.branch_id, outlet);
     }
-    const rows = Array.from(outlets.values(), (outlet) => [outlet.name, outlet.bills]).sort(
-      (a, b) => a[1] - b[1] || a[0].localeCompare(b[0])
-    );
+    const rows = Array.from(outlets.values(), (outlet) => [outlet.name, outlet.bills]).sort(order);
     const count = rows[0][1];
     const names = rows.filter((row) => row[1] === count).map((row) => row[0]);
     return {
@@ -363,7 +513,8 @@ function rankingAnswer(result, period, countBills = false) {
         rows.length === 1
           ? 'Only one assigned outlet is available, with ' + count + ' recorded bills.'
           : new Intl.ListFormat('en').format(names) +
-            (names.length > 1 ? ' tied for the fewest' : ' had the fewest') +
+            (names.length > 1 ? ' tied for the ' : ' had the ') +
+            rank +
             ' recorded bills (' +
             count +
             ') for ' +
@@ -396,9 +547,20 @@ function rankingAnswer(result, period, countBills = false) {
   for (const [currency, outlets] of currencies) {
     const digits = Math.max(...outlets.map((outlet) => outlet.digits));
     const rows = outlets
-      .map((row) => [row.outlet, row.amount, row.transactions])
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+      .filter((row) => !averageBill || row.transactions > 0)
+      .map((row) => [
+        row.outlet,
+        averageBill ? fromMinor(averageMinor(row), { currencyDigits: row.digits }) : row.amount,
+        row.transactions,
+      ])
+      .sort(order);
     const label = currency || 'Unspecified currency';
+    if (!rows.length) {
+      summaries.push(
+        'No recorded bills in ' + label + ' for ' + String(period).replace(/_/g, ' ') + '.'
+      );
+      continue;
+    }
     const amount = rows[0][1];
     const names = rows.filter((row) => row[1] === amount).map((row) => row[0]);
     const comparable = /^[A-Z]{3}$/.test(currency);
@@ -409,13 +571,29 @@ function rankingAnswer(result, period, countBills = false) {
           label +
           '. Their amounts are listed separately.'
       );
-    } else if (rows.length === 1)
+    } else if (rows.length > 1 && rows.every((row) => row[2] === 0))
+      summaries.push(
+        'No recorded sales in ' + label + ' for ' + String(period).replace(/_/g, ' ') + '.'
+      );
+    else if (rows.length === 1 && averageBill)
+      summaries.push(
+        names[0] +
+          ' was the only outlet with bills in ' +
+          label +
+          '. Average bill: ' +
+          label +
+          ' ' +
+          amount.toFixed(digits) +
+          '.'
+      );
+    else if (rows.length === 1)
       summaries.push(label + ' has only one outlet in this comparison (' + names[0] + ').');
     else
       summaries.push(
         new Intl.ListFormat('en').format(names) +
-          (names.length > 1 ? ' tied for the lowest' : ' had the lowest') +
-          ' recorded sales at ' +
+          (names.length > 1 ? ' tied for the ' : ' had the ') +
+          rank +
+          (averageBill ? ' average bill at ' : ' recorded sales at ') +
           label +
           ' ' +
           amount.toFixed(digits) +
@@ -423,12 +601,17 @@ function rankingAnswer(result, period, countBills = false) {
       );
     presentations.push({
       version: 1,
-      title: 'Recorded sales by outlet · ' + label,
-      columns: ['Outlet', 'Recorded sales', 'Bills'],
+      title: (averageBill ? 'Average bill by outlet · ' : 'Recorded sales by outlet · ') + label,
+      columns: ['Outlet', averageBill ? 'Average bill' : 'Recorded sales', 'Bills'],
       rows,
       currencyDigits: digits,
       note:
-        (comparable ? 'Sorted by sales amount for ' : 'Listed alphabetically for ') +
+        (averageBill ? 'Outlets without bills are excluded. ' : '') +
+        (comparable
+          ? averageBill
+            ? 'Sorted by average bill for '
+            : 'Sorted by sales amount for '
+          : 'Listed alphabetically for ') +
         String(period).replace(/_/g, ' ') +
         '. Sales awaiting sync are outside this report.',
     });
@@ -464,12 +647,7 @@ function answer(result, period) {
         rows: [],
         note: 'Sales and averages reflect partial returns. Fully returned bills are excluded. If a bill has no currency, the outlet currency applies.',
       });
-    const amount = toMinor(row.amount, { currencyDigits: row.digits });
-    const average = row.transactions
-      ? Number(
-          (BigInt(amount) + BigInt(Math.floor(row.transactions / 2))) / BigInt(row.transactions)
-        )
-      : null;
+    const average = averageMinor(row);
     tables
       .get(row.currency)
       .rows.push([
@@ -523,6 +701,9 @@ module.exports = {
   read,
   answer,
   rankingAnswer,
+  rankingRequest,
+  rankingFollowup,
+  unsupportedRanking,
   performance,
   historyAccess,
   canReadSaved,

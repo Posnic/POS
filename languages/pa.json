@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "ਹਵਾਲਾ {number} – ਉੱਪਰ",
   "lang_rd_move_quote_number_down": "ਹਵਾਲਾ {number} – ਹੇਠਾਂ",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "ਹਰੇਕ ਕਤਾਰ ਵਿੱਚ ਇੱਕ ਹਵਾਲਾ ਦਰਜ ਕਰੋ, ਜਾਂ ਖਾਲੀ ਕਤਾਰਾਂ ਨੂੰ ਹਟਾਓ। ਹਰੇਕ ਹਵਾਲੇ ਵਿੱਚ 600 ਅੱਖਰ ਤੱਕ ਹੋ ਸਕਦੇ ਹਨ।",
-  "lang_rd_count_200_quotes": "ਹਵਾਲੇ ({count} / 200)"
+  "lang_rd_count_200_quotes": "ਹਵਾਲੇ ({count} / 200)",
+  "lang_assist_manual_invoice_items": "ਇਨਵੈਂਟਰੀ → ਆਈਟਮਾਂ ਵਿੱਚ ਬਿੱਲ ਦਾ ਹਰੇਕ SKU ਜਾਂਚੋ ਅਤੇ ਰਹਿ ਗਈਆਂ ਆਈਟਮਾਂ ਜੋੜੋ।\nਸਟਾਕ ਦੀ ਪ੍ਰਾਪਤੀ ਵੱਖਰੇ ਤੌਰ ’ਤੇ ਦਰਜ ਕਰੋ। ਫ਼ੋਟੋ ਤੋਂ ਆਯਾਤ ਲਈ Cloud ਚਾਹੀਦਾ ਹੈ।"
 }

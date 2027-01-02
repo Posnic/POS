@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "उद्धरण {number} – वर",
   "lang_rd_move_quote_number_down": "उद्धरण {number} – खाली",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "प्रत्येक पंक्तीमध्ये कोट एंटर करा किंवा रिकाम्या पंक्ती काढा. प्रत्येक कोटमध्ये 600 वर्ण असू शकतात.",
-  "lang_rd_count_200_quotes": "उद्धरणे ({count} / 200)"
+  "lang_rd_count_200_quotes": "उद्धरणे ({count} / 200)",
+  "lang_assist_manual_invoice_items": "इन्व्हेंटरी → वस्तू येथे बिलावरील प्रत्येक SKU तपासा आणि नसलेल्या वस्तू जोडा.\nसाठा मिळाल्याची नोंद स्वतंत्रपणे करा. फोटोमधून आयात करण्यासाठी Cloud आवश्यक आहे."
 }

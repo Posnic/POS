@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "اقتباس {number} – اوپر",
   "lang_rd_move_quote_number_down": "اقتباس {number} – نیچے",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "ہر قطار میں ایک اقتباس درج کریں، یا خالی قطاروں کو ہٹا دیں۔ ہر اقتباس میں 600 حروف تک ہو سکتے ہیں۔",
-  "lang_rd_count_200_quotes": "اقتباسات ({count} / 200)"
+  "lang_rd_count_200_quotes": "اقتباسات ({count} / 200)",
+  "lang_assist_manual_invoice_items": "انوینٹری ← اشیا میں انوائس کا ہر SKU چیک کریں اور رہ جانے والی اشیا شامل کریں۔\nاسٹاک کی وصولی الگ درج کریں۔ تصویر سے درآمد کے لیے Cloud درکار ہے۔"
 }

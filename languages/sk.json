@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citát {number} – Nahor",
   "lang_rd_move_quote_number_down": "Citát {number} – Nadol",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Zadajte citát do každého riadku alebo odstráňte prázdne riadky. Každý citát môže mať až 600 znakov.",
-  "lang_rd_count_200_quotes": "Citáty ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citáty ({count} / 200)",
+  "lang_assist_manual_invoice_items": "V časti Sklad → Položky skontrolujte každý kód SKU na faktúre a pridajte chýbajúce položky.\nPríjem tovaru zaevidujte osobitne. Import z fotky vyžaduje Cloud."
 }

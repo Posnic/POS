@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "उद्धरण {number} – ऊपर",
   "lang_rd_move_quote_number_down": "उद्धरण {number} – नीचे",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "प्रत्येक पंक्ति में एक उद्धरण दर्ज करें, या खाली पंक्तियाँ हटा दें। प्रत्येक उद्धरण में 600 अक्षर तक हो सकते हैं।",
-  "lang_rd_count_200_quotes": "उद्धरण ({count} / 200)"
+  "lang_rd_count_200_quotes": "उद्धरण ({count} / 200)",
+  "lang_assist_manual_invoice_items": "इन्वेंट्री → आइटम में इनवॉइस का हर SKU जाँचें और छूटे हुए आइटम जोड़ें।\nस्टॉक की प्राप्ति अलग से दर्ज करें। फ़ोटो से आयात के लिए Cloud चाहिए।"
 }

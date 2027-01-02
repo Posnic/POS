@@ -835,7 +835,7 @@ async function ask(request, context) {
     const ranking = require('./ai-assist-report-ranking');
     request =
       provider === 'bedrock'
-        ? ranking.focusReports(request)
+        ? ranking.fitNativeReports(ranking.focusReports(request), MAX_PROMPT_CHARS)
         : ranking.textPlannerRequest(request, MAX_PROMPT_CHARS);
     // Refuse an incomplete planner contract before reserving or spending.
     if (request.prompt?.length > MAX_PROMPT_CHARS)

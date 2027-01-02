@@ -166,14 +166,14 @@ const products = {
       'ei|qual|quais|foi|o|os|que|tá|hein|no final das contas|estão|mas|ainda|lista|liste|pode',
   },
   hi: {
-    product: 'आइटम|सामान|चीज|चीजों|चीज़ों|उत्पाद|वस्तु',
+    product: 'आइटम|आइटम्स|सामान|चीज|चीजों|चीज़ों|उत्पाद|वस्तु',
     leader: 'सबसे अधिक|सबसे ज्यादा|सबसे ज़्यादा',
-    sold: 'बिका|बिकी|बिकने वाला|बिकने वाली',
-    units: 'इकाइयों की संख्या के आधार पर|यूनिट में|यूनिट|इकाइयों में',
+    sold: 'बिका|बिकी|बिके|बिकने वाला|बिकने वाली',
+    units: 'इकाइयों की संख्या के आधार पर|यूनिट में|यूनिट|यूनिट्स|इकाइयाँ|इकाइयों में',
     none: 'कोई बिक्री न होने वाले|बिके ही नहीं|एक भी बिक्री नहीं हुई|एक भी बिकी नहीं हुई|नहीं बिके',
     stock: 'स्टॉक में मौजूद|स्टॉक में',
     filler:
-      'कौन सा|कौन-सा|कौन सी|कौन से|है|हैं|थी|था|ऐसे|जो|जिन|की|सूची दिखाओ|अभी तक|उनकी लिस्ट बनाओ',
+      'कौन सा|कौन-सा|कौन सी|कौन से|है|हैं|थी|था|थे|ऐसे|जो|जिन|की|सूची दिखाओ|अभी तक|उनकी लिस्ट बनाओ',
   },
   ta: {
     product: 'பொருள்|பொருளை|ஐட்டம்|ஐட்டங்க|பொருட்கள்|பொருள்கள்',
@@ -236,6 +236,36 @@ const lexicons = languages
     };
   });
 
+function measureRoles(tokens, words, width) {
+  const roles = new Set();
+  let i = 0;
+  while (i < tokens.length) {
+    let end = Math.min(tokens.length, i + width);
+    let role;
+    while (end > i && !(role = words.get(tokens.slice(i, end).join(' ')))) end--;
+    if (!role || roles.has(role)) break;
+    if (role !== 'filler') roles.add(role);
+    i = end;
+  }
+  return i === tokens.length ? roles : null;
+}
+
+const hindiProducts = lexicons.find((entry) => entry.product && entry.locale === 'hi');
+function hindiRanking(text) {
+  if (text.length > 240) return;
+  const period = /^(इस|पिछले|पिछली) (हफ़्ते|हफ्ते|सप्ताह|महीने|माह|साल|वर्ष) (.+)$/u.exec(text);
+  if (!period) return;
+  const tokens = period[3].replace(/।$/u, '').split(' ');
+  const roles = measureRoles(tokens, hindiProducts.words, hindiProducts.width);
+  if (!roles || roles.has('day') || productMeasure(roles, 'hi')?.intent !== 'top_items') return;
+  const unit = /^(?:साल|वर्ष)$/u.test(period[2])
+    ? 'year'
+    : /^(?:महीने|माह)$/u.test(period[2])
+      ? 'month'
+      : 'week';
+  return { period: (period[1] === 'इस' ? '' : 'last_') + unit, rankingLocale: 'hi' };
+}
+
 function parseMeasure(question) {
   if (typeof question !== 'string' || !question || question.length > 240) return null;
   const text = question
@@ -246,6 +276,16 @@ function parseMeasure(question) {
     .replaceAll('?', ' ? ')
     .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
     .trim();
+  // Only a complete daily request can use the manual two-method guide.
+  const spoken = text.replace(/\s+/g, ' ').replace(/^(?:hey )?(?:just )?catching up /, '');
+  if (
+    /^how much did we (?:pull in|take in|collect|ring up) (?:in total|total|altogether) (?:today|yesterday) (?:from |for )?(?:both )?(?:cash|cards?|upi) *(?:and|&|\+) *(?:cash|cards?|upi)(?: both| together| combined)?$/.test(
+      spoken
+    )
+  ) {
+    const modes = require('./ask-posnic-scheduled-financials').tenderPair(spoken);
+    if (modes) return { intent: 'payment_mix', locale: 'en', modes };
+  }
   // A single method asks for its allocated share, including split tenders.
   // Keep explicit receipt totals, counts and employee filters on their own paths.
   const method =
@@ -270,17 +310,8 @@ function parseMeasure(question) {
   ).split(/\s+/);
   for (const { words, width, starts, locale, breakdown, product } of lexicons) {
     if (!tokens.some((token) => starts.has(token))) continue;
-    const roles = new Set();
-    let i = 0;
-    while (i < tokens.length) {
-      let end = Math.min(tokens.length, i + width);
-      let role;
-      while (end > i && !(role = words.get(tokens.slice(i, end).join(' ')))) end--;
-      if (!role || roles.has(role)) break;
-      if (role !== 'filler') roles.add(role);
-      i = end;
-    }
-    if (i !== tokens.length || !roles.delete('day')) continue;
+    const roles = measureRoles(tokens, words, width);
+    if (!roles?.delete('day')) continue;
     if (product) {
       const parsed = productMeasure(roles, locale);
       if (parsed) return parsed;
@@ -484,21 +515,27 @@ function resolveTotalChoice(choice, previous, branch) {
     const costs = pair.basis === 'gross' && previous.intent === 'clarification';
     const net = pair.basis === 'net' && previous.intent === 'earnings_choice';
     if (!costs && !net) return null;
+    const gross = net && choice === 'gross_profit';
     const both = choice === 3;
     const profit =
       both ||
+      gross ||
+      (net && choice === 'profit') ||
       (costs && (choice === 2 || choice === 'deduct')) ||
       choice === (costs ? 'first' : 'second');
     const sales =
-      choice === 1 || (costs && choice === 'keep') || choice === (costs ? 'second' : 'first');
+      choice === 1 ||
+      (net && choice === 'recorded_total') ||
+      (costs && choice === 'keep') ||
+      choice === (costs ? 'second' : 'first');
     if (!profit && !sales) return null;
     const period = pair.period;
     const when = ['week', 'month', 'year'].includes(period)
       ? 'this ' + period
       : period.replace('_', ' ');
-    const measure = profit ? (costs ? 'gross profit' : 'net profit') : 'total sales';
+    const measure = profit ? (costs || gross ? 'gross profit' : 'net profit') : 'total sales';
     return {
-      intent: profit ? (costs ? 'gross_profit' : 'profit') : 'recorded_total',
+      intent: profit ? (costs || gross ? 'gross_profit' : 'profit') : 'recorded_total',
       period,
       receiptBranch: branch,
       label: 'Show ' + measure + ' ' + when,
@@ -532,10 +569,9 @@ function resolveTotalChoice(choice, previous, branch) {
   };
 }
 
-function totalFollowup(language, previous, period, preference) {
+function dailySalesScope(previous) {
   const scope = previous?.scope;
-  if (
-    ['sales', 'recorded_total'].includes(previous?.intent) &&
+  return ['sales', 'recorded_total'].includes(previous?.intent) &&
     previous.sales_export &&
     !previous.sales_export.tender &&
     scope?.branch_id &&
@@ -545,8 +581,13 @@ function totalFollowup(language, previous, period, preference) {
     !scope.measure &&
     ['today', 'yesterday'].includes(previous.period) &&
     scope.period_label === previous.period
-  )
-    return { intent: 'recorded_total', period, receiptBranch: scope.branch_id };
+    ? scope
+    : null;
+}
+
+function totalFollowup(language, previous, period, preference) {
+  const scope = dailySalesScope(previous);
+  if (scope) return { intent: 'recorded_total', period, receiptBranch: scope.branch_id };
   const locale = !preference || preference === 'auto' ? language : preference;
   const yesterday = period === 'yesterday';
   if (locale === 'es') {
@@ -577,6 +618,16 @@ function totalFollowup(language, previous, period, preference) {
 function receiptLanguage(question) {
   if (typeof question !== 'string' || question.length > 240) return null;
   const text = question.normalize('NFC').toLowerCase();
+  const locale = /^(?:आज|बीते कल) /u.test(text.trim())
+    ? 'hi'
+    : /^(?:இன்று|நேற்று) /u.test(text.trim())
+      ? 'ta'
+      : null;
+  if (
+    locale &&
+    require('./ai-assist-report-language').averageIntent(question) === 'receipt_average'
+  )
+    return { intent: 'receipt_average', locale };
   const spanish = /\b(?:hoy|ayer|hasta ahora)\b/u.test(text);
   const portuguese = /\b(?:hoje|ontem)\b/u.test(text);
   if (spanish === portuguese || !require('./ai-assist-report-language').receiptAverage(question))
@@ -584,7 +635,22 @@ function receiptLanguage(question) {
   return { intent: 'receipt_average', locale: spanish ? 'es' : 'pt' };
 }
 
-function responseLocale(question, intent, preference) {
+function responseLocale(question, intent, preference, periodFollowup = false) {
+  if (intent === 'top_items') {
+    const ranking = require('./ai-assist-report-language').quantityLeaderScope(question);
+    // A period-only reply inherits its metric from the branch-scoped conversation.
+    const locale =
+      ranking?.rankingLocale ||
+      (periodFollowup && /\p{Script=Tamil}/u.test(question) ? 'ta' : null) ||
+      (periodFollowup && /\p{Script=Devanagari}/u.test(question) ? 'hi' : null);
+    // Spoken daily questions are rewritten as English rankings. Keep their original detailed answer.
+    if (locale && !(locale === 'en' && ['today', 'yesterday'].includes(ranking.period)))
+      return !preference || preference === 'auto'
+        ? locale
+        : Object.hasOwn(directions, preference)
+          ? preference
+          : 'en';
+  }
   if (
     (intent === 'profit' || intent === 'gross_profit') &&
     require('./ai-assist-income-language').tamilProfitBasis(question) === intent
@@ -606,6 +672,12 @@ function responseLocale(question, intent, preference) {
 // eligible count, even when the presentation is limited to one page.
 const productLabels = {
   en: {
+    week: 'This week',
+    last_week: 'Last week',
+    month: 'This month',
+    last_month: 'Last month',
+    year: 'This year',
+    last_year: 'Last year',
     today: 'Today',
     yesterday: 'Yesterday',
     top: 'Best sellers by units',
@@ -615,6 +687,12 @@ const productLabels = {
     check: 'Compare the sold items with current stock in Inventory → Items.',
   },
   es: {
+    week: 'Esta semana',
+    last_week: 'La semana pasada',
+    month: 'Este mes',
+    last_month: 'El mes pasado',
+    year: 'Este año',
+    last_year: 'El año pasado',
     today: 'Hoy',
     yesterday: 'Ayer',
     top: 'Más vendidos por unidades',
@@ -624,6 +702,12 @@ const productLabels = {
     check: 'Compara los artículos vendidos con las existencias en Inventory → Items.',
   },
   pt: {
+    week: 'Esta semana',
+    last_week: 'Semana passada',
+    month: 'Este mês',
+    last_month: 'Mês passado',
+    year: 'Este ano',
+    last_year: 'Ano passado',
     today: 'Hoje',
     yesterday: 'Ontem',
     top: 'Mais vendidos por unidades',
@@ -633,6 +717,12 @@ const productLabels = {
     check: 'Compare os itens vendidos com o estoque em Inventory → Items.',
   },
   hi: {
+    week: 'इस सप्ताह',
+    last_week: 'पिछले सप्ताह',
+    month: 'इस महीने',
+    last_month: 'पिछले महीने',
+    year: 'इस साल',
+    last_year: 'पिछले साल',
     today: 'आज',
     yesterday: 'कल',
     top: 'मात्रा के अनुसार सबसे ज़्यादा बिके उत्पाद',
@@ -642,6 +732,12 @@ const productLabels = {
     check: 'बिके हुए सामान की तुलना Inventory → Items में मौजूदा स्टॉक से करें।',
   },
   ta: {
+    week: 'இந்த வாரம்',
+    last_week: 'கடந்த வாரம்',
+    month: 'இந்த மாதம்',
+    last_month: 'கடந்த மாதம்',
+    year: 'இந்த ஆண்டு',
+    last_year: 'கடந்த ஆண்டு',
     today: 'இன்று',
     yesterday: 'நேற்று',
     top: 'அளவின்படி அதிகம் விற்ற பொருட்கள்',
@@ -651,19 +747,19 @@ const productLabels = {
     check: 'விற்ற பொருட்களை Inventory → Items இல் உள்ள இருப்புடன் ஒப்பிடுங்கள்.',
   },
 };
-function summarizeProducts(answer, question, intent, period, preference) {
+function summarizeProducts(answer, question, intent, period, preference, periodFollowup = false) {
   if (!['top_items', 'no_sale_items'].includes(intent)) return;
   const history =
     intent === 'no_sale_items' && period === 'all_time' && /\p{Script=Devanagari}/u.test(question);
-  if (!history && !['today', 'yesterday'].includes(period)) return;
+  if (!history && intent !== 'top_items' && !['today', 'yesterday'].includes(period)) return;
   const lang = history
     ? preference && preference !== 'auto'
       ? preference
       : 'hi'
-    : responseLocale(question, intent, preference);
+    : responseLocale(question, intent, preference, periodFollowup);
   const copy = productLabels[lang];
   const table = answer.presentation;
-  if (!copy || !table?.rows) return;
+  if (!copy || !table?.rows || (!history && !Object.hasOwn(copy, period))) return;
   if (intent === 'top_items') {
     const first = table.rows[0];
     table.title = copy.top;
@@ -683,17 +779,26 @@ function summarizeProducts(answer, question, intent, period, preference) {
   }
 }
 
-function manualMeasure(question, intent, preference) {
+function manualMeasure(question, intent, preference, rankingPeriod) {
   if (
     intent === 'recorded_total' &&
     require('./ask-posnic.service').receiptCountRequest(question, true)
   )
     return 'Open Sales History and choose the date.\nCount bills marked Paid, including split bills once.';
   if (intent === 'top_items' || intent === 'no_sale_items') {
-    const lang = responseLocale(question, intent, preference);
+    const lang =
+      responseLocale(question, intent, preference, Boolean(rankingPeriod)) ||
+      (rankingPeriod && (Object.hasOwn(productLabels, preference) ? preference : 'en'));
     if (!lang) return null;
+    const label =
+      rankingPeriod &&
+      Object.hasOwn(productLabels[lang], rankingPeriod) &&
+      productLabels[lang][rankingPeriod];
     return (
-      directions[lang][0] + '\n' + productLabels[lang][intent === 'top_items' ? 'compare' : 'check']
+      (label ? label + ' · ' : '') +
+      directions[lang][0] +
+      '\n' +
+      productLabels[lang][intent === 'top_items' ? 'compare' : 'check']
     );
   }
   const selection = intent === 'payment_mix' && paymentSelection(question);
@@ -732,7 +837,216 @@ function manualMeasure(question, intent, preference) {
   return guide[0] + '\n' + guide[index];
 }
 
+// Expand shorthand only when every word belongs to one daily report.
+// Never rewrite a partial sentence, a product name or an unrecognized filter.
+const shortDays = new Map([
+  ['tdy', 'today'],
+  ['tday', 'today'],
+  ['today', 'today'],
+  ['yday', 'yesterday'],
+  ['yest', 'yesterday'],
+  ['yesterday', 'yesterday'],
+]);
+const spokenDays = new Map([
+  ...shortDays,
+  ['aaj', 'today'],
+  ['indru', 'today'],
+  ['innaiku', 'today'],
+  ['innaikku', 'today'],
+  ['netru', 'yesterday'],
+]);
+// Keep the reporting period separate from the grouping. Only translate a
+// complete request so product, employee and outlet filters cannot disappear.
+const salesWindows = [
+  ['today', /^(?:आज|இன்றைய|இன்று) /u],
+  ['yesterday', /^(?:बीते दिन|நேற்று|நேற்றைய) /u],
+  ['this week', /^(?:इस (?:सप्ताह|हफ़्ते|हफ्ते)|இந்த வார(?:ம்|த்தில்|த்தின்)) /u],
+  ['this month', /^(?:इस महीने|இந்த மாத(?:ம்|த்தில்|த்தின்)) /u],
+  ['this year', /^(?:इस (?:साल|वर्ष)|இந்த (?:வருட|ஆண்ட)(?:ம்|ு|த்தில்|ின்|ில்)) /u],
+];
+const salesGroups = [
+  [
+    'hourly sales',
+    /^(?:(?:प्रति घंटे|हर घंटे|घंटेवार)(?: की)? (?:बिक्री|सेल्स)|(?:ஒரு மணி நேரத்திற்கு|மணிநேர|மணி நேர வாரியாக) விற்பனை(?:யை)?)$/u,
+  ],
+  [
+    'daily sales',
+    /^(?:(?:दिन दर दिन|रोज़ाना|दैनिक) बिक्री(?: की)?(?: प्रवृत्ति)?|(?:நாளுக்கு நாள்|தினசரி) விற்பனை(?:யை| போக்கு| பாதை)?)$/u,
+  ],
+  [
+    'monthly sales',
+    /^(?:(?:महीने दर महीने|मासिक|हर महीने)(?: की)? बिक्री(?: की)?(?: प्रवृत्ति)?|(?:மாதத்திற்கு மாத|மாதாந்திர|மாத வாரியாக) விற்பனை(?:யை| போக்கு)?)$/u,
+  ],
+  [
+    'sales by payment method',
+    /^(?:बिक्री को (?:टेंडर प्रकार|भुगतान विधि|भुगतान के तरीके) (?:द्वारा|के अनुसार)(?: विभाजित)?|விற்பனையை (?:டெண்டர் வகையால்|கட்டண முறைப்படி|பணம் செலுத்தும் முறையால்)(?: பிரித்து| பிரிக்க)?)$/u,
+  ],
+  [
+    'sales by category',
+    /^(?:बिक्री को (?:आइटम डिपार्टमेंट|श्रेणी) (?:द्वारा|के अनुसार)(?: समूहबद्ध)?|விற்பனையை (?:பொருள் துறையால்|வகை வாரியாக)(?: குழுப்பமாக| தொகுத்து)?)$/u,
+  ],
+  [
+    'which day had the highest total sales',
+    /^(?:किस दिन सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:कुल )?बिक्री हुई|அதிக (?:தொகை )?விற்பனை நாள் எது)$/u,
+  ],
+  [
+    'largest single checkout amount',
+    /^(?:सबसे बड़ी (?:सिंगल चेकआउट राशि|बिल राशि)|(?:பெரிய|அதிக) (?:தனிப்பட்ட செக்அவுட் தொகை|பில் தொகை))$/u,
+  ],
+];
+function groupedSales(text) {
+  const phrase = text.replace(/।$/u, '').replace(/^(?:कृपया|தயவுசெய்து) /u, '');
+  for (const [window, prefix] of salesWindows) {
+    if (!prefix.test(phrase)) continue;
+    const subject = phrase
+      .replace(prefix, '')
+      .replace(/^(?:की|के) /u, '')
+      .replace(
+        / (?:दिखाएं|दिखाएँ|बताएं|बताएँ|क्या (?:है|थी)|कर सकते हैं|காட்டுங்கள்|கொடுங்க|என்ன|(?:காட்ட )?முடியுமா)$/u,
+        ''
+      );
+    for (const [group, pattern] of salesGroups) {
+      if (!pattern.test(subject)) continue;
+      return { question: group + ' ' + window };
+    }
+  }
+  // Ignore a spoken restart only before the report, never between its filters.
+  const request = text
+    .replace(
+      /^(?:(?:uh|um|okay|ok)[, ]+)?(?:let me (?:see|confirm|check)[.,… ]+|never mind[.,… ]+actually[, ]+)/,
+      ''
+    )
+    .replace(/(?: for me|, (?:yes|yeah)[, ]+that['’]s right)$/, '');
+  const english =
+    /^(?:(?:can|could|would) you )?(?:break down |show )?(today|yesterday|this (?:week|month|year))['’]s sales (?:grouped )?by (tender type|payment method|item department|category)$/.exec(
+      request
+    );
+  if (english)
+    return {
+      question:
+        'sales by ' +
+        (/tender|payment/.test(english[2]) ? 'payment method' : 'category') +
+        ' ' +
+        english[1],
+    };
+  const hourly = /^sales per hour (?:for )?(today|yesterday|this (?:week|month|year))$/.exec(
+    request
+  );
+  if (hourly) return { question: 'hourly sales ' + hourly[1] };
+}
+function counterReport(question) {
+  if (typeof question !== 'string' || question.length > 110) return null;
+  const text = question
+    .toLowerCase()
+    .replace(/[.?!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:pls|plz|please) /, '')
+    .replace(/,? (?:pls|plz|please)$/, '')
+    .replace(/^(?:show|give|tell)(?: me)? /, '');
+  const grouped = groupedSales(text);
+  if (grouped) return grouped;
+  if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };
+  if (/^how much (?:higher|lower) (?:are|were) (?:our )?sales today than yesterday$/.test(text))
+    return { question: 'Compare sales today vs yesterday' };
+  const low =
+    /^(?:(how (?:do i |can i |to )|where? (?:do i |can i |to ))(?:see|check|find|view)) (?:my |the )?low sto(?:k|ck)(?: items?)?$/.exec(
+      text
+    );
+  if (low?.[1]) return { question: 'How to find low stock?' };
+  if (/^(?:list )?(?:my |the )?low stok(?: items?)?$/.test(text))
+    return { question: 'What items do I need to restock today?' };
+  if (/^what(?: is|['’]s) today['’]?s sales?$/.test(text))
+    return { question: 'Show total sales today', salesDay: 'today' };
+  const words = text.split(' ');
+  // Remove only one complete day token. Match the remaining measure in full
+  // so an item, employee, exclusion or second payment never gets dropped.
+  const units =
+    /^(?:how many (?:units|items|products) did we sell|total units sold) (today|yesterday)(?: in units)?$/.exec(
+      text
+    );
+  if (units && (!/ (?:items|products) /.test(text) || text.endsWith(' in units')))
+    return { question: 'Show total sales ' + units[1], units: true, salesDay: units[1] };
+  const dated = text
+    .replace(
+      /^(?:total )?sales (today|yesterday) ((?:paid )?(?:by|via|in|with) (?:cash|card|upi))$/,
+      'sales $2 $1'
+    )
+    .replace(/ today so far$/, ' so far today');
+  const tokens = dated.split(' ');
+  const before = spokenDays.get(tokens[0]);
+  const after = spokenDays.get(tokens.at(-1));
+  if (!!before !== !!after) {
+    const day = before || after;
+    const measure = tokens.slice(before ? 1 : 0, after ? -1 : undefined).join(' ');
+    if (/^how much did (?:my|our|the|this) (?:shop|store|branch|outlet) sell$/.test(measure))
+      return { question: 'Show total sales ' + day, salesDay: day };
+    const payments = /^how much did (?:our )?customers pay (?:by|in|with) (cash|card|upi)$/.exec(
+      measure
+    );
+    if (payments)
+      return { question: 'How much did we collect by ' + payments[1] + ' ' + day + '?' };
+    if (/^what sold the most(?: units)?$/.test(measure))
+      return { question: 'Best selling items ' + day, salesDay: day, bestSelling: true };
+    if (/^how much (?:gst|tax|vat) was collected on sales$/.test(measure))
+      return { question: 'Show tax collected ' + day };
+    const tender = /^(?:total )?sales (?:paid )?(?:by|via|in|with) (cash|card|upi)$/.exec(measure);
+    if (tender) return { question: 'Show total ' + tender[1] + ' sales ' + day };
+    const local = measure
+      .replace(/\b(?:evlo|evvalavu|evvalo|kitn[ai])\b/g, 'how much')
+      .replace(/\b(?:bikri|sale)\b/g, 'sales')
+      .replace(/ (?:hua|hui|hai)$/, '');
+    if (
+      (before && /^(?:today|yesterday) (?:total )?sales$/.test(text)) ||
+      /^(?:(?:total )?sales how much|(?:total )?how much (?:total )?sales|how much (?:(?:have )?we sold|did we sell))$/.test(
+        local
+      ) ||
+      (day === 'today' && /^how much (?:(?:have )?we sold|did we sell) so far$/.test(local))
+    )
+      return { question: 'Show total sales ' + day, salesDay: day };
+  }
+  const first = shortDays.get(words[0].replace(/['’]s$/, ''));
+  const last = shortDays.get(words.at(-1));
+  if (!!first === !!last) return null;
+  const period = first || last;
+  const metric = words.slice(first ? 1 : 0, last ? -1 : undefined).join(' ');
+  if (!/\b(?:tdy|tday|yday|yest|totl|ttl|sls|pls|plz|avg|cnt)\b/i.test(question)) return null;
+  if (/^(?:(?:total|totl|ttl) (?:sales|sls)|(?:sales|sls)(?: (?:total|totl|ttl))?)$/.test(metric))
+    return { question: 'Show total sales ' + period, salesDay: period };
+  if (/^(?:avg|average) (?:bill|ticket)(?: value)?$/.test(metric))
+    return { question: 'Show average bill ' + period };
+  if (/^(?:(?:bill|receipt) (?:count|cnt)|how many (?:bills|receipts))$/.test(metric))
+    return { question: 'How many bills ' + period + '?' };
+  if (/^(?:sales|sls) by (?:cashier|employee|staff)$/.test(metric))
+    return { question: 'Show sales by employee ' + period, employeeDay: period };
+  return null;
+}
+
+function cashierBreakdown(previous, branch) {
+  const scope = dailySalesScope(previous);
+  if (!scope?.timezone || scope.branch_id !== String(branch)) return null;
+  // A conversation reopened after midnight must not move an old total to a new day.
+  const moment = require('moment-timezone');
+  if (!moment.tz.zone(scope.timezone)) return null;
+  const day = moment
+    .tz(scope.timezone)
+    .subtract(previous.period === 'yesterday' ? 1 : 0, 'days')
+    .startOf('day');
+  const end = +new Date(scope.to);
+  if (+new Date(scope.from) !== day.valueOf() || !Number.isFinite(end)) return null;
+  if (
+    previous.period === 'yesterday'
+      ? end !== day.endOf('day').valueOf()
+      : end < day.valueOf() || end > Date.now()
+  )
+    return null;
+  return 'Show sales by employee ' + previous.period;
+}
+
 module.exports = {
+  hindiRanking,
+  counterReport,
+  cashierBreakdown,
   summarizeProducts,
   sameClock,
   paymentDayMissing,

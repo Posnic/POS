@@ -185,6 +185,7 @@
 ["variants/new",["item","write"]]
 ],
 "patterns":[
+"lowstockitems/filter/positive",
 "lowstockitems/filter/at",
 "lowstockitems/filter/below",
 "expiryreport/range/{from}/{through}",

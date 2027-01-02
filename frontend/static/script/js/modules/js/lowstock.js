@@ -15,9 +15,10 @@ PosnicPro.lowstockitems = {
         $('#image_sidebar_lowstock').show();
     },
     showDataTablePage: function (module, options) {
-        var mode = options && options.at === true ? 'at' : options && options.below === true ? 'below' : undefined;
+        var mode = options && options.positive === true ? 'positive' : options && options.at === true ? 'at' : options && options.below === true ? 'below' : undefined;
         PosnicPro.lowstockitems._reorder = mode;
-        $('#lowstock_comparison').text(mode === 'at' ? '=' : '<');
+        $('#lowstock_positive').prop('hidden', mode !== 'positive');
+        $('#lowstock_comparison').text(mode === 'positive' ? '≤' : mode === 'at' ? '=' : '<');
         $('#lowstock_below').prop('hidden', !mode);
         PosnicPro.lowstockitems._chrome();
         PosnicPro.lowstockitems.renderRestock();
@@ -118,14 +119,14 @@ PosnicPro.lowstockitems = {
         if (page) { self._page = page; }
         var filters = PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' });
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
+        // Let the server resolve the active outlet’s alert level for both the list and export.
         PosnicPro.listFilter.request('lowstockitems', {
             url: 'items/itemLowStockTable',
             data: {
                 page: self._page,
                 reorder: self._reorder,
                 limit: self.PAGE_SIZE,
-                filters: JSON.stringify(filters),
-                notificationrange: localStorage.getItem('notificationrange')
+                filters: JSON.stringify(filters)
             }
         }, function (response) {
             var data = (response && response.data) || {};
@@ -213,7 +214,7 @@ PosnicPro.lowstockitems = {
         PosnicPro.listExport.all({
             url: 'items/itemLowStockTable',
             params: function (page, limit) {
-                return { page: page, limit: limit, reorder: reorder, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' })), notificationrange: localStorage.getItem('notificationrange') };
+                return { page: page, limit: limit, reorder: reorder, filters: JSON.stringify(PosnicPro.listFilter.legacyFilters('lowstockitems', { dateKey:'created_date' })) };
             },
             head: spec.head,
             map: spec.map,

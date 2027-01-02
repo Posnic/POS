@@ -10,6 +10,9 @@ const { ObjectId } = require('mongodb');
 async function main() {
   const live = process.argv.includes('--live');
   const semantic = process.argv.includes('--semantic');
+  // Use --community for the standalone, offline shop. Leave Cloud checks separate.
+  const community = process.argv.includes('--community');
+  if (community && live) throw new Error('--community is an offline test and cannot use --live.');
   if (semantic && !live) throw new Error('--semantic requires --live and an explicitly configured synthetic vector namespace.');
   const memory = await MongoMemoryServer.create();
   process.env.MONGODB_URI = memory.getUri('ask_posnic_smoke');
@@ -35,7 +38,7 @@ async function main() {
     const license = new ObjectId(), branch = new ObjectId(), owner = new ObjectId(), cashier = new ObjectId();
     await db.collection('branches').insertOne({ _id: branch, license, branch_name: 'Isolated smoke shop', currency: 'USD', ai_enabled: true, ask_posnic_enabled: true });
     await db.collection('users').insertMany([
-      { _id: owner, license, username: 'smoke-owner', role: 'admin', isActive: true, status: 'active', branch_access: [{ branch_id: branch }] },
+      { _id: owner, license, username: 'smoke-owner', role: 'admin', ...(community ? { access: { item: { read: true } } } : {}), isActive: true, status: 'active', branch_access: [{ branch_id: branch }] },
       { _id: cashier, license, username: 'smoke-cashier', role: 'cashier', isActive: true, status: 'active', branch_access: [{ branch_id: branch }] },
     ]);
     await db.collection('items').insertOne({ _id: new ObjectId(), license, branch_id: branch, name: 'Smoke test item', available_quantity: 3, track_inventory: true, selling_price: 10, tax: 10, tax_type: 'Exc', item_status: 'active', unit: 'pcs' });
@@ -57,6 +60,39 @@ async function main() {
     assert.equal(status.body.data.mode, live ? 'managed' : 'direct');
     assert.equal(JSON.stringify(status.body).includes(process.env.JWT_SECRET), false);
     assert.equal((await request('/recovery', null, cashier)).status, 403);
+    if (community) {
+      const recovery = await request('/recovery');
+      assert.equal(recovery.status, 403);
+      assert.match(recovery.body.message, /requires Posnic Cloud/i);
+      const help = await request('/ask', { question: 'how to find low stock ?' });
+      assert.equal(help.status, 200);
+      assert.equal(help.body.data.link, '#/lowstockitems');
+      assert.match(help.body.data.answer, /^Open Low Stock/);
+      assert.ok(help.body.data.answer.split('\n').length <= 3);
+      const limited = await request('/ask', { question: 'where is low stock?' }, cashier);
+      assert.equal(limited.status, 200);
+      assert.equal(limited.body.data.link, undefined);
+      assert.match(limited.body.data.answer, /access/i);
+      const items = db.collection('items');
+      const before = await items.find({}).sort({ _id: 1 }).toArray();
+      const add = await request('/ask', { question: 'add coke to the items price 40rs plus tax' });
+      assert.equal(add.status, 200);
+      assert.ok(add.body.data.conversation_id);
+      assert.match(add.body.data.answer, /nothing was added/i);
+      const lookup = await request('/ask', {
+        conversation_id: add.body.data.conversation_id,
+        question: 'we hv coke alrdy?',
+      });
+      assert.equal(lookup.status, 200);
+      assert.match(lookup.body.data.answer, /search for .*coke/i);
+      assert.match(lookup.body.data.answer, /require Posnic Cloud/i);
+      assert.deepEqual(await items.find({}).sort({ _id: 1 }).toArray(), before);
+      console.log(JSON.stringify({
+        result: 'PASS', edition: 'community', live_bedrock: false,
+        checks: ['recovery restriction', 'Low Stock directions', 'item access', 'no item creation', 'Coke follow-up'],
+      }));
+      return;
+    }
     const recoveryExample = await db.collection('ask_posnic_action_drafts').insertOne({ license: String(license), branch_id: String(branch), user_id: String(cashier), type: 'campaign', status: 'needs_review', payload: { message: 'PRIVATE-RECOVERY-PAYLOAD' }, execution_owner: { host: 'PRIVATE-RECOVERY-HOST', pid: 1, instance: 'PRIVATE-RECOVERY-CLAIM' } });
     const attention = await request('/recovery');
     assert.equal(attention.status, 200);

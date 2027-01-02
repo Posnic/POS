@@ -13,6 +13,7 @@ const {
   chatLines,
   checkoutLines,
   spokenNumber,
+  measure,
   startsWithQuantity,
   hasTrailingSpokenQuantity,
   cartQuantity,
@@ -94,6 +95,57 @@ function spokenParts(question) {
   }
   if (parts.length < 2) return;
   return parts.join(' and ');
+}
+
+// Reallocate a displayed split without touching the sale or collecting payment.
+// The normal split editor checks permissions, enabled tenders and the live total.
+function splitCorrection(question) {
+  const text = question.trim().replace(/\s+/g, ' ').replace(/[.!]$/, '');
+  const move =
+    /^(?:please )?(?:move|shift) (₹|inr |rs\.? )?(\d+(?:,\d+)*(?:\.\d+)?) from (cash|card|upi) to (cash|card|upi)$/i.exec(
+      text
+    );
+  if (move) return { move };
+  const combine =
+    /^(?:please )?(?:move|switch) (?:the )?(cash|card|upi) (?:part|portion|share) to (cash|card|upi)$/i.exec(
+      text
+    );
+  if (combine) return { move: [text, null, null, combine[1], combine[2]] };
+  const reset =
+    /^(?:please )?(?:change|set) (cash|card|upi) to ((?:₹|inr |rs\.? )?\d+(?:,\d+)*(?:\.\d+)?) and (?:put )?(?:the )?(?:rest|balance) (?:on|in|by|to) (cash|card|upi)$/i.exec(
+      text
+    );
+  if (reset) return { parts: reset[1] + ' ' + reset[2] + ' and the rest by ' + reset[3] };
+  const change = /^(?:actually,? |make it |change (?:the )?split to )(.+)$/i.exec(text);
+  if (!change) return;
+  const parts = spokenParts(change[1]);
+  if (parts) return { parts };
+}
+
+function shiftSplit(bill, [, currency, value, source, target]) {
+  const { canonical } = require('./payment-methods');
+  const from = canonical(source),
+    to = canonical(target);
+  const amounts = new Map(
+    Object.entries(bill.allocation).map(([method, amount]) => [method, money.toMinor(amount, bill)])
+  );
+  if (from === to || !amounts.has(from) || !amounts.has(to))
+    fail('Choose two different payment methods already on this split.');
+  if (currency && money.policy(bill).currencyCode !== 'INR')
+    fail('Use the currency shown on this bill.');
+  const amount = value === null ? amounts.get(from) : tenderMinor(ungroupAmount(value), bill);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > amounts.get(from))
+    fail('Move a positive amount no greater than the source payment, or enter a new split.');
+  amounts.set(from, amounts.get(from) - amount);
+  amounts.set(to, amounts.get(to) + amount);
+  if (!amounts.get(from)) amounts.delete(from);
+  if (amounts.size === 1) return { payment_method: to, replace_split: true };
+  return {
+    split_payments: Array.from(amounts, ([method, minor]) => ({
+      method,
+      amount: money.fromMinor(minor, bill).toFixed(bill.currencyDigits ?? 2),
+    })),
+  };
 }
 
 function spokenSplit(normalized, methods) {
@@ -395,7 +447,8 @@ function parse(question) {
   // A counted addition can start a review. Existing cart edits are handled
   // first by reviseFromChat. Never interpret stock movements as a checkout.
   const countedSale = question.match(/^(?:please )?sell\s+(\S+)\s+(.+)$/i);
-  const spokenSale = countedSale && spokenNumber(countedSale[1]);
+  const spokenSale =
+    countedSale && (spokenNumber(countedSale[1]) || measure(countedSale[1] + ' ' + countedSale[2]));
   if (!method && !tender && (spokenSale || /^(?:please )?add\s/i.test(question))) {
     const line = cartEdit(spokenSale ? 'add ' + countedSale[1] + ' ' + countedSale[2] : question);
     if (
@@ -674,7 +727,16 @@ async function snapshot(
   discountPercent = 0,
   tender,
   discounts = new Map(),
-  { choices, splitChoices, previousSplit, pricing, priceCustomer, discountOnly, discountQuote } = {}
+  {
+    choices,
+    splitChoices,
+    previousSplit,
+    pricing,
+    priceCustomer,
+    discountOnly,
+    discountQuote,
+    editingBasket,
+  } = {}
 ) {
   const model = await dashboard.ensureContext(req),
     db = await Base.getDb();
@@ -737,6 +799,7 @@ async function snapshot(
   let draft;
   try {
     draft = await drafts.prepare(model, { lines_text: linesText }, true, 'pos', {
+      paymentReview: !editingBasket,
       customerPricing: { branch, priceList, discountOnly },
     });
   } catch (error) {
@@ -1026,7 +1089,16 @@ async function prepareReview(
   discountPercent = 0,
   tender,
   edit = req.body,
-  { offer, calculateOnly = false, selectedCustomer, discountOnly, discountQuote, pieces } = {}
+  {
+    offer,
+    calculateOnly = false,
+    editingBasket = false,
+    selectedCustomer,
+    discountOnly,
+    discountQuote,
+    pieces,
+    expectedUnit,
+  } = {}
 ) {
   if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[a-f0-9]{24}$/i.test(reviewId)))
     fail('Invalid cash-sale review.');
@@ -1120,6 +1192,7 @@ async function prepareReview(
     choices,
     splitChoices,
     previousSplit: inheritedSplit,
+    editingBasket,
     pricing,
     priceCustomer,
     discountOnly,
@@ -1130,6 +1203,11 @@ async function prepareReview(
     await verifyPricing();
     throw error;
   });
+  if (
+    expectedUnit &&
+    (bill.lines.length !== 1 || drafts.sellingUnit(bill.lines[0].unit || '')?.[0] !== expectedUnit)
+  )
+    fail('The selling unit changed. Choose the item again before checkout.', 409);
   if (calculateOnly || quotedRupees !== undefined || discountQuote) await verifyPricing();
   if (
     pieces &&
@@ -1161,7 +1239,7 @@ async function prepareReview(
     };
   }
   if (
-    edit?.split_payments &&
+    (edit?.split_payments || edit?.replace_split || edit?.correctingSplit) &&
     (bill.currency !== original.bill.currency ||
       bill.total !== original.bill.total ||
       bill.currencyDigits !== original.bill.currencyDigits)
@@ -1377,6 +1455,30 @@ async function prepareReview(
   }
   return result;
 }
+// Decide what to display without reading or saving conversation data.
+function sizeChoices(picker, measuredSale) {
+  const { quantity, query } = picker;
+  const unit = measuredSale?.units?.[0];
+  // Search by product, keeping the requested measure as a filter. Never
+  // turn a loose weight into a count of packaged items.
+  const label = unit ? measuredSale.query.replace(/^\S+\s+(?:of\s+)?/i, '').trim() : query;
+  const choices = unit
+    ? picker.choices.filter((row) => drafts.sellingUnit(row.unit || '')?.[0] === unit)
+    : picker.choices;
+  const sizes = choices.map(({ id, name }) =>
+    unit ? { id, name } : { id, name, size: packSize(name) }
+  );
+  if (
+    unit
+      ? sizes.length
+      : sizes.length > 1 &&
+        sizes.every((row) => row.size) &&
+        new Set(sizes.map((row) => row.size)).size === sizes.length
+  ) {
+    return { quantity, query, unit, label, choices, sizes };
+  }
+  return null;
+}
 async function propose(
   req,
   question,
@@ -1388,8 +1490,18 @@ async function propose(
       409
     );
   const preferences = await authorize(req);
-  const verifyChoices =
-    priced && require('./ai-assist-verified-read').beforeWrite(req, preferences);
+  const measuredSale = addToCart && /^(?:please )?sell /i.test(question) && measure(orderText);
+  const conversationalPicker =
+    ['desktop', 'web'].includes(req.body.client?.surface) &&
+    preferences.store_conversations &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    !priced &&
+    !holdRequested &&
+    (!addToCart || measuredSale) &&
+    !reviewOnly &&
+    !tender;
+  const verifyChoices = require('./ai-assist-verified-read').beforeWrite(req, preferences);
   const discount =
     /(?:[,.;]?\s+(?:with|less|(?:and\s+)?apply)\s+)(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:off|discount)$/i.exec(
       orderText
@@ -1399,9 +1511,9 @@ async function propose(
   const quoted = orderText.match(
     /(?:,\s*|\s+)(?:at\s+)?(?:₹|INR|Rs\.?)\s*(\d+(?:\.\d{1,4})?)\s+each$/iu
   );
-  let review;
+  let review, bundle;
   try {
-    const bundle = await require('./product-bundles').saleLines(
+    bundle = await require('./product-bundles').saleLines(
       req,
       quoted ? orderText.slice(0, quoted.index) : orderText
     );
@@ -1428,8 +1540,27 @@ async function propose(
       { offer: bundle?.offer }
     );
   } catch (error) {
+    // Validate every failed lookup before using any of its outlet data.
+    await verifyChoices();
+    // Saving conversation history is asynchronous. Recheck before sending
+    // stock guidance and product choices, including the walk-in fallback.
+    const checkedReply = async (data) => {
+      await verifyChoices();
+      return data;
+    };
     // Only a new chat request can fall back to directions. Confirmation,
     // edits and retries must still stop if the reviewed customer is gone.
+    if (!bundle && error instanceof drafts.InsufficientStockError) {
+      const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+        question,
+      });
+      const guide = {
+        intent: 'help',
+        answer: error.message + '\nReduce the quantity or check stock in Items. No sale was saved.',
+      };
+      await platform.saveMessage(req, conversation_id, 'assistant', guide);
+      return checkedReply({ ...guide, conversation_id });
+    }
     if (error instanceof WalkInUnavailable) {
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,
@@ -1444,7 +1575,7 @@ async function propose(
         answer: 'No walk-in customer. No sale saved.\n' + next,
       };
       await platform.saveMessage(req, conversation_id, 'assistant', guide);
-      return { ...guide, conversation_id };
+      return checkedReply({ ...guide, conversation_id });
     }
     if (error.picker) {
       error.picker.quoted = quoted ? quoted[1] : null;
@@ -1466,8 +1597,47 @@ async function propose(
             ' each before checkout.',
         };
         await platform.saveMessage(req, conversation_id, 'assistant', data);
-        await verifyChoices();
-        return { ...data, item_picker: error.picker };
+
+        return checkedReply({ ...data, item_picker: error.picker });
+      }
+      const selection =
+        conversationalPicker &&
+        !discount &&
+        !quoted &&
+        !error.picker.requestedUnit &&
+        error.picker.lines.length === 1
+          ? sizeChoices(error.picker, measuredSale)
+          : null;
+      if (selection) {
+        const { quantity, query, unit, label, choices, sizes } = selection;
+        const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+          question,
+        });
+        const data = {
+          intent: 'sale_item_search',
+          conversation_id,
+          answer: unit
+            ? 'Which ' +
+              label +
+              ' for ' +
+              quantity +
+              ' ' +
+              unit +
+              '? Choose an item or type its full name.'
+            : 'Which size of ' + query + '? Choose an item or type its size.',
+        };
+        await platform.saveMessage(req, conversation_id, 'assistant', {
+          ...data,
+          pending_size: {
+            branch: String(req.tenantContext.branchId),
+            quantity,
+            ...(unit ? { unit } : {}),
+            sizes,
+            until: Date.now() + 300000,
+          },
+        });
+
+        return checkedReply({ ...data, item_picker: { ...error.picker, choices } });
       }
       error.picker.discountPercent = discountPercent;
       if (tender) error.picker.tender = tender;
@@ -1525,6 +1695,25 @@ async function saveReview(req, question, review, tender) {
   return { ...data, cash_review, receipt_summary };
 }
 function cartEdit(question) {
+  const weight =
+    /^(?:actually[, ]+)?(?:it|that|this) (?:weighed|weighs|weighs in at) (\d{1,12}(?:\.\d{1,12})?|\.\d{1,12})\s*(kg|kilos?|kilograms?|g|grams?)?(?: actually)?[.!]?$/i.exec(
+      question.trim()
+    );
+  if (weight) {
+    // The scale reading replaces one quantity in the displayed selling unit.
+    const count = /\.\d{4}/.test(weight[1]) ? 0 : Number(weight[1]);
+    return { text: 'it', count, weight: true, unit: weight[2] && drafts.sellingUnit(weight[2])[0] };
+  }
+  // A correction with a selling unit applies to one reviewed line only.
+  const corrected =
+    /^(?:actually[, ]+|(?:please )?make (?:it|that) )(.+?)\s+([a-z]+)(?: instead)?[.!]?$/i.exec(
+      question.trim()
+    );
+  if (corrected) {
+    const unit = drafts.sellingUnit(corrected[2])?.[0];
+    const quantity = unit && cartQuantity('make it ' + corrected[1]);
+    if (quantity && quantity.text === 'it') return { ...quantity, unit };
+  }
   const correction = cartQuantity(question);
   if (correction) return correction;
   const match =
@@ -1569,18 +1758,279 @@ function cartSubject(question) {
   return subject;
 }
 
+async function previewOutlet(req) {
+  const outlet = await req.db.collection('branches').findOne(
+    { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
+    {
+      projection: {
+        currency: 1,
+        currencyCode: 1,
+        currency_code: 1,
+        currencyDigits: 1,
+        currency_digits: 1,
+        time_zone: 1,
+        roundOff: 1,
+      },
+    }
+  );
+  if (!outlet) throw new Error('Outlet unavailable.');
+  return outlet;
+}
+
+async function previewBasket(req, linesText) {
+  const model = await dashboard.ensureContext(req);
+  const outlet = await previewOutlet(req);
+  const payload = await drafts.prepare(model, { lines_text: linesText }, true, 'pos', {
+    branch: outlet,
+  });
+  const receipt_summary = basketSummary(outlet, payload.lines);
+
+  return { payload, receipt_summary };
+}
+
+const discountRange = 'Use a discount above 0% and up to 100%, with at most two decimal places.';
+function validDiscount(percent) {
+  return (
+    Number.isFinite(percent) &&
+    percent > 0 &&
+    percent <= 100 &&
+    Math.abs(percent * 100 - Math.round(percent * 100)) <= 1e-8
+  );
+}
+
+function discountGuide(question) {
+  const rate = basketQuestion(question)?.discount;
+  if (rate === undefined) return;
+  if (!validDiscount(rate)) return discountRange;
+  const remaining = (10000 - Math.round(rate * 100)) / 100;
+  return (
+    'With ' +
+    rate +
+    '% off, you pay ' +
+    remaining +
+    '% of the bill before rounding.\nCheck the total in New Sale. No discount was applied.'
+  );
+}
+
+async function discountPreview(req, bill, lines, percent) {
+  if (!validDiscount(percent)) return discountRange;
+  const outlet = await previewOutlet(req);
+  const { currency, label, header } = priceBasket(outlet, lines, percent);
+  if (
+    label !== bill.currency ||
+    currency.currencyDigits !== (bill.currencyDigits ?? 2) ||
+    priceBasket(outlet, lines, bill.discountPercent || 0).header.salesTotalForDoc !== bill.total
+  )
+    return 'The bill or outlet settings changed. Review the current prices before comparing discounts.';
+  const format = (amount) => label + ' ' + amount.toFixed(currency.currencyDigits);
+  return (
+    'With ' +
+    percent +
+    '% off, the total would be ' +
+    format(header.salesTotalForDoc) +
+    '.\n' +
+    (bill.discountPercent ? 'This would replace the current bill discount. ' : '') +
+    'The bill stays at ' +
+    format(bill.total) +
+    '.'
+  );
+}
+
+function asksBillTax(question) {
+  const text = question
+    .trim()
+    .replace(/[?!.]+$/, '')
+    .trimEnd()
+    .replace(/\s+/g, ' ');
+  return (
+    /^(?:is )?(?:the )?(?:tax|gst|vat) (?:included|extra|added)(?: or (?:extra|added|included))?(?: (?:in|on|to) (?:the|this|my) (?:bill|cart|basket|total))?$/i.test(
+      text
+    ) ||
+    /^does (?:the|this|my) (?:bill|cart|basket|total) include (?:the )?(?:tax|gst|vat)$/i.test(text)
+  );
+}
+
+function billTaxBasis(lines) {
+  // Match the checkout engine: only an explicit exclusive rate is added.
+  const taxed = lines.filter((line) => line.tax_value > 0);
+  if (!taxed.length) return 'No tax applies to the items on this bill.';
+  const extra = taxed.filter((line) => line.tax_type === 'exclusive');
+  if (!extra.length) return 'Tax is already included in the taxable item prices.';
+  if (extra.length === taxed.length) return 'Tax is added to the taxable item prices.';
+  const included = taxed.filter((line) => line.tax_type !== 'exclusive');
+  const describe = (group) =>
+    group.length === 1 && group[0].item_name.length <= 32
+      ? group[0].item_name.replace(/\s+/g, ' ').trim()
+      : group.length + (group.length === 1 ? ' line' : ' lines');
+  return 'Tax included for ' + describe(included) + ', added for ' + describe(extra) + '.';
+}
+
+function basketQuestion(question) {
+  if (asksBillTax(question)) return 'tax_basis';
+  if (require('./ai-assist-product-price-question').payableFollowUp(question)) return 'total';
+  const q = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, '')
+    .replace(/\s+/g, ' ');
+  if (
+    /^(?:how much(?: (?:is|does) (?:that|this|it|the (?:cart|bill|basket))(?: cost)?)?|(?:(?:what is|what's|show me) )?(?:(?:my|the|this|cart|basket|bill|grand) )?(?:total|tax|gst|vat))(?: (?:now|with tax|including tax|after tax|in total))?$/.test(
+      q
+    )
+  )
+    return 'total';
+  if (
+    /^(?:please )?(?:round (?:the |this )?(?:bill|total)(?: (?:as per|using|according to) (?:the )?(?:shop|outlet) settings)?|(?:what is|what's|show) (?:the )?(?:bill |outlet )?rounding)$/.test(
+      q
+    )
+  )
+    return 'rounding';
+  const estimate =
+    /^(?:what is|what's|what would (?:the |this )?(?:total|bill) be (?:with|after)|how much (?:with|after)) (.+)$/.exec(
+      q
+    );
+  if (estimate) {
+    const deal = billDiscount(estimate[1]);
+    if (deal && !/\b(?:complete|finish|finali[sz]e)\b/.test(estimate[1]))
+      return { discount: Number(deal[1]) };
+  }
+  const rate = /^(?:(?:what is|what's) (?:the )?)?(?:rate|price) per ([a-z]+)$/.exec(q);
+  const unit = rate && drafts.sellingUnit(rate[1])?.[0];
+  if (unit) return { rate: unit };
+  if (
+    /^how many (?:items|products|lines)(?: (?:are )?(?:in|on) (?:my|the|this) (?:cart|bill|basket))?$/.test(
+      q
+    )
+  )
+    return 'items';
+  if (
+    /^(?:what is|what's|show me the items) (?:in|on) (?:my|the|this) (?:cart|basket|bill)$/.test(q)
+  )
+    return 'items';
+}
+
+function billLineReply(question) {
+  if (
+    !startsWithQuantity(question) ||
+    /^an?\s/i.test(question.trim()) ||
+    /[?%@₹$€£\r\n]|\b(?:rs|inr|rupees?|price|cost|tax|gst|sales?|report|stock|inventory|discount|cash|refund|return|today|yesterday|instead|remove|ago|weeks?|months?|years?)\b/i.test(
+      question
+    )
+  )
+    return;
+  const row = require('./ai-assist-order-lines').countedItem(question.trim());
+  if (
+    row &&
+    row.quantity > 0 &&
+    row.quantity <= 100000 &&
+    Number.isFinite(row.quantity) &&
+    /^[\p{L}\p{M}\d][\p{L}\p{M}\d .’'_-]{0,79}$/u.test(row.name)
+  )
+    return row;
+}
+
+function pricedOrderLine(question) {
+  const line = question
+    .trim()
+    .replace(/^(?:(?:please|can you|could you|would you)\s+)*add\s+/i, '');
+  if (
+    line === question.trim() ||
+    /\b(?:catalog(?:ue)?|products?|items?|cost|purchase|supplier|stock|inventory|customer|expense|payment|refund|discount|coupon)\b/i.test(
+      line
+    )
+  )
+    return false;
+  const amount =
+    /\s+(?:@\s*(?:(?:rs\.?|inr|[₹$€£])\s*)?\d|(?:rs\.?|inr|[₹$€£])\s*\d|\d+(?:\.\d+)?\s*(?:rs\.?|inr|rupees?)\b)/i.exec(
+      line
+    );
+  if (!amount) return false;
+  const product = line.slice(0, amount.index).trim();
+  return (
+    /\b(?:to|into) (?:the |my |this |our )?(?:cart|basket|bill)$/i.test(product) ||
+    (!/^an?\s/i.test(product) && !!require('./ai-assist-order-lines').countedItem(product))
+  );
+}
+
+// Without a displayed bill, explain the relevant New Sale controls. Never
+// infer a count, tax basis or successful add from the conversation alone.
+function manualBasket(question, previousBill) {
+  const q = question
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .trimEnd()
+    .replace(/\s+/g, ' ');
+  if (/\b(?:cart|basket|bill)$/i.test(q) && basketQuestion(q) === 'items')
+    return 'In New Sale, Items shows the total quantity and Lines counts the rows.\nCheck Qty beside each item for the breakdown.';
+  if (asksBillTax(q) && (previousBill || /\b(?:bill|cart|basket|total)\b/i.test(q)))
+    return 'In New Sale, check Tax and the total before payment.\nInclusive tax is included in the price. Exclusive tax is added on top.';
+  const add =
+    /^(?:(?:please|can you|could you|would you) )*add (.{1,96}) (?:to|into) (?:the |my |this |our )?(?:cart|basket|bill)$/i.exec(
+      q
+    );
+  if (
+    !add ||
+    !/^[\p{L}\p{M}\d .’'_-]+$/u.test(add[1]) ||
+    /\b(?:and|plus|tax|gst|vat|price|discount|payment|cash|customer|stock|coupon|rs|inr)\b/i.test(
+      add[1]
+    )
+  )
+    return;
+  const line = billLineReply(add[1]);
+  if (!line && startsWithQuantity(add[1])) return;
+  return (
+    'In New Sale, search for “' +
+    (line?.name || add[1]) +
+    '” and select it.\n' +
+    (line ? 'Set Qty to ' + line.quantity + '.' : 'Check Qty and the price.') +
+    ' Nothing was added.'
+  );
+}
+
 async function cartPresence(req, question) {
   const subject = cartSubject(question);
-  if (!subject) return null;
-  const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body;
+  const { cart_review: cart, checkout_draft: draft, conversation_id: chat } = req.body || {};
+  const summary = (cart || draft) && basketQuestion(question);
+  // On an open bill, "add" with a price may describe a line rather than a
+  // new product. Keep the basket unless the user explicitly names the catalog.
+  const community = !cart && !draft && req.assistAccess?.state === 'community';
+  const pricedAdd =
+    (cart || draft || (community && chat)) &&
+    /^(?:(?:please|can you|could you|would you)\s+)*add\s+/i.test(question.trim()) &&
+    !/\b(?:to|into)\s+(?:(?:my|the|our)\s+)?(?:items?|products?|catalog(?:ue)?)\b/i.test(
+      question
+    ) &&
+    (/\s@\s*(?:(?:rs\.?|inr|[₹$€£])\s*)?\d/i.test(question) ||
+      (require('./ai-assist-catalog').parse(question)?.kind === 'create' && /\d/.test(question)));
+  const ambiguousPrice = (cart || draft) && pricedAdd;
+  const counted = community && chat && billLineReply(question);
+  const previousBill =
+    community &&
+    chat &&
+    (pricedAdd || counted || asksBillTax(question)) &&
+    (await platform.previousAnswer(req, chat, { requireLastMessage: true }))?.manual_bill_line ===
+      String(req.tenantContext.branchId);
+  const continuing = previousBill && (pricedAdd || counted);
+  const manualLine = community && (continuing || pricedOrderLine(question));
+  const steps = community && !manualLine && manualBasket(question, previousBill);
+  if (!subject && !summary && !ambiguousPrice && !manualLine && !steps) return null;
   let context;
-  let answer = 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
+  let answer = manualLine
+    ? (continuing && counted
+        ? 'In New Sale, select “' +
+          counted.name +
+          '” and set the quantity to ' +
+          counted.quantity +
+          '.'
+        : 'Open New Sale, select the item and enter the quantity.') +
+      '\nCheck the price and tax before payment. No sale was saved.'
+    : steps || 'No open bill is visible here.\nOpen your cart in New Sale to check its items.';
   if (cart || draft) {
     if (cart && draft) fail('Choose one current bill.', 409);
-    await authorize(req, !!cart);
+    await authorize(req, !!cart || !!summary);
     if (!allowed(req.user, 'sales', 'read') || !allowed(req.user, 'item', 'read'))
       fail('Your role cannot check bill items.', 403);
-    let lines;
+    let lines, bill;
     if (cart) {
       const key = /^([a-f\d]{24}):(\d+)$/i.exec(cart);
       if (!key) fail('Review the current bill.', 409);
@@ -1593,10 +2043,21 @@ async function cartPresence(req, question) {
           started: { $exists: false },
           ...liveReview(),
         },
-        { projection: { 'bill.lines': 1 } }
+        {
+          projection: {
+            'bill.lines': 1,
+            'bill.currency': 1,
+            'bill.currencyDigits': 1,
+            'bill.tax': 1,
+            'bill.rounding': 1,
+            'bill.discountPercent': 1,
+            'bill.total': 1,
+          },
+        }
       );
       if (!review) fail('This receipt changed or closed. Review the current bill.', 409);
-      lines = review.bill.lines;
+      bill = review.bill;
+      lines = bill.lines;
     } else {
       const last = await platform.previousAnswer(req, chat, { requireLastMessage: true });
       if (!last) fail('Review the current basket again.', 409);
@@ -1605,26 +2066,101 @@ async function cartPresence(req, question) {
         const [qty, id] = line.split(' x ');
         return { qty, id };
       });
-      const model = await dashboard.ensureContext(req);
-      const selected = await drafts
-        .resolveItems(model, context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'), 'pos')
-        .catch(() => fail('An item or quantity has changed. Review the current basket.', 409));
-      lines = selected.map(({ item, qty }) => ({
-        item_id: String(item._id),
-        item_name: item.name,
-        qty,
-      }));
+      if (summary) {
+        const priced = await previewBasket(
+          req,
+          context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n')
+        );
+        bill = priced.receipt_summary;
+        lines = priced.payload.lines;
+      } else {
+        const model = await dashboard.ensureContext(req);
+        const selected = await drafts
+          .resolveItems(
+            model,
+            context.map(({ qty, id }) => qty + ' x @item:' + id).join('\n'),
+            'pos'
+          )
+          .catch(() => fail('An item or quantity has changed. Review the current basket.', 409));
+        lines = selected.map(({ item, qty }) => ({
+          item_id: String(item._id),
+          item_name: item.name,
+          qty,
+        }));
+      }
     }
-    const keys = await cartKeys(req, lines);
-    const find = (name) => lines.filter((_, i) => keys[i].includes(name.toLowerCase()));
-    let matches = find(subject);
-    if (!matches.length) matches = find(subject.replace(/^(?:an?|the|any) /i, ''));
-    answer =
-      matches.length === 1
-        ? matches[0].qty + ' × ' + matches[0].item_name + ' on this bill.'
-        : matches.length
-          ? 'Several items match on this bill. Enter the item code.'
-          : 'No exact match for “' + subject + '” on this bill.';
+    if (ambiguousPrice) {
+      answer =
+        'Nothing was added. Give the quantity and item name to use the saved price on this bill.\nFor a new product, say “Create item” with its name and price.';
+    } else if (summary) {
+      const digits = bill.currencyDigits ?? 2;
+      const total =
+        'Total ' +
+        bill.currency +
+        ' ' +
+        bill.total.toFixed(digits) +
+        ' including tax ' +
+        bill.tax.toFixed(digits) +
+        '.';
+      const entries =
+        lines
+          .slice(0, 5)
+          .map((l) => l.qty + ' × ' + l.item_name)
+          .join(', ') + (lines.length > 5 ? ' and ' + (lines.length - 5) + ' more' : '');
+      const qty = lines.reduce((n, l) => n + Number(l.qty), 0);
+      const count =
+        (lines.every((l) => Number.isSafeInteger(l.qty)) && Number.isSafeInteger(qty)
+          ? qty + (qty === 1 ? ' item across ' : ' items across ')
+          : '') +
+        lines.length +
+        (lines.length === 1 ? ' line' : ' lines');
+      if (summary === 'tax_basis') {
+        answer = billTaxBasis(lines) + '\n' + total;
+      } else if (summary.discount !== undefined) {
+        answer = await discountPreview(req, bill, lines, summary.discount);
+      } else if (summary === 'rounding') {
+        answer =
+          'Outlet rounding on this bill is ' +
+          bill.currency +
+          ' ' +
+          (bill.rounding ?? 0).toFixed(digits) +
+          '.\n' +
+          total;
+      } else if (summary.rate) {
+        const matches = lines.filter(
+          (line) => drafts.sellingUnit(line.unit || '')?.[0] === summary.rate
+        );
+        answer =
+          matches.length > 3
+            ? 'Several items use this unit. Check the unit prices on this bill.'
+            : matches.length
+              ? matches
+                  .map(
+                    (line) =>
+                      line.item_name +
+                      ' — ' +
+                      bill.currency +
+                      ' ' +
+                      line.unit_price.toFixed(digits) +
+                      ' per ' +
+                      summary.rate +
+                      ' on this bill.'
+                  )
+                  .join('\n')
+              : 'No item on this bill is sold per ' + summary.rate + '.';
+      } else answer = summary === 'total' ? total : count + ' — ' + entries + '.\n' + total;
+    } else {
+      const keys = await cartKeys(req, lines);
+      const find = (name) => lines.filter((_, i) => keys[i].includes(name.toLowerCase()));
+      let matches = find(subject);
+      if (!matches.length) matches = find(subject.replace(/^(?:an?|the|any) /i, ''));
+      answer =
+        matches.length === 1
+          ? matches[0].qty + ' × ' + matches[0].item_name + ' on this bill.'
+          : matches.length
+            ? 'Several items match on this bill. Enter the item code.'
+            : 'No exact match for “' + subject + '” on this bill.';
+    }
   }
   const conversation_id = await platform.saveMessage(req, chat, 'user', { question });
   const response = {
@@ -1635,6 +2171,13 @@ async function cartPresence(req, question) {
   };
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...response,
+    ...(summary === 'tax_basis' && cart
+      ? { bill_tax_review: { branch: String(req.tenantContext.branchId), review: cart } }
+      : {}),
+    ...(manualLine || steps ? { manual_bill_line: String(req.tenantContext.branchId) } : {}),
+    ...(ambiguousPrice
+      ? { awaiting_bill_line: { branch: String(req.tenantContext.branchId), review: cart || null } }
+      : {}),
     ...(context
       ? {
           cart_presence: true,
@@ -1678,16 +2221,49 @@ async function editCartLines(req, bill, change, allowEmpty = false) {
     return lines.length ? encodeLines(lines) + '\n' + extra : extra;
   }
   const keys = await cartKeys(req, lines);
+  if (change.replacements) {
+    // Names can include the separator itself. Only accept a unique source on the bill.
+    const matches = change.replacements.flatMap(({ source, target }) =>
+      lines.filter((_, i) => keys[i].includes(source)).map((line) => ({ line, target }))
+    );
+    if (matches.length !== 1) fail('Choose one item on this bill by its exact name or code.');
+    const { line, target } = matches[0];
+    const replacement = await chatLines(req, target, {
+      deferChoices: true,
+      forSale: true,
+      channel: 'pos',
+      defaultQty: line.qty,
+    });
+    if (drafts.parse(replacement).length !== 1) fail('Choose one replacement product at a time.');
+    return lines.map((row) => (row === line ? replacement : encodeLines([row]))).join('\n');
+  }
   if (Object.hasOwn(change, 'count')) {
     if (!(change.count > 0 && change.count <= 100000))
       fail('Enter a positive quantity with up to three decimal places.');
     const target = change.text.toLowerCase();
     const matches = lines.filter((_, index) => keys[index].includes(target));
     const implicit = /^(it|that|this|the quantity|quantity|qty)$/.test(target);
-    if (implicit && lines.length > 1)
+    let focused;
+    if (implicit && lines.length > 1 && req.body.cart_review && req.body.conversation_id) {
+      const previous = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      const focus = previous?.bill_line_focus;
+      if (
+        focus?.branch === String(req.tenantContext.branchId) &&
+        focus.review === req.body.cart_review
+      ) {
+        const selected = lines.filter((row) => row.item_id === focus.item);
+        if (selected.length === 1) focused = selected[0];
+      }
+    }
+    if (implicit && lines.length > 1 && !focused)
       fail('Which item should change? Give its exact name or code and the new quantity.');
-    const line = implicit ? lines[0] : matches.length === 1 ? matches[0] : null;
+    const line = implicit ? (focused ?? lines[0]) : matches.length === 1 ? matches[0] : null;
     if (!line) fail('Choose an item on this bill by its exact name or code.');
+    const unit = drafts.sellingUnit(line.unit || '')?.[0];
+    if ((change.weight && unit !== 'kg' && unit !== 'g') || (change.unit && unit !== change.unit))
+      fail('Check the selling unit on the bill. The quantity is unchanged.');
     const units = Math.round(change.count * 1000);
     const next = change.direction ? Math.round(line.qty * 1000) + change.direction * units : units;
     if (next <= 0) fail('This would leave no units. Use Remove to take the item off the bill.');
@@ -1742,20 +2318,60 @@ function requestsSplit(question) {
 }
 
 function billDiscount(question) {
-  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(
-    question
+  const text = question.trim().replace(/\s+/g, ' ');
+  if (
+    text.endsWith('?') &&
+    !/^(?:please |can you |could you |would you |apply |give |take |knock |discount |reduce )/i.test(
+      text
+    )
+  )
+    return null;
+  const request = text
+    .replace(/^(?:please |can you |could you |would you ){1,2}/i, '')
+    .replace(/(?:,? please)?[?!.]?$/i, '')
+    .replace(/^(?:give me|knock) /i, 'take ')
+    .replace(
+      /^(?:discount|reduce) (?:the |this |my )?(?:whole |entire |current )?(?:bill|sale|cart|basket) by ([a-z]+(?:[ -][a-z]+)?|\d+(?:\.\d+)?) ?(%|per ?cent)$/i,
+      'apply $1 $2 off'
+    )
+    .replace(/\bper cent\b/i, 'percent')
+    .replace(/\b(the|this|my) (?:whole|entire) (bill|sale|cart|basket)$/i, 'the $2')
+    .replace(
+      /^(?:(?:apply|give|add|set|take) )?(?:a )?([a-z]+(?:[ -][a-z]+)?) ?(?:per ?cent|%)(?= |$)/i,
+      (original, word) => {
+        const rate = spokenNumber(word);
+        return rate === undefined ? original : rate + '%';
+      }
+    );
+  return /^(?:(?:please|apply|add|give|set|take)\s+)*(?:a\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:discount|off)(?:\s+(?:(?:on|to|for)\s+)?(?:this|the|current|the current)\s+(?:sale|bill|cart|basket))?(?:(?:[,;]\s*|\s+and\s+)(?:complete|finish|finali[sz]e)\s+(?:(?:this|the|my)\s+)?(?:sale|bill|checkout))?[.!]?$/i.exec(
+    request
   );
+}
+
+function replacementStep(text) {
+  const match = /^(?:(?:please|could you|can you)\s+)?(replace|swap)\s+(.+?)[?!.]?$/i.exec(
+    text.trim()
+  );
+  if (!match) return null;
+  const separator = match[1].toLowerCase() === 'replace' ? /\s+with\s+/gi : /\s+for\s+/gi;
+  const replacements = Array.from(match[2].matchAll(separator), (hit) => ({
+    source: match[2].slice(0, hit.index).toLowerCase(),
+    target: match[2].slice(hit.index + hit[0].length),
+  }));
+  return replacements.length ? { replacements } : null;
 }
 
 // A series of edits has one approval boundary. Resolve intermediate products
 // in memory and let prepareReview price and persist only the final basket.
-function cartPlan(question) {
+function cartPlan(question, visible) {
   const parts = question
     .trim()
     .split(
-      /(?:\s*[,;]\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?=(?:please\s+)?(?:add|remove|drop|take|apply|give|set|change|increase|reduce|decrease|make)\s)/i
+      /(?:\s*[,;]\s*(?:(?:and|then)\s+)?|\s+(?:and(?:\s+then)?|then)\s+)(?=(?:please\s+)?(?:replace|swap|add|remove|drop|take|apply|give|set|change|increase|reduce|decrease|make)\s)/i
     );
-  if (parts.length < 2 || !(cartEdit(parts[0]) || billDiscount(parts[0]))) return null;
+  const replacement = visible && replacementStep(parts[0]);
+  if (!replacement && (parts.length < 2 || !(cartEdit(parts[0]) || billDiscount(parts[0]))))
+    return null;
   const steps = [];
   let discount;
   if (parts.length > 8) return { invalid: true };
@@ -1763,7 +2379,7 @@ function cartPlan(question) {
     const deal = billDiscount(part);
     if (deal && !discount) discount = deal;
     else {
-      const step = cartEdit(part);
+      const step = (visible && replacementStep(part)) || cartEdit(part);
       if (!step || pricedBasket(part)) return { invalid: true };
       steps.push(step);
     }
@@ -1979,7 +2595,78 @@ async function splitSetup(req, text, expected) {
   };
 }
 
+// A printed pack size identifies a variant, never a quantity or a conversion.
+const sizeLabel = /\b(\d+(?:\.\d+)?)\s*(ml|l|g|kg|oz)\b/gi;
+function packSize(label) {
+  const matches = Array.from(label.matchAll(sizeLabel));
+  return matches.length === 1 ? matches[0][1] + matches[0][2].toLowerCase() : null;
+}
+async function itemChoiceReply(req, question) {
+  if (
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    question.length > 200
+  )
+    return null;
+  const prior = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const pending = prior?.intent === 'sale_item_search' && prior.pending_size;
+  if (!pending || pending.branch !== String(req.tenantContext.branchId)) return null;
+  const sizeOnly =
+    /^(?:the\s+)?\d+(?:\.\d+)?\s*(?:ml|l|g|kg|oz)(?:\s+one)?(?:\s+please)?[.!]?$/i.test(
+      question.trim()
+    );
+  if (!pending.unit && !sizeOnly) return null;
+  const normalize = (label) =>
+    label
+      .trim()
+      .toLowerCase()
+      .replace(/[,\s]+/g, ' ');
+  const size = packSize(question);
+  const matches = pending.sizes.filter((row) =>
+    pending.unit ? normalize(row.name) === normalize(question) : row.size === size
+  );
+  if (pending.unit && !matches.length) return null;
+  const preferences = await authorize(req, true);
+  if (pending.unit && (matches.length !== 1 || pending.until <= Date.now()))
+    fail('Choose the item from a fresh search. No sale was recorded.');
+  const selected = matches[0];
+  if (pending.until <= Date.now() || !selected)
+    fail('Choose an available size from a fresh item search. No sale was recorded.');
+  const lines = pending.quantity + ' x @item:' + selected.id;
+  const [row] = await drafts
+    .resolveItems(await dashboard.ensureContext(req), lines, 'pos')
+    .catch((error) => {
+      if (error.unavailableLine)
+        fail('That item is no longer available. Choose another item.', 409);
+      throw error;
+    });
+  if (
+    !row ||
+    String(row.item._id) !== selected.id ||
+    (pending.unit && drafts.sellingUnit(row.item.unit || '')?.[0] !== pending.unit) ||
+    drafts.choice(row.item, 'pos').name !== selected.name
+  )
+    fail('The item changed. Choose the item again before checkout.', 409);
+  const review = await prepareReview(
+    req,
+    preferences,
+    lines,
+    undefined,
+    undefined,
+    0,
+    undefined,
+    req.body,
+    { expectedUnit: pending.unit }
+  );
+  return saveReview(req, question, review);
+}
+
 async function reviseFromChat(req, question) {
+  const selectedItem = await itemChoiceReply(req, question);
+  if (selectedItem) return selectedItem;
   const splitRequest = requestsSplit(question);
   // Never substitute a saved receipt for a missing draft or silently start
   // a second bill. Only explicit checkout edits belong to this recovery flow.
@@ -2114,7 +2801,7 @@ async function reviseFromChat(req, question) {
         });
     }
   }
-  const plan = cartPlan(question);
+  const plan = cartPlan(question, req.body.cart_review || req.body.checkout_draft);
   const discount = plan ? plan.discount : billDiscount(question);
   const itemDeal = plan
     ? null
@@ -2125,7 +2812,7 @@ async function reviseFromChat(req, question) {
         question
       );
   const priced = plan ? null : pricedBasket(question);
-  const change = plan
+  let change = plan
     ? null
     : priced?.addToCart
       ? { adding: true, text: priced.product, quote: priced.quote }
@@ -2145,7 +2832,28 @@ async function reviseFromChat(req, question) {
       );
   const visible = req.body.cart_review || req.body.checkout_draft;
   const { namedPrice, customerPrice } = customerPriceRequest(question, !!visible);
-  const edit = customerPrice || plan || discount || itemDeal || change || split || switchMethod;
+  const correction = req.body.cart_review && !req.body.checkout_draft && splitCorrection(question);
+  let edit =
+    correction || customerPrice || plan || discount || itemDeal || change || split || switchMethod;
+  // Consume only the immediate reply to a priced-line clarification. The normal
+  // checkout path below verifies the displayed lines or cash review revision.
+  const countedReply = visible && req.body.conversation_id && !edit && billLineReply(question);
+  let answeredLine = false;
+  if (countedReply) {
+    last = await platform.previousAnswer(req, req.body.conversation_id, {
+      requireLastMessage: true,
+    });
+    const pendingLine = last?.awaiting_bill_line;
+    if (
+      pendingLine?.branch === String(req.tenantContext.branchId) &&
+      pendingLine.review === (req.body.cart_review || null) &&
+      (req.body.cart_review || last.checkout_draft_active)
+    ) {
+      change = cartEdit('Add ' + question.trim());
+      answeredLine = !!change?.adding;
+      edit = change;
+    }
+  }
   const candidate =
     !edit &&
     visible &&
@@ -2159,7 +2867,7 @@ async function reviseFromChat(req, question) {
   const previous =
     last ||
     (await platform.previousAnswer(req, req.body.conversation_id, {
-      requireLastMessage: !!candidate || !!reply,
+      requireLastMessage: !!candidate || !!reply || !!change?.unit,
     }));
   const prompt =
     previous?.intent === 'split_payment_amounts' &&
@@ -2183,20 +2891,44 @@ async function reviseFromChat(req, question) {
   const prior =
     previous?.intent === 'cash_sale_action' &&
     /^assist-cash-([a-f\d]{24})$/.exec(previous.checkoutKey || '');
+  if (change?.unit && !prior && !displayed) return null;
   if (req.body.cart_review && !displayed) fail('Review the current bill before changing it.', 409);
   // Every checkout edit requires both permissions, including edits to an
   // existing review after the outlet administrator changes its settings.
   const preferences = await authorize(req, true);
   // A checkout basket has no payment review yet. Reprice the displayed IDs
   // in this outlet only for a recognised edit. Never revive it from chat text.
-  let id = displayed?.[1] || prior?.[1] || prompt?.id;
-  let revision = displayed ? Number(displayed[2]) : (prompt?.revision ?? previous?.revision ?? 0);
+  // A tax explanation is read-only. Keep the verified review available
+  // for the immediate split, with the same session and revision checks below.
+  const taxReply =
+    split &&
+    !req.body.checkout_draft &&
+    !displayed &&
+    previous?.intent === 'receipt_help' &&
+    previous.bill_tax_review?.branch === String(req.tenantContext.branchId) &&
+    /^([a-f\d]{24}):(\d+)$/i.exec(previous.bill_tax_review.review);
+  let id = displayed?.[1] || prior?.[1] || prompt?.id || taxReply?.[1];
+  let revision = displayed
+    ? Number(displayed[2])
+    : taxReply
+      ? Number(taxReply[2])
+      : (prompt?.revision ?? previous?.revision ?? 0);
   const draftLines =
     !displayed && req.body.checkout_draft ? checkoutLines(req, previous) : undefined;
   if (draftLines && (customerPrice || pending))
     return priceForCustomer(req, preferences, question, { draftLines, namedPrice, pending });
   if (draftLines) {
-    const draft = await prepareReview(req, preferences, draftLines);
+    const draft = await prepareReview(
+      req,
+      preferences,
+      draftLines,
+      undefined,
+      undefined,
+      0,
+      undefined,
+      req.body,
+      { editingBasket: true }
+    );
     id = draft.cash_review;
     revision = draft.revision || 0;
   }
@@ -2210,6 +2942,25 @@ async function reviseFromChat(req, question) {
     expires: { $gt: new Date() },
   });
   if (!review) fail('This receipt changed or closed. Review the current bill.', 409);
+  if (correction) {
+    if (!review.bill.allocation || Object.keys(review.bill.allocation).length < 2)
+      fail('Choose Split payment and enter the amounts first.');
+    if (correction.move) {
+      const allocation = shiftSplit(review.bill, correction.move);
+      const revised = await prepareReview(
+        req,
+        preferences,
+        undefined,
+        undefined,
+        id,
+        undefined,
+        undefined,
+        { revision, ...allocation }
+      );
+      return saveEditedReview(req, question, revised, review.bill.priceCustomer);
+    }
+    split = [question, correction.parts];
+  }
   if (customerPrice || pending)
     return priceForCustomer(req, preferences, question, {
       review,
@@ -2275,70 +3026,84 @@ async function reviseFromChat(req, question) {
       };
     }
   }
-  if (
-    change &&
-    !Object.hasOwn(change, 'count') &&
-    !change.quote &&
-    /^(?:(?:another|an?|one(?: more)?)\s+)?(?:item|product)$/i.test(change.text)
-  ) {
-    return {
-      intent: 'cart_item_choice',
-      conversation_id: req.body.conversation_id,
-      answer: change.adding ? 'Which product should I add?' : 'Which item should I remove?',
-      cart_item_choice: {
-        adding: change.adding,
-        review: id + ':' + revision,
-        choices: change.adding
-          ? []
-          : review.bill.lines.map((line) => ({
-              id: line.item_id,
-              name: line.item_name,
-              qty: line.qty,
-            })),
-      },
-    };
-  }
-  let quotedItem;
-  if (change?.quote) {
-    const verifyChoices = require('./ai-assist-verified-read').beforeWrite(req, preferences);
-    const extra = await chatLines(req, change.text, {
-      deferChoices: true,
-      forSale: true,
-      channel: 'pos',
-    });
-    if (extra.includes('\n')) fail('Give the unit price for one item at a time.');
-    let selected;
-    try {
-      selected = await drafts.resolveItems(await dashboard.ensureContext(req), extra, 'pos', true);
-    } catch (error) {
-      await verifyChoices();
-      if (error.picker) {
-        const picker = { ...error.picker, quoted: change.quote, cart_review: id + ':' + revision };
-        return {
-          intent: 'sale_item_search',
-          conversation_id: req.body.conversation_id,
-          item_picker: picker,
-          answer:
-            'Choose ' +
-            picker.quantity +
-            ' × ' +
-            picker.query +
-            ' for this bill. I’ll check ₹' +
-            change.quote +
-            ' each before adding it.',
-        };
-      }
-      throw Object.assign(error, { statusCode: 400 });
+  // Validate the same outlet and permissions after resolving any cart change,
+  // including choices returned early and lookups that fail before pricing.
+  const verifyChoices = require('./ai-assist-verified-read').beforeWrite(req, preferences);
+  let quotedItem, lines;
+  try {
+    if (
+      change &&
+      !Object.hasOwn(change, 'count') &&
+      !change.quote &&
+      /^(?:(?:another|an?|one(?: more)?)\s+)?(?:item|product)$/i.test(change.text)
+    ) {
+      return {
+        intent: 'cart_item_choice',
+        conversation_id: req.body.conversation_id,
+        answer: change.adding ? 'Which product should I add?' : 'Which item should I remove?',
+        cart_item_choice: {
+          adding: change.adding,
+          review: id + ':' + revision,
+          choices: change.adding
+            ? []
+            : review.bill.lines.map((line) => ({
+                id: line.item_id,
+                name: line.item_name,
+                qty: line.qty,
+              })),
+        },
+      };
     }
-    if (selected.length !== 1) fail('Give the unit price for one item at a time.');
-    quotedItem = String(selected[0].item._id);
-    change.resolved = selected[0].qty + ' x ' + quotedItem;
+    if (change?.quote) {
+      const extra = await chatLines(req, change.text, {
+        deferChoices: true,
+        forSale: true,
+        channel: 'pos',
+      });
+      if (extra.includes('\n')) fail('Give the unit price for one item at a time.');
+      let selected;
+      try {
+        selected = await drafts.resolveItems(
+          await dashboard.ensureContext(req),
+          extra,
+          'pos',
+          true
+        );
+      } catch (error) {
+        if (error.picker) {
+          const picker = {
+            ...error.picker,
+            quoted: change.quote,
+            cart_review: id + ':' + revision,
+          };
+          return {
+            intent: 'sale_item_search',
+            conversation_id: req.body.conversation_id,
+            item_picker: picker,
+            answer:
+              'Choose ' +
+              picker.quantity +
+              ' × ' +
+              picker.query +
+              ' for this bill. I’ll check ₹' +
+              change.quote +
+              ' each before adding it.',
+          };
+        }
+        throw Object.assign(error, { statusCode: 400 });
+      }
+      if (selected.length !== 1) fail('Give the unit price for one item at a time.');
+      quotedItem = String(selected[0].item._id);
+      change.resolved = selected[0].qty + ' x ' + quotedItem;
+    }
+    lines = plan
+      ? await planLines(req, review.bill, plan)
+      : change
+        ? await editCartLines(req, review.bill, change)
+        : undefined;
+  } finally {
+    await verifyChoices();
   }
-  const lines = plan
-    ? await planLines(req, review.bill, plan)
-    : change
-      ? await editCartLines(req, review.bill, change)
-      : undefined;
   let edited;
   try {
     edited = await prepareReview(
@@ -2352,6 +3117,7 @@ async function reviseFromChat(req, question) {
       {
         revision,
         quotedItem,
+        ...(correction ? { correctingSplit: true } : {}),
         ...(switchMethod
           ? { payment_method: require('./payment-methods').canonical(switchMethod[1]) }
           : {}),
@@ -2375,10 +3141,31 @@ async function reviseFromChat(req, question) {
     }
     throw error;
   }
-  return saveEditedReview(req, question, edited, review.bill.credit || review.bill.priceCustomer);
+  // Bind a short correction to the item just added, even if a duplicate
+  // merged into an earlier row. Never infer the target from display order.
+  let focus;
+  if (answeredLine) {
+    const before = new Map(review.bill.lines.map((row) => [row.item_id, row.qty]));
+    const increased = edited.receipt_summary.lines.filter(
+      (row) => row.qty > (before.get(row.item_id) ?? 0)
+    );
+    if (increased.length === 1)
+      focus = {
+        item: increased[0].item_id,
+        branch: String(req.tenantContext.branchId),
+        review: edited.cash_review + ':' + edited.revision,
+      };
+  }
+  return saveEditedReview(
+    req,
+    question,
+    edited,
+    review.bill.credit || review.bill.priceCustomer,
+    focus
+  );
 }
 
-async function saveEditedReview(req, question, edited, withCustomer) {
+async function saveEditedReview(req, question, edited, withCustomer, focus) {
   const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
     question,
   });
@@ -2387,6 +3174,7 @@ async function saveEditedReview(req, question, edited, withCustomer) {
   await platform.saveMessage(req, conversation_id, 'assistant', {
     ...reply,
     checkoutKey: 'assist-cash-' + cash_review,
+    ...(focus ? { bill_line_focus: focus } : {}),
     ...(withCustomer
       ? {
           customer_id: reply.receipt_summary.customer_id,
@@ -2394,6 +3182,7 @@ async function saveEditedReview(req, question, edited, withCustomer) {
         }
       : {}),
   });
+  if (focus) reply.receipt_summary = { ...reply.receipt_summary, can_correct_last_item: true };
   return { ...reply, cash_review };
 }
 
@@ -2847,9 +3636,12 @@ module.exports = {
   cartPresence,
   requestsSplit,
   spokenParts,
+  splitCorrection,
   customerPriceRequest,
   billDiscount,
+  discountGuide,
   basketSummary,
+  previewBasket,
   repairStock,
   currentRegister,
   checkoutStatus,

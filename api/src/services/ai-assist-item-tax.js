@@ -45,12 +45,17 @@ function inclusion(text) {
   };
 }
 
-function parse(question) {
-  const text = require('./ai-assist-request-prefix')
+function taxInstruction(question) {
+  return require('./ai-assist-request-prefix')
     .conversationalBody(question)
     .replace(/^(?:can|would|could) you (?:please )?/, '')
-    .replace(/ please$/, '')
+    .replace(/^pls[, ]+/, '')
+    .replace(/,? (?:please|pls)$/, '')
     .replace(/^no,? (?=make it \d)/, '');
+}
+
+function parse(question) {
+  const text = taxInstruction(question);
   const type = !question.includes('?') && inclusion(text);
   if (type) return type;
   const unclear =
@@ -60,7 +65,7 @@ function parse(question) {
   if (unclear && !question.includes('?'))
     return { kind: 'item_tax', clarifyAmount: unclear[1] || unclear[2] };
   if (
-    /^(?:make (?:it|this item) tax free|remove (?:tax|gst)|remove tax (?:for|from) (?:it|this item))$/.test(
+    /^(?:make (?:it|this item) tax free|remove (?:the )?(?:tax|gst)|remove tax (?:for|from) (?:it|this item))$/.test(
       text
     )
   )
@@ -73,6 +78,25 @@ function parse(question) {
     return { kind: 'item_tax', useDefaultTax: true };
   // Parse the rate independently of the product. Never substitute tax
   // synonyms in product names or treat a bare percentage as an edit.
+  if (!question.includes('?')) {
+    const rateFirst =
+      /^(?:set|change|update|edit) (?:the )?(?:tax|gst)(?: rate)? (?:to|at) (\d+(?:\.\d+)?)\s*(?:%|percent) (?:on|for) (.{1,160})$/.exec(
+        text
+      ) ||
+      /^(?:apply|use) (\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst) (?:to|on|for) (.{1,160})$/.exec(
+        text
+      );
+    if (rateFirst) {
+      const [, value, target] = rateFirst;
+      if (
+        /^(?:(?:this|that|the|current|my|our) )?(?:branch|store|shop|outlet|catalog|inventory|sale|order|cart|bill|invoice)\b/.test(
+          target
+        )
+      )
+        return null;
+      return rateInstruction(value, target);
+    }
+  }
   const shorthand = /^(\d+(?:\.\d+)?)\s*(?:%|percent) (?:tax|gst) instead$/.exec(text);
   if (shorthand) return { kind: 'item_tax', rate: shorthand[1], target: null };
   const rate = /^(.{1,160}?) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: (tax|gst))?(?: instead)?$/.exec(
@@ -80,6 +104,11 @@ function parse(question) {
   );
   if (!rate) return null;
   const [, instruction, value, suffix] = rate;
+  if (!question.includes('?')) {
+    const fieldFirst = /^(?:actually,? (?:gst|tax)|no,? (?:gst|tax) should be)$/.test(instruction);
+    if ((fieldFirst && !suffix) || (instruction === 'apply' && suffix))
+      return { kind: 'item_tax', rate: value, target: null };
+  }
   const change = /^(?:change|update|set|edit) (.+?) (?:to|at)$/.exec(instruction);
   const correction = /^(?:(.+?) )?(?:tax|gst)(?: rate)? should be$/.exec(instruction);
   let ref;
@@ -96,6 +125,10 @@ function parse(question) {
   else if (suffix && /^(?:make .+|actually,?|use)$/.test(instruction)) {
     if (instruction.startsWith('make ')) ref = instruction.slice(5);
   } else return null;
+  return rateInstruction(value, ref);
+}
+
+function rateInstruction(value, ref) {
   if (
     ref &&
     (/^(?:default|outlet|shop|branch|sales|gst|tax|our|my|all|every|no|never|don['’]?t|do not|a new|an? item|a product|how|why|what|if)\b/.test(
@@ -108,7 +141,7 @@ function parse(question) {
     kind: 'item_tax',
     rate: value,
     target:
-      ref && !/^(?:it|its|this|this item|this product|the item|the product|the)$/.test(ref)
+      ref && !/^(?:it|its|this|that|(?:this|that|the) (?:item|product)|the)$/.test(ref)
         ? ref
         : null,
   };
@@ -161,17 +194,42 @@ function pendingRate(req, last) {
   return last.taxRetry;
 }
 
+function rateChange(text) {
+  return /^(?:change it to|set it to|make it|use) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: instead)?$/.exec(
+    text
+  );
+}
+
+async function manualCorrection(req, question) {
+  if (
+    req.assistAccess.cloud ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    !req.body.conversation_id
+  )
+    return;
+  const change = rateChange(taxInstruction(question));
+  if (!change || Number(change[1]) > 100) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (last?.intent !== 'help' || last.manualTaxBranch !== String(req.tenantContext.branchId))
+    return;
+  return (
+    'Nothing changed. Open Inventory → Items.\nEdit the product, choose the ' +
+    Number(change[1]) +
+    '% tax if available, and check the price before saving.'
+  );
+}
+
 async function resume(req, question) {
   if (!req.body.conversation_id || req.body.checkout_draft) return null;
-  const text = require('./ai-assist-request-prefix').conversationalBody(question);
+  const text = taxInstruction(question);
   const rate =
     /^(?:(?:use|make it|actually,?) )?(\d+(?:\.\d+)?)\s*(?:%|percent)(?: tax)?(?: instead)?$/.exec(
       text
     );
-  const change =
-    /^(?:change it to|set it to|make it|use) (\d+(?:\.\d+)?)\s*(?:%|percent)(?: instead)?$/.exec(
-      text
-    );
+  const change = rateChange(text);
   if (!rate && !change && !/^tax .{1,50}$/.test(text)) return null;
   const last = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
@@ -538,13 +596,23 @@ async function confirm(
     automatic: false,
   });
 }
+function reviewContext(prior) {
+  return prior?.intent === 'price_estimate' && (prior.taxReviewId || prior.priceReviewId)
+    ? {
+        intent: 'catalog_status',
+        catalog_kind: prior.priceReviewId ? 'price' : 'item_tax',
+        catalog_branch: prior.scope?.branch_id,
+        catalogReviewId: prior.priceReviewId || prior.taxReviewId,
+      }
+    : prior;
+}
 async function reviewPriceItem(req, last) {
   const id = last?.intent === 'catalog_status' ? last.catalogReviewId : last?.proposal;
   if (
     typeof req.body.conversation_id !== 'string' ||
     !/^[a-f0-9]{24}$/i.test(req.body.conversation_id) ||
     !['catalog_review', 'catalog_status'].includes(last?.intent) ||
-    last.catalog_kind !== 'item_tax' ||
+    !['item_tax', 'price'].includes(last.catalog_kind) ||
     last.catalog_branch !== String(req.tenantContext.branchId) ||
     !/^[a-f0-9]{24}$/i.test(id) ||
     req.body.checkout_draft ||
@@ -557,23 +625,30 @@ async function reviewPriceItem(req, last) {
       _id: new ObjectId(id),
       session: access.session(req),
       state: { $in: ['pending', 'cancelled', 'done'] },
-      'op.kind': 'item_tax',
+      'op.kind': last.catalog_kind,
       conversation_id: new ObjectId(req.body.conversation_id).toHexString(),
       expires: { $gt: new Date() },
     },
     { projection: { itemId: 1, state: 1 } }
   );
   return (
-    review?.itemId && { itemId: String(review.itemId), pending: review.state === 'pending', id }
+    review?.itemId && {
+      kind: last.catalog_kind,
+      itemId: String(review.itemId),
+      pending: review.state === 'pending',
+      id,
+    }
   );
 }
 module.exports = {
   guide,
   directions,
+  manualCorrection,
   parse,
   resume,
   propose,
   confirm,
   configuredRates,
+  reviewContext,
   reviewPriceItem,
 };

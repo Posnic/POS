@@ -12,9 +12,21 @@ const { recordId } = require('./ask-posnic-action-identity');
 function request(question) {
   const orderMatch = orders.request(question);
   if (orderMatch) return { orderMatch };
-  return /^(?:(?:please|can you|could you)\s+)*(?:convert|turn|change)\s+(?:(?:this|that|the|my)\s+)?(?:quote|quotation)(?:\s+#?(QUO-[\w-]+))?\s+(?:in)?to\s+(?:an?\s+)?invoice[.!?]?$/i.exec(
-    question
-  );
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:please|can you|could you) )+/i, '')
+    .replace(/[.!?]+$/, '');
+  const source =
+    /^(?:convert|turn|change) (.+?) (?:in)?to (?:an? )?(?:draft )?invoice$/i.exec(text)?.[1] ||
+    /^(?:create|make|prepare|generate) (?:an? )?(?:draft )?invoice (?:from|for|using) (.+)$/i.exec(
+      text
+    )?.[1] ||
+    /^make (.+?) (?:an? )?invoice$/i.exec(text)?.[1] ||
+    /^invoice (.+)$/i.exec(text)?.[1];
+  if (!source) return null;
+  const named = /^(?:(?:this|that|the|my) )?(?:quote|quotation)(?: #?(QUO-[\w-]+))?$/i.exec(source);
+  return named || /^#?(QUO-[\w-]+)$/i.exec(source);
 }
 
 function reject(message, statusCode) {
@@ -75,8 +87,8 @@ async function prepare(req, match) {
   if (quotes.length !== 1)
     return {
       intent: 'receipt_help',
-      answer:
-        'Open the quotation you want to convert, or include its quote number in your request.',
+      needs_quote_number: true,
+      answer: 'Which quotation should I use? Open it or reply with its quote number.',
     };
   const quote = quotes[0];
   if (quote.status === 'invoiced' && quote.invoice_id)

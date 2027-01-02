@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "Citação {number} – Subir",
   "lang_rd_move_quote_number_down": "Citação {number} – Descer",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Insira uma citação em cada linha ou remova as linhas vazias. Cada citação pode ter até 600 caracteres.",
-  "lang_rd_count_200_quotes": "Citações ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citações ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Em Inventário → Artigos, verifique cada SKU da fatura e adicione os artigos em falta.\nRegiste a receção separadamente. A importação a partir de uma foto requer Cloud."
 }

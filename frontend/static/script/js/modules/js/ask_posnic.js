@@ -364,6 +364,21 @@ PosnicPro.askposnic = {
             }
         }, failed);
     },
+    stockTargetLabel: function (target) {
+        return (target.name||target.sku)+(target.name&&target.sku?' ('+target.sku+')':'')+(target.inclusive?' at or below ':' below ')+target.below+(target.unit?' '+target.unit:'');
+    },
+    setStockTarget: function (target) {
+        var form=$('#ask_posnic_schedule_form'), group=$('#ask_schedule_stock_mode');
+        form.removeData('stock-target');
+        group.find('.assist-target').remove();
+        group.children('label').toggleClass('d-flex',!target);
+        group.children('label,small').prop('hidden',!!target).toggleClass('d-none',!!target);
+        $('#ask_schedule_report').prop('disabled',!!target);
+        if(target){
+            form.data('stock-target',target);
+            $('<strong class="assist-target">').text(this.stockTargetLabel(target)).appendTo(group);
+        }
+    },
     openScheduleDraft: function (draft) {
         var self=this, form=$('#ask_posnic_schedule_form');
         if (!form.length || $('#ask_schedule_editor')[0].open ||
@@ -372,6 +387,7 @@ PosnicPro.askposnic = {
         if (draft.schedule_request_id) form.data('schedule-seed',draft.schedule_request_id);
         document.getElementById('ask_posnic_schedule_form').reset();
         $('#ask_schedule_exceptions').prop('checked',draft.exceptions_only===true);
+        self.setStockTarget(draft.stock_target);
         $('#ask_schedule_stock_alert').prop('checked',draft.stock_alert===true);
         $('#ask_schedule_expiry_alert').prop('checked',draft.expiry_alert===true);
         if (draft.hour != null) $('#ask_schedule_time').val(self.scheduleTime(draft));
@@ -380,7 +396,9 @@ PosnicPro.askposnic = {
         });
         $('#ask_schedule_report, #ask_schedule_frequency').trigger('change');
         document.getElementById('ask_schedule_editor').showModal();
-        document.getElementById('ask_schedule_report').focus({preventScroll:true});
+        const report = $('#ask_schedule_report');
+        if (!draft.stock_target && report.data('select2')) report.select2('focus');
+        else document.getElementById(draft.stock_target?'ask_schedule_frequency':'ask_schedule_report').focus({preventScroll:true});
         document.querySelector('#ask_schedule_editor .assist-dialog-body').scrollTop=0;
     },
     // The API stores a currency code and fixed precision. Compare decimal
@@ -424,7 +442,7 @@ PosnicPro.askposnic = {
                 $('<p role="alert">').text(PosnicPro.i18n.t('lang_could_not_load_schedules_refresh_to_try_ag', 'Could not load schedules. Refresh to try again.')).appendTo(list);
                 return;
             }
-            var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
+            var labels = {business_alerts:'Unusual business activity',business_health:'Business health check',refund_patterns:'Unusual returns',cancellation_patterns:'Repeated invoice cancellations',reversal_review:'Returns and invoice cancellations',staff_signals:'Employee activity review',business_review:'Business performance review',replenishment:'Low-stock purchase proposals',branch_performance:'Branch performance',stockout_alert:'Stockout alert',sales_drop:'Sales decline alert',slow_items:PosnicPro.i18n.t('lang_slow_moving_stock','Slow-moving stock'),dormant_stock:'Potential dead stock',clearance_review:'Clearance recommendations',purchase_increases:'Supplier price increases',customer_balances:'Outstanding customer payments',payment_reminders:'Payment reminder drafts',sales:'Sales',profit:'Profit and loss',low_stock:'Low stock',
                 product_loss:'Products sold at a loss',register_outliers:'Unusual cash differences',stale_registers:'Open tills needing review',register_variance:'Cash register discrepancies'};
             var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
             if (!rows.length) $('<p class="assist-no-schedules">').text(PosnicPro.i18n.t('lang_no_schedules_yet_add_a_report_and_choose_w', 'No schedules yet. Add a report and choose when to receive it.')).appendTo(list);
@@ -439,7 +457,8 @@ PosnicPro.askposnic = {
                 var body = $('<div>').appendTo(card);
                 var heading = $('<div class="assist-schedule-heading">').appendTo(body);
                 if(row.exceptions_only)title+=' · Alerts only';
-                if(row.report==='low_stock' && row.stock_alert)title+=' · Changes only';
+                if(row.stock_target)title+=' · '+self.stockTargetLabel(row.stock_target);
+                else if(row.report==='low_stock' && row.stock_alert)title+=' · Changes only';
                 if(row.report==='replenishment' && row.proposal_limit)title+=' · '+row.proposal_limit+' per review';
                 $('<strong>').text(title).appendTo(heading);
                 var uncertain=row.last_status==='needs_review';
@@ -539,6 +558,7 @@ PosnicPro.askposnic = {
                         var form=$('#ask_posnic_schedule_form');
                         form[0].reset();
                         $('#ask_schedule_exceptions').prop('checked',row.exceptions_only===true);
+                        self.setStockTarget(row.stock_target);
                         $('#ask_schedule_stock_alert').prop('checked',row.stock_alert===true);
                         $('#ask_schedule_expiry_alert').prop('checked',row.expiry_alert===true);
                         form.data('editing',row).data('schedule-scope',scope);
@@ -551,6 +571,7 @@ PosnicPro.askposnic = {
                         $('#ask_schedule_time').val(self.scheduleTime(row));
                         $('#ask_schedule_frequency').trigger('change');
                         $('#ask_schedule_editor')[0].showModal();
+                        if(row.stock_target)$('#ask_schedule_frequency').trigger('focus');
                     });
                 }
                 if(editable && !busy && row.enabled){
@@ -1115,6 +1136,7 @@ PosnicPro.askposnic = {
             var editorForm=$('#ask_posnic_schedule_form');
             editorForm.removeData('schedule-scope schedule-seed schedule-input schedule-request editing');
             editorForm[0].reset();
+            reportPicker.trigger('change.select2');
             $('#ask_schedule_editor-title').html(scheduleTitle);
             scheduleError.prop('hidden',true).empty();
             $('#ask_schedule_editor .assist-dialog-body').scrollTop(0);
@@ -1124,6 +1146,13 @@ PosnicPro.askposnic = {
             $('#ask_schedule_time').prop('disabled',this.value === 'watch').closest('.form-group').prop('hidden',this.value === 'watch');
             $('#ask_schedule_weekday_field').prop('hidden', this.value !== 'weekly');
         }).trigger('change');
+        const reportPicker = $('#ask_schedule_report');
+        if ($.fn.select2 && !reportPicker.data('select2')) {
+            reportPicker.select2({width:'100%', dropdownParent:$('#ask_schedule_editor'), minimumResultsForSearch:0});
+            reportPicker.on('select2:open',function(){
+                $('#ask_schedule_editor .select2-search__field').trigger('focus');
+            });
+        }
         $('#ask_schedule_report').on('change', function () {
             var expiry = this.value === 'stock_expiry';
             var reversal = ['refund_patterns', 'cancellation_patterns', 'reversal_review'].includes(this.value);
@@ -1144,14 +1173,17 @@ PosnicPro.askposnic = {
                 (canFilter?'':' Delivered even when no issues are found.') : '');
             if (this.value === 'stale_registers') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Checks current tills at delivery time. Flags sessions reaching the selected duration and missing or conflicting timestamps. No drawer is closed.');
+            if (this.value === 'slow_items') $('#ask_schedule_monitor_note').prop('hidden',false).text(
+                PosnicPro.i18n.t('lang_slow_stock_period_note','Shows up to ten stocked products with the fewest units sold in the last complete period. Includes products with no sales.'));
             if (this.value === 'dormant_stock') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Checks stock without sales in the previous month or seven days. Daily reports review the last 30 complete days.');
             if (this.value === 'clearance_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Reviews 30 complete days of demand. Recommendations never change prices or activate promotions.');
             var stockout = this.value === 'stockout_alert';
+            var canWatch = stockout || this.value === 'replenishment';
             var frequency = $('#ask_schedule_frequency');
-            frequency.find('[value="watch"]').prop('hidden',!stockout).prop('disabled',!stockout);
-            if (!stockout && !frequency.val()) frequency.val('daily');
+            frequency.find('[value="watch"]').prop('hidden',!canWatch).prop('disabled',!canWatch);
+            if (!canWatch && !frequency.val()) frequency.val('daily');
             frequency.trigger('change');
             if (stockout) $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 'Alerts when a tracked item drops from positive stock to zero or below. Enable stock management first. Late or missing stock logs can leave gaps.');
@@ -1169,7 +1201,7 @@ PosnicPro.askposnic = {
             $('#ask_schedule_limit_window').prop('hidden',this.value!=='replenishment');
             $('#ask_schedule_proposal_limit').prop('disabled',this.value!=='replenishment');
             if (this.value === 'replenishment') $('#ask_schedule_monitor_note').prop('hidden',false).text(
-                'When stock falls below its reorder level, receive a PDF grouped by supplier at your account email. Incoming orders reduce the proposed quantities. Review before saving. Suppliers are never contacted.');
+                'Every check alerts you to new shortages and changes in order eligibility. Timed summaries include ongoing shortages. Suppliers are never contacted.');
             if (this.value === 'business_alerts') $('#ask_schedule_monitor_note').prop('hidden',false).text('Checks sales declines of at least 20%, supplier price increases and unusual till differences for the last complete period. Only findings and incomplete records go to your account email.');
             if (this.value === 'business_health') $('#ask_schedule_monitor_note').prop('hidden',false).text(PosnicPro.i18n.t('lang_completed_period_results_and_current_inven', 'Completed period results and current inventory and balances go only to your account email.'));
             if (this.value === 'business_review') $('#ask_schedule_monitor_note').prop('hidden',false).text(
@@ -1181,12 +1213,13 @@ PosnicPro.askposnic = {
             if (privateReview && !reversal && !['business_alerts','business_health','staff_signals','business_review','replenishment','branch_performance'].includes(this.value)) $('#ask_schedule_monitor_note').prop('hidden',false).text(
                 (this.value === 'payment_reminders' ? PosnicPro.i18n.t('lang_review_drafts_for_overdue_balances', 'Review drafts for overdue balances.') : PosnicPro.i18n.t('lang_review_open_invoices_and_past_due_amounts', 'Review open invoices and past-due amounts by customer.')) +
                 ' Uses current balances at run time. Sent only to your account email. No customers are contacted.');
-            $('#ask_schedule_stock_mode').prop('hidden',this.value!=='low_stock');
+            $('#ask_schedule_stock_mode').prop('hidden',this.value!=='low_stock' && !(stockout && $('#ask_posnic_schedule_form').data('stock-target')));
             $('#ask_schedule_stock_alert').prop('disabled',this.value!=='low_stock');
             $('#ask_schedule_expiry_window').prop('hidden', !expiry);
             $('#ask_schedule_expiry_days, #ask_schedule_expiry_alert').prop('disabled', !expiry);
         }).trigger('change');
         $('#ask_posnic_schedule_form').on('reset', function () {
+            self.setStockTarget(null);
             setTimeout(function () { $('#ask_schedule_report, #ask_schedule_frequency').trigger('change'); }, 0);
         }).on('submit', function (event) {
             event.preventDefault();
@@ -1207,6 +1240,7 @@ PosnicPro.askposnic = {
             if (data.report === 'stock_expiry') data.expiry_days = $('#ask_schedule_expiry_days')[0].valueAsNumber;
             if ($('#ask_schedule_exceptions').is(':enabled:checked')) data.exceptions_only=true;
             if (data.report==='low_stock' && $('#ask_schedule_stock_alert').is(':checked')) data.stock_alert=true;
+            if(form.data('stock-target'))data.stock_target=form.data('stock-target');
             if (data.report==='stock_expiry' && $('#ask_schedule_expiry_alert').is(':checked')) data.expiry_alert=true;
             var retries=form.find('[name="assist-retries"]:checked').val();
             if(retries!==undefined)data.retry_limit=Number(retries);
@@ -1246,6 +1280,7 @@ PosnicPro.askposnic = {
                     !Number.isFinite(Date.parse(row.next_run_at))) return false;
                 if (!!data.exceptions_only!==!!row.exceptions_only) return false;
                 if (!!data.stock_alert!==!!row.stock_alert) return false;
+                if (['id','name','sku','unit','below','inclusive'].some(function(key){return data.stock_target?.[key]!==row.stock_target?.[key];})) return false;
                 if (!!data.expiry_alert!==!!row.expiry_alert) return false;
                 if (editing && (row._id!==data.id || Date.parse(row.updated_at)<=Date.parse(data.revision))) return false;
                 var recipient=data.destination.trim().toLowerCase();

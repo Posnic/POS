@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "Zitat {number} – Nach oben",
   "lang_rd_move_quote_number_down": "Zitat {number} – Nach unten",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Geben Sie in jede Zeile ein Zitat ein oder entfernen Sie leere Zeilen. Jedes Zitat kann bis zu 600 Zeichen lang sein.",
-  "lang_rd_count_200_quotes": "Zitate ({count} / 200)"
+  "lang_rd_count_200_quotes": "Zitate ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Prüfe unter Lager → Artikel jede SKU auf der Rechnung und füge fehlende Artikel hinzu.\nBuche den Wareneingang separat. Der Fotoimport erfordert Cloud."
 }

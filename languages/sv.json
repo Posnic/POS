@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citat {number} – Upp",
   "lang_rd_move_quote_number_down": "Citat {number} – Ned",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Ange ett citat i varje rad, eller ta bort tomma rader. Varje citat kan ha upp till 600 tecken.",
-  "lang_rd_count_200_quotes": "Citat ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citat ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Kontrollera varje SKU på fakturan under Lager → Artiklar och lägg till artiklar som saknas.\nRegistrera inleveransen separat. Import från foto kräver Cloud."
 }

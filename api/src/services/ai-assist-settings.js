@@ -64,6 +64,33 @@ async function snapshot(req, route, prefs) {
   };
 }
 
+// Read an outlet setting only within a verified request. Never return a value
+// loaded across a change of role, branch access, features or Assist preferences.
+async function readStatus(req, route, prefs) {
+  const verify = require('./ai-assist-verified-read').begin(req, prefs);
+  await authorize(req, route, prefs, req.user, true);
+  const state = await snapshot(req, route, prefs);
+  await verify();
+  return state;
+}
+
+async function prepareReview(req, review, prefs) {
+  const verify = require('./ai-assist-verified-read').begin(req, prefs);
+  await authorize(req, review.route, prefs);
+  let current;
+  if (!review.needsWording) {
+    validate(review.route, review.payload);
+    // A settings editor may propose a value without access to the old one.
+    if (
+      req.user.access?.setting?.read !== false &&
+      platform.capabilityAllowed(prefs, 'insights', req.user)
+    )
+      current = await snapshot(req, review.route, prefs);
+  }
+  await verify();
+  return current;
+}
+
 function parse(question) {
   const command = question
     .trim()
@@ -227,7 +254,8 @@ module.exports = {
   authorize,
   validate,
   applyReviewed,
-  snapshot,
+  readStatus,
+  prepareReview,
   statusRoute,
   display,
 };

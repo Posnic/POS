@@ -223,14 +223,20 @@ function collectionText(input) {
     .replace(/^(?:yeah|okay|ok|uh|um)[,\s]+/i, '')
     .replace(/^so[,\s]+/i, '')
     .replace(/\s*[\u2014,]\s*(?:uh|um)\s*[\u2014,]\s*/gi, ' ')
-    .replace(/^(?:please|can you|could you)\s+/i, '');
+    .replace(/^(?:please|can you|could you)\s+/i, '')
+    .replace(
+      /^(?:i need to|i want to|i would like to|let me)\s+(?=(?:record|log|collect|apply|receive)\b)/i,
+      ''
+    )
+    .replace(/^log (?:the )?(?=.+\breceived,? (?:for|on|against) invoice\b)/i, 'Record ')
+    .replace(/, (?:yes,? )?(?:that['’]s right|that is correct)$/i, '');
   const dictated =
     /^(?:we|I)\s+(?:got|received)\s+(?:a\s+)?payment\s+(?:of\s+)?(.+?)\s+(?:for|against|on)\s+invoice\s+#?([\w./-]{1,100})[,\s]+(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:log|record|apply)\s+(?:that|it|this)$/i.exec(
       text
     );
   if (dictated) return 'Record ' + dictated[1] + ' for invoice ' + dictated[2];
   const localized =
-    /^(?:(?:customer|கஸ்டமர்|ग्राहक)\s+)?(?:invoice|இன்வாய்ஸ்|इनवॉइस)\s+#?([\w./-]{1,100}?)(?:\s+(?:ke liye|के लिए)|[-\s]+க்கு)\s+(.+?)\s+(?:(?:received(?: amount)?|payment|भुगतान)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो)|(?:ரசீது|பணம்|பணம் பெற்றதை)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்))$/iu.exec(
+    /^(?:मुझे\s+)?(?:(?:customer|கஸ்டமர்|ग्राहक)\s+)?(?:invoice|இன்வாய்ஸ்|இன்வாய்|इनवॉइस|इनवॉय)\s+#?([\w./-]{1,100}?)(?:\s+(?:ke liye|के लिए|पर)|[-\s]+க்கு)\s+(.+?)\s+(?:(?:received(?: amount)?|payment|भुगतान|प्राप्ति)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो|करनी है)|(?:ரசீது|பணம்|(?:பணம் )?பெற்றதை)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்|செய்ய வேண்டும்))$/iu.exec(
       text
     );
   if (localized) return 'Record ' + localized[2] + ' for invoice ' + localized[1];
@@ -240,7 +246,7 @@ function collectionText(input) {
       'Record '
     )
     .replace(/^log\s+(?=(?:a\s+)?payment\b)/i, 'Record ')
-    .replace(/\s+received\s+(?=(?:for|against|on|towards?)\s+invoice\b)/i, ' ');
+    .replace(/\s+received,?\s+(?=(?:for|against|on|towards?)\s+invoice\b)/i, ' ');
 }
 
 async function paymentCurrency(req, sale) {

@@ -6,9 +6,39 @@ const hold = require('../utils/selling-price-hold');
 const ItemRepository = require('../repositories/item.repository');
 
 function parse(text) {
+  // Only plural prices or an explicit batch marker can omit "by".
+  // A bare product and percentage could also be a discount or a quantity.
+  if (
+    !/\b(?:prices|all|category|items|products)\b/i.test(text) &&
+    !/\sby\s+\d{1,3}(?:\.\d{1,2})?\s*(?:%|percent)[.!?]?$/i.test(text)
+  )
+    return null;
+  const request = text
+    .trim()
+    .replace(/^(?:pls|plz)\s+/i, '')
+    .replace(/,?\s+(?:please|pls|plz)[.!?]?$/i, '');
+  const leading = /^add (\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent|pct) to (.+? prices)[.!?]?$/i.exec(
+    request
+  );
+  if (leading) return parse('raise ' + leading[2] + ' by ' + leading[1] + '%');
+  const suffix =
+    /\s+(\d{1,3}(?:\.\d{1,2})?|(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -])?[a-z]+)\s*(?:%|pct|per\s*cent)[.!?]?$/i.exec(
+      request
+    );
+  if (!suffix) return null;
+  const number = /^\d/.test(suffix[1])
+    ? suffix[1]
+    : require('./ai-assist-order-lines').spokenNumber(suffix[1]);
+  if (!number) return null;
+  let subject = request.slice(0, suffix.index);
+  if (!/\sby$/i.test(subject)) {
+    if (!/\b(?:prices|all|category)\b/i.test(subject)) return null;
+    subject += ' by';
+  }
+  const normalized = subject + ' ' + number + '%';
   const match =
     /^(?:please\s+)?(raise|increase|lower|decrease|reduce|cut)\s+(?:the\s+)?(?:all\s+)?(?:(?:selling\s+)?prices?\s+(?:for|in|of|on)\s+(?:all\s+)?(?:the\s+)?(?:category\s+)?(.+?)|(.+?)\s+(?:selling\s+)?prices?)\s+by\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!?]?$/i.exec(
-      text
+      normalized
     );
   if (!match) return null;
   const name = (match[2] || match[3]).replace(/\s+(?:category|products|items)$/i, '').trim();
@@ -79,6 +109,16 @@ async function clarify(req, db, op, question, matches) {
             (available.length ? 'Choose below or type' : 'Type') +
             ' “Use category” followed by its exact name to review prices.'),
   };
+  if (op.singleMissing && available.length === 1)
+    data.answer =
+      'No product matched. No prices changed.' +
+      '\nReview a ' +
+      op.rate +
+      '% ' +
+      (op.increase ? 'increase' : 'reduction') +
+      ' for all products in “' +
+      available[0] +
+      '”?';
   if (names.length && (!matches.length || available.length)) {
     data.pendingPriceCategory = { rate: op.rate, increase: op.increase };
     data.suggestions = available.map((name) => 'Use category ' + name);
@@ -113,7 +153,7 @@ async function resume(req, question) {
 }
 
 async function review(req, db, op, options = {}) {
-  const { outlet, fail } = require('./ai-assist-catalog');
+  const { outlet, fail, priceViolation, legacyCostGuard } = require('./ai-assist-catalog');
   const scope = outlet(req);
   const branch = await db
     .collection('branches')
@@ -157,6 +197,8 @@ async function review(req, db, op, options = {}) {
           category_id: 1,
           selling_price: 1,
           company_price: 1,
+          cost_price: 1,
+          purchase_price: 1,
           mrp_price: 1,
           branch_access: 1,
           open_price: 1,
@@ -185,7 +227,7 @@ async function review(req, db, op, options = {}) {
     const next = (minor * BigInt(10000 + (op.increase ? basis : -basis)) + 5000n) / 10000n;
     const after = Number(next) / scale;
     if (hold.active(item, after)) fail(label + ' has a price hold. Review it in Edit prices.');
-    if (repo._priceRuleViolation(item, 'selling_price', after))
+    if (priceViolation(repo, item, 'selling_price', after))
       fail(
         'Check cost and MRP for ' + label + '. The proposed selling price is outside its limits.'
       );
@@ -199,6 +241,7 @@ async function review(req, db, op, options = {}) {
       mrp: item.mrp_price ?? null,
       conditions: {
         category_id: item.category_id,
+        ...legacyCostGuard(item),
         branch_access: item.branch_access ?? null,
         open_price: item.open_price ?? null,
         name: item.name,

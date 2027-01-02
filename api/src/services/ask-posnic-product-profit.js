@@ -40,7 +40,16 @@ function reconciledReturn() {
   };
 }
 
-async function productProfit(model, range, period, intent = 'product_profit', exportGroups) {
+async function productProfit(
+  model,
+  range,
+  period,
+  intent = 'product_profit',
+  exportGroups,
+  productIds,
+  selectedName,
+  unitsOnly = false
+) {
   const zeroTax = intent === 'zero_tax_sales';
   const revenueOnly = zeroTax || intent === 'product_revenue';
   const opportunities = intent === 'profit_opportunities';
@@ -76,11 +85,15 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   const outlet = policy(branch || {});
   const sales = await model.getCollection('sales');
   const match = model.getContextMatch({
-    ...reportableSales(),
-    training: { $ne: true },
-    is_training: { $ne: true },
-    deleted: { $ne: true },
-    is_deleted: { $ne: true },
+    ...(productIds
+      ? require('../helpers/reportable-sales').postedSales()
+      : {
+          ...reportableSales(),
+          training: { $ne: true },
+          is_training: { $ne: true },
+          deleted: { $ne: true },
+          is_deleted: { $ne: true },
+        }),
     date: { $gte: new Date(range.start_date), $lte: new Date(range.end_date) },
   });
   const groups = sales.aggregate(
@@ -171,6 +184,9 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
                 ? []
                 : [{ $gt: ['$cost', 0] }, { $lte: ['$cost', Number.MAX_VALUE] }]),
               '$allocated',
+              ...(productIds
+                ? [{ $not: [require('./ai-assist-recorded-sales').pendingRefund()] }]
+                : []),
               {
                 $or: [
                   '$allocationMatches',
@@ -184,6 +200,9 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
           },
         },
       },
+      ...(productIds
+        ? [{ $match: { $expr: { $in: [{ $toString: '$product' }, productIds] } } }]
+        : []),
       // Filter before grouping. The same product can occur on both taxed
       // and untaxed lines. Keep unknown amounts separate for coverage.
       ...(zeroTax
@@ -192,7 +211,9 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
       {
         $group: {
           _id: {
-            code: '$code',
+            code: productIds
+              ? require('./ai-assist-recorded-sales').salesCurrencyGroup('$code')
+              : '$code',
             id: { $toString: '$product' },
             ...(zeroTax ? { verified: '$complete' } : {}),
           },
@@ -232,6 +253,13 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
       ...(revenueOnly ? [] : [{ $set: { gross: { $subtract: ['$revenue', '$cost'] } } }]),
       {
         $set: {
+          ...(productIds
+            ? {
+                average: {
+                  $cond: [{ $gt: ['$units', 0] }, { $divide: ['$revenue', '$units'] }, null],
+                },
+              }
+            : {}),
           metric: revenueOnly
             ? '$revenue'
             : margin
@@ -258,6 +286,7 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
     ],
     { maxTimeMS: 15000, allowDiskUse: true }
   );
+  if (productIds && !selectedName) return { groups, outlet };
   if (opportunities)
     return require('./ai-assist-profit-opportunities').rank(groups, outlet, period);
   const currencies = new Map();
@@ -338,6 +367,47 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
         zeroRevenue: group.zeroRevenue,
       });
     const rows = ranked.slice(0, 500);
+    const label = currency || 'Outlet currency';
+    if (selectedName) {
+      const metricName = unitsOnly
+        ? 'Units sold'
+        : margin
+          ? 'Gross margin'
+          : revenueOnly
+            ? 'Revenue before tax'
+            : 'Gross profit';
+      const when = period.replace(/_/g, ' ');
+      const row = rows[0];
+      if (!row || group.incomplete) {
+        summaries.push(
+          selectedName +
+            ' · ' +
+            metricName +
+            ' unavailable for ' +
+            label +
+            '. ' +
+            (group.zeroRevenue ? 'Revenue before tax was zero.' : 'Check receipt data and refunds.')
+        );
+      } else {
+        const value = unitsOnly
+          ? String(row[1])
+          : margin
+            ? row[4].toFixed(2) + '%'
+            : label + ' ' + row[revenueOnly ? 2 : 4].toFixed(group.digits);
+        summaries.push(
+          selectedName +
+            ' · ' +
+            metricName +
+            ' ' +
+            when +
+            ': ' +
+            value +
+            (unitsOnly && currencies.size > 1 ? ' (' + label + ')' : '') +
+            '.'
+        );
+      }
+      continue;
+    }
     const coverage =
       zeroTax && group.incomplete
         ? 'Excluded incomplete receipt data for ' +
@@ -384,7 +454,6 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
         .filter(Boolean)
         .join(' '),
     });
-    const label = currency || 'Outlet currency';
     if (zeroTax) {
       summaries.push(
         group.count
@@ -453,9 +522,11 @@ async function productProfit(model, range, period, intent = 'product_profit', ex
   return {
     answer:
       summaries.join(' ') ||
-      (zeroTax
-        ? 'No qualifying sales with zero recorded tax for '
-        : 'No qualifying sale lines were recorded for ') +
+      (selectedName
+        ? 'No qualifying sales of ' + selectedName + ' for '
+        : zeroTax
+          ? 'No qualifying sales with zero recorded tax for '
+          : 'No qualifying sale lines were recorded for ') +
         period.replace(/_/g, ' ') +
         '.',
     ...(losses

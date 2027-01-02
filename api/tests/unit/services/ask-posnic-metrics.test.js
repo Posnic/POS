@@ -92,6 +92,30 @@ test('response observer counts only the outcome and elapsed time, without retain
   expect(JSON.stringify(updateOne.mock.calls)).not.toMatch(/private|question|answer"/);
 });
 
+test('shutdown waits for outstanding counters without blocking the reply', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const updateOne = jest.fn().mockReturnValue(promise);
+  BaseModel.getDb.mockResolvedValue({
+    collection: () => ({ createIndex: jest.fn().mockResolvedValue('index'), updateOne }),
+  });
+  const json = jest.fn();
+  const res = Object.assign(new EventEmitter(), { statusCode: 200, json });
+  metrics.observe({ user: { license: 'shop' } }, res, () => {});
+  res.json({ type: 'success', data: { intent: 'recent_sales' } });
+  expect(json).toHaveBeenCalledTimes(1);
+  res.emit('finish');
+  let drained = false;
+  const waiting = metrics.drainRequests().then(() => {
+    drained = true;
+  });
+  await new Promise((done) => setImmediate(done));
+  expect(updateOne).toHaveBeenCalledTimes(1);
+  expect(drained).toBe(false);
+  resolve({});
+  await waiting;
+  expect(drained).toBe(true);
+});
+
 test('only a finished response counts as delivered and each request settles once', async () => {
   const updateOne = jest.fn().mockResolvedValue({});
   BaseModel.getDb.mockResolvedValue({

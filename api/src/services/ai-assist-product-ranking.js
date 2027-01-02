@@ -147,6 +147,9 @@ async function read(model, range, intent, period, category, hourly = false, prod
         ? 'this ' + period
         : period.replace(/_/g, ' ');
       answer.ranking_product = product;
+      // A receipt label can identify several variants. Only carry one exact ID.
+      if (ids.length === 1 && /^[a-f0-9]{24}$/i.test(String(ids[0])))
+        answer.receipt_item_id = String(ids[0]);
       answer.presentation.title = 'Units sold by receipt product';
       answer.answer =
         rows.length === 1

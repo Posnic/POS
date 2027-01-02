@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Цитата {number} – Угору",
   "lang_rd_move_quote_number_down": "Цитата {number} – Униз",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Введіть цитату в кожен рядок або видаліть порожні рядки. Кожна цитата може містити до 600 символів.",
-  "lang_rd_count_200_quotes": "Цитати ({count} / 200)"
+  "lang_rd_count_200_quotes": "Цитати ({count} / 200)",
+  "lang_assist_manual_invoice_items": "У розділі «Склад → Товари» перевірте кожен SKU в накладній і додайте відсутні товари.\nНадходження товарів оформте окремо. Для імпорту з фото потрібен Cloud."
 }

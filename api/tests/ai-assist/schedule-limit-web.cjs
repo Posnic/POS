@@ -56,6 +56,8 @@ module.exports=async function checkLimit(t,{url,token,branch,db,owner,license}){
       };
     },{section,headers});
     for(const file of ['bootstrap.min','modules/ask-posnic'])await page.addStyleTag({path:asset('style/css/'+file+'.css')});
+    await page.addStyleTag({path:asset('style/plugins/select2/select2.min.css')});
+    await page.addScriptTag({path:asset('script/js/plugins/select2/select2.min.js')});
     await page.addScriptTag({path:asset('script/js/modules/js/ask_posnic.js')});
     const fields=await page.evaluate(scope=>{
       const settings=PosnicPro.askposnic;
@@ -124,6 +126,33 @@ module.exports=async function checkLimit(t,{url,token,branch,db,owner,license}){
     assert.equal(removed.successes,3,JSON.stringify(removed));
     assert.equal((await col.findOne({_id:row._id})).proposal_limit,undefined);
     await page.waitForFunction(()=>!$('#ask_posnic_schedule_form').data('editing'));
+    await page.evaluate(()=>document.getElementById('ask_schedule_editor').showModal());
+    const beforeSelection=await page.$eval('#ask_schedule_report',el=>el.value);
+    const picker='#ask_schedule_editor .select2-selection';
+    const search='#ask_schedule_editor .select2-search__field';
+    await page.waitForSelector(picker,{visible:true});
+    await page.click(picker);
+    await page.waitForSelector(search,{visible:true});
+    assert.ok(await page.$$eval('.select2-results__option[role]',rows=>rows.length>10));
+    await page.type(search,'MoViNg');
+    await page.waitForFunction(()=>$('.select2-results__option').length===1&&$('.select2-results__option').text().includes('Slow-moving'));
+    await page.keyboard.press('Escape');
+    assert.ok(await page.$eval('#ask_schedule_editor',node=>node.open));
+    assert.equal(await page.$eval('#ask_schedule_report',node=>node.value),beforeSelection);
+    await page.click(picker);
+    await page.waitForSelector(search,{visible:true});
+    await page.type(search,'stock');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await page.click(search);
+    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
+    await page.keyboard.type('moving');
+    await page.waitForFunction(()=>$('.select2-results__option').length===1&&$('.select2-results__option').text().includes('Slow-moving'));
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval('#ask_schedule_report',node=>node.value),'slow_items');
+    await capture('slow-stock');
+    await page.click('#ask_schedule_cancel');
+    await page.waitForFunction(()=>!document.querySelector('#ask_schedule_editor').open);
     const cleared=await page.evaluate(async()=>{
       const dialog=document.getElementById('ask_schedule_editor');
       const form=$('#ask_posnic_schedule_form');

@@ -31,6 +31,23 @@ function allowed(user) {
 // Use the same name rules for a complete request and a clarification.
 // Combining marks are part of names in scripts such as Tamil and Devanagari.
 const accountName = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .’'&-]{0,99}$/u;
+function purchaseReply(input) {
+  if (!/^(?:what|which|please|can you|could you|show|list|tell)\b/i.test(input.trim())) return null;
+  const { stem } = splitCustomerWindow(
+    input
+      .trim()
+      .replace(/[?.!]+$/, '')
+      .trim()
+  );
+  const text = stem.replace(/^(?:please |can you |could you )/i, '');
+  if (
+    !/^(?:(?:what|which (?:items|products)|what (?:items|products)) did (?:he|she|they|that customer) (?:buy|get|purchase|order)|(?:show|tell)(?: me)? what (?:he|she|they|that customer) (?:bought|got|purchased|ordered)|(?:show|list)(?: me)? (?:the|those|these) (?:items|products)|what was (?:in|on) (?:that|those|these|the) (?:bills?|invoices?|receipts?))$/i.test(
+      text
+    )
+  )
+    return null;
+  return { single: /\b(?:that|the) (?:bill|invoice|receipt)$/i.test(text) };
+}
 function parse(input, previous) {
   const text = input
     .trim()
@@ -54,6 +71,32 @@ function parse(input, previous) {
     };
   const prior =
     previous?.intent === 'customer_revenue' && previous.customer_id && previous.scope?.branch_id;
+  const reply = prior && purchaseReply(input);
+  if (reply && !previous.customer_profile && previous.scope.to) {
+    const entries = previous.recent_sales?.entries;
+    const selection = !window && entries;
+    const profile = {
+      mode: 'history',
+      branch: prior,
+      name: { name: previous.customer_name, id: previous.customer_id },
+      window,
+      reuseWindow: !window,
+      itemsRequested: true,
+    };
+    if (reply.single && (window || entries?.length !== 1))
+      return {
+        ...profile,
+        clarification: 'Which bill do you mean? Open the matching receipt or give its number.',
+      };
+    if (!window && previous.scope.tender && !entries)
+      return {
+        ...profile,
+        clarification:
+          'Show the matching receipts first so I can check the items for that payment method.',
+      };
+    if (selection) profile.receiptIds = entries.map((row) => row.id);
+    return profile;
+  }
   const named = stem.match(
     /^(?:what (?:did|does)|which (?:products|items) (?:did|does)) (?:customer )?(.+?) (?:usually |often |regularly )?(?:buy|purchase|order)$/i
   );
@@ -92,7 +135,19 @@ function parse(input, previous) {
   return { mode, name, window };
 }
 
-async function read({ model, match, mode, customerName, id, range, start, end, timezone, when }) {
+async function read({
+  model,
+  match,
+  mode,
+  customerName,
+  id,
+  range,
+  start,
+  end,
+  timezone,
+  when,
+  itemsRequested,
+}) {
   const recommend = mode === 'recommend';
   const sales = await model.getCollection('sales');
   const qty = reportStockUnits();
@@ -237,17 +292,27 @@ async function read({ model, match, mode, customerName, id, range, start, end, t
       moment.tz(item.last, timezone).format('YYYY-MM-DD'),
       ...(recommend ? [item.current.stock] : []),
     ]);
+  if (itemsRequested && !recommend && results.length <= 3) {
+    const summary = rows.map(([name, , units]) => name + ' × ' + units).join(' · ');
+    if (summary.length <= 120 && !/[\r\n]/.test(summary))
+      return { ...base, answer: context + '.\n' + summary };
+  }
   const title = recommend ? 'Repeat purchase suggestions' : 'Purchase history by product';
   return {
     ...base,
     answer:
-      context +
-      '. ' +
-      (recommend ? 'Consider offering ' : 'Most frequent purchase: ') +
-      rows[0][0] +
-      ' (' +
-      rows[0][1] +
-      (rows[0][1] === 1 ? ' bill).' : ' bills).'),
+      itemsRequested && !recommend
+        ? context +
+          ' · ' +
+          (results.length > 50 ? 'Top 50' : results.length) +
+          (results.length === 1 ? ' product.' : ' products.')
+        : context +
+          '. ' +
+          (recommend ? 'Consider offering ' : 'Most frequent purchase: ') +
+          rows[0][0] +
+          ' (' +
+          rows[0][1] +
+          (rows[0][1] === 1 ? ' bill).' : ' bills).'),
     presentation: {
       version: 1,
       layout: 'visitHistory',
@@ -358,4 +423,4 @@ async function checkExport(req, res) {
   });
 }
 
-module.exports = { parse, read, allowed, discovery, fingerprint, checkExport };
+module.exports = { parse, purchaseReply, read, allowed, discovery, fingerprint, checkExport };

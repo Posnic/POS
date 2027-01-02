@@ -19,20 +19,33 @@ function unsoldHistory(question) {
     )
   )
     return true;
-  const subject = text.replace(
-    /^(?:(?:please )?(?:show|list|find)(?: me)? |which |what )(?:all )?/i,
-    ''
-  );
-  if (
-    /^unsold (?:stock|items|products|skus)(?: for)? (?:all[ -]time|since opening|since the beginning)$/i.test(
-      subject
+  // Match the whole request so a shorter period or another branch cannot
+  // silently become the entire history of the current outlet.
+  const subject = text
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/\b(have|has)n't\b/g, '$1 not')
+    .replace(
+      /^(?:please )?(?:(?:show|list|find)(?: me)? |which |what (?:are )?)?(?:all )?(?:the )?/,
+      ''
     )
-  )
-    return true;
-  const product = /^(?:in[ -]stock |stocked )?(?:products|items|skus) (.*)$/i.exec(subject);
+    .replace(/ (?:at|in) this (?:branch|outlet)$/, '');
+  const history = / (?:ever|(?:for )?all[ -]time|since (?:we opened|opening|the beginning))$/;
+  const explicit = history.test(subject);
+  const request = subject.replace(history, '');
+  if (/^unsold (?:stock|items|products|skus)$/.test(request)) return explicit;
+  const product = /^(?:(?:in[ -]stock|stocked) )?(?:products|items|skus) (.+)$/.exec(request);
   if (!product) return false;
-  return /^(?:(?:that|which) )?(?:have |has )?(?:never (?:been )?sold|(?:with |had )?(?:zero|no) sales (?:ever|since opening|for all time))$/i.test(
-    product[1]
+  const predicate = product[1]
+    .replace(/^(?:that|which) /, '')
+    .replace(/^(?:we have|have we) /, 'have ');
+  if (/^(?:(?:have|has) )?never (?:been )?sold(?: even once)?$/.test(predicate)) return true;
+  if (/^(?:have|has) not (?:been )?sold even once$/.test(predicate)) return true;
+  return (
+    explicit &&
+    /^(?:(?:(?:with|had|have) )?(?:zero|no) sales|(?:have|has) not (?:been )?sold(?: at all)?)$/.test(
+      predicate
+    )
   );
 }
 function scopedMatch(model, range, intent) {
