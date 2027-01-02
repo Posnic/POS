@@ -389,11 +389,9 @@ async function discountRequest(req, question, prefs) {
     catalog.right(req, 'item', 'read');
     data.page = 'items';
     data.answer =
-      'Open Items to check current discounts. To set ' +
+      'For future sales, ask “Apply a ' +
       rate +
-      '% for future sales, ask “Apply a ' +
-      rate +
-      '% discount to all items”. Review the eligible items at this outlet before approving. Items with existing discounts are excluded. For a temporary offer, use a coupon instead.';
+      '% discount to all items”.\nReview this outlet’s items before approving. Existing discounts stay unchanged.\nFor a temporary offer, use a coupon.';
     const language =
       prefs.response_language && prefs.response_language !== 'auto'
         ? prefs.response_language
@@ -404,14 +402,14 @@ async function discountRequest(req, question, prefs) {
             : 'en';
     if (language === 'hi')
       data.answer =
-        'Items खोलकर मौजूदा छूट देखें। भविष्य की बिक्री के लिए “पूरी दुकान पर ' +
+        'आगे की बिक्री के लिए “पूरी दुकान पर ' +
         rate +
-        '% छूट लगाएं” लिखें। मंज़ूरी से पहले इस दुकान के पात्र आइटम देखें। जिन पर पहले से छूट है वे नहीं बदलेंगे। सीमित समय के लिए कूपन इस्तेमाल करें।';
+        '% छूट लगाएं” लिखें।\nमंज़ूरी से पहले इस दुकान के आइटम देखें। मौजूदा छूट नहीं बदलेगी।\nसीमित समय के लिए कूपन इस्तेमाल करें।';
     if (language === 'ta')
       data.answer =
-        'Items பக்கத்தில் தற்போதைய தள்ளுபடிகளைப் பார்க்கவும். இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் ' +
+        'இனி வரும் விற்பனைக்கு “அனைத்து பொருட்களுக்கும் ' +
         rate +
-        '% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள். ஒப்புதல் அளிக்கும் முன் இந்தக் கிளையில் தகுதியான பொருட்களைச் சரிபார்க்கவும். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது. குறிப்பிட்ட காலத்திற்கு மட்டும் கூப்பனைப் பயன்படுத்தவும்.';
+        '% தள்ளுபடி அமைக்கவும்” எனக் கேளுங்கள்.\nஒப்புதல் தரும் முன் இந்தக் கிளையின் பொருட்களைப் பாருங்கள். ஏற்கெனவே தள்ளுபடி உள்ள பொருட்கள் மாறாது.\nகுறுகிய காலச் சலுகைக்கு கூப்பனைப் பயன்படுத்தவும்.';
     if (req.assistAccess.cloud)
       data.suggestions = [
         language === 'hi'

@@ -6001,6 +6001,37 @@ test('menu withdrawal respects timing, direction and percentage discounts',async
   assert.equal(row.available_quantity,8);
   assert.notEqual(row.available_for_sale,false);
 });
+test('shopwide discounts distinguish guidance, corrected commands and restricted scopes',async()=>{
+  const id=await item('Tea');
+  for(const [question,language] of [
+    ['Can I apply a 7% discount to everything in the store?',/future sales/],
+    ['How do I take 7 percent off every product?',/future sales/],
+    ['सभी आइटम पर ७% की दुकानवाइड छूट कैसे सेट करें?',/दुकान/],
+    ['ஸ்டோர்வைட் 7% தள்ளல் அனைத்து பொருட்களுக்கும் செட் செய்யலாமா?',/பொருட்கள்/],
+    ['எல்லா பொருட்களுக்கும் ௭% தள்ளுபடி அமைக்கலாமா?',/பொருட்கள்/],
+  ]){
+    const guide=await ask(question);
+    assert.equal(guide.proposal,undefined,question);
+    assert.equal(guide.page,'items',question);
+    assert.match(guide.answer,language);
+    assert.match(guide.answer,/7%/);
+    assert.ok(guide.answer.split('\n').length<=3);
+    assert.ok((await ask(guide.suggestions[0])).proposal);
+  }
+  const corrected=await ask('Uh, I want to set a shopwide discount... no wait, make it 7% off all items, please.');
+  assert.ok(corrected.proposal);
+  assert.deepEqual(corrected.presentation.rows,[[1,'7%']]);
+  const {scopeOfDiscount}=require('../../src/services/ai-assist-discount-scope');
+  for(const question of [
+    'Give 7% off everything','Take 7% off every item except Tea','Apply 7% off all items today',
+    'Do not give 7% off all products','Take 7% off this bill',
+    'Set a 5% shopwide discount, wait, make it 7% off all items',
+    'Set a shopwide discount on tea, wait, make it 7% off all items',
+    'सभी आइटम पर 7% छूट आज लगाएं','எல்லா பொருட்களுக்கும் இன்று 7% தள்ளுபடி அமைக்கவும்'
+  ])assert.equal(scopeOfDiscount(question).scope,undefined,question);
+  assert.equal((await db.collection('items').findOne({_id:id})).discount_percentage,undefined);
+});
+
 test('discount command asks for scope and carries its percentage into the selected workflow',async()=>{
   for(const [choice,page] of [['This sale only','sales/new'],['Reusable coupon','settings/marketingmodule']]){
     const review=await ask('apply 10% discount to all');
