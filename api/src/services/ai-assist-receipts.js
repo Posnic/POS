@@ -22,6 +22,14 @@ function wholeReceipt(question) {
     .replace(/\s+/gu, ' ')
     .replace(/^(?:(?:please|can you|could you|i want to|i need to|कृपया|தயவுசெய்து),? )+/iu, '')
     .replace(/,? please$/i, '');
+  // Normalize only a complete restatement of the full purchase. A partial
+  // refund, exception or change of action must keep its original scope.
+  const purchase =
+    /^(?:i need |i want |issue )?(?:a )?full refund for (the|my) (?:last|latest|most recent) (?:checkout|bill|receipt)['’]s (?:entire|whole) purchase$/i.exec(
+      text
+    );
+  if (purchase)
+    return /^my$/i.test(purchase[1]) ? { field: 'return', mine: true } : { field: 'return' };
   // Require a single complete receipt and an explicit return action.
   // A qualifier after the receipt (e.g. "except milk") must never select all lines.
   const scope =
@@ -30,7 +38,7 @@ function wholeReceipt(question) {
     );
   if (scope) return /^my$/i.test(scope[1]) ? { field: 'return', mine: true } : { field: 'return' };
   const full =
-    /^(?:refund|return|take back|give me a refund for) (?:all|everything|all (?:the )?(?:items|goods|products)) (?:from|on|against|for|in) (?:(?:the|my) )?(?:(last|latest|previous|most recent|this|that) (?:sale|checkout|transaction|bill|receipt|invoice)|(?:receipt|invoice|bill) #?([\w./-]*\d[\w./-]*))(?: (?:for a full refund|in full))?$/i.exec(
+    /^(?:refund|return|take back|give me a refund for) (?:all|everything|all (?:the )?(?:items|goods|products)) (?:from|on|against|for|in) (?:(?:the|my) )?(?:(last|latest|previous|most recent|this|that) (?:sale|checkout|transaction|bill|receipt|invoice)|(?:receipt|invoice|bill) #?([\w./-]*\d[\w./-]*))(?:(?:\.{3}|…|,)? (?:yeah, )?for a (?:full )?refund| in full)?$/i.exec(
       text
     );
   if (full) {
@@ -40,9 +48,9 @@ function wholeReceipt(question) {
     return /\bmy\b/i.test(text) ? { field: 'return', mine: true } : { field: 'return' };
   }
   const hindi =
-    /^(?:पिछले|आखिरी|लेटेस्ट|अंतिम) (?:बिल|चेकआउट|लेनदेन|रसीद) (?:से|के|का|की) (?:सारे|सभी|पूरा) (?:सामान|आइटम|पैसे) (?:रिफंड के लिए )?(?:वापस|रिफंड) (?:करें|कर दो|करना है|करने हैं|चाहिए)$/u;
+    /^(?:पिछले|आखिरी|लेटेस्ट|अंतिम|सबसे हालिया) (?:बिल|चेकआउट|लेनदेन|रसीद) (?:से|के|का|की) (?:सारे|सभी|पूरा) (?:सामान|सामानों|आइटम|पैसे) (?:को )?(?:रिफंड के लिए )?(?:वापस|रिफंड) (?:करें|कर दो|करना है|करने हैं|चाहिए)$/u;
   const tamil =
-    /^(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|ரசீதில்|விற்பனையில்|செக் அவுட்டில்) (?:உள்ள )?(?:அனைத்து|எல்லா) (?:பொருட்களையும்|பொருள்களையும்) (?:திருப்பித் தர வேண்டும்|திருப்பி கொடுக்க வேண்டும்|திரும்பப் பெறவும்|திருப்பி எடுக்கவும்)$/u;
+    /^(?:கடைசி|சமீபத்திய|முந்தைய) (?:பில்லில்|ரசீதில்|விற்பனையில்|செக் ?அவுட்டில்) (?:(?:உள்ள|இருந்த) )?(?:அனைத்து|எல்லா) (?:பொருட்களையும்|பொருள்களையும்) (?:ரீஃபண்ட் செய்ய வேண்டும்|திருப்பித் தர வேண்டும்|திருப்பி கொடுக்க வேண்டும்|திரும்பப் பெறவும்|திருப்பி எடுக்கவும்)$/u;
   if (hindi.test(text) || tamil.test(text)) return { field: 'return' };
 }
 
@@ -1405,11 +1413,13 @@ async function propose(req, question, ref, prefs) {
     const returning = ref.field === 'return';
     const result = { intent: 'receipt_help' };
     let keepSummary, quantitySummary, windowLabel, printedNumber, dayScope, pendingChoice;
-    if (!req.assistAccess.cloud) {
-      if (!platform.capabilityAllowed(prefs, 'help', req.user))
-        throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
-          statusCode: 403,
-        });
+    if (!req.assistAccess.cloud && !platform.capabilityAllowed(prefs, 'help', req.user))
+      throw Object.assign(new Error('AI Assist help is disabled for your role.'), {
+        statusCode: 403,
+      });
+    // A correction from refund to cancellation needs clarification even
+    // without live access. Do not direct the operator into either workflow.
+    if (!req.assistAccess.cloud && !ref.clarifyOperation) {
       result.answer = require('./ai-assist-receipt-guide').manualSteps(
         returning ? 'return' : 'editor',
         question,

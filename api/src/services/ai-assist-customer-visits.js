@@ -282,7 +282,56 @@ async function birthdayReport(req, question, now) {
   };
 }
 
+function priorBuyerRequest(question) {
+  if (typeof question !== 'string' || question.length > 220) return;
+  const q = question
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?.!।]+$/u, '');
+  const en =
+    /^(?:which|show|list|identify) (?:the )?(?:customers|shoppers|buyers) (?:who )?(?:bought|shopped|made purchases) (this|last) (month|week|year) and (?:also )?(?:(?:bought|shopped) )?before (?:\1 \2|then)$/i.exec(
+      q
+    );
+  if (en)
+    return {
+      locale: 'en',
+      period: (en[1].toLowerCase() === 'last' ? 'last_' : '') + en[2].toLowerCase(),
+    };
+  if (
+    /^इस महीने (?:रेपीट |रिपीट )?(?:कस्टमर्स|ग्राहक)(?: पहचानें| दिखाएँ)?,? जो पहले भी (?:खरीदारी कर चुके हैं|खरीद चुके हैं)$/u.test(
+      q
+    )
+  )
+    return { locale: 'hi', period: 'month' };
+  if (
+    /^இந்த மாத(?:த்தில்|ம்) (?:ரெபீட் |ரிப்பீட் )?(?:கஸ்டமர்ஸ்|வாடிக்கையாளர்கள்) (?:அடையாளம் காணுங்கள்|காட்டுங்கள்),? அவர்கள் (?:முன்பேவும்|முன்பும்|ஏற்கனவே) வாங்கியிருக்கிறார்கள்$/u.test(
+      q
+    )
+  )
+    return { locale: 'ta', period: 'month' };
+}
+
+function priorBuyerGuide(question, preference) {
+  const request = priorBuyerRequest(question);
+  if (!request) return;
+  const locale = !preference || preference === 'auto' ? request.locale : preference;
+  const period = request.period.startsWith('last_')
+    ? request.period.replace('_', ' ')
+    : 'this ' + request.period;
+  if (locale === 'hi' && request.period === 'month')
+    return 'Sales History में इस महीने खरीदने वाले ग्राहकों को देखें।\nहर ग्राहक का इस महीने से पहले का कोई मान्य बिल भी जाँचें।';
+  if (locale === 'ta' && request.period === 'month')
+    return 'Sales History இல் இந்த மாதம் வாங்கிய வாடிக்கையாளர்களைப் பாருங்கள்.\nஇம்மாதத்திற்கு முன்பும் அவர்கள் வாங்கியதை உறுதிப்படுத்துங்கள்.';
+  return (
+    'Open Sales History and find customers who bought ' +
+    period +
+    '.\nCheck each account for a completed sale before that period.'
+  );
+}
+
 function visitIntent(question) {
+  if (priorBuyerRequest(question)) return 'returning_customers';
   if (birthdayPeriod(question)) return 'customer_birthdays';
   const buyerIntent = buyerQuery(question);
   if (buyerIntent) return buyerIntent;
@@ -397,11 +446,20 @@ async function read(req, intent, question, zone, selected) {
       metrics: [],
     };
   const inactive = intent === 'lapsed_customers';
+  const prior =
+    intent === 'returning_customers' &&
+    (priorBuyerRequest(question) ||
+      (selected?.priorPurchase && { period: selected.period, locale: 'en' }));
+  if (prior) {
+    if (selected?.preference && selected.preference !== 'auto')
+      prior.locale = ['hi', 'ta'].includes(selected.preference) ? selected.preference : 'en';
+    selected = { period: prior.period };
+  }
   const repeat = intent === 'repeat_buyers';
   const group = selected?.group || (repeat ? 'all' : 'separate');
   const singleDay = repeat && group === 'same';
   let range;
-  if (distinct || methods || repeat || (!inactive && selected?.group)) {
+  if (prior || distinct || methods || repeat || (!inactive && selected?.group)) {
     // A drill-down inherits the exact server-saved bounds of the count.
     // A period change requests fresh bounds using the same calendar as sales.
     if (selected?.scope) {
@@ -425,7 +483,7 @@ async function read(req, intent, question, zone, selected) {
     } else if (
       /^(?:today|yesterday|(?:last_)?(?:week|month|year))$/.test(selected?.period) &&
       !/\b(?:cash|card|upi|since|between|across|before|after|except|excluding|outlets?|branches|last \d+)\b/i.test(
-        product ? product.period : question
+        prior ? '' : product ? product.period : question
       )
     ) {
       const dates = require('./ask-posnic.service').dateRange(selected.period, zone);
@@ -449,6 +507,9 @@ async function read(req, intent, question, zone, selected) {
     $regex: '^' + product.name.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&') + '$',
     $options: 'i',
   };
+  // Collapse older bills into one marker per customer. Display only
+  // shopping days and posted bills inside the requested outlet period.
+  const dayKey = { $dateToString: { date: '$date', timezone: zone, format: '%Y-%m-%d' } };
   const [data] = await req.db
     .collection('sales')
     .aggregate(
@@ -467,14 +528,14 @@ async function read(req, intent, question, zone, selected) {
                 }
               : {}),
             ...postedSales(),
-            date: { $lte: to.toDate(), ...(inactive ? {} : { $gte: from.toDate() }) },
+            date: { $lte: to.toDate(), ...(inactive || prior ? {} : { $gte: from.toDate() }) },
           },
         },
         {
           $group: {
             _id: {
               person: segments.buyer(),
-              day: { $dateToString: { date: '$date', timezone: zone, format: '%Y-%m-%d' } },
+              day: prior ? { $cond: [{ $lt: ['$date', from.toDate()] }, null, dayKey] } : dayKey,
             },
             bills: { $sum: 1 },
           },
@@ -483,19 +544,26 @@ async function read(req, intent, question, zone, selected) {
         {
           $group: {
             _id: '$_id.person',
-            days: { $sum: 1 },
+            ...(prior
+              ? {
+                  earlier: { $max: { $eq: ['$_id.day', null] } },
+                  days: { $sum: { $cond: ['$_id.day', 1, 0] } },
+                  bills: { $sum: { $cond: ['$_id.day', '$bills', 0] } },
+                }
+              : { days: { $sum: 1 }, bills: { $sum: '$bills' } }),
             last: { $max: '$_id.day' },
-            bills: { $sum: '$bills' },
           },
         },
         {
-          $match: distinct
-            ? { bills: { $gte: 1 } }
-            : inactive
-              ? { last: { $lt: from.format('YYYY-MM-DD') } }
-              : repeat
-                ? { bills: { $gte: 2 }, ...(singleDay ? { days: 1 } : {}) }
-                : { days: { $gte: 2 } },
+          $match: prior
+            ? { earlier: true, days: { $gte: 1 } }
+            : distinct
+              ? { bills: { $gte: 1 } }
+              : inactive
+                ? { last: { $lt: from.format('YYYY-MM-DD') } }
+                : repeat
+                  ? { bills: { $gte: 2 }, ...(singleDay ? { days: 1 } : {}) }
+                  : { days: { $gte: 2 } },
         },
         {
           $lookup: {
@@ -578,20 +646,35 @@ async function read(req, intent, question, zone, selected) {
       : repeat
         ? 'Repeat buyers'
         : 'Returning customers';
+  const periodLabel = start + ' – ' + to.format('YYYY-MM-DD');
+  const priorSummary =
+    prior &&
+    {
+      en:
+        count +
+        (count === 1 ? ' customer' : ' customers') +
+        ' bought during ' +
+        periodLabel +
+        ' and before this period.',
+      hi: count + ' ग्राहकों ने ' + periodLabel + ' में और इससे पहले भी खरीदारी की।',
+      ta:
+        count + ' வாடிக்கையாளர்கள் ' + periodLabel + ' காலத்திலும் அதற்கு முன்பும் வாங்கியுள்ளனர்.',
+    }[prior.locale];
   const answer =
+    priorSummary ||
     count +
-    ' ' +
-    (count === 1 ? 'customer' : 'customers') +
-    (inactive
-      ? ' with earlier purchases and none since '
-      : singleDay
-        ? ' with two or more bills on just one shopping day from '
-        : repeat
-          ? ' with at least two bills from '
-          : ' with purchases on at least two separate days from ') +
-    start +
-    (inactive ? '' : ' through ' + to.format('YYYY-MM-DD')) +
-    '.';
+      ' ' +
+      (count === 1 ? 'customer' : 'customers') +
+      (inactive
+        ? ' with earlier purchases and none since '
+        : singleDay
+          ? ' with two or more bills on just one shopping day from '
+          : repeat
+            ? ' with at least two bills from '
+            : ' with purchases on at least two separate days from ') +
+      start +
+      (inactive ? '' : ' through ' + to.format('YYYY-MM-DD')) +
+      '.';
   return {
     answer,
     summary: answer,
@@ -610,6 +693,7 @@ async function read(req, intent, question, zone, selected) {
       : {}),
     customer_ids: data.rows.map((r) => String(r._id)),
     scope: {
+      ...(prior ? { priorPurchase: true } : {}),
       ...(repeat || selected?.group ? { repeatGroup: group } : {}),
       branch_id: String(branchId),
       from: from.toISOString(),
@@ -635,6 +719,7 @@ async function read(req, intent, question, zone, selected) {
           ],
       note:
         (count > 500 ? 'Showing the first 500. ' : '') +
+        (prior ? 'Days and bills cover only the selected period. ' : '') +
         (inactive ? 'Days and bills cover all earlier purchases. ' : '') +
         (repeat
           ? (singleDay
@@ -790,6 +875,7 @@ module.exports = {
   canRead,
   multiMethodRequest,
   visitIntent,
+  priorBuyerGuide,
   read,
   repeatFollow,
   repeatGroup,
