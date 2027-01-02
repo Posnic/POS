@@ -19,15 +19,15 @@ function fixture(t) {
   return { dir, file, keystore };
 }
 
-function loadSetup(dir, keystore) {
+function loadSetup(dir, keystore, isolated = false) {
   let databaseConnections = 0;
   const exports = {};
   const context = {
-    module: { exports }, exports, __dirname: path.resolve(__dirname, '../src'),
+    module: { exports }, exports, __dirname: isolated ? path.join(dir, 'src') : path.resolve(__dirname, '../src'),
     console: { log() {}, warn() {}, error() {} },
-    process: { env: { MONGODB_URI: 'mongodb://unrelated.invalid/another-shop' } },
+    process: { env: { POSNIC_ISOLATED_SHOP: isolated ? '1' : '0', MONGODB_URI: 'mongodb://unrelated.invalid/another-shop' } },
     require(name) {
-      if (name === 'electron') return { app: { isPackaged: true, getPath: () => dir } };
+      if (name === 'electron') return { app: { isPackaged: !isolated, getPath: () => dir } };
       if (name === 'mongodb' || name.endsWith(path.join('node_modules', 'mongodb'))) {
         return { MongoClient: class { constructor() { databaseConnections++; } } };
       }
@@ -78,4 +78,27 @@ test('healthy existing installation still selects its authenticated URI', async 
   assert.equal(result.success, true);
   assert.equal(new URL(result.mongoUri).username, 'fixture');
   assert.equal(new URL(result.mongoUri).hostname, '127.0.0.1');
+});
+
+test('a development shop reopens with its own encrypted database credentials', async t => {
+  const f = fixture(t);
+  const startup = loadSetup(f.dir, f.keystore, true);
+  startup.run();
+  const result = await startup.context.module.exports.setupMongoDB();
+  assert.equal(result.needsWizard, false);
+  assert.equal(result.success, true);
+  assert.equal(new URL(result.mongoUri).username, 'fixture');
+  assert.equal(startup.connections(), 0);
+});
+
+test('an isolated shop never searches the checkout for another shop’s credentials', t => {
+  const f = fixture(t);
+  const startup = loadSetup(f.dir, f.keystore, true);
+  const original = startup.context.require;
+  const searches = [];
+  startup.context.require = name => name === './credentials-store'
+    ? { read(paths, base) { searches.push([Array.from(paths), base]); return null; } }
+    : original(name);
+  startup.run();
+  assert.deepEqual(searches, [[[f.file], f.dir]]);
 });
