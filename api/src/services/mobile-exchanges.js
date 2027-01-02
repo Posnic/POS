@@ -63,29 +63,78 @@ async function post(req, row, deps) {
   const journal = req.db.collection('mobile_sales');
   const intent = row.replacement;
   const c = await mobile.context(req);
-  const criteria = { _id: row._id, state: 'exchanging' };
+  if (!(await require('./mobile-returns').mayDispatch(req, row)))
+    fail('Review this return at the till.', 403);
+  const localId = 'exchange_' + String(row._id);
+  if (
+    intent?.sale?.id !== localId ||
+    intent.sale.receipt !== 'EX-' + String(row._id) ||
+    intent._id !== mobile.hash([c.license, c.branchId, req.handsetDevice, localId].join(':')) ||
+    intent.digest !== mobile.hash(mobile.canonical(intent.sale)) ||
+    String(intent.userId) !== String(c.userId) ||
+    String(intent.branchId) !== String(c.branchId) ||
+    String(intent.license) !== String(c.license)
+  )
+    fail('Check the replacement receipt at the till.', 409);
+  const criteria = {
+    _id: row._id,
+    state: 'exchanging',
+    license: c.license,
+    branchId: c.branchId,
+    userId: c.userId,
+    device: req.handsetDevice,
+    journal: row.journal,
+    amount: row.amount,
+    transfer: { $eq: row.transfer ?? null },
+    refundKey: row.refundKey ? { $eq: row.refundKey } : { $exists: false },
+    outcome: { $eq: row.outcome },
+    replacement: { $eq: intent },
+  };
+  const linked = {
+    _id: intent._id,
+    serverId: intent.serverId,
+    digest: intent.digest,
+    license: c.license,
+    branchId: c.branchId,
+    userId: c.userId,
+    exchangeFor: intent.exchangeFor,
+    exchangeReturn: row.outcome.returnId,
+    sale: { $eq: intent.sale },
+    lines: { $eq: intent.lines },
+    policyReview: { $exists: false },
+    drawer: { $exists: false },
+  };
+  const leaseId = require('node:crypto').randomUUID();
+  const owned = { ...criteria, leaseId, $expr: { $gt: ['$lease', '$$NOW'] } };
   const claim = await db.updateOne(
     { ...criteria, $or: [{ lease: { $exists: false } }, { lease: { $lt: new Date() } }] },
-    { $set: { lease: new Date(Date.now() + 120000) } }
+    { $set: { leaseId, lease: new Date(Date.now() + 120000) } }
   );
   if (!claim.modifiedCount) fail('Exchange already in progress.', 409);
   try {
+    const digital = require('./mobile-digital-refunds');
+    if (row.transfer) await digital.verifyExchangeSource(req, row);
     await journal.updateOne(
       { _id: intent._id },
       { $setOnInsert: { ...intent, exchangeReturn: row.outcome.returnId } },
       { upsert: true }
     );
-    const existing = await journal.findOne({ _id: intent._id });
-    if (String(existing.serverId) !== String(intent.serverId) || existing.digest !== intent.digest)
-      fail('Check the replacement receipt at the till.', 409);
+    const existing = await journal.findOne({ ...linked, state: { $in: ['pending', 'complete'] } });
+    if (!existing) fail('Check the replacement receipt at the till.', 409);
     if (existing.state !== 'complete') await mobile.finish(req.db, existing, c, deps);
     const next = row.transfer?.digital ? 'settling' : 'complete';
-    await db.updateOne(criteria, { $set: { state: next }, $unset: { lease: 1, replacement: 1 } });
+    await verifyReplacement(req, row, intent.exchangeFor, intent.sale.currency);
+    const reservation = next === 'settling' ? digital.settlementLease() : null;
+    const saved = await db.updateOne(owned, {
+      $set: { state: next, ...reservation },
+      $unset: reservation ? { replacement: 1 } : { leaseId: 1, lease: 1, replacement: 1 },
+    });
+    if (!saved.modifiedCount) fail('Exchange already in progress.', 409);
     return next === 'settling'
-      ? require('./mobile-digital-refunds').settle(req, row, deps)
+      ? digital.settle(req, row, deps, reservation)
       : row.outcome;
   } catch (error) {
-    await db.updateOne(criteria, { $unset: { lease: 1 } });
+    await db.updateOne({ _id: row._id, leaseId }, { $unset: { leaseId: 1, lease: 1 } });
     throw error;
   }
 }
@@ -184,4 +233,4 @@ async function verifyReplacement(req, row, receipt, currency) {
   }
   return row.outcome;
 }
-module.exports = { prepare, describe, post, completedOutcome };
+module.exports = { prepare, describe, post, completedOutcome, verifyReplacement };

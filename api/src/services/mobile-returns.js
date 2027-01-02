@@ -29,6 +29,15 @@ function mayMarkDamaged(user) {
 // A pending review can outlive both the role and the handset assignment.
 // Re-read them under the receipt lock before permitting any posting.
 async function stillAuthorized(req, filter, row, approval) {
+  return currentAuthority(
+    req,
+    filter,
+    row.amount,
+    approval,
+    row.payload.items_return.some((line) => line.refund_condition === 'damaged')
+  );
+}
+async function currentAuthority(req, filter, amount, approval, damaged) {
   const phone = await req.db.collection('handsets').findOne(
     {
       device_id: req.handsetDevice,
@@ -48,13 +57,17 @@ async function stillAuthorized(req, filter, row, approval) {
     !user ||
     (String(user.branch_id) !== String(filter.branchId) &&
       !user.branch_access?.some((b) => String(b.branch_id) === String(filter.branchId))) ||
-    (!approval && needsApproval(user, row.amount)) ||
-    (row.payload.items_return.some((line) => line.refund_condition === 'damaged') &&
-      !mayMarkDamaged(user))
+    (!approval && needsApproval(user, amount)) ||
+    (damaged && !mayMarkDamaged(user))
   )
     return false;
   const current = await mobile.context(req);
-  return eligible(user, current.branch);
+  return (
+    String(current.license) === String(filter.license) &&
+    String(current.branchId) === String(filter.branchId) &&
+    String(current.userId) === String(filter.userId) &&
+    eligible(user, current.branch)
+  );
 }
 function billAvailable(sale) {
   if (!sale || sale.payment_status !== 'Paid') return false;
@@ -314,7 +327,11 @@ async function confirm(req, deps = {}) {
     (replacementReceipt !== undefined && replacementReceipt !== 'EX-' + review)
   )
     fail('Review replacement before exchanging.', 409);
-  if (req.body.replacement !== undefined || (!row.transfer && req.body.destination !== undefined))
+  // Recovery and replay must carry the same destination as the original review.
+  if (
+    req.body.replacement !== undefined ||
+    req.body.destination !== (row.transfer ? 'original' : undefined)
+  )
     fail('Review the original payment before refunding.', 409);
   // The newer confirmation path must not finalize an incompatible recovery
   // plan as ordinary cash, even if the receipt contains a matching amount.
@@ -332,6 +349,17 @@ async function confirm(req, deps = {}) {
   if (['ready', 'processing'].includes(row.state) && !/^[0-9a-f]{24}$/.test(row.payload?.sales_id))
     fail('Check refund history at the till before retrying.', 409);
   const completedCash = row.state === 'complete' && !row.transfer && !replacementReceipt;
+  if (row.state === 'complete' && row.transfer) {
+    const entry = await req.db.collection('mobile_sales').findOne({
+      ...filter,
+      _id: row.journal,
+      state: 'complete',
+    });
+    if (!ownsPayment(req, filter, entry)) fail('Check the original payment at the till.', 409);
+    if (replacementReceipt)
+      await exchange.verifyReplacement(req, row, entry.sale.receipt, entry.sale.currency);
+    return digital.completedOutcome(req, entry, row);
+  }
   if (row.state === 'complete' && !completedCash) return row.outcome;
   if (row.state === 'processing' || completedCash) {
     // Recover only a fully reconciled ledger entry carrying this server-issued review.
@@ -396,7 +424,7 @@ async function confirm(req, deps = {}) {
   if (row.state === 'settling') return digital.settle(req, row, deps);
   if (row.transfer) {
     const c = await mobile.context(req);
-    if (c.config.gateway?.id !== row.transfer.gatewayId || req.body.destination !== 'original')
+    if (c.config.gateway?.id !== row.transfer.gatewayId)
       fail('Review the original payment before refunding.', 409);
   }
   if (
@@ -431,10 +459,14 @@ async function confirm(req, deps = {}) {
       },
       {
         projection: {
-          'sale.id': 1,
-          'sale.payment': 1,
-          'sale.total': 1,
-          'sale.cart.lines': 1,
+          serverId: 1,
+          license: 1,
+          branchId: 1,
+          userId: 1,
+          sale: 1,
+          digest: 1,
+          providerRequestDigest: 1,
+          'ack.payment': 1,
           lines: 1,
           state: 1,
           drawer: 1,
@@ -455,12 +487,19 @@ async function confirm(req, deps = {}) {
       },
       {
         projection: {
+          billing_transaction_id: 1,
+          payment_description: 1,
           payment_mode: 1,
           paid_amount: 1,
           sales_total: 1,
           multi_payment: 1,
           mobile_tenders: 1,
           'return_refund_transactions.mobile_review_id': 1,
+          'return_refund_transactions.created_by': 1,
+          'return_refund_transactions.item_count': 1,
+          'return_refund_transactions.cashregister_id': 1,
+          'items_return.returnArray.cashregister_id': 1,
+          'items_return.returnArray.returnValue.return_id': 1,
           'return_refund_transactions.return_id': 1,
           'return_refund_transactions.return_obj_id': 1,
           'return_refund_transactions.amount': 1,
@@ -471,7 +510,13 @@ async function confirm(req, deps = {}) {
         },
       }
     );
-    if (await missingCashPosting(req, filter, row.journal, bill, entry.sale.payment)) return false;
+    if (!bill || (await missingCashPosting(req, filter, row.journal, bill, entry.sale.payment)))
+      return false;
+    if (row.transfer || !digital.cashOnly(entry.sale.payment)) {
+      const verified = await digital.plan(req, entry, bill, Math.round(row.amount * 100), row._id);
+      if (!verified || !require('node:util').isDeepStrictEqual(verified, row.transfer))
+        return false;
+    }
     return require('./mobile-cash-recovery').consistentCashSource(
       entry,
       bill,
@@ -663,12 +708,13 @@ async function finalize(req, row, deps, outcome) {
   if (row.transfer) {
     const { cash, digital: amount } = row.transfer;
     const saved = { ...outcome, cash, digital: amount, status: amount ? 'pending' : 'processed' };
+    const reservation = amount ? digital.settlementLease() : null;
     const result = await db.updateOne(identity, {
-      $set: { state: amount ? 'settling' : 'complete', outcome: saved },
+      $set: { state: amount ? 'settling' : 'complete', outcome: saved, ...reservation },
       $unset: { payload: 1, recovery: 1 },
     });
     if (!result.modifiedCount) return confirm(req, deps);
-    return amount ? digital.settle(req, { ...row, outcome: saved }, deps) : saved;
+    return amount ? digital.settle(req, { ...row, outcome: saved }, deps, reservation) : saved;
   }
   const recovery = row.recovery ?? {
     review: String(row._id),
@@ -730,4 +776,11 @@ async function finalize(req, row, deps, outcome) {
   }
   return outcome;
 }
-module.exports = { eligible, billAvailable, ownsPayment, mayMarkDamaged, preview, confirm };
+async function mayDispatch(req, row) {
+  return (
+    !!req.handsetDevice &&
+    req.handsetDevice === row.device &&
+    (await currentAuthority(req, row, row.amount, row.approvedBy, false))
+  );
+}
+module.exports = { eligible, billAvailable, ownsPayment, mayMarkDamaged, mayDispatch, preview, confirm };

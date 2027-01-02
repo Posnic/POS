@@ -3289,6 +3289,180 @@ test('mobile price adjustment checks grant, reason and live cap before recalcula
   assert.equal((await send()).serverId, ack.serverId);
 });
 
+test('split exchange reconciles a delayed UPI response without a second submission', async () => {
+  const branches = db.collection('branches');
+  const key = { _id: branch._id };
+  const old = await branches.findOne(key);
+  try {
+    await branches.updateOne(key, { $set: {
+      enable_multi_payment: true,
+      payment_gateway: {
+        name: 'razorpay', status: 'true',
+        key: 'rzp_test_' + crypto.randomBytes(8).toString('hex'),
+        secret: crypto.randomBytes(10).toString('hex'),
+      },
+    } });
+    const { shop } = await mobile.bootstrap(req);
+    const draft = sale({
+      receipt: 'provider-exchange',
+      snapshotVersion: shop.snapshotVersion,
+      payment: { method: 'split', cashAmount: 1000, upiAmount: 1100,
+        status: 'awaiting-provider', gatewayId: shop.razorpay.id },
+    });
+    const qrCode = {
+      create: async (input) => ({ ...input, id: 'qr_Exchange', status: 'active', image_url: 'https://rzp.io/i/sample' }),
+      fetchAllPayments: async () => ({ items: [{ id: 'pay_Exchange', method: 'upi', amount: 1100,
+        amount_refunded: 0, currency: 'INR', captured: true, status: 'captured' }] }),
+    };
+    const send = () => mobile.ingest({ ...req, body: { sale: draft, idempotencyKey: draft.id } },
+      { collectUpi: true, razorpay: { qrCode } });
+    assert.equal((await send()).status, 'waiting');
+    const ack = await send();
+    assert.equal(ack.payment.status, 'verified');
+    const returns = require('../src/services/mobile-returns');
+    const [receipt] = (await mobile.receipts({ ...req, query: { q: draft.receipt, split: '1', digital: '1' } })).receipts;
+    assert.equal(receipt.canExchange, true);
+    const review = await returns.preview({ ...req, body: {
+      journal: receipt.returnJournal, count: 0, reason: 'Size', destination: 'original',
+      selection: [{ key: receipt.lines[0].returnKey, quantity: 1, damaged: false }],
+      replacement: { snapshotVersion: draft.snapshotVersion, lines: draft.cart.lines, total: draft.total, tax: draft.tax },
+    } });
+    const replies = [];
+    let visible = false;
+    const payments = {
+      fetchMultipleRefund: async () => ({ items: visible ? replies : [] }),
+      refund: async (id, payload) => {
+        replies.push({ ...payload, payment_id: id, currency: 'INR', id: 'rfnd_Exchange', status: 'processed' });
+        throw Error('Lost reply');
+      },
+    };
+    const confirm = (extra = {}) => returns.confirm({ ...req, body: {
+      review: review.review, destination: 'original', exchange: review.replacement.receipt,
+    } }, { razorpay: { payments }, ...extra });
+    const stock = async () => (await db.collection('items').findOne({ _id: item._id })).available_quantity;
+    const opening = await stock();
+    const reviews = db.collection('mobile_return_reviews');
+    const active = { _id: new ObjectId(review.review), state: 'exchanging' };
+    const successor = { leaseId: crypto.randomUUID(), lease: new Date(Date.now() + 60000) };
+    const originalJournal = db.collection('mobile_sales');
+    const sourceKey = { _id: receipt.returnJournal };
+    const source = await originalJournal.findOne(sourceKey);
+    try {
+      await assert.rejects(confirm({
+        async afterReturn() {
+          await originalJournal.updateOne(sourceKey, { $set: { 'ack.payment.reference': 'pay_Changed' } });
+        },
+      }), { status: 409 });
+      assert.equal(await originalJournal.countDocuments({ exchangeFor: draft.receipt }), 0);
+      assert.equal(await stock(), opening + 1);
+      assert.ok(await reviews.findOne(active));
+      assert.equal(replies.length, 0);
+    } finally {
+      await originalJournal.replaceOne(sourceKey, source);
+    }
+    // A replacement may finish after the original worker has lost its lease.
+    // Only the new worker may advance the review and release its reservation.
+    await assert.rejects(confirm({
+      async afterEffects() {
+        assert.equal((await reviews.updateOne(active, { $set: successor })).modifiedCount, 1);
+      },
+    }), { status: 409 });
+    assert.equal(replies.length, 0);
+    assert.ok(await reviews.findOne({ ...active, ...successor }));
+    await assert.rejects(confirm(), { status: 409 });
+    assert.equal(await stock(), opening - 1);
+    const moved = await db.collection('stocklogs').countDocuments();
+    await reviews.updateOne({ ...active, ...successor }, { $set: { lease: new Date(0) } });
+    const rejectRetarget = async () => {
+      const current = await reviews.findOne({ _id: active._id });
+      for (const destination of [undefined, 'cash', 'other']) {
+        await assert.rejects(
+          returns.confirm(
+            { ...req, body: { review: review.review, exchange: review.replacement.receipt, destination } },
+            { razorpay: { payments } }
+          ),
+          { status: 409 }
+        );
+        assert.deepEqual(await reviews.findOne({ _id: active._id }), current);
+      }
+    };
+    await rejectRetarget();
+    assert.equal(replies.length, 0);
+    const handsets = db.collection('handsets');
+    const phone = await handsets.findOne({
+      device_id: req.handsetDevice,
+      user_id: String(user._id),
+      branch_id: String(branch._id),
+    });
+    assert.ok(phone);
+    try {
+      await handsets.updateOne({ _id: phone._id }, { $set: { revoked: true } });
+      await assert.rejects(confirm(), { status: 403 });
+      assert.ok(await reviews.findOne(active));
+      assert.equal(replies.length, 0);
+      assert.equal(await db.collection('stocklogs').countDocuments(), moved);
+    } finally {
+      await handsets.replaceOne({ _id: phone._id }, phone);
+    }
+    const journals = db.collection('mobile_sales');
+    const replacement = await journals.findOne({ exchangeFor: draft.receipt });
+    const replacementKey = { _id: replacement._id };
+    const invoices = db.collection('sales');
+    const invoiceKey = { _id: replacement.serverId };
+    const invoice = await invoices.findOne(invoiceKey);
+    for (const [collection, target, original, patch] of [
+      [journals, replacementKey, replacement, { exchangeReturn: 'RFS' + new ObjectId() }],
+      [journals, replacementKey, replacement, { exchangeFor: 'Other receipt' }],
+      [invoices, invoiceKey, invoice, { paid_amount: invoice.paid_amount + 1 }],
+      [invoices, invoiceKey, invoice, { payment_correction_pending: true }],
+    ]) {
+      await collection.updateOne(target, { $set: patch });
+      await assert.rejects(confirm(), { status: 409 });
+      assert.ok(await reviews.findOne(active));
+      assert.equal(replies.length, 0);
+      assert.equal(await stock(), opening - 1);
+      assert.equal(await db.collection('stocklogs').countDocuments(), moved);
+      await collection.replaceOne(target, original);
+    }
+    assert.equal((await confirm()).status, 'pending');
+    assert.equal(await db.collection('stocklogs').countDocuments(), moved);
+    assert.equal(replies.length, 1);
+    const after = await stock();
+    assert.equal(after, opening - 1);
+    const logs = await db.collection('stocklogs').countDocuments();
+    const bills = await db.collection('sales').countDocuments();
+    const hidden = await Promise.all([confirm(), confirm()]);
+    assert.deepEqual(hidden.map((result) => result.status), ['pending', 'pending']);
+    assert.equal(replies.length, 1);
+    await rejectRetarget();
+    const pending = await reviews.findOne({ _id: active._id });
+    try {
+      const late = await confirm({ razorpay: { payments: {
+        async fetchMultipleRefund() {
+          await handsets.updateOne({ _id: phone._id }, { $set: { revoked: true } });
+          return { items: replies };
+        },
+      } } });
+      assert.equal(late.status, 'pending');
+      assert.deepEqual(await reviews.findOne({ _id: active._id }), pending);
+    } finally {
+      await handsets.replaceOne({ _id: phone._id }, phone);
+    }
+    visible = true;
+    const settled = await confirm();
+    assert.equal(settled.status, 'processed');
+    assert.equal(settled.reference, 'rfnd_Exchange');
+    await rejectRetarget();
+    assert.deepEqual(await confirm(), settled);
+    assert.equal(await stock(), after);
+    assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+    assert.equal(await db.collection('sales').countDocuments(), bills);
+    assert.equal(replies.length, 1);
+  } finally {
+    await branches.replaceOne(key, old);
+  }
+});
+
 test('Razorpay binds one QR to the validated sale and books only a captured INR UPI payment', async () => {
   const branches = db.collection('branches'),
     scope = { _id: branch._id },
@@ -3420,13 +3594,98 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
         { ...req, body: { review, destination: 'original' } },
         { razorpay: { payments } }
       );
-    assert.equal((await confirm(first.review)).status, 'pending');
+    const source = await journal.findOne({ _id: row._id });
+    for (const change of [
+      { 'sale.payment.reference': 'pay_Changed' },
+      { 'sale.payment.upiAmount': 1099, 'sale.payment.cashAmount': 1001 },
+      { 'sale.total': 2101 },
+      { 'sale.payment.status': 'manual' },
+      { 'sale.currency': 'USD' },
+      { 'sale.payment.gatewayId': 'wrong' },
+      { 'ack.payment.reference': 'pay_Other' },
+      { 'ack.payment.upiAmount': 1099, 'ack.payment.cashAmount': 1001 },
+    ]) {
+      try {
+        await journal.updateOne({ _id: row._id }, { $set: change });
+        await assert.rejects(confirm(first.review), { status: 409 });
+        assert.equal(attempts, 0);
+        assert.deepEqual(await db.collection('sales').findOne({ _id: row.serverId }), stored);
+        assert.equal(
+          (await db.collection('mobile_return_reviews').findOne({ journal: row._id })).state,
+          'ready'
+        );
+      } finally {
+        await journal.replaceOne({ _id: row._id }, source);
+      }
+    }
+    // Race a status request between the durable transition and first lookup.
+    const digital = require('../src/services/mobile-digital-refunds');
+    const originalSettle = digital.settle;
+    let observed;
+    let lookups = 0;
+    const list = payments.fetchMultipleRefund;
+    payments.fetchMultipleRefund = async () => {
+      lookups++;
+      return list();
+    };
+    digital.settle = async (...args) => {
+      if (args[3]) observed = await confirm(first.review);
+      return originalSettle(...args);
+    };
+    try {
+      assert.equal((await confirm(first.review)).status, 'pending');
+    } finally {
+      digital.settle = originalSettle;
+      payments.fetchMultipleRefund = list;
+    }
+    assert.equal(observed.status, 'pending');
+    assert.equal(lookups, 1);
+    assert.equal(attempts, 1);
     assert.equal((await lookup()).pendingRefund.review, first.review);
+    // A provider acknowledgement alone cannot settle a changed source sale.
+    try {
+      await journal.updateOne({ _id: row._id }, { $set: { 'sale.payment.reference': 'pay_Changed' } });
+      assert.equal((await confirm(first.review)).status, 'pending');
+      assert.equal(attempts, 1);
+    } finally {
+      await journal.replaceOne({ _id: row._id }, source);
+    }
     const settled = await confirm(first.review);
     assert.equal(settled.status, 'processed');
     assert.equal(settled.reference, 'rfnd_Test1');
     assert.deepEqual(await confirm(first.review), settled);
     assert.equal(attempts, 1);
+    const reviews = db.collection('mobile_return_reviews');
+    const prior = await reviews.findOne({ journal: row._id, state: 'complete' });
+    for (const change of [
+      { 'transfer.digital': 1049, 'outcome.digital': 1049, 'transfer.cash': 1, 'outcome.cash': 1 },
+      { 'transfer.paymentId': 'pay_Wrong' },
+      { 'outcome.reference': 'rfnd_Another' },
+      { 'outcome.amount': 1049 },
+      { 'transfer.upi': 1099 },
+      { branchId: new ObjectId() },
+    ]) {
+      try {
+        await reviews.updateOne({ _id: prior._id }, { $set: change });
+        await assert.rejects(confirm(first.review), { status: change.branchId ? 404 : 409 });
+        await assert.rejects(returns.preview({ ...req, body: { ...body, count: 1 } }), {
+          status: 409,
+        });
+        assert.equal(attempts, 1);
+        assert.equal(await reviews.countDocuments({ journal: row._id }), 1);
+      } finally {
+        await reviews.replaceOne({ _id: prior._id }, prior);
+      }
+    }
+    // Older releases persisted just the provider identity and allocation.
+    const compact = ({ paymentId, gatewayId, digital, cash }) => ({
+      paymentId, gatewayId, digital, cash,
+    });
+    const priorKey = { _id: prior._id };
+    await reviews.updateOne(priorKey, { $unset: { 'transfer.paid': '' } });
+    await assert.rejects(confirm(first.review), { status: 409 });
+    await reviews.updateOne(priorKey, { $set: { transfer: compact(prior.transfer) } });
+    assert.deepEqual(await confirm(first.review), settled);
     const second = await returns.preview({ ...req, body: { ...body, count: 1 } });
     assert.equal(second.digital, 50);
     assert.equal(second.cash, 1000);
@@ -3440,13 +3699,20 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     const adapter = axios.defaults.adapter;
     const requests = [];
     const accepted = new Map();
-    const reviews = db.collection('mobile_return_reviews');
+    let visible = false;
     const original = await reviews.findOne({ _id: new ObjectId(first.review) });
     const retry = () =>
       returns.confirm({ ...req, body: { review: second.review, destination: 'original' } });
     try {
       axios.defaults.adapter = async (config) => {
-        if (config.method === 'get') return { data: { items: [] } };
+        if (config.method === 'get') {
+          const result = [...accepted.values()][0];
+          if (result && config.url.endsWith('/payments/' + payment.id + '/refunds/' + result.id)) {
+            if (!visible) throw Error('Provider unreachable');
+            return { data: result };
+          }
+          return { data: { items: visible ? [...accepted.values()] : [] } };
+        }
         const key = config.headers.get('X-Refund-Idempotency');
         const payload = JSON.parse(config.data);
         requests.push({ key, payload, url: config.url });
@@ -3464,12 +3730,152 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       };
       assert.equal((await retry()).status, 'pending');
       const pending = await reviews.findOne({ _id: new ObjectId(second.review) });
+      assert.deepEqual(await confirm(first.review), settled);
+      assert.equal((await retry()).status, 'pending');
+      assert.equal(requests.length, 1);
+      assert.ok(pending.submittedAt instanceof Date);
+      const settle = require('../src/services/mobile-digital-refunds').settle;
+      const reopened = await lookup();
+      assert.equal(reopened.pendingRefund.status, 'pending');
+      assert.equal(reopened.pendingRefund.digital, 50);
+      assert.equal(reopened.pendingRefund.reference, undefined);
+      assert.equal(reopened.pendingRefund.returnId, undefined);
+      assert.equal(reopened.returnJournal, undefined);
+      assert.equal(reopened.pendingRefund.refundKey, undefined);
+      assert.equal(reopened.cashReturnAllocations, undefined);
+      assert.deepEqual(reopened.processedRefunds, [
+        { returnId: settled.returnId, reference: settled.reference, digital: 1050 },
+      ]);
+      const key = { _id: pending._id };
+      const posted = accepted.get(pending.refundKey);
+      const full = Array.from({ length: 100 }, (_, i) => ({
+        ...posted,
+        receipt: 'other_' + i,
+        id: 'rfnd_Other' + i,
+      }));
+      const checkProvider = (fetchMultipleRefund) =>
+        settle(req, pending, { razorpay: { payments: { fetchMultipleRefund } } });
+      const pages = [];
+      const duplicate = await checkProvider(async (id, { skip, count }) => {
+        pages.push([id, skip, count]);
+        return { items: skip ? [{ ...posted, id: 'rfnd_Other' }] : [posted, ...full.slice(1)] };
+      });
+      assert.equal(duplicate.status, 'review');
+      assert.deepEqual(pages, [[payment.id, 0, 100], [payment.id, 100, 100]]);
+      assert.deepEqual(await reviews.findOne(key), pending);
+      const reused = await checkProvider(async () => ({ items: [{ ...posted, id: original.refundId }] }));
+      assert.equal(reused.status, 'pending');
+      assert.deepEqual(await reviews.findOne(key), pending);
+      const handoff = { leaseId: crypto.randomUUID(), lease: new Date(Date.now() + 60000) };
+      const delayed = await checkProvider(async () => {
+        await reviews.updateOne(key, { $set: handoff });
+        return { items: [posted] };
+      });
+      assert.equal(delayed.status, 'pending');
+      assert.deepEqual(await reviews.findOne(key), { ...pending, ...handoff });
+      await reviews.replaceOne(key, pending);
+      // Neither a crash before the first POST nor an old keyed review proves
+      // that the provider received nothing. Both can only be looked up.
+      const older = { ...pending };
+      delete older.submittedAt;
+      const reservation = digital.settlementLease();
+      const legacyOwner = { ...older, transfer: compact(older.transfer), ...reservation };
+      await reviews.replaceOne(key, legacyOwner);
+      let unwanted = 0;
+      const noRecord = {
+        fetchMultipleRefund: async () => ({ items: [] }),
+        refund: async () => { unwanted++; },
+      };
+      const held = await settle(req, legacyOwner, { razorpay: { payments: noRecord } }, reservation);
+      assert.equal(held.status, 'pending');
+      assert.equal(unwanted, 0);
+      assert.equal((await reviews.findOne(key)).submittedAt, undefined);
+      const unkeyed = { ...older, transfer: compact(older.transfer) };
+      delete unkeyed.refundKey;
+      await reviews.replaceOne(key, unkeyed);
+      assert.equal((await settle(req, unkeyed)).status, 'review');
+      assert.deepEqual(await reviews.findOne(key), unkeyed);
+      const lookupOnlyLegacy = { fetchMultipleRefund: async () => ({ items: [posted] }) };
+      assert.equal(
+        (await settle(req, unkeyed, { razorpay: { payments: lookupOnlyLegacy } })).status,
+        'processed'
+      );
+      assert.equal(requests.length, 1);
+      await reviews.replaceOne(key, older);
+      assert.equal((await retry()).status, 'pending');
+      assert.deepEqual(await reviews.findOne(key), older);
+      await reviews.replaceOne(key, pending);
+      assert.equal(requests.length, 1);
+      visible = true;
+      posted.status = 'failed';
+      const failed = await retry();
+      assert.equal(failed.status, 'review');
+      assert.equal(failed.providerFailed, true);
+      const disputed = await lookup();
+      assert.equal(disputed.pendingRefund.status, 'review');
+      assert.equal(disputed.pendingRefund.providerFailed, true);
+      assert.equal(disputed.pendingRefund.reference, undefined);
+      assert.equal(disputed.returnJournal, undefined);
+      assert.equal(disputed.cashReturnAllocations, undefined);
+      assert.deepEqual(disputed.processedRefunds, reopened.processedRefunds);
+      const failedReview = await reviews.findOne(key);
+      assert.equal(failedReview.state, 'settling');
+      assert.equal(failedReview.refundId, posted.id);
+      try {
+        await reviews.updateOne(key, { $unset: { refundId: '' } });
+        const missingProof = await lookup();
+        assert.equal(missingProof.refundReviewRequired, true);
+        assert.equal(missingProof.pendingRefund, undefined);
+        assert.equal(missingProof.returnJournal, undefined);
+      } finally {
+        await reviews.replaceOne(key, failedReview);
+      }
+      visible = false;
+      assert.deepEqual(await retry(), failed);
+      visible = true;
+      posted.status = 'processed';
+      posted.amount++;
+      assert.deepEqual(await retry(), failed);
+      assert.deepEqual(await lookup(), disputed);
+      posted.amount--;
+      assert.equal(requests.length, 1);
       const recovered = await retry();
-      assert.equal(requests.length, 2);
+      assert.equal(Object.hasOwn(recovered, 'providerFailed'), false);
+      assert.equal(requests.length, 1);
       assert.equal(accepted.size, 1);
       assert.equal(recovered.reference, 'rfnd_Transport1');
       assert.equal(recovered.status, 'processed');
       assert.equal(recovered.cash, 1000);
+      const shown = await lookup();
+      assert.equal(shown.pendingRefund, undefined);
+      assert.deepEqual(shown.processedRefunds, [
+        { returnId: settled.returnId, reference: settled.reference, digital: 1050 },
+        { returnId: recovered.returnId, reference: recovered.reference, digital: 50 },
+      ]);
+      assert.deepEqual(shown.cashReturnAllocations, [{ returnId: recovered.returnId, cash: 1000 }]);
+      assert.deepEqual(await lookup(), shown);
+      const bills = db.collection('sales');
+      const billKey = { _id: row.serverId };
+      const finalBill = await bills.findOne(billKey);
+      try {
+        for (const change of [
+          { 'return_refund_transactions.0.amount': 0.01 },
+          { return_refund_transactions: [], items_return: [] },
+          { payment_correction_pending: true },
+          { refund_reconciliation_pending: { return_id: settled.returnId } },
+        ]) {
+          await bills.updateOne(billKey, { $set: change });
+          const suspect = await lookup();
+          assert.equal(suspect.processedRefunds, undefined);
+          assert.equal(suspect.cashReturnAllocations, undefined);
+          assert.equal(suspect.refundReviewRequired, true);
+          assert.equal(suspect.returnJournal, undefined);
+          await bills.replaceOne(billKey, finalBill);
+        }
+      } finally {
+        await bills.replaceOne(billKey, finalBill);
+      }
+      assert.deepEqual(await lookup(), shown);
       assert.equal(
         requests[0].url,
         'https://api.razorpay.com/v1/payments/' + payment.id + '/refund'
@@ -3477,25 +3883,23 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       assert.match(requests[0].key, /^[0-9a-f-]{36}$/);
       assert.equal(requests[0].key, pending.refundKey);
       assert.notEqual(pending.refundKey, original.refundKey);
-      assert.deepEqual(requests[0], requests[1]);
+      visible = false;
       assert.equal(requests[0].payload.amount, 50);
       assert.equal(refunds[0].amount + requests[0].payload.amount, 1100);
       assert.deepEqual(await retry(), recovered);
-      assert.equal(requests.length, 2);
+      assert.equal(requests.length, 1);
 
-      // Old unkeyed submissions may be missing from the list temporarily.
-      // They may only be reconciled by receipt, never sent a second time.
+      // A copied review lacks its own posted return even with a matching provider receipt.
       const legacy = { ...pending, _id: new ObjectId() };
       delete legacy.refundKey;
       await reviews.insertOne(legacy);
-      const settle = require('../src/services/mobile-digital-refunds').settle;
-      assert.equal((await settle(req, legacy)).status, 'review');
-      assert.equal(requests.length, 2);
+      assert.equal((await settle(req, legacy)).status, 'pending');
+      assert.equal(requests.length, 1);
       const prior = { ...accepted.get(pending.refundKey), receipt: 'mobile_' + legacy._id };
       const lookupOnly = { fetchMultipleRefund: async () => ({ items: [prior] }) };
       assert.equal(
         (await settle(req, legacy, { razorpay: { payments: lookupOnly } })).status,
-        'processed'
+        'pending'
       );
       await reviews.deleteOne({ _id: legacy._id });
     } finally {
