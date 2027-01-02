@@ -112,11 +112,11 @@ class LoyaltyService {
 
   // ============================ config ============================
 
-  async getConfig(branchId) {
+  async getConfig(branchId, options = {}) {
     const db = await BaseModel.getDb();
     const q = { license: BaseModel.license };
     if (branchId) q.branch_id = oid(branchId);
-    const row = await db.collection('loyalty_config').findOne(q);
+    const row = await db.collection('loyalty_config').findOne(q, options);
     return {
       ...DEFAULT_CONFIG,
       ...(row || {}),
@@ -184,27 +184,33 @@ class LoyaltyService {
 
   // ==================== earn / redeem / reverse ====================
 
-  async _entry(db, e) {
+  async _entry(db, e, options = {}) {
     const now = new Date();
-    await db.collection('loyalty_ledger').insertOne({
-      customer_id: oid(e.customerId),
-      customer_name: e.customerName || '',
-      branch_id: e.branchId ? oid(e.branchId) : null,
-      type: e.type,
-      points: e.points,
-      balance_after: e.balanceAfter,
-      value: round2(e.value || 0),
-      currency: e.currency || '',
-      sale_id: e.saleId ? oid(e.saleId) : null,
-      reference: e.reference || '',
-      reason: e.reason || '',
-      tier_at: e.tierAt || '',
-      date: now,
-      created_date: now,
-      changed_by: (e.ctx && e.ctx.userName) || '',
-      changed_by_id: e.ctx && e.ctx.userId ? oid(e.ctx.userId) : null,
-      license: BaseModel.license,
-    });
+    await db.collection('loyalty_ledger').insertOne(
+      {
+        ...(e.entryId ? { _id: e.entryId } : {}),
+        customer_id: oid(e.customerId),
+        customer_name: e.customerName || '',
+        branch_id: e.branchId ? oid(e.branchId) : null,
+        type: e.type,
+        points: e.points,
+        balance_after: e.balanceAfter,
+        value: round2(e.value || 0),
+        currency: e.currency || '',
+        sale_id: e.saleId ? oid(e.saleId) : null,
+        reference: e.reference || '',
+        reason: e.reason || '',
+        tier_at: e.tierAt || '',
+        date: now,
+        created_date: now,
+        changed_by: (e.ctx && e.ctx.userName) || '',
+        changed_by_id: e.ctx && e.ctx.userId ? oid(e.ctx.userId) : null,
+        license: BaseModel.license,
+        ...(e.sourceEntryId ? { source_entry_id: e.sourceEntryId } : {}),
+        ...(e.returnId ? { return_id: e.returnId } : {}),
+      },
+      options
+    );
   }
 
   /**
@@ -457,49 +463,161 @@ class LoyaltyService {
    * Undo the loyalty of a returned or voided sale: put spent points back, take
    * earned points away, as fresh reversing rows. The wallet follows the ledger.
    */
-  async reverse(saleId, ctx = {}) {
-    const db = await BaseModel.getDb();
-    const rows = await db
-      .collection('loyalty_ledger')
-      .find({
-        sale_id: oid(saleId),
-        license: BaseModel.license,
-        type: { $in: [LEDGER_TYPE.EARN, LEDGER_TYPE.REDEEM] },
-      })
-      .toArray();
-    if (!rows.length) return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
+  async reverse(saleId, ctx = {}, options = {}) {
+    return this._reverseShare(saleId, ctx, options, 3);
+  }
 
-    const custCol = db.collection('customers');
+  async _reverseShare(saleId, ctx, { returnedShare = 1, returnId, session }, retries) {
+    const db = await BaseModel.getDb();
+    const options = session ? { session } : {};
+    const scope = { sale_id: oid(saleId), license: BaseModel.license };
+    const ledger = db.collection('loyalty_ledger');
+    const customers = db.collection('customers');
+    // Resume interrupted standalone writes before calculating the next share.
+    const originals = await ledger
+      .find({ ...scope, type: { $in: [LEDGER_TYPE.EARN, LEDGER_TYPE.REDEEM] } }, options)
+      .toArray();
+    if (!originals.length)
+      return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
+    // A second worker can finish and clear its pending instruction between
+    // the ledger read and our wallet write. Keep one durable token per wallet.
+    const versions = new Map();
+    for (const customerId of new Set(originals.map((row) => String(row.customer_id)))) {
+      const filter = { _id: oid(customerId), license: BaseModel.license };
+      const customer = await customers.findOne(filter, options);
+      versions.set(customerId, customer?.loyalty?.lastReversalId ?? null);
+      for (const [key, pending] of Object.entries(customer?.loyalty?.pendingReversals || {})) {
+        if (String(pending.saleId) === String(saleId))
+          await this._flushReversal(db, filter, key, pending, options);
+      }
+    }
+    const reversals = await ledger.find({ ...scope, type: LEDGER_TYPE.REVERSE }, options).toArray();
     let reversed = 0;
-    for (const row of rows) {
-      const cust = await custCol.findOne({ _id: row.customer_id });
-      const delta = -Number(row.points || 0); // opposite of what happened
-      const balanceAfter = (Number(cust && cust.loyalty && cust.loyalty.points) || 0) + delta;
-      await this._entry(db, {
+    for (const row of originals) {
+      // Allocate whole points against the cumulative value returned. The last
+      // visit reverses the exact remainder, including earlier rounding.
+      const original = Math.abs(row.points);
+      const target = Math.floor(original * Math.min(1, Math.max(0, returnedShare)) + 1e-9);
+      const prior = reversals.filter((entry) =>
+        entry.source_entry_id
+          ? String(entry.source_entry_id) === String(row._id)
+          : String(entry.customer_id) === String(row.customer_id) &&
+            Math.sign(entry.points) === -Math.sign(row.points)
+      );
+      const alreadyReversed = prior.reduce((sum, entry) => sum + Math.abs(entry.points), 0);
+      if (target <= alreadyReversed) continue;
+      const delta = -Math.sign(row.points) * (target - alreadyReversed);
+      const filter = { _id: row.customer_id, license: BaseModel.license };
+      const counter =
+        row.type === LEDGER_TYPE.EARN ? 'loyalty.pointsEarned' : 'loyalty.pointsRedeemed';
+      const priorValue = prior.reduce((sum, entry) => sum + Number(entry.value || 0), 0);
+      const entry = {
+        entryId: new ObjectId(),
         customerId: row.customer_id,
         customerName: row.customer_name,
         branchId: row.branch_id,
         type: LEDGER_TYPE.REVERSE,
         points: delta,
-        balanceAfter,
-        value: row.value,
+        value: round2((row.value * target) / original) - priorValue,
         currency: row.currency,
-        saleId,
+        saleId: oid(saleId),
+        sourceEntryId: row._id,
+        returnId,
         reference: row.reference,
         reason: 'Sale returned/voided',
-        tierAt: (cust && cust.loyalty && cust.loyalty.tier) || '',
         ctx,
-      });
-      const inc = { 'loyalty.points': delta };
-      if (row.type === LEDGER_TYPE.EARN) inc['loyalty.pointsEarned'] = delta;
-      else inc['loyalty.pointsRedeemed'] = delta; // giving back a redemption
-      await custCol.updateOne(
-        { _id: row.customer_id },
-        { $inc: inc, $set: { 'loyalty.lastUpdated': new Date() } }
+      };
+      // Keep the ledger instruction on the wallet until the ledger acknowledges
+      // it. Standalone tills cannot commit both collections in a transaction.
+      const key = String(row._id) + '_' + target;
+      const pendingPath = 'loyalty.pendingReversals.' + key;
+      let tierUpdate = {};
+      if (row.type === LEDGER_TYPE.EARN) {
+        const config = await this.getConfig(row.branch_id, options);
+        const tiers = [...(config.tiers?.length ? config.tiers : DEFAULT_CONFIG.tiers)].sort(
+          (a, b) => b.threshold - a.threshold
+        );
+        tierUpdate = {
+          'loyalty.tier': {
+            $switch: {
+              branches: tiers.map((tier) => ({
+                case: { $gte: ['$loyalty.pointsEarned', Number(tier.threshold) || 0] },
+                then: { $literal: tier.name },
+              })),
+              default: { $literal: tiers.at(-1).name },
+            },
+          },
+        };
+      }
+      const customer = await customers.findOneAndUpdate(
+        {
+          ...filter,
+          [pendingPath]: { $exists: false },
+          'loyalty.lastReversalId': versions.get(String(row.customer_id)),
+        },
+        [
+          {
+            $set: {
+              'loyalty.points': { $add: [{ $ifNull: ['$loyalty.points', 0] }, delta] },
+              [counter]: {
+                $add: [
+                  { $ifNull: ['$' + counter, 0] },
+                  row.type === LEDGER_TYPE.EARN ? delta : -delta,
+                ],
+              },
+              'loyalty.lastUpdated': '$$NOW',
+              'loyalty.lastReversalId': entry.entryId,
+              [pendingPath]: { $literal: entry },
+            },
+          },
+          ...(row.type === LEDGER_TYPE.EARN ? [{ $set: tierUpdate }] : []),
+          {
+            $set: {
+              [pendingPath + '.balanceAfter']: '$loyalty.points',
+              [pendingPath + '.tierAt']: { $ifNull: ['$loyalty.tier', ''] },
+            },
+          },
+        ],
+        { ...options, returnDocument: 'after', includeResultMetadata: false }
       );
+      if (!customer && !session && retries > 0) {
+        const refreshed = await this._reverseShare(
+          saleId,
+          ctx,
+          { returnedShare, returnId },
+          retries - 1
+        );
+        refreshed.data.reversed += reversed;
+        if (reversed) refreshed.message = 'Loyalty reversed';
+        return refreshed;
+      }
+      if (!customer) throw new Error('Cannot reconcile loyalty for this customer');
+      versions.set(String(row.customer_id), entry.entryId);
+      const pending = customer.loyalty?.pendingReversals?.[key];
+      if (!pending) throw new Error('Cannot reconcile loyalty for this customer');
+      await this._flushReversal(db, filter, key, pending, options);
       reversed += 1;
     }
-    return { status: true, data: { reversed }, message: 'Loyalty reversed' };
+    return {
+      status: true,
+      data: { reversed },
+      message: reversed ? 'Loyalty reversed' : 'Nothing to reverse',
+    };
+  }
+
+  async _flushReversal(db, filter, key, pending, options) {
+    const ledger = db.collection('loyalty_ledger');
+    const identity = { _id: pending.entryId, license: filter.license };
+    if (!(await ledger.findOne(identity, options))) {
+      try {
+        await this._entry(db, pending, options);
+      } catch (error) {
+        if (options.session || !(await ledger.findOne(identity, options))) throw error;
+      }
+    }
+    await db
+      .collection('customers')
+      .updateOne(filter, { $unset: { ['loyalty.pendingReversals.' + key]: '' } }, options);
   }
 
   /** Balance, tier, progress to next tier, and recent ledger for a customer. */
