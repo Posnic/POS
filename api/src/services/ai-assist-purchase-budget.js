@@ -755,7 +755,9 @@ function parse(text, currency, previous) {
 }
 
 // Community can validate the entered amount without loading stock or planning an order.
-async function manualAmountWarning(req, question, change) {
+async function manualAmountGuide(req, question, change) {
+  const cap = !change && spokenCap(question);
+  if (cap) return manualRestock(req, cap);
   const amount = change ? change.amount : capReply(question)?.text;
   if (!amount) return;
   return parse(amount, await budgetCurrency(req)).error;
@@ -1669,7 +1671,7 @@ module.exports = {
   capReply,
   revision,
   revisionGuide,
-  manualAmountWarning,
+  manualAmountGuide,
   manualPlanGuide,
   manualRestock,
   quantityEdit,

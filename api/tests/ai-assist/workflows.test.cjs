@@ -99198,6 +99198,21 @@ test('Community purchase caps check outlet currency before giving manual arithme
   }
   assert.equal(await db.collection('purchase_orders').countDocuments(scope),before);
 });
+test('Community restocking questions show the validated ceiling without reading live quantities',async()=>{
+ cloud=false;subscriptionState='community';
+ for(const [question,limit] of [['i have 500rs to restock','500.00'],['stock up under 500 rupees','499.99'],['what can i buy for my shop with 500 rs','500.00']]){
+  const r=await ask(question);
+  assert.equal(r.intent,'help',r.answer);
+  assert.match(r.answer,/^Open Low Stock/);
+  assert.ok(r.answer.endsWith('INR '+limit+'.'),r.answer);
+  assert.equal(r.answer.split('\n').length,2);
+  assert.ok(!r.metrics&&!r.presentation&&!r.action&&!r.proposal);
+ }
+ const mismatch=await ask('stock up with USD 500');
+ assert.match(mismatch.answer,/budget in INR/);
+ assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('Community purchase budget keeps spoken limits in manual guidance without creating orders',async()=>{
  cloud=false;subscriptionState='community';
  const first=await ask('Restock from Tea Supply within a budget');
