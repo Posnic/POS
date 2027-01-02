@@ -5368,7 +5368,7 @@ class AskPosnicController {
           data.answer = conversation.payableGuide(question, period);
         }
         if (
-          intent === 'cashier_comparison' &&
+          ['cashier_comparison', 'employee_discounts'].includes(intent) &&
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
           platform.capabilityAllowed(preferences, 'help', req.user)
         ) {
@@ -5378,16 +5378,24 @@ class AskPosnicController {
             require('../services/assist-directory').canNavigate(req.user, 'sales')
           ) {
             data.link = '#/sales';
-            const metric = require('../services/ai-assist-team-metrics').cashierMetric(question);
+            const team = require('../services/ai-assist-team-metrics');
+            const metric = team.cashierMetric(question);
+            const discount = team.discountMetric(question);
             data.answer =
               'Open Sales History and filter by seller and date.\n' +
-              (metric === 'billLeader'
-                ? 'Compare the bill counts for each seller across currencies.'
-                : metric === 'hour'
-                  ? 'Divide bills during closed shifts by hours worked after breaks.'
-                  : metric === 'day'
-                    ? 'Divide each seller’s bill count by the days they made sales.'
-                    : 'For each currency, divide sales after returns by the bill count.');
+              (intent === 'employee_discounts'
+                ? discount === 'saved'
+                  ? 'Add each seller’s line and bill discounts separately for each currency.'
+                  : discount === 'largest'
+                    ? 'Compare each bill’s combined line and bill discounts within the same currency.'
+                    : 'Count each bill with a line or bill discount once per seller.'
+                : metric === 'billLeader'
+                  ? 'Compare the bill counts for each seller across currencies.'
+                  : metric === 'hour'
+                    ? 'Divide bills during closed shifts by hours worked after breaks.'
+                    : metric === 'day'
+                      ? 'Divide each seller’s bill count by the days they made sales.'
+                      : 'For each currency, divide sales after returns by the bill count.');
           } else data.answer = 'Ask your manager for access to staff sales reports.';
         }
         if (

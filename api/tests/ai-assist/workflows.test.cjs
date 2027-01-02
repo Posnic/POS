@@ -63959,6 +63959,20 @@ test('cashier metric guidance keeps the unit and respects staff access',async()=
     assert.match(r.answer,pattern);
     assert(!r.cloud_offer&&!r.presentation&&!r.action);
   }
+  for(const [question,pattern] of [
+    ['Who gave the highest total discount today?',/Add each seller/],
+    ['Which cashier gave the largest single discount?',/Compare each bill/],
+    ['Who discounted the most bills?',/Count each bill/]
+  ]){
+    const guide=await ask(question);
+    assert.equal(guide.link,'#/sales',guide.answer);
+    assert.equal(guide.answer.split('\n').length,2);
+    assert.match(guide.answer,pattern);
+    assert(!guide.cloud_offer&&!guide.presentation&&!guide.action);
+    const limited=await post('ask',{question},{bearer:staffToken});
+    assert.match(limited.answer,/access/);
+    assert(!limited.link&&!limited.presentation);
+  }
   const denied=await post('ask',{question:'Show average bill by employee'},{bearer:staffToken});
   assert.match(denied.answer,/access/);
   assert(!denied.link&&!denied.presentation);
