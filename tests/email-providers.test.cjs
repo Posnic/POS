@@ -23,3 +23,36 @@ test('Core refresh requests provider settings only with Messaging management acc
     assert.equal($('#email_provider').length,1);
   } finally { dom.window.close(); }
 });
+
+test('Mailkube is an email API only, with its setup steps and the source-IP note', () => {
+  const {dom,$,p}=setup();
+  try {
+    p.load({});
+    $('#email_provider').val('mailkube').trigger('change');
+    assert.equal($('#email_method option').map((i,o)=>o.value).get().join(),'api');
+    assert.equal($('#email_method_label').css('display'),'none');
+    assert.notEqual($('#email_api_fields').css('display'),'none');
+    assert.equal($('#email_smtp_fields').css('display'),'none');
+    assert.match($('#email_provider_help').text(),/verified domain/);
+    assert.match($('#email_provider_help').text(),/source IPs/);
+    assert.match($('#email_provider_help').text(),/outbound IP/);
+    $('#email_api_key').val('mk_test_not_a_key');
+    assert.equal(p.values().email_provider,'mailkube');
+    assert.equal(p.values().email_method,'api');
+  } finally { dom.window.close(); }
+});
+test('a saved Mailkube account keeps its key hidden, and switching provider clears the key field',()=>{
+  const {dom,$,p}=setup();
+  try {
+    p.load({email_provider:'mailkube',email_method:'api',secrets_configured:{email_api_key:true}});
+    assert.equal($('#email_provider').val(),'mailkube');
+    assert.equal($('#email_method').val(),'api');
+    assert.equal($('#email_api_key').val(),'');
+    assert.match($('#email_api_key').attr('placeholder'),/Saved/);
+    $('#email_provider').val('brevo').trigger('change');
+    $('#email_api_key').val('typed-for-brevo');
+    $('#email_provider').val('mailkube').trigger('change');
+    assert.equal($('#email_api_key').val(),'');
+    assert.match($('#email_api_key').attr('placeholder'),/Enter credentials/);
+  } finally { dom.window.close(); }
+});
