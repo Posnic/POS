@@ -451,18 +451,20 @@ function parseGaps(question) {
   const localized = localizedGap(text.replace(/।$/u, ''));
   if (localized) return localized;
   const spoken = text
-    .replace(/^(?:hmm|uh|um|hey),? /, '')
+    .replace(/^(?:hmm|uh|um|hey|okay, so),? /, '')
     .replace(/^(?:can|could|would) you,? /, '')
-    .replace(/, (?:uh|um), /g, ' ')
+    .replace(/^i (?:need|want) to /, '')
+    .replace(/, (?:uh|um|let me see), /g, ' ')
+    .replace(/, (?:right|got it)$/, '')
     .replace(/(?:[.?!],? )?(?:yeah, |yes, )?those ones$/, '')
     .trim();
   if (missingPhoto.some((pattern) => pattern.test(spoken))) return parseFieldList('photo');
   const request =
-    /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:catalog(?:ue)? )?(?:items?|products?|skus?) (?:in the catalog(?:ue)? )?(?:still )?(?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing|need)) (.+?)(?: in the (?:system|catalog(?:ue)?))?$/.exec(
+    /^(?:(?:please|show|me|list|find|locate|which|what|are|there|the|all|any|identify) )*(?:catalog(?:ue)? )?(?:items?|products?|skus?) (?:in the catalog(?:ue)? )?(?:where (.+?) (?:is|are) missing|(?:still )?(?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing|need)) (.+?))(?: in the (?:system|catalog(?:ue)?))?$/.exec(
       spoken
     );
   if (!request) return;
-  return parseFieldList(request[1].replace(/ (?:recorded|set)$/, ''));
+  return parseFieldList((request[1] || request[2]).replace(/ (?:recorded|set)$/, ''));
 }
 function parseFieldList(text) {
   const list = text.replace(/, (and|or) /g, ' $1 ');

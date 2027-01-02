@@ -19,6 +19,7 @@ const campaignDraft = require('../services/ai-assist-campaign');
 const { reportPermissionError, isShopAdmin } = require('../utils/access-resolver');
 const scheduleRunner = require('../services/ask-posnic-runner.service');
 const loyaltyReport = require('../services/ai-assist-loyalty');
+const outletLanguage = require('../services/ai-assist-outlet-language');
 const visits = require('../services/ai-assist-customer-visits');
 const reversalReports = require('../services/ai-assist-reversal-review');
 const customerMatches = require('../services/ai-assist-customer-matches');
@@ -1999,7 +2000,10 @@ class AskPosnicController {
       const receipts = require('../services/ai-assist-receipts');
       const amounts = await receipts.returnAmounts(req, preferences, question);
       if (amounts) return res.json({ type: 'success', data: amounts });
-      const choice = req.assistAccess.cloud && conversation.operationChoice(question);
+      const choice = req.assistAccess.cloud
+        ? conversation.operationChoice(question, preferences.response_language)
+        : ['community', 'unknown'].includes(req.assistAccess.state) &&
+          conversation.readChoice(question, preferences.response_language);
       if (choice?.lookup === 'return_status') {
         const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -3493,7 +3497,9 @@ class AskPosnicController {
           question,
         });
         const data = {
-          ...(definition ? { answer: definition } : conversation.scopeReply()),
+          ...(definition
+            ? { answer: definition }
+            : conversation.scopeReply(question, preferences.response_language)),
           intent: 'help',
           conversation_id,
         };
@@ -4245,6 +4251,14 @@ class AskPosnicController {
           answer =
             'No product was changed. Open Inventory → Items and check the exact SKU before changing availability. ' +
             answer;
+        if (op && ['community', 'unknown'].includes(state)) {
+          const steps = require('../services/ai-assist-catalog-language').manualSteps(
+            op.kind,
+            originalQuestion,
+            preferences.response_language
+          );
+          if (steps) answer = steps;
+        }
         const manualPrice =
           (op?.useOutletCurrency
             ? op.amount + ' in shop currency'
@@ -4366,6 +4380,16 @@ class AskPosnicController {
           answer =
             'Open Home → Sales History, select Filter, choose the period and compare the totals of the saved bills. ' +
             answer;
+        if (
+          largestBill &&
+          ['community', 'unknown'].includes(state) &&
+          shorthand &&
+          (preferences.response_language === 'ta' ||
+            ((!preferences.response_language || preferences.response_language === 'auto') &&
+              /[\u0b80-\u0bff]/u.test(originalQuestion)))
+        )
+          answer =
+            'Sales History இல் Filter மூலம் காலத்தைத் தேர்ந்தெடுங்கள்.\nHighest bill first என்பதைத் தேர்ந்தெடுத்து முதல் பில்லின் தொகையைப் பாருங்கள்.';
         const manualTotal =
           state === 'community' &&
           recordedTotal &&
@@ -4794,7 +4818,9 @@ class AskPosnicController {
         rankingHours ||
         (intent === 'no_sale_items' && stockWindow.parse(question));
       const stockHours = requestedHours && !requestedHours.clarify && requestedHours;
+      const datedRequest = outletLanguage.outletReport(question);
       let period =
+        (datedRequest && datedRequest.intent === intent && datedRequest.period) ||
         stockHours?.period ||
         namedMeasure?.period ||
         rankingScope?.period ||
@@ -5267,7 +5293,7 @@ class AskPosnicController {
               : 'Open Sales Report for each assigned branch and select the same period.\nCompare recorded sales totals in the same currency.';
         }
         if (data.cloud_offer === 'signup') {
-          const operation = conversation.operationChoice(question);
+          const operation = conversation.operationChoice(question, preferences.response_language);
           if (operation?.lookup === 'return_status')
             data.answer = operation.tamil
               ? 'Sales History-ல் கடைசி பில்லின் ரிட்டர்ன் பதிவைப் பார்க்கவும்.\nபணம் திருப்பிச் செலுத்தப்பட்டதைத் தனியாகச் சரிபார்க்கவும்.'
@@ -5557,6 +5583,19 @@ class AskPosnicController {
           const steps = receivableReport.debtGuide(question, intent, preferences.response_language);
           if (steps) data.answer = steps;
         }
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          intent === 'returning_customers'
+        ) {
+          const steps = visits.priorBuyerGuide(question, preferences.response_language);
+          if (steps) data.answer = steps;
+        }
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          datedRequest &&
+          datedRequest.intent === intent
+        )
+          data.answer = outletLanguage.manualSteps(datedRequest, preferences.response_language);
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'customer_matches') {
           const steps = customerMatches.reviewText(question, preferences.response_language);
           if (steps) data.answer = steps;
@@ -6481,6 +6520,8 @@ class AskPosnicController {
                   scope: followup.repeatScope,
                   buyerScope: followup.buyerScope,
                   group: followup.repeatGroup,
+                  priorPurchase: followup.priorPurchase,
+                  preference: preferences.response_language,
                 });
         if (!preferences.store_conversations && result.scope?.repeatGroup)
           delete result.suggestions;

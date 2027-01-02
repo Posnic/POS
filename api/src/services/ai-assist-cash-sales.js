@@ -398,7 +398,21 @@ function deferredBasket(question) {
 
 // An explicit review request is never a tender, hold or payment instruction.
 function cashReviewRequest(question) {
+  // A first-person order with an explicit cash method can open a review.
+  // Keep availability questions, supplier orders and tender amounts separate.
+  const spoken =
+    /^(?:(?:uh|um|hey),? )?i(?: want to|['’]d like to| would like to) place an order for (.+?)(?:, (?:actually,? )?(?:(?:uh|um),? )?cash payment| (?:with|in|for) cash)[.!]?$/i.exec(
+      question.trim()
+    );
+  if (
+    spoken &&
+    /\b(?:supplier|vendor|delivery|deliver|order|tomorrow|reserve|account|pickup|with|on|actually|later|received|tendered|collect|paid|send|cash|buy|restock|deposit)\b/i.test(
+      spoken[1]
+    )
+  )
+    return;
   const match =
+    spoken ||
     /^(?:(?:can|could|would) you |please )?(?:make|prepare|create|start) (?:a |the )?cash (?:bill|sale) for (.+?)(?:,? and (?:(?:leave|keep) (?:it|the bill)|set (?:it|the bill) aside) for (?:review|checking)| for (?:my )?review(?: only)?)$/i.exec(
       question.trim().replace(/[?.!]+$/, '')
     );
