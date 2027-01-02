@@ -7487,7 +7487,16 @@ PosnicPro.taxsummaryreport = {
         async function load(yearly, review) {
             clear();
             var request = self.gstToken, branch = PosnicPro.local.get('branch_id_set');
-            function current() { return request === self.gstToken && branch === PosnicPro.local.get('branch_id_set'); }
+            function current() {
+                if (request !== self.gstToken || branch !== PosnicPro.local.get('branch_id_set')) return false;
+                var report = PosnicPro.userACL?.report;
+                if (report?.read && (!review || report.write)) return true;
+                clear();
+                file.val('');
+                message.text(PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'));
+                return false;
+            }
+            if (!current()) return;
             var t = PosnicPro.i18n.t;
             function failed(xhr) {
                 if (!current()) return;
@@ -7556,8 +7565,7 @@ PosnicPro.taxsummaryreport = {
                 }
                 save.prop('hidden',false).prop('disabled',false).on('click.gst',function () {
                     if (!current() || save.prop('disabled')) return;
-                    var desktop = !!window.electronAPI || /Electron/i.test(navigator.userAgent);
-                    if (!desktop || body.statement == null) return download();
+                    if (body.statement == null) return download();
                     // Recheck the original statement on the same outlets. Never replay a review write.
                     save.prop('disabled',true);
                     function rejectDownload(xhr) {

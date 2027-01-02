@@ -99,6 +99,10 @@ function prepare({ scope, period, sources, records }) {
     warnings.push({ source, sourceId, code });
     coverage[source] = { ...coverage[source], status: 'incomplete' };
   };
+  const foreignCurrency = (record) =>
+    [record?.currencyCode, record?.tax_currency, record?.currency].some(
+      (code) => code && code !== scope.currency
+    );
   const inPeriod = (date) => new Date(date) >= start && new Date(date) < endExclusive;
   const seen = new Set();
   for (const source of ['sales', 'purchases', 'expenses']) {
@@ -177,6 +181,12 @@ function prepare({ scope, period, sources, records }) {
         reject('STATUS_UNRESOLVED');
         continue;
       }
+      // Check the frozen invoice before emitting any credits, even when
+      // only the return falls within this period.
+      if (!expense && foreignCurrency(row.original_tax_snapshot)) {
+        reject('ORIGINAL_SCOPE_CONFLICT');
+        continue;
+      }
       const base = {
         tenantId: scope.tenantId,
         registrationId: scope.registrationId,
@@ -252,6 +262,7 @@ function prepare({ scope, period, sources, records }) {
             const event = block.returnArray;
             const documentDate = iso(event.returnDate);
             if (!inPeriod(documentDate)) continue;
+            if (foreignCurrency(event)) throw new Error();
             const id = event.returnObjId ?? event.returnId;
             if (!id || !event.returnValue?.length || credits.has(String(id))) throw new Error();
             credits.add(String(id));
