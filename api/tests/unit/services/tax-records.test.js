@@ -189,6 +189,42 @@ test('first return freezes original sales and purchase evidence for later credit
     }).exceptions
   ).toContainEqual(expect.objectContaining({ code: 'ORIGINAL_SCOPE_CONFLICT' }));
 });
+test.each(['sales', 'purchases'])('%s isolates partial credits by saved currency', (source) => {
+  const original = { ...row, total_amount: row.sales_total };
+  const event = {
+    returnId: 'partial',
+    returnDate: row.date,
+    returnValue: [
+      { ...item, total_amount: '59', tax_amount: '9', cgst_tax: '4.5', sgst_tax: '4.5' },
+    ],
+    itemsTotalAmount: '59',
+  };
+  const snapshot = originalTaxSnapshot(original);
+  const read = (saved, credit) =>
+    run({
+      [source]: [
+        {
+          ...original,
+          sale_process: 'PartialReturn',
+          receiving_status: 'PartialReturn',
+          original_tax_snapshot: { ...snapshot, ...saved },
+          items_return: [{ returnArray: { ...event, ...credit } }],
+        },
+      ],
+    });
+  expect(read().observedTotals[source].gross).toBe('59.01');
+  const conflict = read({ currencyCode: 'USD' });
+  expect(conflict.registers[source]).toHaveLength(0);
+  expect(conflict.exceptions).toContainEqual(
+    expect.objectContaining({ code: 'ORIGINAL_SCOPE_CONFLICT' })
+  );
+  const credit = read({}, { currencyCode: 'USD' });
+  expect(credit.observedTotals[source].gross).toBe('118.01');
+  expect(credit.totals[source].tax).toBeNull();
+  expect(credit.exceptions).toContainEqual(
+    expect.objectContaining({ code: 'INVALID_RETURN_EVIDENCE' })
+  );
+});
 test('capture known tax identity only', () => {
   expect(scopeSnapshot({})).toEqual({});
   expect(

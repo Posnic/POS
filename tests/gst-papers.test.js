@@ -43,7 +43,7 @@ test('India monthly and annual drafts reject stale responses and require a delib
  }finally{window.close();}
 });
 
-test('desktop GSTR-2B downloads recheck purchases and decisions without repeating a review', async () => {
+for (const client of ['desktop', 'web']) test(client + ' GSTR-2B downloads recheck purchases and decisions without repeating a review', async () => {
   const { window } = new JSDOM(fs.readFileSync('frontend/modules/taxSummaryReport.html', 'utf8'), {
     runScripts: 'outside-only',
   });
@@ -54,7 +54,7 @@ test('desktop GSTR-2B downloads recheck purchases and decisions without repeatin
     const requests = [];
     const downloads = [];
     let branch = 'north';
-    window.electronAPI = {};
+    if (client === 'desktop') window.electronAPI = {};
     window.URL.createObjectURL = () => 'blob:synthetic';
     window.URL.revokeObjectURL = () => {};
     window.HTMLAnchorElement.prototype.click = function () {
@@ -138,6 +138,50 @@ test('desktop GSTR-2B downloads recheck purchases and decisions without repeatin
     save();
     assert.equal(requests.length, 0);
     assert.equal(downloads.length, 2);
+
+    // A prepared export must not survive loss of report access.
+    app.userACL.report.read = false;
+    save();
+    assert.equal(downloads.length, 2);
+    assert.equal($('#gst-tables').text(), '');
+    assert.equal($('#gst-download').prop('hidden'), true);
+    $('#gst-prepare').trigger('click');
+    await new Promise(setImmediate);
+    assert.equal(requests.length, 0);
+
+    const restore = () => {
+      app.userACL.report.read = app.userACL.report.write = true;
+      app.taxsummaryreport.gstPapers();
+    };
+    restore();
+    await show();
+    save();
+    app.userACL.report.read = false;
+    requests.shift().cb({ data: paper });
+    assert.equal(downloads.length, 2);
+    assert.equal($('#gst-tables').text(), '');
+
+    restore();
+    $('#gst-year').trigger('click');
+    app.userACL.report.read = false;
+    requests.shift().cb({ data: paper });
+    assert.equal($('#gst-download').prop('hidden'), true);
+    assert.equal($('#gst-tables').text(), '');
+
+    restore();
+    await show();
+    $('#gst-tables select').last().val('deferred');
+    $('#gst-tables input').val('Check source');
+    $('#gst-tables button').trigger('click');
+    app.userACL.report.write = false;
+    await new Promise(setImmediate);
+    assert.equal(requests.length, 0);
+    assert.equal($('#gst-tables button').length, 0);
+    await show();
+    assert.equal($('#gst-tables button').length, 0);
+    save();
+    requests.shift().cb({ data: paper });
+    assert.equal(downloads.length, 3);
   } finally {
     window.close();
   }
