@@ -56442,6 +56442,25 @@ test('team performance includes every assigned employee and separates receipt cu
   if(process.env.TEAM_REPORT_PROOF)fs.writeFileSync(process.env.TEAM_REPORT_PROOF,JSON.stringify({question,answer:report.answer,rows},null,2));
 });
 
+test('team and daily sales and comparisons follow the recorded business day unless the outlet sets its own zone',async t=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
+  const outlets=db.collection('branches');
+  const original=await outlets.findOne({_id:branch},{projection:{time_zone:1}});
+  t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'time_zone')?
+    {$set:{time_zone:original.time_zone}}:{$unset:{time_zone:''}}));
+  for(const zone of ['Asia/Kolkata','UTC']){
+    if(zone==='UTC')await outlets.updateOne({_id:branch},{$set:{time_zone:zone}});
+    const total=await ask('Show total sales yesterday');
+    assert.equal(total.scope.timezone,zone);
+    for(const question of ['Show daily sales yesterday','Show employee sales performance yesterday','Compare sales yesterday']){
+      const result=await ask(question);
+      assert.equal(result.scope.timezone,zone,question);
+      assert.equal(+new Date(result.scope.from),+new Date(total.scope.from),question);
+      assert.equal(+new Date(result.scope.to),+new Date(total.scope.to),question);
+    }
+  }
+});
+
 test('team drilldown keeps the date and reconciles legacy, edited and cancelled bills',async()=>{
   const users=db.collection('users');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});

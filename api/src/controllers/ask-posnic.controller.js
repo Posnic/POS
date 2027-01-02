@@ -6324,9 +6324,22 @@ class AskPosnicController {
       }
 
       // Match recorded sales on legacy outlets without a configured business day.
+      const salesTrend = Object.hasOwn(
+        require('../services/ask-posnic-trends.service').intervals,
+        intent
+      );
+      const useSalesDay =
+        salesTrend ||
+        [
+          'comparison',
+          'payment_mix',
+          'employee_sales',
+          'employee_performance',
+          'employee_ranking',
+        ].includes(intent);
       const model = await dashboardController.ensureContext(
         req,
-        intent === 'payment_mix' ? require('../utils/date-preference').DEFAULT_TIMEZONE : undefined
+        useSalesDay ? require('../utils/date-preference').DEFAULT_TIMEZONE : undefined
       );
       if (branchStock.intents.includes(intent)) {
         if (!req.assistAccess.cloud)
@@ -8094,17 +8107,7 @@ class AskPosnicController {
         await platform.audit(req, 'question', { intent, period, report: data.source });
         return res.json({ type: 'success', message: 'Answer', data });
       }
-      if (
-        [
-          'weekly_sales',
-          'monthly_sales',
-          'sales_forecast',
-          'hourly_sales',
-          'daily_sales',
-          'weekday_sales',
-          'busy_hours',
-        ].includes(intent)
-      ) {
+      if (salesTrend) {
         if (!dashboardController.canSeeFinancials(req.user))
           return res.status(403).json({
             type: 'error',
