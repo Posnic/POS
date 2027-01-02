@@ -269,7 +269,10 @@ async function read(req, model, intent, period, question, savedCategory, savedWi
     /\b(?:all[ -]time|lifetime|\d+ (?:days?|weeks?|months?|years?)|\d{4}|between \d|by (?:employee|staff|recipient|branch)|except|excluding|only|over \d+|under \d+|across (?:all )?(?:shops|branches|outlets))\b/i.test(
       question
     ) ||
-    (pair && new RegExp('\\b(?:previous|last) (?!' + pair[1] + ')', 'i').test(question))
+    (pair &&
+      [...question.matchAll(/\b(?:previous|last) (week|month|year)?/gi)].some(
+        (match) => match[1]?.toLowerCase() !== pair[1].toLowerCase()
+      ))
   )
     return stop(
       'Choose a calendar day, week, month or year for this outlet. Expenses are grouped by category.'

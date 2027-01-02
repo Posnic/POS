@@ -64601,6 +64601,8 @@ test('Expense category questions keep the requested category across periods and 
  }
  const rent=await ask('What did we spend on rent today?');
  assert.deepEqual(rent.presentation?.rows,[['Rent','INR',1,'600.00']],rent.answer);
+ const mismatch=await ask('Compare fuel expenses this month and last week');
+ assert.ok(!mismatch.presentation,mismatch.answer);
  const r=await ask('Compare fuel expenses this month and last month');
  assert.deepEqual(r.presentation?.rows,[['Fuel','INR','50.00','35.00','-15.00']],r.answer);
  const payload={report_branch:String(branch),intent:r.intent,period:r.period,check:r.expense_export,expense_category:r.scope.expense_category};
@@ -97961,6 +97963,7 @@ test('Counted quotes total mixed products without posting a sale or changing sto
    '2 coke + 3 pepsi total?',
    'total for two coke and three pepsi?',
    'price for 2 coke and 3 pepsi pls',
+   'price for 2 coke   and   3 pepsi pls',
    'how much is 2 coke and 3 pepsi with gst?',
    'customer wants 2 coke and 3 pepsi how much?',
    '2 coke 3 pepsi how much?',

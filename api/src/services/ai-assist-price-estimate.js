@@ -4840,7 +4840,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     ? selected.items
     : follow
       ? follow.lines
-      : onHand && !/,|\s+and\s+/i.test(query)
+      : onHand && !/,|\sand\s/i.test(query)
         ? '1 x ' + onHand
         : await chatLines(req, query, {
             forSale: true,
