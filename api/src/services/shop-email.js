@@ -1,12 +1,14 @@
 'use strict';
 
+const path = require('path');
 const axios = require('axios');
 const nodemailer = require('nodemailer');
 const addressparser = require('nodemailer/lib/addressparser');
 const { secretUpdate } = require('./settings-groups');
+const { resolveAppVersion } = require('../utils/runtime-info');
 const FIELDS = ['email_provider', 'email_method', 'email_encryption', 'email_oauth_client_id'];
 const SECRETS = ['email_api_key', 'email_oauth_client_secret', 'email_oauth_refresh_token'];
-const API_PROVIDERS = ['brevo', 'sendgrid', 'postmark', 'resend'];
+const API_PROVIDERS = ['brevo', 'sendgrid', 'postmark', 'resend', 'mailkube'];
 
 function settingsUpdate(data, previous = {}) {
   const out = {};
@@ -34,6 +36,12 @@ function addresses(value) {
       ? [{ email: v.address, name: v.name }]
       : addressparser(String(v || '')).map((a) => ({ email: a.address, name: a.name || undefined }))
   );
+}
+
+// Mailkube refuses a request that carries no User-Agent.
+function userAgent() {
+  const version = resolveAppVersion(process.env, path.join(__dirname, '..', '..'));
+  return version ? `Posnic/${version}` : 'Posnic';
 }
 
 // Explicit shop settings never fall back to a different sender after an error.
@@ -183,6 +191,21 @@ async function sendApi(b, mail) {
         Name: a.filename,
         Content: a.content,
         ContentType: a.type,
+      })),
+    };
+  } else if (b.email_provider === 'mailkube') {
+    url = 'https://api.mailkube.com/mta/v1/emails';
+    headers = { Authorization: `Bearer ${b.email_api_key}`, 'User-Agent': userAgent() };
+    body = {
+      ...common,
+      from: mail.from,
+      to: to.map((a) => a.email),
+      html: mail.html,
+      text: mail.text,
+      attachments: attachments.map((a) => ({
+        filename: a.filename,
+        content: a.content,
+        content_type: a.type,
       })),
     };
   } else {

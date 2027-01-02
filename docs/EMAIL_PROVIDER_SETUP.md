@@ -17,12 +17,13 @@ Messaging > Settings > Email separates the sending account from the receipt and 
 | SendGrid | SMTP or API | smtp.sendgrid.net; SMTP username apikey; Mail Send key; global API endpoint |
 | Postmark | SMTP or API | smtp.postmarkapp.com; server token or SMTP access key/secret; transactional outbound stream |
 | Resend | SMTP or API | smtp.resend.com; SMTP username resend; sending API key |
+| Mailkube | API | api.mailkube.com; API key for a verified sending domain; From address on that domain |
 | Amazon SES | SMTP | Copy regional endpoint and SES SMTP credentials; sandbox restricts recipients |
 | Hostinger Email | SMTP | smtp.hostinger.com; other Hostinger mail products may use different servers |
 | Shared hosting / cPanel / Plesk | SMTP | Copy secure settings from hosting control panel; no guessed host |
 | Other provider | SMTP | Editable host, port and encrypted connection |
 
-Only the four listed email API adapters are implemented. Microsoft uses SMTP OAuth, not Graph. A self-service Microsoft sign-in/consent wizard is not included: an administrator must supply the delegated app credentials. Provider trial restrictions, account approval, quotas and sending policies still apply.
+Only the five listed email API adapters are implemented. Mailkube SMTP is set up through Other provider. Microsoft uses SMTP OAuth, not Graph. A self-service Microsoft sign-in/consent wizard is not included: an administrator must supply the delegated app credentials. Provider trial restrictions, account approval, quotas and sending policies still apply.
 
 ## Ports and verification
 
@@ -31,6 +32,7 @@ Only the four listed email API adapters are implemented. Microsoft uses SMTP OAu
 - Verify the From address/domain. Publish the SPF/DKIM/DMARC records specified by your provider; do not invent or duplicate SPF records.
 - Brevo: open SMTP & API for the correct key. If unknown-IP blocking is active, approve the server in Authorized IPs or its approval email. An API key is not an SMTP password.
 - SendGrid: if IP Access Management is enabled, allow the sending server's public outbound IP.
+- Mailkube: an API key belongs to one verified domain, so the From address must use it. A wrong, suspended or disallowed-IP key is refused with HTTP 403; if the key is limited to source IPs, allow the server's public outbound IP. A message over the plan's size limit, with too many links or with a link to a blocklisted domain is refused with HTTP 422; Posnic's own messages carry at most one report link. Posnic identifies itself with `User-Agent: Posnic/<version>`.
 - Allowlist the API server/NAT public IP that makes the connection, not the user's browser IP. Independent local senders can have a different outbound IP. Ask the server administrator for the correct address.
 - SMTP/API authentication failures never switch an explicitly configured account to another provider.
 
@@ -47,6 +49,7 @@ Only the four listed email API adapters are implemented. Microsoft uses SMTP OAu
 - [SendGrid SMTP](https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api) and [email API](https://www.twilio.com/docs/sendgrid/api-reference/mail-send)
 - [Postmark SMTP](https://postmarkapp.com/developer/user-guide/send-email-with-smtp) and [email API](https://postmarkapp.com/developer/api/email-api)
 - [Resend SMTP](https://resend.com/docs/send-with-smtp) and [email API](https://resend.com/docs/api-reference/emails/send-email)
+- [Mailkube email API](https://docs.mailkube.com/api-reference/overview)
 - [SES ports](https://docs.aws.amazon.com/ses/latest/dg/smtp-connect.html)
 - [Hostinger settings](https://support.hostinger.com/en/articles/1575756-how-to-get-email-account-configuration-details-for-hostinger-email)
 - [cPanel mail client setup](https://docs.cpanel.net/cpanel/email/set-up-mail-client/)

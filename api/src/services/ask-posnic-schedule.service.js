@@ -3048,6 +3048,7 @@ async function runDue(context, buildReport, deliver, at = new Date(), beforeDeli
           'sendgrid',
           'postmark',
           'resend',
+          'mailkube',
           'whatsapp_cloud',
           'whatsapp_web',
           'whatsapp_connector',
