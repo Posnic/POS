@@ -20282,12 +20282,22 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
     prompts.push({question,intent:result.intent,answer:result.answer,receipt:result.receipt_context,presentation:result.presentation});
   }
   const {reference}=require('../../src/services/ai-assist-receipts');
+  for(const q of [
+    "I need a full refund for the last checkout's entire purchase except tea.",
+    'सबसे हालिया चेकआउट के सभी सामानों को रिफंड के लिए वापस मत करें।',
+    'சமீபத்திய செக்அவுட்டில் இருந்த அனைத்து பொருட்களையும் ரீஃபண்ட் செய்ய வேண்டாம்.'
+  ])assert.equal(reference(q),null,q);
+  assert.deepEqual(reference('Return all goods from the latest checkout... no, cancel the order.'),{field:'return',clarifyOperation:true});
   assert.deepEqual(reference('Refund my entire last checkout'),{field:'return',mine:true});
   for(const excluded of ['Refund the last checkout except milk','Do not refund the entire previous transaction','Refund half of my last sale']){
     assert.equal(reference(excluded),null,excluded);
   }
   assert.deepEqual(reference('Return one thing from the last bill'),{field:'return',requested:'one thing'});
   for(const question of [
+    "I need a full refund for the last checkout's entire purchase.",
+    'Return all goods from the latest checkout... yeah, for a refund, please.',
+    'सबसे हालिया चेकआउट के सभी सामानों को रिफंड के लिए वापस करें।',
+    'சமீபத்திய செக்அவுட்டில் இருந்த அனைத்து பொருட்களையும் ரீஃபண்ட் செய்ய வேண்டும்.',
     'Could you refund the entire last checkout, please?',
     'Please, return the previous transaction in full.',
     'Can I get a full refund for the most recent bill?',
@@ -20298,6 +20308,7 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
     assert.equal(result.receipt_context,String(insertedId));
     assert.equal(result.refund_request,undefined);
     assert.match(result.answer,/Preview the refund for bill EDIT-42/);
+    await post('ask',{question},{bearer:staffToken,status:403});
     prompts.push({question,intent:result.intent,answer:result.answer,receipt:result.receipt_context,presentation:result.presentation});
   }
   const mixed='I wanna return—uh, actually, cancel—everything from the last checkout, please, and get the money back.';
