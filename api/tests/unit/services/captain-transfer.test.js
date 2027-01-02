@@ -12,7 +12,7 @@ const { runWithRequestContext } = require('../../../src/utils/request-context');
 let server, db, branch, license, sale;
 beforeAll(async () => {
   server = await MongoMemoryServer.create();
-  await mongoose.connect(server.getUri('captain-transfer'));
+  await mongoose.connect(server.getUri('captain-transfer'), { monitorCommands: true });
   db = mongoose.connection.db;
 }, 60000);
 afterAll(async () => {
@@ -541,6 +541,26 @@ test('an unexpected sale at the bound identity is never adopted as a transfer de
   expect(
     (await db.collection('sales').findOne({ _id: prepared.identity._id })).captain_payment_plan
   ).toBe('another-operation');
+});
+test('preparation and replay wait for a journal write after reserving seats', async () => {
+  const input = await confirmation();
+  const prepare = () => service.prepareDestination(input);
+  const writes = [];
+  const observe = ({ command }) => {
+    if (command.update) writes.push([command.update, command.writeConcern?.j]);
+  };
+  const client = mongoose.connection.getClient();
+  client.on('commandStarted', observe);
+  try {
+    await prepare();
+    expect(writes.some(([name]) => name === 'table_seating')).toBe(true);
+    expect(writes.at(-1)).toEqual(['captain_payment_plans', true]);
+    writes.length = 0;
+    await prepare();
+    expect(writes.at(-1)).toEqual(['captain_payment_plans', true]);
+  } finally {
+    client.off('commandStarted', observe);
+  }
 });
 test('destination preparation reserves capacity once without creating an order', async () => {
   const input = await confirmation();
