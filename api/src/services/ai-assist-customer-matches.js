@@ -2,7 +2,65 @@
 
 const { customerFilter } = require('./ai-assist-largest-bill');
 
+function reviewLanguage(question) {
+  if (typeof question !== 'string' || question.length > 200) return;
+  const q = question
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?.!।]+$/u, '');
+  if (
+    /^(?:(?:क्या आप|कृपया) )?(?:डुप्लीकेट|डुप्लिकेट|दोहराए गए) (?:कस्टमर|ग्राहक) (?:प्रोफ़?ाइल(?:्स)?|खाते|अकाउंट) (?:(?:चेक|जाँच) (?:कर सकते हैं|करें|करो)|दिखाएँ|दिखाओ|ढूँढो)$/u.test(
+      q
+    )
+  )
+    return 'hi';
+  if (
+    /^(?:(?:நீயே|தயவுசெய்து) )?(?:டுப்ளிகேட்|டூப்ளிகேட்|ஒரே மாதிரியான) (?:கஸ்டமர்|வாடிக்கையாளர்) (?:ப்ரொஃபைல்ஸ்|கணக்குகளை(?:ச்)?|கணக்குகள்|பதிவுகளை(?:ச்)?) (?:சரிபார்க்க முடியுமா|சரிபார்க்கவும்|காட்டுங்கள்|தேடுங்கள்)$/u.test(
+      q
+    )
+  )
+    return 'ta';
+}
+
+function reviewText(question, preference, count) {
+  const detected = reviewLanguage(question);
+  if (!detected && count !== undefined) return;
+  const locale = !preference || preference === 'auto' ? detected || 'en' : preference;
+  if (locale === 'en' && count === undefined) {
+    const phone = /\b(?:phone|mobile|telephone)s?\b/i.test(question);
+    const email = /\be-?mails?\b/i.test(question);
+    const field =
+      phone === email
+        ? 'email addresses or phone numbers'
+        : phone
+          ? 'phone numbers'
+          : 'email addresses';
+    return (
+      'Open Customers and compare ' +
+      field +
+      '.\nCheck names too. Different people can share contact details.'
+    );
+  }
+  if (locale === 'hi') {
+    if (count === undefined)
+      return 'Customers में एक ही ईमेल या फ़ोन वाले खाते देखें।\nसाझा नंबर होने पर ग्राहक का नाम भी जाँचें।';
+    return count
+      ? count + ' ग्राहक खातों में ईमेल या फ़ोन एक जैसा है।\nकोई खाता नहीं बदला गया।'
+      : 'एक ही ईमेल या फ़ोन वाले ग्राहक खाते नहीं मिले।';
+  }
+  if (locale === 'ta') {
+    if (count === undefined)
+      return 'Customers இல் ஒரே மின்னஞ்சல் அல்லது தொலைபேசி எண் உள்ள கணக்குகளைப் பாருங்கள்.\nஒரே எண்ணைப் பலர் பயன்படுத்தலாம். பெயரையும் சரிபாருங்கள்.';
+    return count
+      ? count +
+          ' வாடிக்கையாளர் கணக்குகளில் மின்னஞ்சல் அல்லது தொலைபேசி எண் பொருந்துகிறது.\nஎந்தக் கணக்கும் மாற்றப்படவில்லை.'
+      : 'ஒரே மின்னஞ்சல் அல்லது தொலைபேசி எண் உள்ள கணக்குகள் இல்லை.';
+  }
+}
+
 function matches(question) {
+  if (reviewLanguage(question)) return true;
   return (
     /\b(?:customers?|shoppers?|clients?|buyers?)\b/i.test(question) &&
     /\b(?:duplicates?|dupes?|duplicated|listed twice|entered twice|(?:same|matching|shared|share(?:s)? (?:an?|the)) (?:phone|mobile|telephone|e-?mail)s?|repeated accounts?)\b/i.test(
@@ -48,7 +106,7 @@ function accountName(question) {
   return match[1];
 }
 
-async function read(req, question, intent) {
+async function read(req, question, intent, preference) {
   const scope = { branch_id: String(req.tenantContext.branchId) };
   const reply = (answer) => ({ scope, answer, customer_ids: [], metrics: [], link: '#/customers' });
   if (intent === 'customer_exists') {
@@ -142,7 +200,7 @@ async function read(req, question, intent) {
       ' details. No records were changed.'
     : 'No matching ' + field + ' details found among the visible customer accounts.';
   return {
-    ...reply(answer),
+    ...reply(reviewText(question, preference, ids.length) || answer),
     matchField,
     suggestions,
     customer_ids: ids,
@@ -163,4 +221,4 @@ async function read(req, question, intent) {
   };
 }
 
-module.exports = { accountName, matches, read };
+module.exports = { accountName, matches, read, reviewText };

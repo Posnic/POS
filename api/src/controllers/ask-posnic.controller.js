@@ -21,6 +21,7 @@ const scheduleRunner = require('../services/ask-posnic-runner.service');
 const loyaltyReport = require('../services/ai-assist-loyalty');
 const visits = require('../services/ai-assist-customer-visits');
 const reversalReports = require('../services/ai-assist-reversal-review');
+const customerMatches = require('../services/ai-assist-customer-matches');
 const receivableReport = require('../services/ai-assist-receivables');
 const earnings = require('../services/ai-assist-earnings');
 const cashFlow = require('../services/ai-assist-cash-flow');
@@ -5548,6 +5549,18 @@ class AskPosnicController {
             data.answer =
               'Compare Customers with Sales History for this outlet.\nCheck all dates for accounts with no purchases.';
         }
+        if (
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          !balanceFollowup?.range &&
+          ['customer_balances', 'overdue_customers'].includes(intent)
+        ) {
+          const steps = receivableReport.debtGuide(question, intent, preferences.response_language);
+          if (steps) data.answer = steps;
+        }
+        if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'customer_matches') {
+          const steps = customerMatches.reviewText(question, preferences.response_language);
+          if (steps) data.answer = steps;
+        }
         if (data.cloud_offer === 'signup' && invoiceSelector?.field === 'number')
           data.answer = invoiceDirections(
             req,
@@ -6410,6 +6423,7 @@ class AskPosnicController {
       }
       if (receivableIntents.includes(intent)) {
         const result = await receivableReport.read(req, model, intent, question, {
+          preference: preferences.response_language,
           ageFilter: balanceFollowup?.range,
           priorOverdue: reminderRequest?.follow ? previousTurn : undefined,
         });
@@ -6442,7 +6456,7 @@ class AskPosnicController {
             .json({ type: 'error', message: 'Financial report access is required.' });
         const matching = intent === 'customer_matches' || intent === 'customer_exists';
         const result = matching
-          ? await require('../services/ai-assist-customer-matches').read(req, question, intent)
+          ? await customerMatches.read(req, question, intent, preferences.response_language)
           : trend
             ? await customerTrends.read(
                 req,
