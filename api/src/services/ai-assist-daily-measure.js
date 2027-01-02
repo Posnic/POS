@@ -855,6 +855,76 @@ const spokenDays = new Map([
   ['innaikku', 'today'],
   ['netru', 'yesterday'],
 ]);
+// Keep the reporting period separate from the grouping. Only translate a
+// complete request so product, employee and outlet filters cannot disappear.
+const salesWindows = [
+  ['today', /^(?:आज|இன்றைய|இன்று) /u],
+  ['yesterday', /^(?:बीते दिन|நேற்று|நேற்றைய) /u],
+  ['this week', /^(?:इस (?:सप्ताह|हफ़्ते|हफ्ते)|இந்த வார(?:ம்|த்தில்|த்தின்)) /u],
+  ['this month', /^(?:इस महीने|இந்த மாத(?:ம்|த்தில்|த்தின்)) /u],
+  ['this year', /^(?:इस (?:साल|वर्ष)|இந்த (?:வருட|ஆண்ட)(?:ம்|ு|த்தில்|ின்|ில்)) /u],
+];
+const salesGroups = [
+  [
+    'hourly sales',
+    /^(?:(?:प्रति घंटे|हर घंटे|घंटेवार)(?: की)? (?:बिक्री|सेल्स)|(?:ஒரு மணி நேரத்திற்கு|மணிநேர|மணி நேர வாரியாக) விற்பனை(?:யை)?)$/u,
+  ],
+  [
+    'daily sales',
+    /^(?:(?:दिन दर दिन|रोज़ाना|दैनिक) बिक्री(?: की)?(?: प्रवृत्ति)?|(?:நாளுக்கு நாள்|தினசரி) விற்பனை(?:யை| போக்கு| பாதை)?)$/u,
+  ],
+  [
+    'monthly sales',
+    /^(?:(?:महीने दर महीने|मासिक|हर महीने)(?: की)? बिक्री(?: की)?(?: प्रवृत्ति)?|(?:மாதத்திற்கு மாத|மாதாந்திர|மாத வாரியாக) விற்பனை(?:யை| போக்கு)?)$/u,
+  ],
+  [
+    'sales by payment method',
+    /^(?:बिक्री को (?:टेंडर प्रकार|भुगतान विधि|भुगतान के तरीके) (?:द्वारा|के अनुसार)(?: विभाजित)?|விற்பனையை (?:டெண்டர் வகையால்|கட்டண முறைப்படி|பணம் செலுத்தும் முறையால்)(?: பிரித்து| பிரிக்க)?)$/u,
+  ],
+  [
+    'sales by category',
+    /^(?:बिक्री को (?:आइटम डिपार्टमेंट|श्रेणी) (?:द्वारा|के अनुसार)(?: समूहबद्ध)?|விற்பனையை (?:பொருள் துறையால்|வகை வாரியாக)(?: குழுப்பமாக| தொகுத்து)?)$/u,
+  ],
+  [
+    'which day had the highest total sales',
+    /^(?:किस दिन सबसे (?:ज़्यादा|ज्यादा|अधिक) (?:कुल )?बिक्री हुई|அதிக (?:தொகை )?விற்பனை நாள் எது)$/u,
+  ],
+  [
+    'largest single checkout amount',
+    /^(?:सबसे बड़ी (?:सिंगल चेकआउट राशि|बिल राशि)|(?:பெரிய|அதிக) (?:தனிப்பட்ட செக்அவுட் தொகை|பில் தொகை))$/u,
+  ],
+];
+function groupedSales(text) {
+  const phrase = text.replace(/।$/u, '').replace(/^(?:कृपया|தயவுசெய்து) /u, '');
+  for (const [window, prefix] of salesWindows) {
+    if (!prefix.test(phrase)) continue;
+    const subject = phrase
+      .replace(prefix, '')
+      .replace(/^(?:की|के) /u, '')
+      .replace(
+        / (?:दिखाएं|दिखाएँ|बताएं|बताएँ|क्या (?:है|थी)|कर सकते हैं|காட்டுங்கள்|கொடுங்க|என்ன|(?:காட்ட )?முடியுமா)$/u,
+        ''
+      );
+    for (const [group, pattern] of salesGroups) {
+      if (!pattern.test(subject)) continue;
+      return { question: group + ' ' + window };
+    }
+  }
+  const english =
+    /^(?:(?:can|could|would) you )?(?:break down |show )?(today|yesterday|this (?:week|month|year))['’]s sales (?:grouped )?by (tender type|payment method|item department|category)$/.exec(
+      text
+    );
+  if (english)
+    return {
+      question:
+        'sales by ' +
+        (/tender|payment/.test(english[2]) ? 'payment method' : 'category') +
+        ' ' +
+        english[1],
+    };
+  const hourly = /^sales per hour (?:for )?(today|yesterday|this (?:week|month|year))$/.exec(text);
+  if (hourly) return { question: 'hourly sales ' + hourly[1] };
+}
 function counterReport(question) {
   if (typeof question !== 'string' || question.length > 110) return null;
   const text = question
@@ -865,6 +935,8 @@ function counterReport(question) {
     .replace(/^(?:pls|plz|please) /, '')
     .replace(/,? (?:pls|plz|please)$/, '')
     .replace(/^(?:show|give|tell)(?: me)? /, '');
+  const grouped = groupedSales(text);
+  if (grouped) return grouped;
   if (/^(?:and |now )?by (?:cashiers?|employees?|staff)$/.test(text)) return { group: true };
   if (/^how much (?:higher|lower) (?:are|were) (?:our )?sales today than yesterday$/.test(text))
     return { question: 'Compare sales today vs yesterday' };

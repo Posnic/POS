@@ -97197,6 +97197,41 @@ test('Stock target requests ask for missing counts and never turn a reply into a
  assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
  assert.equal(await db.collection('sales').countDocuments({}),0);
 });
+test('Outlet sales dimensions retain the requested calendar window and grouping across languages',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+  const bill=(total,other={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),payment_mode:'Cash',sales_total:total,items_total:total,items:[{item_id:'tea',category_name:'Tea',total_amount:total,item_quantity:1}],...other});
+  const sales=db.collection('sales');
+  await sales.insertMany([bill(45),bill(80),bill(9999,{branch_id:otherBranch})]);
+  const before=await sales.find({}).sort({_id:1}).toArray();
+  for(const [intent,period,questions] of [
+    ['hourly_sales','today',['आज के प्रति घंटे की बिक्री दिखाएं।','இன்று ஒரு மணி நேரத்திற்கு விற்பனையை காட்டுங்கள்.','Show me sales per hour for today.']],
+    ['payment_mix','today',['आज की बिक्री को टेंडर प्रकार द्वारा विभाजित कर सकते हैं?','இன்றைய விற்பனையை டெண்டர் வகையால் பிரிக்க முடியுமா?',"Could you break down today's sales by tender type?"]],
+    ['category_performance','month',['इस महीने की बिक्री को आइटम डिपार्टमेंट द्वारा समूहबद्ध कर सकते हैं?','இந்த மாதத்தின் விற்பனையை பொருள் துறையால் குழுப்பமாக காட்ட முடியுமா?', "Can you show this month's sales grouped by item department?"]],
+    ['daily_sales','week',['इस सप्ताह दिन दर दिन बिक्री की प्रवृत्ति बताएं।','இந்த வாரம் நாளுக்கு நாள் விற்பனை பாதை கொடுங்க.']],
+    ['monthly_sales',require('moment-timezone').tz('Asia/Kolkata').format('YYYY'),['इस साल महीने दर महीने की बिक्री प्रवृत्ति क्या है?','இந்த வருடத்தில் மாதத்திற்கு மாத விற்பனை போக்கு என்ன?']],
+    ['peak_sales_day','month',['इस महीने किस दिन सबसे ज़्यादा कुल बिक्री हुई?','இந்த மாதத்தில் அதிக தொகை விற்பனை நாள் எது?']],
+    ['largest_bill','week',['इस हफ़्ते सबसे बड़ी सिंगल चेकआउट राशि क्या थी?','இந்த வாரத்தில் பெரிய தனிப்பட்ட செக்அவுட் தொகை என்ன?']],
+  ]){
+    for(const q of questions){
+      const r=await ask(q);
+      assert.equal(r.intent,intent,q+' '+r.answer);
+      const chat=await db.collection('ask_posnic_conversations').findOne({_id:new ObjectId(r.conversation_id)});
+      assert.equal(chat.messages.find(m=>m.role==='user').payload.question,q);
+      assert.equal(String(r.period),period,q);
+      assert.match(JSON.stringify([r.answer,r.presentation]),intent==='largest_bill'?/80[.]00/:/125[.]00/,r.answer);
+      assert.doesNotMatch(JSON.stringify([r.answer,r.presentation]),/9,?999[.]00|10,?124[.]00/);
+    }
+  }
+  const {counterReport}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['आज की बिक्री को टेंडर प्रकार द्वारा केवल नकद विभाजित करें','இந்த வாரம் தினசரி விற்பனை சென்னையில்','sales per hour today for Tea',"show today's sales by category excluding returns","yesterday's sales by payment method for Sam"])
+    assert.equal(counterReport(q),null,q);
+  await db.collection('users').updateOne({_id:cashier},{$set:{'access.report.read':false,'access.dashboard.financials':false,'access.sales.read':false}});
+  for(const question of ['आज के प्रति घंटे की बिक्री दिखाएं।','இன்றைய விற்பனையை டெண்டர் வகையால் பிரிக்க முடியுமா?'])
+    await post('ask',{question},{bearer:staffToken,status:403});
+  assert.deepEqual(await sales.find({}).sort({_id:1}).toArray(),before);
+});
+
 test('Buyer cash availability questions check outlet stock without starting a bill',async()=>{
   await setMode('ask');
   await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
