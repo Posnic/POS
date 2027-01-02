@@ -690,6 +690,10 @@ function parse(question) {
   const pricedText = text
     .replace(/^new (item|product) (?=.+\d)/i, 'create $1 ')
     .replace(defaultClause, '')
+    .replace(
+      /(\d(?:\s*(?:rs\.?|inr|rupees?))?)\s+(?:plsu|puls)\s+(?=(?:\d+(?:\.\d+)?%\s+)?(?:gst|tax)[.!]?$)/i,
+      '$1 plus '
+    )
     .replace(/\s+(tax|gst)\s+(extra|exclusive|included|inclusive)[.!]?$/i, (_, tax, basis) =>
       /^(?:extra|exclusive)$/i.test(basis) ? ' plus ' + tax : ' including ' + tax
     );
@@ -825,7 +829,7 @@ function parse(question) {
         ' at '
       )
       .replace(
-        /\s+(?:to|into) (?:the |my |our )?(?:items?|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
+        /\s+(?:to|into) (?:the |my |our )?(?:items?|itmes|itms|products?|catalog(?:ue)?)(?: list)?[,.]?\s+(?=(?:with )?(?:selling )?price\b|at |for |rs\.?|inr|₹|\d)/i,
         ' '
       )
       .replace(
@@ -888,7 +892,15 @@ function parse(question) {
   if (currency && currency !== '$' && !knownCurrencies.has(currency)) return null;
   const kind = costRequest ? 'cost' : /^(add|create)$/i.test(match[1]) ? 'create' : 'price';
   if (taxSuffix && kind !== 'create') return null;
-  const name = match[2].trim();
+  // A bare item label immediately before a currency amount is a type marker.
+  // Preserve names explicitly supplied after "item", "called" or "named".
+  const name =
+    kind === 'create' &&
+    currency &&
+    taxSuffix &&
+    /^add [\p{L}\p{M}]+ item (?=(?:rs\.?|inr|₹|\d))/iu.test(itemText)
+      ? match[2].trim().replace(/ item$/i, '')
+      : match[2].trim();
   if (kind === 'create' && local && !currency && /^\d+\s/.test(name))
     return { kind: 'create', setup: true, missingPrice: true };
   if (kind === 'create') {

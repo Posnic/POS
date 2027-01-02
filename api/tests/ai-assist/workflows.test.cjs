@@ -6595,6 +6595,58 @@ test('Customer payable questions use the named product, tax and quantity after c
  for(const text of ['what will the customer pay for invoice 5','how much customer will pay for yesterday','what will a customer pay for Coke at another outlet','customer will pay how much for supplier balance','how much would the customer pay for Coke and update stock'])
   assert.equal(productPriceQuestion(text),undefined,text);
 });
+for(const [request,check] of [
+ ['add coke item 40rs + tax','already have it?'],
+ ['add coke to the itmes price 40rs plus tax','is coke in my list?'],
+ ['add coke to the items price 40rs plsu tax','coke already available?'],
+ ['create coke to my itms price 40rs puls GST','have we got this already?'],
+])test('Counter wording keeps a single taxable product through approval: '+request,async()=>{
+ const {items,read,standard}=await taxCorrectionFixture();
+ await setMode('ask');
+ const sales=await ask('what is the sales today ?');
+ const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
+ const draft=await chat(request);
+ assert.match(draft.answer,/Create coke at INR 40 plus Default tax \(18%\)/i);
+ const exists=await chat(check);
+ assert.match(exists.answer,/no exact match.*\n.*awaiting approval/i);
+ assert.ok(!exists.proposal);
+ const total=await chat('what will customer pay?');
+ assert.match(total.answer,/47\.20.*7\.20 tax.*\n.*awaiting approval/);
+ assert.equal(await items.countDocuments(scope),0);
+ await post('reviews/'+draft.proposal+'/confirm');
+ await post('reviews/'+draft.proposal+'/confirm');
+ assert.equal(await items.countDocuments(scope),1);
+ const saved=await read();
+ assert.deepEqual([saved.name.toLowerCase(),saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],['coke',40,18,'exclusive',String(standard)]);
+});
+test('Counter wording keeps explicit names, rates and inclusive pricing intact',()=>{
+ const {parse}=require('../../src/services/ai-assist-catalog');
+ assert.equal(parse('add item called Gift Item 40rs plus tax').name,'Gift Item');
+ assert.equal(parse('create product Puls Tea price 40rs including tax').name,'Puls Tea');
+ assert.deepEqual(parse('add coke to the itmes price 40rs plsu 5% tax'),parse('add coke to the items price 40rs plus 5% tax'));
+ assert.deepEqual(parse('add coke to the itmes price 40rs including tax'),parse('add coke to the items price 40rs including tax'));
+});
+test('Counter wording uses the outlet default once in automatic mode and respects an explicit rate',async()=>{
+ const {items,standard,reduced,read}=await taxCorrectionFixture();
+ const first=await ask('add coke to the itmes price 40rs plsu tax');
+ assert.match(first.answer,/18%/);
+ const chat=question=>post('ask',{question,conversation_id:first.conversation_id});
+ assert.match((await chat('is coke in my list?')).answer,/already exists/i);
+ const saved=await read();
+ assert.deepEqual([saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[40,18,'exclusive',String(standard)]);
+ await chat('add coke item 40rs + tax');
+ assert.equal(await items.countDocuments(scope),1);
+ const explicit=await ask('add lemonade to the itmes price 40rs plsu 5% tax');
+ assert.equal(explicit.intent,'catalog_review');
+ assert.match(explicit.answer,/Reduced GST.*5%/);
+ assert.equal(await items.countDocuments(scope),1);
+ await post('reviews/'+explicit.proposal+'/confirm');
+ const other=await items.findOne({...scope,name:/^lemonade$/i});
+ assert.ok(other,explicit.answer);
+ assert.deepEqual([other.selling_price,other.tax,other.tax_type,String(other.tax_id)],[40,5,'exclusive',String(reduced)]);
+ assert.equal(await items.countDocuments(scope),2);
+});
+
 test('Counter creation retains proposed price and outlet GST after checking whether the product exists',async()=>{
  const {items,read,standard}=await taxCorrectionFixture();
  await setMode('ask');

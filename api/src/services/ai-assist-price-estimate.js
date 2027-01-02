@@ -2241,7 +2241,7 @@ function listingSubject(input, question) {
     /^(?:is|was|has) (.+?) (?:already )?(?:been )?(?:added|created|listed|saved)(?: (?:to|in) (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list))?(?: already| yet)?$/i.exec(
       text
     ) ||
-    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system)(?: already| yet)?$/i.exec(
+    /^(?:is there|is|check for|look for|search for) (.+?) (?:already )?(?:there )?in (?:our |the |my )?(?:items|products|catalog(?:ue)?|item list|product list|inventory|system|list)(?: already| yet)?$/i.exec(
       text
     ) ||
     ((checked || /\?\s*$/.test(question)) &&
@@ -2325,7 +2325,7 @@ function productQuestion(text, question, missingAvailability = false) {
       /^(?:(?:do (?:we|you) have|have (?:we|you) got|is there) any (.+?)(?: left| available| in stock| on hand)?|any (.+?) (?:left|available|in stock|on hand|in (?:the |our |my )?(?:shop|store)))$/i.exec(
         input
       ) ||
-      /^(?:(?:do (?:we|you) have|have (?:we|you) got|we already got) )?(.+?) (?:available|in stock|on hand)$/i.exec(
+      /^(?:(?:do (?:we|you) have|have (?:we|you) got|we already got) )?(.+?) (?:already )?(?:available|in stock|on hand)$/i.exec(
         input
       ));
   if (!catalog && !stock && !got) return null;
@@ -4386,6 +4386,23 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
         return catalogPresence(req, 'it', prefs, question);
     }
     const inquiry = productQuestion(text, question);
+    // Keep an unsaved product's proposed price through a named stock check.
+    if (
+      inquiry &&
+      !inquiry.catalog &&
+      readPrice &&
+      req.assistAccess.cloud &&
+      req.body.conversation_id &&
+      !countedItem(inquiry.name) &&
+      / already available$/i.test(text)
+    ) {
+      const last = await platform.previousAnswer(req, req.body.conversation_id, {
+        requireLastMessage: true,
+      });
+      const pending = await require('./ai-assist-catalog').pendingCreationName(req, last, prefs);
+      if (pending?.name?.toLowerCase() === inquiry.name.toLowerCase())
+        return catalogPresence(req, inquiry.name, prefs, question);
+    }
     if (inquiry && (inquiry.catalog || !req.assistAccess.cloud)) {
       const presence = await catalogPresence(req, inquiry.name, prefs, question, inquiry.counted);
       if (presence) return presence;
