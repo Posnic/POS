@@ -15,13 +15,9 @@ test('marketplace filters, review details, shortcuts and offline retry', async (
   page.setDefaultTimeout(3500);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/*', (route) =>
-    route.fulfill(
-      route.request().url().endsWith('/script/modern/searchable-choice.mjs')
-        ? { path: 'frontend/modern/searchable-choice.mjs', contentType: 'text/javascript' }
-        : { path: 'frontend/modules/extensions.html', contentType: 'text/html' }
-    )
-  );
+  await page.route('**/*', route => route.request().resourceType() === 'document'
+    ? route.fulfill({ path: 'frontend/modules/extensions.html', contentType: 'text/html' })
+    : route.abort());
   await page.goto('http://localhost/');
   await page.addStyleTag({ path: 'frontend/static/style/css/bootstrap.min.css' });
   await page.evaluate(() => {
