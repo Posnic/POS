@@ -71287,6 +71287,10 @@ if(process.env.ASSIST_REFUND_REPLICA!=='1')test('standalone price approval ident
 test('catalog dictation rejects exclusions, alternatives and unrelated instructions',()=>{
  const {catalogCommand,registration}=require('../../src/services/ai-assist-catalog-language');
  for(const q of [
+   'Stop selling, um, the product SKU TEA-84, yes, stop selling TEA-85 right away.',
+   'Stop selling SKU tea-84, stop selling TEA-84 right away.',
+   'Generate barcodes for all items that are missing them except tea.',
+   'We need to stop selling product SKU TEA-84, effective next month.',
    'चाय या कॉफी नामक एक नई श्रेणी बनाएं।','சாறு அல்லது காபி என்ற கேடகரி படைக்கவும்.',
    'TEA-84 SKU को बेचना बंद मत करें।','TEA-84 SKU விற்பனை நிறுத்த வேண்டாம்.',
    'அனைத்து பொருட்களுக்கும் internal barcodes generate செய்யுங்கள்.',
@@ -71323,6 +71327,10 @@ test('catalog dictation in knowledge mode explains the manual step and preserves
 });
 
 for(const [id,question,kind,expected] of [
+  ["missing-all","Please generate internal barcodes for all items that are missing them.","barcodes",true],
+  ["missing-restart","Okay, generate internal barcodes for all items missing, uh, their barcodes.","barcodes",false],
+  ["stop-effective","We need to stop selling product SKU TEA-84, effective immediately.","archive",true],
+  ["stop-repeat","Stop selling, um, the product SKU TEA-84, yes, stop selling TEA-84 right away.","archive",false],
   ["spoken-category-hi","ताज़ा पेय नामक एक नई श्रेणी बनाएं।","category","ताज़ा पेय"],
   ["spoken-category-ta","மூலிகை பானம் என்ற கேடகரி படைக்கவும்.","category","மூலிகை பானம்"],
   ["spoken-category-denied","Can you add a category? It's Fruit Juice, um, the new one.","category",false],

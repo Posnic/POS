@@ -94,6 +94,8 @@ function catalogCommand(input) {
 
   // A bulk operation is valid only for the full missing-code set.
   const barcode = text
+    .replace(/^okay, +/i, '')
+    .replace(/missing, (?:um|uh), their barcodes$/i, 'missing barcodes')
     .replace(/[’]/g, "'")
     .replace(/\?\s+for\b/i, ' for')
     .replace(/(?:\.\s*(?:yeah,\s*)?internal ones)$/i, '')
@@ -102,7 +104,7 @@ function catalogCommand(input) {
       'generate barcodes for '
     );
   if (
-    /^(?:generate|assign|create|make) (?:internal )?barcodes for (?:all |any )?(?:the )?(?:items|products|skus) (?:missing barcodes|(?:that |which )?(?:don't|do not) (?:already )?have (?:one|a barcode))$/i.test(
+    /^(?:generate|assign|create|make) (?:internal )?barcodes for (?:all |any )?(?:the )?(?:items|products|skus) (?:missing barcodes|(?:that|which) are missing (?:them|barcodes|their barcodes)|(?:that |which )?(?:don't|do not) (?:already )?have (?:one|a barcode))$/i.test(
       barcode
     ) ||
     /^(?:sabhi|saare) (?:items|products) ke liye (?:internal )?barcodes? (?:generate|assign|create) karo jo (?:abhi tak )?barcode ke bina hain?$/i.test(
@@ -120,6 +122,13 @@ function catalogCommand(input) {
   )
     return { kind: 'barcodes' };
 
+  // Accept a repeated SKU only if both spoken references agree exactly.
+  const stop =
+    /^(?:(?:we|i) need to )?stop selling(?:, (?:um|uh),)? (?:the )?(?:product |item )?sku ([\w.-]+)(?:,? (?:effective immediately|right away)|, (?:yes, )?stop selling (?:sku )?([\w.-]+)(?: right away| now)?)$/iu.exec(
+      text
+    );
+  if (stop && (!stop[2] || stop[1] === stop[2]))
+    return { kind: 'archive', field: 'itemid', name: stop[1] };
   const archive =
     /^([\w.-]+) SKU (?:को बेचना बंद (?:कर दें|करें)(?:,? तुरंत(?: प्रभाव से)?)?|விற்பனை(?:யை)? நிறுத்தவும்(?:,? உடனடியாக)?)$/iu.exec(
       text
