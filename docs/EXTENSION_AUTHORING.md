@@ -204,10 +204,19 @@ This exercise assumes synthetic item and account IDs, a non-taxable item and a k
 
 ### Rehearse a refund during a storage or provider failure
 
-Use isolated synthetic records and local provider fixtures. Inject the write failure at the database adapter. Never fill a shared disk. These two independent tests cover different effects.
+Use isolated synthetic records, a local MongoDB test binary and simulated providers. Set `MONGOMS_SYSTEM_BINARY` to the binary path and `MONGOMS_RUNTIME_DOWNLOAD=false`. Inject storage failures in the database adapter. Never fill a shared disk.
 
-1. Run `node --test --test-name-pattern="real password login|Razorpay binds one QR" api/tests/mobile-pos.integration.cjs`. The payment fixture accepts a refund, loses the reply, fails the next lookup and rejects the completion write. The original review must remain pending. Confirm a single provider refund, one return, one unit restored and an unchanged sale during retry.
-2. Run `node --test --test-name-pattern="pending refund survives" tests/extension-quickbooks.test.cjs` with a local MongoDB binary configured through `MONGOMS_SYSTEM_BINARY`. The accounting fixture rejects a receipt ID write and returns HTTP 503 while two tills retry. Verify the reservation and source record survive. After recovery, match one sale and one refund with the same provider references on both tills. A skipped test provides no evidence.
+1. **Cash refund recovery.** Run the login and both refund cases together so the handset has an authenticated session.
+
+   ```sh
+   node --test --test-name-pattern="real password login|authenticated handset only reconciles a committed cash refund|handset receipts flag an interrupted damaged cash refund" api/tests/mobile-pos.integration.cjs
+   ```
+
+   Require three passes. Check that a damaged return prompts review without offering another payout and that a committed refund reconciles only once after a lost reply. A login pass alone provides no refund evidence.
+
+2. **QuickBooks receipt recovery.** Run `node --test --test-name-pattern="pending refund survives" tests/extension-quickbooks.test.cjs`. Require one pass. The accounting fixture rejects the receipt ID write and returns HTTP 503 while two tills retry. Verify that the reservation and source record survive. After recovery both tills must match the same sale and refund references with one provider write per event.
+
+3. **Payment provider recovery.** Record this result separately for each payment connector in scope. Simulate an accepted refund, a lost reply, an unavailable lookup and an interrupted completion write. Confirm the original claim stays pending until reconciled, with one provider refund and one stock return where applicable. If the connector fixture is absent on the candidate, record the check as pending. Cash and accounting tests cannot verify a processor refund.
 
 During recovery keep the original refund reference and export journal. Resolve the payment outcome with the original provider before exporting. If accounting evidence is unavailable or inconsistent, leave the claim pending and reconcile it before considering another submission. An accounting receipt alone cannot establish that money was returned.
 
