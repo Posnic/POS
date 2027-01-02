@@ -97370,6 +97370,20 @@ test('Sale history help explains recorded events without promising every edit or
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true,'access.sales.read':true}});
  await users.updateOne({_id:cashier},{$set:{'access.report.read':false}});
+ // This suite owns the disposable database. Earlier scenarios may already
+ // have filled this outlet's audit window, in which case no table is returned.
+ const events=db.collection('audit_log');
+ await events.deleteMany(scope);
+ const at=new Date();
+ const batch=await events.insertMany(Array.from({length:501},()=>({...scope,at,event:'price_override',actor_user_id:owner})));
+ try{
+   const limited=await ask('Show the operational audit for this week');
+   assert.equal(limited.intent,'operational_audit');
+   assert.match(limited.answer,/More than 500 records matched.*shorter period/);
+   assert.ok(!limited.presentation);
+ }finally{
+   await events.deleteMany({...scope,_id:{$in:Object.values(batch.insertedIds)}});
+ }
  const questions=[
   "Can I find every edit to a sale today?",
   "Where do I see the edit history for a bill?",
