@@ -739,15 +739,17 @@ function createRouter({
             'This release was rolled back in this branch. Choose a different release.',
             409
           );
+        staged.archiveReview = require('../services/extension-release-review').checkArchive(staged);
         await sharedUpdate.attach(req, staged, registry);
         res.json({
+          selectionDigest: staged.selectionDigest,
           shared: staged.shared,
           rollbackUnavailable: staged.rollbackUnavailable,
           id: staged.id,
           version: staged.version,
           packageDigest: staged.packageDigest,
           existing: staged.existing,
-          archiveReview: require('../services/extension-release-review').checkArchive(staged),
+          archiveReview: staged.archiveReview,
           accessReview: staged.accessReview,
           accessRevision: installation?.accessRevision || 0,
         });
@@ -832,7 +834,7 @@ function createRouter({
               : review.checkReceipt(options.root, descriptor, req.body.archiveReview);
           review.assertApprovedPackage(options.root, descriptor);
           const selectionDigest =
-            !rollbackFrom && reviewedSource && req.body.archiveReview === undefined
+            !rollbackFrom && reviewedSource
               ? await require('../services/extension-github').checkSelection(
                   req.db,
                   req.installScope,

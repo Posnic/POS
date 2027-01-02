@@ -878,6 +878,25 @@ async function runJourney(t, paired = false) {
     assert.equal(queue.read(root), null);
     const installations = db.collection('extension_installations');
     assert.equal(await installations.countDocuments(), 0);
+    // A ZIP receipt must not replace this branch's existing repository lock.
+    const endpoint = origin + '/extensions/v1/installation/';
+    const stagedZip = await fetch(endpoint + 'stage', {
+      method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: files.get(13),
+    });
+    assert.equal(stagedZip.status, 200);
+    const preview = await stagedZip.json();
+    assert.match(preview.selectionDigest, /^[a-f0-9]{64}$/);
+    assert.equal(preview.source, undefined);
+    for (const selectionDigest of [undefined, '0'.repeat(64)]) {
+      const refused = await fetch(endpoint + 'activate', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id, version, archiveReview: preview.archiveReview, selectionDigest }),
+      });
+      assert.equal(refused.status, 409);
+      assert.equal((await refused.json()).error.code, 'extension_github_selection_changed');
+      assert.equal(queue.read(root), null);
+      assert.equal(await installations.countDocuments(), 0);
+    }
     const activate = async (expected, loaded) => {
       await button('Apply on next restart').first().click();
       await page.getByText(/is ready to install/).waitFor();

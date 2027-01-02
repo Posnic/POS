@@ -205,6 +205,10 @@ async function reviewBranches(req, rows, plan, target) {
     .sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));
 }
 async function attach(req, result, registry = require('./extension-runtime')) {
+  if (result.archiveReview && !result.recovery && result.packageDigest) {
+    const digest = await require('./extension-github').savedSelection(req.db, req.installScope, result);
+    if (digest) result.selectionDigest = digest;
+  }
   if (result.accessReview) {
     const rows = await installations(req.db, result.id);
     const shared = await inspectRows(

@@ -624,17 +624,19 @@ async function activateStagedVersion({
       );
       const selections = [];
       for (const { row, grant } of pending)
-        if (grant.selectionDigest)
-          selections.push(
-            await require('./extension-github').checkSelection(
-              db,
-              { license: row.license, branchId: row.branch_id },
-              targetDescriptor,
-              grant.selectionDigest,
-              { root, publicKey },
-              true
-            )
+        if (grant.selectionDigest || (!rollbackFrom && grant.archiveReview)) {
+          // Older archive approvals may predate a saved group. Recheck them
+          // before committing so a missing fingerprint requires fresh consent.
+          const validate = await require('./extension-github').checkSelection(
+            db,
+            { license: row.license, branchId: row.branch_id },
+            targetDescriptor,
+            grant.selectionDigest,
+            { root, publicKey },
+            true
           );
+          if (validate) selections.push(validate);
+        }
       // A replica refresh during policy or source verification can move a
       // branch. Check all new grants together before writing the journal.
       const grants = pending.map(({ row }) => ({ license: row.license, branchId: row.branch_id }));

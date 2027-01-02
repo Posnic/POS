@@ -298,7 +298,10 @@ async function reviewPending(db, root, request) {
           packageDigest,
           true
         );
-      if (row.pendingAccessConsent?.selectionDigest)
+      if (
+        row.pendingAccessConsent?.selectionDigest ||
+        (!request.rollbackFrom && row.pendingAccessConsent?.archiveReview)
+      )
         await require('./extension-github').checkSelection(
           db,
           { license: row.license, branchId: row.branch_id },

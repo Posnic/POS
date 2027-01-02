@@ -147,6 +147,16 @@ async function installedSources(db, scope, { includePin = false } = {}) {
   }
   return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
+// An approved ZIP can arrive through another channel after this branch
+// selected a repository group. Return only its fingerprint to the shop.
+async function savedSelection(db, scope, target) {
+  const source = await require('./extension-install-queue').readSource(
+    db, scope, target.id, target.packageDigest
+  );
+  if (source && (source.reused !== undefined || source.companions !== undefined))
+    return selectionDigest(source, target.packageDigest, source.reused, source.companions);
+}
+
 // Preserve existing reuse-only fingerprints while binding new selections
 // to every release in this repository, including those awaiting staging.
 function selectionDigest(asset, packageDigest, locks, companions) {
@@ -1066,4 +1076,4 @@ function createSource({
     },
   };
 }
-module.exports = { createSource, installedSources, checkSelection };
+module.exports = { createSource, installedSources, checkSelection, savedSelection };
