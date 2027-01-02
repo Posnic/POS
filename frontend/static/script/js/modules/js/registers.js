@@ -387,7 +387,10 @@ PosnicPro.registers = {
                 (data.cashInOutDetail || []).forEach(function (entry, index) {
                     if (entry.reversal_of == null) return;
                     [index, entry.reversal_of].forEach(function (position) {
-                        $('.cashinout-row').filter(function () { return $(this).data('index') === position; })
+                        $('.cashinout-row').filter(function () {
+                            return $(this).data('index') === position &&
+                                (position === index || entry.reversal_type == null || $(this).data('type') === entry.reversal_type);
+                        })
                             .find('.delete-cashinout-btn').parent().text(PosnicPro.i18n.t('lang_entry_reversed','Reversed')).attr('title', entry.reason);
                     });
                 });
