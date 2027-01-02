@@ -3241,7 +3241,7 @@ class AskPosnicController {
         );
         return res.json({ type: 'success', data });
       }
-      const snapshot = outletReports.match(question);
+      const snapshot = outletReports.selectForQuestion(question);
       if (snapshot && req.assistAccess.cloud) {
         const data = await outletReports.execute(
           req,
