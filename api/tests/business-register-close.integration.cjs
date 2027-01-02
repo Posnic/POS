@@ -14,7 +14,7 @@ before(async () => {
       ? { systemBinary: process.env.MONGOMS_SYSTEM_BINARY }
       : {},
   });
-  client = await MongoClient.connect(mongo.getUri());
+  client = await MongoClient.connect(mongo.getUri(), { monitorCommands: true });
   BaseModel.mongoClient = client;
   BaseModel.database = client.db('close_bootstrap');
   RegisterRepository = require('../src/repositories/register.repository');
@@ -65,6 +65,26 @@ async function fixture() {
   assert.equal(opened.status, true);
   return { repository, context, branchId, sessionId: opened.data, user };
 }
+test('closing a shift requests journal acknowledgement on the final register write', async (t) => {
+  const f = await fixture();
+  const writes = [];
+  const observe = ({ command, databaseName }) => {
+    if (databaseName !== db.databaseName || command.update !== 'cashregister') return;
+    for (const { q, u } of command.updates) {
+      if (String(q._id) === f.sessionId && u.$set?.register_closedate) {
+        writes.push(command.writeConcern?.j);
+      }
+    }
+  };
+  client.on('commandStarted', observe);
+  t.after(() => client.off('commandStarted', observe));
+  const result = await f.repository.registercloseUpdate({
+    cash_register_id: f.sessionId,
+    lock_device_id: 'till-a',
+  });
+  assert.equal(result.status, true);
+  assert.deepEqual(writes, [true]);
+});
 test('the actual close writer creates a stable scoped fact only after authorized close', async () => {
   const f = await fixture();
   assert.equal(await readRegisterClose(db, f.context, f.branchId, f.sessionId), null);
