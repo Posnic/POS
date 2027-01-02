@@ -7613,7 +7613,20 @@ PosnicPro.taxsummaryreport = {
         var url = 'sales/taxCompliance?from=' + encodeURIComponent(from) + '&through=' + encodeURIComponent(to) + (all ? '&outlets=registration' : '');
         $('#tax-registration-wide').off('change.tax').on('change.tax',function () { self.compliance(from,to); });
         var branch = PosnicPro.local.get('branch_id_set');
-        function active() { return token === self.runToken && branch === PosnicPro.local.get('branch_id_set'); }
+        function active() {
+            if (token !== self.runToken) return false;
+            var sameBranch = branch === PosnicPro.local.get('branch_id_set');
+            if (sameBranch && PosnicPro.userACL?.report?.read) return true;
+            self.runToken = null;
+            panel.prop('hidden',true);
+            tables.empty();
+            progress.empty();
+            status.text(sameBranch
+                ? PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that','You do not have permission for that.')
+                : PosnicPro.i18n.t('lang_desktop_retry','Try again'));
+            return false;
+        }
+        if (!active()) return;
         function failed() { if (active()) progress.text(PosnicPro.i18n.t('lang_desktop_retry','Try again')); }
         function table(title, rows, keys) {
             var section = $('<details class="mb-2">').appendTo(tables);
@@ -7628,6 +7641,7 @@ PosnicPro.taxsummaryreport = {
             var body = $('<tbody>').appendTo(grid);
             var more = $('<button type="button" class="btn btn-link"><lang class="lang_tab_more">More</lang></button>').appendTo(section);
             function show() {
+                if (!active()) return;
                 var term = search.val().trim().toLowerCase();
                 var matches = term ? rows.filter(function (r) { return keys.some(function (key) { return String(r[key] ?? '').toLowerCase().includes(term); }); }) : rows;
                 matches.slice(offset,offset+50).forEach(function (r) {
@@ -7658,6 +7672,7 @@ PosnicPro.taxsummaryreport = {
                     if (!active()) return;
                     if (index < job.parts) {
                         PosnicPro.get(jobUrl + '&part=' + index, function (r) {
+                            if (!active()) return;
                             if (!r.data || r.data.part !== index) return failed();
                             data.push(Uint8Array.from(atob(r.data.data), function (c) { return c.charCodeAt(0); }));
                             part(index+1);
@@ -7702,11 +7717,18 @@ PosnicPro.taxsummaryreport = {
             table('Cash Book movements',r.movements,['documentDate','type','category','recipient','gross','linked','sourceId']);
             table('Excluded',r.excluded,['source','sourceId','reason']);
             $('#tax-pack-review').off('click').prop('hidden',!PosnicPro.userACL?.report?.write).on('click',function () {
+                if (!active()) return;
+                if (!PosnicPro.userACL?.report?.write) {
+                    $(this).prop('hidden',true);
+                    progress.text(PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'));
+                    return;
+                }
                 PosnicPro.post({url:url,data:JSON.stringify({action:'review',fingerprint:r.fingerprint})},function (res) {
                     if (active()) progress.text('Review recorded · '+res.data.review);
                 },failed);
             });
             $('[data-tax-pack]').off('click').on('click',function () {
+                if (!active()) return;
                 var format = $(this).attr('data-tax-pack');
                 progress.text('Checking source revisions…');
                 PosnicPro.post({url:url,data:JSON.stringify({format:format,fingerprint:r.fingerprint})},function (res) {
