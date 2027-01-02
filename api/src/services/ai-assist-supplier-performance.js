@@ -5,7 +5,29 @@ const { branchTimezone } = require('../utils/date-preference');
 const { reviewScopes, reviewSources } = require('./purchase-visibility');
 const intents = ['supplier_performance', 'late_suppliers'];
 
+function lateLanguage(text) {
+  if (typeof text !== 'string') return;
+  const phrase = text
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/[?.!।]+$/u, '');
+  if (
+    /^कौन(?: से|[ -]कौन से)? (?:वेंडर|सप्लायर|विक्रेता) (?:लेट डिलीवरी|देरी से डिलीवरी|देर से सप्लाई) करते हैं$/u.test(
+      phrase
+    )
+  )
+    return 'hi';
+  if (
+    /^(?:லேட் டெலிவரி|தாமதமாக (?:விநியோகம்|டெலிவரி)) செய்யும் (?:வெண்டர்கள்|சப்ளையர்கள்|வழங்குநர்கள்) யார்$/u.test(
+      phrase
+    )
+  )
+    return 'ta';
+}
+
 function topic(text) {
+  if (lateLanguage(text)) return true;
   return (
     /\b(?:suppliers?|vendors?|distributors?)\b/i.test(text) &&
     /\b(?:performance|reliab\w*|punctual\w*|deliver\w*|ship\w*|arriv\w*|deadlines?|promis\w*|on[ -]time|delays?|tardy)\b/i.test(
@@ -17,6 +39,7 @@ function topic(text) {
   );
 }
 function intent(text) {
+  if (lateLanguage(text)) return 'late_suppliers';
   if (!topic(text)) return;
   if (/\b(?:late|delays?|delayed|tardy|behind)\b/i.test(text)) return 'late_suppliers';
   if (/\b(?:performance|punctual\w*|reliab\w*|on[ -]time)\b/i.test(text))
@@ -314,23 +337,34 @@ async function read(req, question, kind, prior) {
     '. On-time rate uses completed orders with verified stock arrivals. Overdue orders remain open. Unverified orders lack consistent arrival records.' +
     (missing ? ' Excluded ' + missing + ' without supplier ID.' : '');
   const count = records.length - missing;
-  const answer = late
-    ? selected.length +
-      (selected.length === 1 ? ' supplier' : ' suppliers') +
-      ' with ' +
-      (repeat ? 'two or more late deliveries' : 'late deliveries') +
-      ' for orders due ' +
-      window +
-      '.'
-    : 'Reviewed ' +
-      count +
-      (count === 1 ? ' dated order' : ' dated orders') +
-      ' across ' +
-      groups.size +
-      (groups.size === 1 ? ' supplier.' : ' suppliers.');
+  const locale = late && !repeat && lateLanguage(question);
+  const answer =
+    locale === 'hi'
+      ? 'देर से डिलीवरी करने वाले सप्लायर: ' + selected.length + '\nतय तारीखें: ' + window
+      : locale === 'ta'
+        ? 'தாமதமாக விநியோகம் செய்த சப்ளையர்கள்: ' + selected.length + '\nகுறித்த தேதிகள்: ' + window
+        : late
+          ? selected.length +
+            (selected.length === 1 ? ' supplier' : ' suppliers') +
+            ' with ' +
+            (repeat ? 'two or more late deliveries' : 'late deliveries') +
+            ' for orders due ' +
+            window +
+            '.'
+          : 'Reviewed ' +
+            count +
+            (count === 1 ? ' dated order' : ' dated orders') +
+            ' across ' +
+            groups.size +
+            (groups.size === 1 ? ' supplier.' : ' suppliers.');
   const purchase_sources = reviewSources(records);
   if (!selected.length)
-    return { purchase_sources, answer: answer + ' ' + note, period: window, repeat_late: repeat };
+    return {
+      purchase_sources,
+      answer: locale && !missing ? answer : answer + ' ' + note,
+      period: window,
+      repeat_late: repeat,
+    };
   const labels = require('./ai-assist-supplier-labels')(
     new Map(Array.from(groups, ([id, g]) => [id, g.name]))
   );

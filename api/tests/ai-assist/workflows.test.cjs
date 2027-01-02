@@ -59200,10 +59200,13 @@ test('supplier price comparisons reconcile received costs, ties, historical chan
 });
 
 test('supplier debt wording keeps named, dated and payment history questions out of all-outlet totals',async()=>{
+  const delivery=require('../../src/services/ai-assist-supplier-performance');
+  for(const q of ['कल कौन से वेंडर लेट डिलीवरी करते हैं?','லேட் டெலிவரி செய்யும் வெண்டர்கள் யார் Chennai?'])assert.ok(!delivery.intent(q));
   const balances=require('../../src/services/ai-assist-supplier-balances');
   for(const question of ['How much do I owe Garden Tea?','Show outstanding balances we owe vendors last month',
     'Show payments to suppliers','List amounts paid to vendors','What do vendors owe us?',
-    'Record payment to suppliers','வழங்குநர்களுக்கு நேற்று செலுத்திய தொகை என்ன?']){
+    'Record payment to suppliers','सभी वेंडर को भुगतान करो','कल सभी सप्लायर को कितना देना है?',
+    'Garden Tea को कितना देना है?','வழங்குநர்களுக்கு நேற்று செலுத்திய தொகை என்ன?']){
     assert.equal(balances.matches(question),false,question);
   }
   cloud=false;subscriptionState='community';
@@ -59271,10 +59274,18 @@ test('pending supplier balances reconcile paid totals, credits and unknown purch
   assert.equal(view.rows.find(r=>r[0]==='INV01')[7],'2026-03-15');
   assert.equal(view.rows.find(r=>r[0]==='INV02')[6],'1.124');
   assert.deepEqual(initial.presentations[1].rows.map(r=>r[0]).sort(),['MISMATCH','STALE','UNKNOWN']);
+  for(const q of ['क्या आप सभी वेंडर को दिए गए बकाया बैलेंस दिखा सकते हैं?','सभी सप्लायर को कितना देना है?']){
+    const all=await ask(q);
+    assert.equal(all.intent,'supplier_balances',q+' '+all.answer);
+    assert.match(all.answer,/बकाया.*INR 202\.50/);
+    assert.match(all.answer,/KWD 1\.124/);
+    assert.match(all.answer,/जाँच.*3/);
+  }
   for(const phrasing of [
     'Can you show all outstanding balances we owe to vendors?',
     'வெண்டர்களுக்கு நாங்கள் செலுத்த வேண்டிய தொகை என்ன?',
     'Please list the unpaid amounts due to our suppliers.',
+    'Uh let me check which vendors... actually I need the outstanding balances we owe, yes please.',
     'How much do we still owe all our vendors?',
     'சப்ளையர்களுக்கு எவ்வளவு பாக்கி இருக்கிறது?',
   ]){
@@ -75683,6 +75694,17 @@ test('supplier delivery performance dates complete orders from scoped stock arri
   assert.deepEqual(late.presentations[0].rows,result.presentations[0].rows.slice(0,1));
   const any=await ask('Which vendors deliver late?');
   assert.equal(any.presentations[0].rows.length,2);
+  for(const [question,local] of [
+    ['कौन से वेंडर लेट डिलीवरी करते हैं?',/सप्लायर/],
+    ['லேட் டெலிவரி செய்யும் வெண்டர்கள் யார்?',/சப்ளையர்கள்/],
+    ['தாமதமாக விநியோகம் செய்யும் சப்ளையர்கள் யார்?',/சப்ளையர்கள்/]
+  ]){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'late_suppliers',question+' '+reply.answer);
+    assert.deepEqual(reply.presentations[0].rows,any.presentations[0].rows);
+    assert.equal(reply.period,any.period);
+    assert.match(reply.answer,local);
+  }
   const recent=await post('ask',{question:'What about yesterday?',conversation_id:late.conversation_id});
   assert.equal(recent.intent,'late_suppliers');
   assert.equal(recent.repeat_late,true);
@@ -75692,6 +75714,8 @@ test('supplier delivery performance dates complete orders from scoped stock arri
   const limited=await ask('Supplier performance last quarter');
   assert.ok(!limited.presentations);
   await db.collection('users').updateOne({_id:owner},{$set:{'access.receiving.read':false}});
+  await post('ask',{question:'कौन से वेंडर लेट डिलीवरी करते हैं?'},{status:403});
+  await post('ask',{question:'லேட் டெலிவரி செய்யும் வெண்டர்கள் யார்?'},{status:403});
   await post('ask',{question},{status:403});
   const redacted=await call(assistant+'history/'+result.conversation_id);
   assert.ok(!JSON.stringify(redacted).includes('SPLIT'));

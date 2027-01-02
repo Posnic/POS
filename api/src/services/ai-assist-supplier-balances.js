@@ -54,6 +54,20 @@ function tamilGroupBalance(text) {
   );
 }
 
+function hindiGroupBalance(text) {
+  return /^(?:क्या आप |कृपया )?सभी (?:वेंडर|विक्रेता|सप्लायर)(?:ों)? को (?:(?:दिए गए )?बकाया (?:बैलेंस|राशि) (?:दिखा सकते हैं|दिखाएँ|दिखाएं)|कितना (?:पैसा )?देना है)।?$/u.test(
+    text
+  );
+}
+
+function spokenGroupBalance(text) {
+  // Keep the supplier group across a spoken restart only if both clauses
+  // are complete and neither has a name, payment instruction or date.
+  return /^(?:(?:uh|um)[, ]+)?(?:let me check |show me )?which (?:vendors|suppliers)[. ,…]+(?:actually|sorry)[, ]+(?:i need |show me )?(?:the )?outstanding balances? (?:we|i) owe(?:,? (?:yes )?please)?$/.test(
+    text
+  );
+}
+
 function matches(question) {
   const text = question
     .trim()
@@ -65,7 +79,13 @@ function matches(question) {
       /^(?:please )?(?:(?:can|could|would) you (?:please )?)?(?:(?:list|show|tell|give|find|display)(?: me)? |what are |which )?(?:(?:the|our|my|all) )*/,
       ''
     );
-  if (groupBalance(text) || tamilGroupBalance(text)) return true;
+  if (
+    groupBalance(text) ||
+    tamilGroupBalance(text) ||
+    hindiGroupBalance(text) ||
+    spokenGroupBalance(text)
+  )
+    return true;
   return /^(?:(?:pending|unpaid|outstanding|open) (?:supplier|vendor|purchase) (?:payments?|balances?|bills?|invoices?)|(?:supplier|vendor) (?:payments?|balances?|bills?|invoices?) (?:are )?(?:still )?(?:pending|outstanding|unpaid|due)|(?:supplier|vendor) (?:dues|payables|balances)|accounts payable)$/.test(
     text
   );
@@ -726,27 +746,35 @@ async function fromChat(req, question, prefs, payment, target = payment?.target)
   const { rows, ids, unknown, reviewIds, stats, signature, timezone, eligible, unique, supplier } =
     report;
   const totals = stats.map(([label, value]) => label.slice('Due · '.length) + ' ' + value);
-  const summary = /\p{Script=Tamil}/u.test(question)
-    ? (supplier ? supplier.name + ' · ' : '') +
-      (totals.length
-        ? 'செலுத்த வேண்டிய தொகை: ' + totals.join(' · ')
-        : 'உறுதிப்படுத்தப்பட்ட பாக்கி எதுவும் இல்லை.') +
-      (unknown.length
-        ? '\nசரிபார்க்க வேண்டிய பில்கள் ' + unknown.length + '. இவை மொத்தத்தில் சேர்க்கப்படவில்லை.'
-        : '')
-    : supplier
-      ? supplier.name +
-        ' · ' +
-        (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
-        (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
-      : (rows.length
-          ? 'Due ' +
-            totals.join(' · ') +
-            '\n' +
-            rows.length +
-            (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
-          : 'No confirmed outstanding supplier balances.') +
-        (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
+  const summary =
+    !supplier && /\p{Script=Devanagari}/u.test(question)
+      ? (totals.length ? 'कुल बकाया ' + totals.join(' · ') : 'कोई बकाया राशि सत्यापित नहीं हुई।') +
+        (unknown.length
+          ? '\nजाँच के लिए अलग रखे गए बिल: ' + unknown.length + '। ये कुल में शामिल नहीं हैं।'
+          : '')
+      : /\p{Script=Tamil}/u.test(question)
+        ? (supplier ? supplier.name + ' · ' : '') +
+          (totals.length
+            ? 'செலுத்த வேண்டிய தொகை: ' + totals.join(' · ')
+            : 'உறுதிப்படுத்தப்பட்ட பாக்கி எதுவும் இல்லை.') +
+          (unknown.length
+            ? '\nசரிபார்க்க வேண்டிய பில்கள் ' +
+              unknown.length +
+              '. இவை மொத்தத்தில் சேர்க்கப்படவில்லை.'
+            : '')
+        : supplier
+          ? supplier.name +
+            ' · ' +
+            (totals.length ? 'Due ' + totals.join(' · ') : 'No confirmed amount due.') +
+            (unknown.length ? '\n' + unknown.length + ' excluded pending verification.' : '')
+          : (rows.length
+              ? 'Due ' +
+                totals.join(' · ') +
+                '\n' +
+                rows.length +
+                (rows.length === 1 ? ' unpaid purchase.' : ' unpaid purchases.')
+              : 'No confirmed outstanding supplier balances.') +
+            (unknown.length ? ' ' + unknown.length + ' excluded pending verification.' : '');
   const view = {
     version: 1,
     title: supplier ? 'Payments due · ' + supplier.name : 'Supplier payments due',
