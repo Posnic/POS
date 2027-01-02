@@ -6462,7 +6462,7 @@ class SalesRepository {
             const itemDiscountPercentage = Number(documents.item_discount_percentage || 0);
             const taxTypeDoc = documents.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
 
-            let itemDiscountAmountMultiple = 0;
+            let itemDiscountAmountMultiple;
 
             if (itemDiscount > 0 && itemTax > 0) {
               itemDiscountAmountMultiple = itemDiscount * itemQuantity;
@@ -6521,7 +6521,6 @@ class SalesRepository {
                   subtotal_amount: taxQuantityMultiple + itemDiscountAmountMultiple,
                 });
               }
-              itemDiscountAmountMultiple = 0;
             } else if (itemTax > 0) {
               if (taxTypeDoc === 'exclusive') {
                 const itemSubTaxTotalCalculation = (itemAmount / 100) * itemTax;
@@ -6594,15 +6593,6 @@ class SalesRepository {
         );
         const base_sale_discount = Number(saleDocument.discount || 0);
         const base_sale_tax = Number(saleDocument.tax || 0);
-        let base_sale_company = Number(saleDocument.total_companyprice || 0);
-
-        if (!base_sale_company && Array.isArray(originalSaleItems)) {
-          base_sale_company = originalSaleItems.reduce(
-            (sum, line) =>
-              sum + Number(line && line.company_price_total ? line.company_price_total : 0),
-            0
-          );
-        }
 
         const sale_subtotal_amount = Math.max(
           base_sale_subtotal -
