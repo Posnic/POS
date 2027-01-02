@@ -2004,6 +2004,7 @@ test('mobile Quick sale returns use the paid line without creating stock movemen
   await assert.rejects(preview(first.returnKey, 1, true));
   await assert.rejects(preview(new ObjectId().toString(), 1));
   const review = await preview(first.returnKey, 1);
+  assert.equal(review.items[0].returnKey, first.returnKey);
   assert.equal(review.amount, 500);
   const refunded = await confirm(review);
   assert.equal(refunded.amount, 500);
@@ -2013,7 +2014,9 @@ test('mobile Quick sale returns use the paid line without creating stock movemen
   assert.equal(updated.lines[1].returnableQuantity, 0);
   assert.equal(updated.lines[2].returnableQuantity, 1);
   await assert.rejects(preview(first.returnKey, 2));
-  assert.equal((await confirm(await preview(second.returnKey, 2))).amount, 300);
+  const remaining = await preview(second.returnKey, 2);
+  assert.equal(remaining.items[0].returnKey, second.returnKey);
+  assert.equal((await confirm(remaining)).amount, 300);
   assert.equal(await stock(), before);
   assert.equal(await db.collection('stocklogs').countDocuments(), movements);
   const bill = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
@@ -2286,6 +2289,7 @@ test('weighed cash refunds preserve thousandths, remaining value and damage disp
   const first = await preview(0.125);
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.amount, 131);
+  assert.equal(first.data.items[0].returnKey, String(rice._id));
   const drafts = db.collection('mobile_return_reviews');
   const current = { _id: new ObjectId(first.data.review) };
   const snapshot = await drafts.findOne(current);
