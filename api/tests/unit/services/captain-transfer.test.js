@@ -2307,7 +2307,24 @@ test('a split with a paid extra retains one printable unit after returning the o
         expected_return_count: 0,
       })
     );
-  expect(await submit()).toMatchObject({ status: true, data: { return_amount: 52.5 } });
+  const client = mongoose.connection.getClient();
+  const writes = [];
+  const observe = ({ command }) => {
+    if (command.update === 'sales')
+      writes.push(
+        ...command.updates.map((update) => ({ ...update, journaled: command.writeConcern?.j }))
+      );
+  };
+  client.on('commandStarted', observe);
+  try {
+    expect(await submit()).toMatchObject({ status: true, data: { return_amount: 52.5 } });
+  } finally {
+    client.off('commandStarted', observe);
+  }
+  const settlement = writes.find(({ u }) => u.$unset?.refund_reconciliation_pending);
+  expect(settlement.q['return_refund_lock.token']).toBeTruthy();
+  expect(settlement.u.$unset.return_refund_lock).toBe(1);
+  expect(settlement.journaled).toBe(true);
   const saved = await bills.findOne({ _id: sale._id });
   const print = require('../../../src/helpers/bill-payload').buildBillPayload;
   expect(print(saved, shop)).toMatchObject({ total: 52.5, items: [{ qty: '1', amount: 52.5 }] });

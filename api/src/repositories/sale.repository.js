@@ -6199,7 +6199,14 @@ class SalesRepository {
             'refund_reconciliation_pending.return_id': returnId,
           },
           {
-            $unset: { refund_reconciliation_pending: 1 },
+            // A restart can lose a separate unlock after the refund is saved.
+            // Keep the register fence until drawer settlement is acknowledged.
+            $unset: {
+              refund_reconciliation_pending: 1,
+              ...(!drawer && !reviewed && beforeReturn.captain_transfer_allocation
+                ? { return_refund_lock: 1 }
+                : {}),
+            },
             $set: {
               ...updateData,
               ...require('../utils/transfer-allocation').returnReceiptFields(
@@ -6214,7 +6221,8 @@ class SalesRepository {
                   }
                 : {}),
             },
-          }
+          },
+          { writeConcern: { j: true } }
         );
         if (!settled.matchedCount) throw new Error('Refund totals were not saved.');
         if (drawer) await drawer.finish(updateData);
