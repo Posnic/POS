@@ -200,7 +200,14 @@ module.exports = async function startServer(options = {}) {
   
   // Note: We need to start the API server even if wizard is needed
   // because the wizard makes API calls to create the first user
-  const needsWizard = setupResult.needsWizard;
+  // Recover with the validated connection before starting API workers,
+  // opening the listener or deciding whether this shop needs the wizard.
+  const recovered = await options.restoreManager?.recoverPublication(() =>
+    require('electron').session.defaultSession.clearStorageData({
+      storages: ['localstorage', 'sessionstorage', 'cookies', 'indexdb', 'cachestorage']
+    })
+  );
+  const needsWizard = recovered?.needsWizard ?? setupResult.needsWizard;
   if (needsWizard) {
     console.log('📋 Installation wizard required - starting API server for wizard');
   }
@@ -401,11 +408,21 @@ module.exports = async function startServer(options = {}) {
     const _origEmit = server.emit.bind(server);
     server.emit = function(event, req, res, ...rest) {
       if (event === 'request' && req && res) {
+        if (options.restoreManager?.restoring) {
+          res.writeHead(503, { 'Cache-Control': 'no-store' });
+          res.end();
+          return true;
+        }
         if (!allowDuringRetirement(server.retirementGate, req, res)) return true;
         if (!terminalAccess.approved() && !terminalAccess.allowPlain(req.socket)) {
           res.writeHead(403, { 'Cache-Control': 'no-store' });
           res.end();
           return true;
+        }
+        if (options.restoreManager) {
+          const manager = options.restoreManager;
+          manager.activeRequests = (manager.activeRequests || 0) + 1;
+          res.once('close', () => { manager.activeRequests--; });
         }
         const requestStartedAt = Date.now();
         const responseChunks = [];
