@@ -24,7 +24,7 @@ function scopeOfDiscount(question) {
   const english = wording
     .replace(inquiry, '')
     .replace(
-      /^(?:i want to )?(?:set|apply|give|add) (?:a )?(?:shop|store)[ -]?wide discount[.,… —-]+(?:no[, ]+)?wait[, —-]+/,
+      /^(?:i want to )?(?:set|apply|give|add) (?:a )?(?:shop|store)[ -]?wide discount[.,… \u2014-]+(?:no[, ]+)?wait[, \u2014-]+/,
       ''
     )
     .replace(/^make it /, 'apply ')
