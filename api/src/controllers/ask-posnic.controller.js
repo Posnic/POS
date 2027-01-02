@@ -4870,10 +4870,9 @@ class AskPosnicController {
       ) {
         const { units, subject } = language.reportCurrencies(question);
         if (units.length && plannerReports(req, preferences).reportAllowed) {
-          const model = await dashboardController.ensureContext(req);
-          const branches = await model.getCollection('branches');
+          const branches = req.db.collection('branches');
           const outlet = await branches.findOne(
-            { _id: model.branchId, license: model.licenseId },
+            { _id: req.tenantContext.branchId, license: req.tenantContext.licenseId },
             // Installed branches store a symbol in currency and the ISO label in currency_text.
             {
               projection: {
