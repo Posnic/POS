@@ -2369,11 +2369,9 @@ async function propose(req, question, op, replaces) {
       seasonal_coupon: op.unmatchedTerms
         ? 'No coupon was created. I couldn’t match all the dates or conditions.\nFor a storewide offer, send the code, percentage and dates with the month spelled out or in YYYY-MM-DD format.'
         : 'Choose a coupon code, discount and dates. The offer follows the outlet calendar.',
-      quantity_coupon:
-        op.quantityHelp ||
-        (op.unmatchedTerms
-          ? 'I couldn’t match all the offer conditions. No coupon was created.\nCheck the conditions in Marketing → Coupons before saving.'
-          : 'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.'),
+      quantity_coupon: op.unmatchedTerms
+        ? 'I couldn’t match all the offer conditions. No coupon was created.\nCheck the conditions in Marketing → Coupons before saving.'
+        : 'Choose the quantity needed for a discount. Leave the SKU blank to include all eligible products.',
       customer_contact:
         'Identify the customer by their current name or phone number. Review one contact change at a time.',
     };
@@ -2381,6 +2379,17 @@ async function propose(req, question, op, replaces) {
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,
       });
+      // Advice must not open the percentage coupon editor or prime a creation follow-up.
+      if (op.kind === 'quantity_coupon' && op.quantityHelp) {
+        const guide = {
+          intent: 'guided_help',
+          page: 'settings/marketingmodule',
+          conversation_id,
+          answer: op.quantityHelp,
+        };
+        await platform.saveMessage(req, conversation_id, 'assistant', guide);
+        return guide;
+      }
       const data = {
         intent: 'catalog_setup',
         catalog_kind: op.kind,

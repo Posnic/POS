@@ -77283,6 +77283,9 @@ test('spoken quantity offers separate activation, guidance and matching restatem
   ];
   for(const [question,expected] of guides){
     const reply=await ask(question);
+    assert.equal(reply.intent,'guided_help');
+    assert.equal(reply.page,'settings/marketingmodule');
+    assert.equal(reply.catalog_kind,undefined);
     assert.match(reply.answer,expected);
     assert.ok(!reply.proposal&&!reply.action);
   }
