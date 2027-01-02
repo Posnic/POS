@@ -43,7 +43,7 @@ test('India monthly and annual drafts reject stale responses and require a delib
  }finally{window.close();}
 });
 
-test('desktop GSTR-2B downloads recheck purchases and decisions without repeating a review', async () => {
+for (const client of ['desktop', 'web']) test(client + ' GSTR-2B downloads recheck purchases and decisions without repeating a review', async () => {
   const { window } = new JSDOM(fs.readFileSync('frontend/modules/taxSummaryReport.html', 'utf8'), {
     runScripts: 'outside-only',
   });
@@ -54,7 +54,7 @@ test('desktop GSTR-2B downloads recheck purchases and decisions without repeatin
     const requests = [];
     const downloads = [];
     let branch = 'north';
-    window.electronAPI = {};
+    if (client === 'desktop') window.electronAPI = {};
     window.URL.createObjectURL = () => 'blob:synthetic';
     window.URL.revokeObjectURL = () => {};
     window.HTMLAnchorElement.prototype.click = function () {
