@@ -7601,7 +7601,8 @@ class AskPosnicController {
             intent,
             question,
             followup.teamSelection,
-            followup.intent === 'cashier_comparison' &&
+            ['cashier_comparison', 'employee_discounts'].includes(followup.intent) &&
+              previous?.intent === intent &&
               previous?.scope?.branch_id === String(req.tenantContext.branchId)
               ? previous.scope.cashier_metric
               : undefined

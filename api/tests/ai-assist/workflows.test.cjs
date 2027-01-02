@@ -98258,12 +98258,35 @@ test('undated profit, discounts, cashier productivity and commission use the cur
     assert.deepEqual(reply.presentation.rows,[['Mira','INR',2,'300.00','150.00',1,'2.00'],['Ravi','INR',1,'60.00','60.00',1,'1.00']]);
     await post('ask',{question},{bearer:staffToken,status:403});
   }
+  for(const question of ['Who gave the highest total discount today?', 'Rank employees by total discount amount',
+    'Who gave away the most money in discounts?', 'Which cashier gave the largest single discount?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'employee_discounts',question);
+    assert.deepEqual(reply.presentation.rows.map(row=>[row[0],row[5]]),[['Ravi','20.00'],['Mira',question.includes('single')?'10.00':'15.00']]);
+    assert.match(reply.answer,/Ravi \(20\.00\)/);
+    assert.equal(reply.scope.cashier_metric,question.includes('single')?'largest':'saved');
+    const again=await post('ask',{question:'This month',conversation_id:reply.conversation_id});
+    assert.equal(again.scope?.cashier_metric,reply.scope.cashier_metric,again.answer);
+    assert.equal(again.presentation.rows[0][0],'Ravi');
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  for(const question of ['Who gave the most discounts today?', 'Who discounted the most bills?', 'Which staff gave more discounts?', 'Who gave discounts most often?']){
+    const reply=await ask(question);
+    assert.equal(reply.intent,'employee_discounts',question);
+    assert.equal(reply.presentation.rows[0][0],'Mira');
+    assert.match(reply.answer,/Mira \(2\)/);
+  }
   const pending=await ask('Calculate employee sales commissions.');
   assert.match(pending.answer,/commission rate/);
   const result=await post('ask',{question:'Use 2.5%',conversation_id:pending.conversation_id});
   assert.equal(result.period,'today');
   assert.deepEqual(result.presentation.rows,[['Mira',2,'INR 300.00','INR 7.50'],['Ravi',1,'INR 60.00','INR 1.50']]);
   assert.deepEqual(await snapshot(),before);
+  await db.collection('sales').insertOne({...sale,user_id:owner,items_total:80,sales_total:80,total_companyprice:25,discount:10});
+  const total=await ask('Which employee gave the highest total discount?');
+  assert.deepEqual(total.presentation.rows.map(r=>[r[0],r[5]]),[['Mira','25.00'],['Ravi','20.00']]);
+  const single=await ask('Who gave the biggest discount on one bill?');
+  assert.deepEqual(single.presentation.rows.map(r=>[r[0],r[5]]),[['Ravi','20.00'],['Mira','10.00']]);
 });
 
 test('undated exception reports compare recent till closes and respect stated opening hours',async t=>{

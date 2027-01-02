@@ -873,6 +873,7 @@ function intentFrom(question) {
   if (review) return review;
   if (require('./ai-assist-customer-matches').accountName(question)) return 'customer_exists';
   if (require('./ai-assist-customer-matches').matches(question)) return 'customer_matches';
+  if (require('./ai-assist-team-metrics').discountMetric(question)) return 'employee_discounts';
   if (
     /\b(?:cashiers?|employees?|staff|salespeople|salesperson|team)\b/i.test(question) &&
     !/\b(?:how to|can i|enable|change|set|apply|create|give me|allow|limit|permission|commission|salary|wages?|attendance)\b/i.test(
