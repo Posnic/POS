@@ -5603,6 +5603,26 @@ class AskPosnicController {
         }
         // Specific workflows (for example refund status) can share the sales
         // intent. Only replace an untouched generic prompt with report steps.
+        // A failed subscription check must not discard the manual route or
+        // imply that the requested live figures were retrieved.
+        if (unverifiedCloud && data.answer === prompt.answer && !req.body.period) {
+          const directory = require('../services/assist-directory');
+          const plain =
+            /^(?:hourly sales|sales by payment method) (?:today|yesterday|this (?:week|month|year))\s*[?.!]*$/i.test(
+              question
+            );
+          const total =
+            /^(?:(?:what (?:is|are|were)|show(?: me)?) )?(?:the |our )?(?:total )?sales (?:today|yesterday|this (?:week|month|year))\s*[?.!]*$/i.test(
+              question
+            );
+          const instructions =
+            intent === 'sales' && total
+              ? directory.counterDirections(req.user, req.assistFeatureValues, period, false)
+              : plain && ['hourly_sales', 'payment_mix'].includes(intent)
+                ? directory.groupingDirections(req.user, req.assistFeatureValues, period, intent)
+                : null;
+          if (instructions) data.answer = 'Cloud access is unverified.\n' + instructions;
+        }
         let manualSalesDay;
         if (
           data.cloud_offer === 'signup' &&

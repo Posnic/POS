@@ -94650,6 +94650,31 @@ test('Community explains payment portions and counts without exposing live figur
   assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+previous.conversation_id)),/manual_sales_day/);
 });
 
+test('Unverified Cloud gives authorized report directions without returning business data',async()=>{
+  cloud=false;subscriptionState='unknown';
+  const users=db.collection('users');
+  await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
+  await db.collection('sales').insertOne({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),items_total:7354,sales_total:7354});
+  for(const [question,steps] of [
+    ['what is the sales today ?',/Sales Report.*\n.*Today/],
+    ['आज के प्रति घंटे की बिक्री दिखाएं।',/Sales Report for today.*\n.*hour/],
+    ['இன்றைய விற்பனையை டெண்டர் வகையால் பிரிக்க முடியுமா?',/Payment Report for today.*\n.*payment method/],
+    ['Show me sales per hour for yesterday.',/Sales Report for yesterday.*\n.*hour/]
+  ]){
+    const r=await ask(question);
+    assert.match(r.answer,steps,question+' '+r.answer);
+    assert.match(r.answer,/Cloud access (?:is )?unverified/i);
+    assert.ok(r.answer.split('\n').length<=3);
+    assert.ok(!r.cloud_offer&&!r.action&&!r.proposal&&!r.metrics&&!r.presentation);
+    assert.doesNotMatch(r.answer,/7,?354/);
+  }
+  const denied=await post('ask',{question:'Show me sales per hour for today.'},{bearer:staffToken});
+  assert.match(denied.answer,/admin.*access/);
+  assert.doesNotMatch(denied.answer,/Open Sales Report|7,?354/);
+  subscriptionState='expired';
+  assert.equal((await ask('what is the sales today ?')).cloud_offer,'renew');
+});
+
 test('Community sales grouping directions remember only the current report and date',async()=>{
   cloud=false;subscriptionState='community';
   const start=await ask('customer-wise sales yesterday');
