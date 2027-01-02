@@ -1999,7 +1999,9 @@ class AskPosnicController {
       const receipts = require('../services/ai-assist-receipts');
       const amounts = await receipts.returnAmounts(req, preferences, question);
       if (amounts) return res.json({ type: 'success', data: amounts });
-      const choice = req.assistAccess.cloud && conversation.operationChoice(question);
+      const choice = req.assistAccess.cloud
+        ? conversation.operationChoice(question)
+        : ['community', 'unknown'].includes(req.assistAccess.state) && conversation.visitChoice(question);
       if (choice?.lookup === 'return_status') {
         const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {

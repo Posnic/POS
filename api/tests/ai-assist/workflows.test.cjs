@@ -50309,6 +50309,20 @@ test('recorded return status includes final returns and enforces receipt history
   assert.equal((await call(path)).messages.at(-1).payload.intent,'restricted');
 });
 
+test('customer visits without Cloud clarify shopping before offering returns',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    const r=await ask('Identify customers who bought last week and returned before.');
+    assert.equal(r.mode,'clarification',r.answer);
+    assert.match(r.answer,/shopped again.*returned an item/);
+    assert.doesNotMatch(r.answer,/choose Return|manager approval/i);
+    assert.ok(!r.presentation&&!r.action&&!r.proposal);
+    const previous=await post('ask',{question:r.suggestions[1],conversation_id:r.conversation_id});
+    assert.match(previous.answer,/last week.*\nbefore|last week.*\n.*before/);
+  }
+});
+
 test('customer visits and merchandise returns need different answers',async()=>{
   const {operationChoice}=require('../../src/services/ask-posnic-conversation');
   const before=await db.collection('sales').find(scope).toArray();

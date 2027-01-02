@@ -1680,7 +1680,7 @@ function fallback(question, reason) {
 
 // Clarify the business operation before a model can turn a status query
 // into an action or substitute a static reorder point for sales velocity.
-function operationChoice(question) {
+function visitChoice(question) {
   const text = question.normalize('NFC').toLowerCase();
   // A customer can return to shop or return merchandise. A named item,
   // an explicit visit or an action belongs to its usual handler.
@@ -1705,6 +1705,12 @@ function operationChoice(question) {
         : [],
     };
   }
+}
+
+function operationChoice(question) {
+  const choice = visitChoice(question);
+  if (choice) return choice;
+  const text = question.normalize('NFC').toLowerCase();
   const tamil =
     /திரும்ப|ரிட்டர்ன்|திருப்பி/.test(text) &&
     /பில்|விற்பனை|ரசீது/.test(text) &&
@@ -1805,6 +1811,7 @@ module.exports = {
   resolveGrouping,
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
+  visitChoice,
   earningsQuestion,
   datedEarnings,
   explicitReportPeriod,
