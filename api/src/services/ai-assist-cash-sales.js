@@ -3026,72 +3026,84 @@ async function reviseFromChat(req, question) {
       };
     }
   }
-  if (
-    change &&
-    !Object.hasOwn(change, 'count') &&
-    !change.quote &&
-    /^(?:(?:another|an?|one(?: more)?)\s+)?(?:item|product)$/i.test(change.text)
-  ) {
-    return {
-      intent: 'cart_item_choice',
-      conversation_id: req.body.conversation_id,
-      answer: change.adding ? 'Which product should I add?' : 'Which item should I remove?',
-      cart_item_choice: {
-        adding: change.adding,
-        review: id + ':' + revision,
-        choices: change.adding
-          ? []
-          : review.bill.lines.map((line) => ({
-              id: line.item_id,
-              name: line.item_name,
-              qty: line.qty,
-            })),
-      },
-    };
-  }
-  let quotedItem;
-  if (change?.quote) {
-    const verifyChoices = require('./ai-assist-verified-read').beforeWrite(req, preferences);
-    const extra = await chatLines(req, change.text, {
-      deferChoices: true,
-      forSale: true,
-      channel: 'pos',
-    });
-    if (extra.includes('\n')) fail('Give the unit price for one item at a time.');
-    let selected;
-    try {
-      selected = await drafts.resolveItems(await dashboard.ensureContext(req), extra, 'pos', true);
-    } catch (error) {
-      if (error.picker) {
-        const picker = { ...error.picker, quoted: change.quote, cart_review: id + ':' + revision };
-        return {
-          intent: 'sale_item_search',
-          conversation_id: req.body.conversation_id,
-          item_picker: picker,
-          answer:
-            'Choose ' +
-            picker.quantity +
-            ' × ' +
-            picker.query +
-            ' for this bill. I’ll check ₹' +
-            change.quote +
-            ' each before adding it.',
-        };
-      }
-      throw Object.assign(error, { statusCode: 400 });
-    } finally {
-      // Both a resolved SKU and an ambiguous choice list carry outlet data.
-      await verifyChoices();
+  // Validate the same outlet and permissions after resolving any cart change,
+  // including choices returned early and lookups that fail before pricing.
+  const verifyChoices = require('./ai-assist-verified-read').beforeWrite(req, preferences);
+  let quotedItem, lines;
+  try {
+    if (
+      change &&
+      !Object.hasOwn(change, 'count') &&
+      !change.quote &&
+      /^(?:(?:another|an?|one(?: more)?)\s+)?(?:item|product)$/i.test(change.text)
+    ) {
+      return {
+        intent: 'cart_item_choice',
+        conversation_id: req.body.conversation_id,
+        answer: change.adding ? 'Which product should I add?' : 'Which item should I remove?',
+        cart_item_choice: {
+          adding: change.adding,
+          review: id + ':' + revision,
+          choices: change.adding
+            ? []
+            : review.bill.lines.map((line) => ({
+                id: line.item_id,
+                name: line.item_name,
+                qty: line.qty,
+              })),
+        },
+      };
     }
-    if (selected.length !== 1) fail('Give the unit price for one item at a time.');
-    quotedItem = String(selected[0].item._id);
-    change.resolved = selected[0].qty + ' x ' + quotedItem;
+    if (change?.quote) {
+      const extra = await chatLines(req, change.text, {
+        deferChoices: true,
+        forSale: true,
+        channel: 'pos',
+      });
+      if (extra.includes('\n')) fail('Give the unit price for one item at a time.');
+      let selected;
+      try {
+        selected = await drafts.resolveItems(
+          await dashboard.ensureContext(req),
+          extra,
+          'pos',
+          true
+        );
+      } catch (error) {
+        if (error.picker) {
+          const picker = {
+            ...error.picker,
+            quoted: change.quote,
+            cart_review: id + ':' + revision,
+          };
+          return {
+            intent: 'sale_item_search',
+            conversation_id: req.body.conversation_id,
+            item_picker: picker,
+            answer:
+              'Choose ' +
+              picker.quantity +
+              ' × ' +
+              picker.query +
+              ' for this bill. I’ll check ₹' +
+              change.quote +
+              ' each before adding it.',
+          };
+        }
+        throw Object.assign(error, { statusCode: 400 });
+      }
+      if (selected.length !== 1) fail('Give the unit price for one item at a time.');
+      quotedItem = String(selected[0].item._id);
+      change.resolved = selected[0].qty + ' x ' + quotedItem;
+    }
+    lines = plan
+      ? await planLines(req, review.bill, plan)
+      : change
+        ? await editCartLines(req, review.bill, change)
+        : undefined;
+  } finally {
+    await verifyChoices();
   }
-  const lines = plan
-    ? await planLines(req, review.bill, plan)
-    : change
-      ? await editCartLines(req, review.bill, change)
-      : undefined;
   let edited;
   try {
     edited = await prepareReview(

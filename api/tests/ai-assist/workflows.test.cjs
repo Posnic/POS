@@ -57757,6 +57757,14 @@ test('concurrent schedule submissions and lost-response retries produce one due 
 
 test('report creation keys are isolated between Messaging, Assist and operators',async()=>{
   const base={request_id:crypto.randomUUID(),report:'low_stock',frequency:'weekly',weekday:3,hour:9,minute:25,channel:'email',destination:'stock@example.invalid',timezone:'UTC',enabled:false};
+  const schedules=require('../../src/services/ask-posnic-schedule.service');
+  const context={licenseId:license,branchId:branch,userId:owner};
+  const records=db.collection('ask_posnic_schedules');
+  const before=await records.countDocuments({});
+  for(const source of ['messaging','assist'])for(const key of ['licenseId','branchId','userId']){
+    await assert.rejects(schedules.save({...context,source,[key]:'unknown'},base),/Valid shop, outlet and operator IDs/);
+  }
+  assert.equal(await records.countDocuments({}),before);
   const grant={'access.messaging.manage_reports':true,'access.messaging.send_email':true,'access.item.read':true};
   await db.collection('users').updateMany({_id:{$in:[owner,cashier]}},{$set:grant});
   const send=(body,bearer=token,status=200)=>call('/api/messaging/reports',{method:'POST',body,bearer,status});

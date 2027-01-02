@@ -2089,7 +2089,14 @@ function previewAnswer(topic, data) {
 }
 
 function scheduleId(doc, requestId) {
-  const scope = [doc.license, doc.branch_id, doc.user_id, doc.source || 'assist', requestId];
+  // Retry identity is shared by Assist and Messaging. Only persisted Mongo IDs
+  // belong here, with the original canonical spelling for existing schedules.
+  const ids = [doc.license, doc.branch_id, doc.user_id].map((id) => {
+    if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id))
+      throw new Error('Valid shop, outlet and operator IDs are required for schedule retries.');
+    return new ObjectId(id).toHexString();
+  });
+  const scope = [...ids, doc.source === 'messaging' ? 'messaging' : 'assist', requestId];
   return new ObjectId(
     crypto.createHash('sha256').update(JSON.stringify(scope)).digest().subarray(0, 12)
   );
