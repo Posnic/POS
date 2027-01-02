@@ -2072,6 +2072,7 @@ test('legacy mobile Quick sale refunds match only unique paid lines and preserve
         },
       });
       assert.equal(review.items[0].quickSale, true);
+      assert.equal(review.items[0].returnKey, current.lines[0].returnKey);
       const result = await returns.confirm({ ...actor, body: { review: review.review } });
       assert.equal(result.amount, 500);
     }
@@ -3782,6 +3783,7 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
       },
     });
     assert.equal(quote.amount, 1700);
+    assert.equal(quote.items[0].returnKey, line.id);
     await require('../src/services/mobile-returns').confirm({
       ...req,
       body: { review: quote.review },
@@ -3791,6 +3793,18 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
     assert.equal(afterReturn.lines[0].returnKey, undefined);
     assert.equal(afterReturn.lines[1].returnableQuantity, 1);
     assert.equal(afterReturn.lines[1].returnKey, draft.cart.lines[1].id);
+    const second = await require('../src/services/mobile-returns').preview({
+      ...req,
+      body: {
+        journal: afterReturn.returnJournal,
+        count: 1,
+        reason: 'Check remaining modifier',
+        selection: [{ key: afterReturn.lines[1].returnKey, quantity: 1, damaged: false }],
+      },
+    });
+    assert.equal(second.items[0].returnKey, draft.cart.lines[1].id);
+    assert.equal(second.amount, 1500);
+    assert.equal((await db.collection('items').findOne({ _id: large._id })).available_quantity, 10);
     if (process.env.MOBILE_CHOICES === '1') {
       const { chromium, expect } = require(
         process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
