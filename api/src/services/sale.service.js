@@ -2336,7 +2336,11 @@ const processSale = async (
               reseed: true,
             });
           },
-          { beforeInsert, reservedSaleId }
+          {
+            beforeInsert,
+            reservedSaleId,
+            quotePolicy: context.branchSettings?.receipt_designs?.quoteFooter,
+          }
         );
       } catch (error) {
         if (checkout?.beginInsert && error.reservationInterrupted)
