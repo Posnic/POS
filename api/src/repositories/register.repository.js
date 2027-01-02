@@ -1351,7 +1351,9 @@ class RegisterRepository {
           ...ownership,
           ...journal,
         },
-        { $set: registerCollectionData, $currentDate: { updated_date: true } }
+        { $set: registerCollectionData, $currentDate: { updated_date: true } },
+        // A till can shut down immediately after the cashier closes the shift.
+        { writeConcern: { j: true } }
       );
 
       if (!updateResult.matchedCount) {
