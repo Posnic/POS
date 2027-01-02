@@ -469,6 +469,40 @@ class LoyaltyService {
     };
   }
 
+  // Cancellation deletes the bill before reversing points. A retry must have
+  // local evidence that this outlet started cancelling this specific sale.
+  // Keep the marker across both the earn and redemption writes.
+  async reverseCancellation(saleId, ctx, { resume = false } = {}) {
+    if (!ctx.branchId || !BaseModel.license) return false;
+    const db = await BaseModel.getDb();
+    const sale = oid(identity(saleId));
+    const license = identity(BaseModel.license);
+    const branch = oid(identity(ctx.branchId));
+    const ledger = db.collection('loyalty_ledger');
+    const scope = {
+      sale_id: { $eq: sale },
+      license: { $eq: license },
+      type: { $in: [LEDGER_TYPE.EARN, LEDGER_TYPE.REDEEM] },
+    };
+    // Some older entries have no branch. Bind their recovery to the sale's
+    // outlet when cancellation succeeds, never to the first retrying caller.
+    const eligible = { ...scope, branch_id: { $in: [branch, null] } };
+    const marker = { ...eligible, cancellation_pending: { $eq: branch } };
+    if (resume && !(await ledger.findOne(marker))) return false;
+    if (!resume) {
+      const result = await ledger.updateOne(eligible, { $set: { cancellation_pending: branch } });
+      if (!result.matchedCount) return false;
+    }
+    if (
+      (await db.collection('sales').findOne({ _id: { $eq: sale } })) ||
+      (await ledger.findOne({ ...scope, branch_id: { $nin: [branch, null] } }))
+    )
+      return false;
+    await this.reverse(sale, ctx);
+    await ledger.updateMany(marker, { $unset: { cancellation_pending: '' } });
+    return true;
+  }
+
   /**
    * Undo the loyalty of a returned or voided sale: put spent points back, take
    * earned points away, as fresh reversing rows. The wallet follows the ledger.

@@ -8793,6 +8793,14 @@ class SalesController extends BaseController {
       const sale = await salesService.getSaleById(saleId, { SaleModel });
 
       if (!sale) {
+        if (
+          req.method === 'POST' &&
+          (await loyaltyService.reverseCancellation(saleId, this.buildLoyaltyCtx(req), {
+            resume: true,
+          }))
+        ) {
+          return this.success(res, [saleId], 'Sale cancelled');
+        }
         return this.error(res, 'Sale not found', 404);
       }
 
@@ -8814,10 +8822,19 @@ class SalesController extends BaseController {
         });
         // Undo any loyalty this sale earned or redeemed, and free any coupon it
         // used, back up (neither ever blocks the cancel).
-        try {
-          await loyaltyService.reverse(sale._id || saleId, this.buildLoyaltyCtx(req));
-        } catch (e) {
-          console.error('[loyalty] reverse skipped:', e && e.message);
+        // Retry a transient loyalty failure here, without repeating deletion,
+        // coupon release or cashback. A later POST can resume a durable marker.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const ctx = this.buildLoyaltyCtx(req);
+            await loyaltyService.reverseCancellation(sale._id || saleId, {
+              ...ctx,
+              branchId: sale.branch_id || ctx.branchId,
+            });
+            break;
+          } catch (e) {
+            if (attempt) console.error('[loyalty] reverse pending:', e && e.message);
+          }
         }
         try {
           await couponService.reverse(sale._id || saleId);
