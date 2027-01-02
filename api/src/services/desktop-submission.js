@@ -22,6 +22,10 @@ async function lookup(db, scope, actor, payload) {
   });
   if (saved && saved.submission_payload_hash !== fingerprint(payload))
     fail('Resolve the previous submission before sending changes.', 409);
+  // A partial return may have removed an entire line before this retry.
+  // Use the validated original request, never today's remaining quantities.
+  if (saved && payload.items?.length > 1)
+    await require('./checkout-stock-audit').publish(db, saved);
   return saved;
 }
 async function prepare(db, scope, actor, payload, document) {
