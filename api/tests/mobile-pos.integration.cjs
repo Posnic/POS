@@ -2004,6 +2004,7 @@ test('mobile Quick sale returns use the paid line without creating stock movemen
   await assert.rejects(preview(first.returnKey, 1, true));
   await assert.rejects(preview(new ObjectId().toString(), 1));
   const review = await preview(first.returnKey, 1);
+  assert.equal(review.items[0].returnKey, first.returnKey);
   assert.equal(review.amount, 500);
   const refunded = await confirm(review);
   assert.equal(refunded.amount, 500);
@@ -2013,7 +2014,9 @@ test('mobile Quick sale returns use the paid line without creating stock movemen
   assert.equal(updated.lines[1].returnableQuantity, 0);
   assert.equal(updated.lines[2].returnableQuantity, 1);
   await assert.rejects(preview(first.returnKey, 2));
-  assert.equal((await confirm(await preview(second.returnKey, 2))).amount, 300);
+  const remaining = await preview(second.returnKey, 2);
+  assert.equal(remaining.items[0].returnKey, second.returnKey);
+  assert.equal((await confirm(remaining)).amount, 300);
   assert.equal(await stock(), before);
   assert.equal(await db.collection('stocklogs').countDocuments(), movements);
   const bill = await db.collection('sales').findOne({ _id: new ObjectId(ack.serverId) });
@@ -2072,6 +2075,7 @@ test('legacy mobile Quick sale refunds match only unique paid lines and preserve
         },
       });
       assert.equal(review.items[0].quickSale, true);
+      assert.equal(review.items[0].returnKey, current.lines[0].returnKey);
       const result = await returns.confirm({ ...actor, body: { review: review.review } });
       assert.equal(result.amount, 500);
     }
@@ -2285,6 +2289,7 @@ test('weighed cash refunds preserve thousandths, remaining value and damage disp
   const first = await preview(0.125);
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(first.data.amount, 131);
+  assert.equal(first.data.items[0].returnKey, String(rice._id));
   const drafts = db.collection('mobile_return_reviews');
   const current = { _id: new ObjectId(first.data.review) };
   const snapshot = await drafts.findOne(current);
@@ -3782,6 +3787,7 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
       },
     });
     assert.equal(quote.amount, 1700);
+    assert.equal(quote.items[0].returnKey, line.id);
     await require('../src/services/mobile-returns').confirm({
       ...req,
       body: { review: quote.review },
@@ -3791,6 +3797,18 @@ test('variant SKU and required modifiers preserve branch pricing, stock and dist
     assert.equal(afterReturn.lines[0].returnKey, undefined);
     assert.equal(afterReturn.lines[1].returnableQuantity, 1);
     assert.equal(afterReturn.lines[1].returnKey, draft.cart.lines[1].id);
+    const second = await require('../src/services/mobile-returns').preview({
+      ...req,
+      body: {
+        journal: afterReturn.returnJournal,
+        count: 1,
+        reason: 'Check remaining modifier',
+        selection: [{ key: afterReturn.lines[1].returnKey, quantity: 1, damaged: false }],
+      },
+    });
+    assert.equal(second.items[0].returnKey, draft.cart.lines[1].id);
+    assert.equal(second.amount, 1500);
+    assert.equal((await db.collection('items').findOne({ _id: large._id })).available_quantity, 10);
     if (process.env.MOBILE_CHOICES === '1') {
       const { chromium, expect } = require(
         process.env.MOBILE_PLAYWRIGHT_PATH.replace(/playwright$/, '@playwright/test')
