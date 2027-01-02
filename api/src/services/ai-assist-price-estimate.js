@@ -2678,6 +2678,20 @@ async function packageHelp(req, question) {
 // A spoken quantity can follow the item. Keep the entire item name and
 // validate the requested count before passing it to the stock calculator.
 function orderCoverage(text) {
+  // A buyer asking about availability has not instructed the shop to ring up a sale.
+  const buyer =
+    /^(?:can|could|may) i (?:buy|get) (.+?) (?:with|for|in) cash(?: (?:right )?now)?$/i.exec(
+      text
+    ) ||
+    /^क्या मैं (.+?) (?:कैश|नकद) से खरीद सकत[ाी] हूँ$/u.exec(text) ||
+    /^நான் (.+?) (?:பணத்தில்|ரொக்கமாக) வாங்க முடியுமா$/u.exec(text);
+  if (buyer) {
+    if (/(?:^| )(?:नहीं|और|या|कल|வேண்டாம்|மற்றும்|அல்லது|நாளை)(?: |$)/u.test(buyer[1])) return;
+    const line = buyer[1].replace(/^[०-९௦-௯]+(?= )/u, (digits) =>
+      digits.replace(/./gu, (d) => String(d.charCodeAt(0) - (d >= '௦' ? 0x0be6 : 0x0966)))
+    );
+    text = 'can i sell ' + line;
+  }
   const order =
     /^(?:can|could) (?:we|i) (?:get|supply|provide|fill|cover) (.+?) for (?:this|the|that|my|our) order$/i.exec(
       text
@@ -2733,6 +2747,7 @@ function orderCoverage(text) {
   return {
     name,
     qty,
+    ...(buyer ? { cashInquiry: true } : {}),
     ...(packed ? { unit: packed[2] } : packageCount ? { unit: packageCount[2] } : {}),
   };
 }
@@ -5053,6 +5068,16 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
           (typeof available === 'number'
             ? '\n' + available + ' on hand. Target ' + needed + '.'
             : '');
+      }
+      if (coverage?.cashInquiry && rows.length === 1 && rows[0][3] === 'Available') {
+        const [label, needed, available] = rows[0];
+        response.answer = response.summary =
+          label +
+          ' · ' +
+          available +
+          ' on hand, enough for ' +
+          needed +
+          '.\nCheck Cash under Pay in New Sale. No sale was made.';
       }
       if (local?.quantity !== undefined && items.length === 1)
         inventoryLanguage.quantityReport(response, items[0].item, req, prefs, stockLanguage);

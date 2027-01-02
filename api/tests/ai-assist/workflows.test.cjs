@@ -97195,6 +97195,25 @@ test('Stock target requests ask for missing counts and never turn a reply into a
  assert.equal(await db.collection('assist_cash_reviews').countDocuments({}),0);
  assert.equal(await db.collection('sales').countDocuments({}),0);
 });
+test('Buyer cash availability questions check outlet stock without starting a bill',async()=>{
+  await setMode('ask');
+  await db.collection('branches').updateOne({_id:branch},{$set:{stock_management:true}});
+  const id=await item('CASH-LS',{name:'Lime Soda',selling_price:50,available_quantity:4,track_inventory:true});
+  const snapshot=()=>Promise.all(['sales','stocklogs','transaction','purchase_orders'].map(n=>db.collection(n).countDocuments({})).concat(db.collection('items').findOne({_id:id})));
+  const before=await snapshot();
+  for(const q of ['Can I buy two Lime Soda with cash right now?','क्या मैं 2 Lime Soda कैश से खरीद सकता हूँ?','நான் ௨ Lime Soda பணத்தில் வாங்க முடியுமா?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'item_availability',r.answer);
+    assert.deepEqual(r.presentation.rows,[['Lime Soda',2,4,'Available']]);
+    assert.match(r.answer,/No sale was made/);
+    assert.ok(!r.action&&!r.cash_review&&!r.proposal);
+  }
+  const short=await ask('Can I get five Lime Soda for cash?');
+  assert.deepEqual(short.presentation.rows,[['Lime Soda',5,4,'Short by 1']]);
+  assert.doesNotMatch(short.answer,/under Pay/);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('Basket questions prepare a cash review only on explicit request and cancel without payment',async()=>{
  await setMode('ask');
  const customer=new ObjectId();
