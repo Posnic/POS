@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const fixture = require('./fixtures/shopify/catalogue.json');
 
 // Offline contract exercise only. No host, merchant API or persistence.
-function preview({ store, currency, products, levels, locations }) {
-  const rows = [];
+function preview({ store, currency, products, levels, locations }, local = []) {
+  const candidates = [];
   const review = [];
   const variants = products.flatMap((product) =>
     product.variants.map((variant) => ({ product, variant })),
@@ -31,7 +31,9 @@ function preview({ store, currency, products, levels, locations }) {
     const sku = variant.sku?.trim();
     if (
       !sku ||
-      variants.filter((v) => v.variant.sku?.trim() === sku).length !== 1
+      variants.filter(
+        (v) => v.variant.sku?.trim().toUpperCase() === sku.toUpperCase(),
+      ).length !== 1
     ) {
       flag('sku');
       continue;
@@ -40,7 +42,7 @@ function preview({ store, currency, products, levels, locations }) {
       flag('quantity');
       continue;
     }
-    rows.push({
+    const row = {
       source: [store, product.id, variant.id, locationId],
       currency,
       active: product.status === 'ACTIVE',
@@ -52,7 +54,32 @@ function preview({ store, currency, products, levels, locations }) {
         branch_id: matches[0].branch,
         available_quantity: available,
       },
-    });
+    };
+    candidates.push({ row, flag });
+  }
+  const rows = [];
+  for (const { row, flag } of candidates) {
+    const { branch_id, barcode_id, sku } = row.item;
+    const duplicate =
+      barcode_id !== null &&
+      candidates.some(
+        ({ row: other }) =>
+          other !== row &&
+          other.item.branch_id === branch_id &&
+          other.item.barcode_id === barcode_id,
+      );
+    const conflict = local.some(
+      (existing) =>
+        existing.branch_id === branch_id &&
+        (existing.sku?.trim().toUpperCase() === sku.toUpperCase() ||
+          (barcode_id !== null &&
+            [existing.barcode_id, ...(existing.barcodes || [])].includes(
+              barcode_id,
+            ))),
+    );
+    if (duplicate) flag('barcode');
+    else if (conflict) flag('local-item');
+    else rows.push(row);
   }
   return { rows, review };
 }
@@ -226,4 +253,57 @@ test('missing media leaves item details, branch quantities and review flags unch
   }
   assert.deepEqual(preview(input), baseline);
   assert.deepEqual(imagePreview({ featuredMedia: { ...media.P1.featuredMedia, image: null } }), []);
+});
+
+test('duplicate barcode holds both sides in the affected branch regardless of order', () => {
+  const input = structuredClone(fixture);
+  input.products[1].variants[0].barcode = '000123';
+  for (const levels of [input.levels, [...input.levels].reverse()]) {
+    const { rows, review } = preview({ ...input, levels });
+    assert.deepEqual(rows.map((r) => r.source.slice(2).join('/')).sort(), [
+      'V1/L2',
+      'V3/L1',
+    ]);
+    assert.deepEqual(
+      review
+        .filter((r) => r.reason === 'barcode')
+        .map((r) => r.inventoryItemId)
+        .sort(),
+      ['I1', 'I2'],
+    );
+  }
+});
+
+test('existing branch products stay untouched even when an alternate barcode or SKU matches', () => {
+  const local = [
+    {
+      branch_id: 'east-counter',
+      sku: 'OTHER',
+      barcode_id: '123',
+      barcodes: ['000124'],
+    },
+    { branch_id: 'east-counter', sku: 'pc-r', barcode_id: null },
+    { branch_id: 'east-depot', sku: 'UNRELATED', barcode_id: '000123' },
+  ];
+  const before = structuredClone(local);
+  const { rows, review } = preview(fixture, local);
+  assert.deepEqual(local, before);
+  assert.deepEqual(
+    rows.map((r) => r.source),
+    [['demo-east', 'P1', 'V1', 'L1']],
+  );
+  assert.deepEqual(
+    review
+      .filter((r) => r.reason === 'local-item')
+      .map((r) => r.inventoryItemId),
+    ['I1', 'I2', 'I3'],
+  );
+});
+
+test('SKU checks ignore letter case and missing barcodes do not conflict', () => {
+  const input = structuredClone(fixture);
+  input.products[1].variants[0].barcode = null;
+  assert.equal(preview(input).rows.length, 4);
+  input.products[1].variants[0].sku = 'pc-r';
+  assert.equal(preview(input).rows.length, 2);
 });

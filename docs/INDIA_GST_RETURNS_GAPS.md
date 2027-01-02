@@ -1,7 +1,14 @@
-# India GST returns: what the reports do today, and what is missing
+# India GST returns gap analysis, September 2026
 
-An inventory of Posnic's existing GST reporting, measured against what GSTR-1,
-GSTR-3B and GSTR-9 actually require. Written from the code on `develop`.
+For the current workflow, see [GST working papers](GST_WORKING_PAPERS.md)
+and [Reviewing tax registers](TAX_REGISTER_WORKFLOW.md). Under **Reports →
+Tax Summary**, choose a month in **Review** to compare supported domestic
+B2B invoices in a GSTR-2B file with the purchase register. Check the
+exceptions and source coverage. Matching leaves eligible credit undecided.
+The working paper is for review only. Filing remains a separate step.
+
+The inventory below describes the earlier reports on `develop` at
+`526bf90b3`. Its list of missing capabilities predates the working papers.
 
 This answers
 [#45 GST returns: document current report gaps](https://github.com/Posnic/POS/issues/45),

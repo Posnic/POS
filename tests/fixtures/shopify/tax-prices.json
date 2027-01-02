@@ -1,0 +1,81 @@
+[
+  {
+    "id": "SYNTH-TAX-EXCLUSIVE",
+    "currency": "EUR",
+    "taxes_included": false,
+    "line_items": [
+      {
+        "quantity": 3,
+        "priceMinor": 333,
+        "discountMinor": 8,
+        "tax_lines": [
+          { "title": "A", "basisPoints": 500, "amountMinor": 50 },
+          { "title": "B", "basisPoints": 500, "amountMinor": 50 }
+        ]
+      }
+    ],
+    "totalMinor": 1091,
+    "expected": {
+      "netMinor": 991,
+      "discountMinor": 8,
+      "taxLines": [
+        ["A", 50],
+        ["B", 50]
+      ],
+      "taxMinor": 100,
+      "roundingMinor": 1,
+      "totalMinor": 1091
+    }
+  },
+  {
+    "id": "SYNTH-TAX-INCLUSIVE",
+    "currency": "EUR",
+    "taxes_included": true,
+    "line_items": [
+      {
+        "quantity": 1,
+        "priceMinor": 1100,
+        "discountMinor": 9,
+        "tax_lines": [
+          { "title": "A", "basisPoints": 500, "amountMinor": 50 },
+          { "title": "B", "basisPoints": 500, "amountMinor": 50 }
+        ]
+      }
+    ],
+    "totalMinor": 1091,
+    "expected": {
+      "netMinor": 991,
+      "discountMinor": 9,
+      "taxLines": [
+        ["A", 50],
+        ["B", 50]
+      ],
+      "taxMinor": 100,
+      "roundingMinor": 1,
+      "totalMinor": 1091
+    }
+  },
+  {
+    "id": "SYNTH-TAX-MIXED",
+    "currency": "EUR",
+    "taxes_included": true,
+    "line_items": [
+      {
+        "quantity": 2,
+        "priceMinor": 600,
+        "discountMinor": 120,
+        "tax_lines": [{ "title": "C", "basisPoints": 2000, "amountMinor": 180 }]
+      },
+      { "quantity": 1, "priceMinor": 300, "discountMinor": 0, "tax_lines": [] }
+    ],
+    "totalMinor": 1380,
+    "expected": {
+      "netMinor": 1200,
+      "discountMinor": 120,
+      "taxLines": [["C", 180]],
+      "taxMinor": 180,
+      "roundingMinor": 0,
+      "totalMinor": 1380
+    }
+  }
+]
