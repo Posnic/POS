@@ -1162,7 +1162,14 @@ test('ordinary editor increases transferred portions and sends only the extra qu
     () =>
       sales.updateOrderModel(
         String(id),
-        [{ product_id: String(sale.items[0].item_id), quantity: 3, price: 50 }],
+        [
+          {
+            product_id: String(sale.items[0].item_id),
+            quantity: 3,
+            price: 50,
+            item_note: 'Less salt',
+          },
+        ],
         157.5,
         'modified',
         null,
@@ -1183,6 +1190,8 @@ test('ordinary editor increases transferred portions and sends only the extra qu
     .filter((item) => item.process === 'add');
   expect(added).toHaveLength(1);
   expect(added[0].item_quantity).toBe(2);
+  const { tickets } = require('../../../src/helpers/kitchen-rounds');
+  expect(tickets(after).at(-1).items[0]).toMatchObject({ qty: 2, note: 'Less salt' });
 });
 
 test('persisted transfer of a separately discounted bill retains the discount once on both checks', async () => {
