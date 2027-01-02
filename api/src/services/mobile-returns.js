@@ -289,6 +289,7 @@ async function preview(req) {
     currency: entry.sale.currency,
     reason: payload.reason,
     items: lines.map((l) => ({
+      returnKey: orderLine.key(l),
       name: l.item_name,
       quantity: l.item_quantity,
       ...(!l.item_id ? { quickSale: true } : {}),
