@@ -3017,7 +3017,7 @@ async function reviewDiscount(req, rate, conversation_id) {
       title: 'Item discount',
       columns: ['Eligible items', 'Discount'],
       rows: [[items.length, rate + '%']],
-      note: 'Items with existing discounts are excluded. This applies to future sales until you change it.',
+      note: 'This outlet only, until changed. Skips discounted items.',
     },
     answer:
       'Set a ' +

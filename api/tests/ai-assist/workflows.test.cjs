@@ -5886,7 +5886,7 @@ test('customer commands review the name and phone and save once through customer
   assert.equal((await ask('add customer Maya 2025550146')).cloud_offer,'signup');
 });
 if(process.env.DISCOUNT_LANG_DIR)for(const [width,question,guide] of [
-  [320,'Can we apply a 7% discount on every item in the store?',false],
+  [320,'Can I apply a 7% discount to everything in the store?',true],
   [390,'Um, hey, can we do—wait—set a 7 percent discount across the whole shop?',false],
   [768,'पूरे दुकान पर 7% डिस्काउंट कैसे सेट करें?',true],
   [1440,'அனைத்து பொருட்களுக்கும் 7% தள்ளுபடியை ஸ்டோர்வைடாக எப்படி அமைப்பது?',true],
@@ -5906,7 +5906,7 @@ if(process.env.DISCOUNT_LANG_DIR)for(const [width,question,guide] of [
   if(guide){
     assert.equal(first.proposal,undefined);
     assert.equal(first.intent,'guided_help',JSON.stringify(first));
-    assert.match(first.answer,width===768?/दुकान/:/பொருட்கள்/);
+    assert.match(first.answer,width===320?/future sales/:width===768?/दुकान/:/பொருட்கள்/);
     await page.waitForSelector('a[href="#/items"]',{visible:true});
     await shot('guide');
     await page.click('.assist-record-actions button');
@@ -6018,6 +6018,7 @@ test('shopwide discounts distinguish guidance, corrected commands and restricted
     assert.ok(guide.answer.split('\n').length<=3);
     assert.ok((await ask(guide.suggestions[0])).proposal);
   }
+  assert.ok((await ask('Can we apply a 7% discount on every item in the store?')).proposal);
   const corrected=await ask('Uh, I want to set a shopwide discount... no wait, make it 7% off all items, please.');
   assert.ok(corrected.proposal);
   assert.deepEqual(corrected.presentation.rows,[[1,'7%']]);
