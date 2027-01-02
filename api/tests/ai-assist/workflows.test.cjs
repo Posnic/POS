@@ -56233,6 +56233,28 @@ test('chat identifies the highest revenue employee per currency and retains ties
   if(process.env.CHAT_LEADERS_PROOF)fs.writeFileSync(process.env.CHAT_LEADERS_PROOF,JSON.stringify({question,answer:report.answer,rows,earlier:earlier.answer},null,2));
 });
 
+test('team report guides separate employee revenue from timecards without exposing figures',async()=>{
+  const {teamReport}=require('../../src/services/ai-assist-team-language');
+  for(const q of ['Compare today’s cash sales by each employee','Compare yesterday’s sales by each employee today','आज दिल्ली में बिक्री की तुलना करें','आज की टीम की उपस्थिति हटाओ','நேற்றைய குழுவின் வருகை பதிவுகளை அனுப்பு'])
+    assert.equal(teamReport(q),undefined,q);
+  assert.equal(teamReport('இந்த மாதம் ஒவ்வொரு ஊழியரின் விற்பனையை ஒப்பிடுங்கள்').period,'month');
+  assert.equal(teamReport('इस सप्ताह हर कर्मचारी की बिक्री दिखाएं').period,'week');
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [q,label] of [
+      ["Compare today's sales figures by each employee.",/Total Sales/],
+      ['आज बिक्री के हिसाब से शीर्ष कर्मचारी कौन है?',/Total Sales/],
+      ['இன்றைய குழுவின் வருகை பதிவுகளை காட்டுங்கள்.',/Timecards CSV/]
+    ]){
+      const r=await ask(q);
+      assert.ok(!r.presentation&&!r.presentations&&!r.metrics&&!r.link&&!r.proposal);
+      if(state==='expired')assert.doesNotMatch(r.answer,label);
+      else{assert.match(r.answer,label);assert.equal(r.answer.split('\n').length,2);}
+    }
+  }
+});
+
 test('team performance includes every assigned employee and separates receipt currencies',async()=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
   const users=db.collection('users');
@@ -56254,6 +56276,21 @@ test('team performance includes every assigned employee and separates receipt cu
   assert.equal(earlier.intent,report.intent);
   assert.ok((earlier.presentations || [earlier.presentation]).every(view=>view.rows.every(row=>row[2]===0)));
   await post('ask',{question},{bearer:staffToken,status:403});
+  const high=await ask('Who is the top employee by revenue today?');
+  for(const [q,expected] of [
+    ["Compare today's sales figures by each employee.",report],
+    ['Can you compare today’s sales by employee? Uh, each employee’s performance today.',report],
+    ['आज के प्रत्येक कर्मचारी द्वारा बिक्री की तुलना करें।',report],
+    ['இன்றைய ஒவ்வொரு ஊழியரின் விற்பனை எண்களை ஒப்பிடுங்கள்.',report],
+    ['आज रेवेन्यू द्वारा टॉप एम्प्लॉयी कौन है?',high],
+    ['இன்று ரெவென்யூவால் டாப் ஊழியர் யார்?',high]
+  ]){
+    const actual=await ask(q);
+    assert.equal(actual.intent,expected.intent,q+' '+actual.answer);
+    assert.equal(actual.period,'today');
+    assert.deepEqual((actual.presentations||[actual.presentation]).flatMap(v=>v.rows),(expected.presentations||[expected.presentation]).flatMap(v=>v.rows));
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
   // Historic imports can carry more decimals than checkout displays. Round
   // each receipt before aggregation, and compare only within its currency.
   const receipts=[
@@ -77942,6 +77979,13 @@ test('attendance counts one shift, one worked minute and incomplete records in t
  const first=await ask(query);
  assert.match(first.answer,/^1 shift started · 0 open · 1 completed minute\b/);
  assert.equal(first.presentation.rows[0][3],'1 min');
+ for(const q of ['आज की टीम की क्लॉक इन और क्लॉक आउट रिकॉर्ड्स दिखाएं।','இன்றைய குழுவின் கிளாக் இன் மற்றும் கிளாக் அவுட் பதிவுகளை எடுத்து காட்டு.']){
+   const r=await ask(q);
+   assert.equal(r.intent,'staff_attendance',r.answer);
+   assert.equal(r.period,'today');
+   assert.deepEqual(r.presentation.rows,first.presentation.rows);
+   await post('ask',{question:q},{bearer:staffToken,status:403});
+ }
  const incomplete={...scope,user_id:owner,clock_in:start.toDate(),status:'closed',clock_out:null};
  await shifts.insertOne({...incomplete});
  assert.match((await ask(query)).answer,/^2 shifts started · 0 open · 1 completed minute · 1 incomplete record\b/);

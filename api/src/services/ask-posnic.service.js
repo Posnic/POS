@@ -731,6 +731,8 @@ function lowStockDirections(question) {
 }
 
 function intentFrom(question) {
+  const teamRequest = require('./ai-assist-team-language').teamReport(question);
+  if (teamRequest) return teamRequest.intent;
   const ranking = require('./ask-posnic-outlet-insights.service').rankingRequest(question);
   if (ranking) return ranking.intent;
   if (productComparison(question)) return 'comparison';
