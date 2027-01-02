@@ -206,6 +206,7 @@ async function recordPayment(invoice, payment = {}, context = {}) {
 
   const saleSet = {
     partial_balance: paidAfter,
+    ...(sale.external_sale?.paymentBasis === 'customer-credit' ? { paid_amount: paidAfter } : {}),
     payment_pending: pendingAfter,
     payment_status: statusWord,
     updated_date: now,

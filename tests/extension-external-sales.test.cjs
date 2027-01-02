@@ -113,8 +113,47 @@ test('configured marketplace credit stays outstanding and uses the original orde
     assert.equal(sale.payment_mode,'Credit');assert.equal(sale.payment_pending,19);assert.equal(sale.paid_amount,0);assert.deepEqual(sale.multi_payment,{});
     assert.equal(String(sale.customer_id),String(customerId));assert.equal(sale.date.toISOString(),input.sourceOrder.orderedAt);
     assert.equal(await db.collection('transaction').countDocuments(),1);
-    await db.collection('transaction').updateOne({sale_id:sale._id},{$set:{pending:9,amount:10}});
-    await postExternalSale(args);assert.equal(await db.collection('sales').countDocuments(),1);assert.equal((await db.collection('transaction').findOne({})).pending,9);
+    const Base = api('./src/models/base.model');
+    const credit = new (api('./src/services/credit.service'))();
+    const sync = api('./src/services/invoice-sync');
+    const repository = api('./src/repositories/sale.repository');
+    const previous = {database: Base.database, license: Base.license, currentBranch: Base.currentBranch};
+    try {
+      Object.assign(Base, {database: db, license, currentBranch: branchId});
+      const invoice = { _id: new ObjectId(), license, branch_id: branchId, sale_id: sale._id,
+        invoice_id: 'INV-QA', status: 'unpaid', total: 19, paid_amount: 0, balance: 19 };
+      await db.collection('invoices').insertOne(invoice);
+      const context = {licenseId: String(license), branchId: String(branchId), userName: 'Test owner'};
+      async function check(due, status) {
+        const current = await db.collection('sales').findOne({_id: sale._id});
+        assert.equal(current.payment_pending, due);
+        assert.equal(current.paid_amount, 19 - due);
+        assert.equal(current.payment_status, status);
+        assert.equal(await credit.dueFor(customerId), due);
+        const outstanding = await credit.outstanding(branchId);
+        assert.deepEqual(outstanding.data.map(row => row.due), due ? [due] : []);
+        // Pre-fix receipts kept the initial paid amount even after a collection.
+        const snapshot = {...current, paid_amount: 0, payment_status: due ? 'Partialy Paid' : 'Paid'};
+        const detail = await repository.getLegacyDetails(String(sale._id), {snapshot});
+        assert.equal(detail.status, true, detail.message);
+        assert.equal(detail.data.payment_status, status);
+        assert.equal(detail.data.paid_amount, 19 - due);
+      }
+      await check(19, 'Unpaid');
+      for (const [amount, due, request_id] of [[10, 9, 'first'], [9, 0, 'final']]) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await sync.recordPayment(invoice, {amount, method: 'Bank transfer', request_id}, context);
+          assert.equal(result.status, true, result.message);
+          await postExternalSale(args);
+          await check(due, due ? 'Partialy Paid' : 'Paid');
+        }
+      }
+      assert.equal(await db.collection('sales').countDocuments(), 1);
+      assert.equal(await db.collection('transaction').countDocuments({type: 'in'}), 2);
+      assert.equal((await db.collection('invoices').findOne({_id: invoice._id})).payments.length, 2);
+    } finally {
+      Object.assign(Base, previous);
+    }
   } finally {await client?.close();await server?.stop();}
 });
 test('the dedicated writer API key cannot call unrelated POS endpoints',()=>{
