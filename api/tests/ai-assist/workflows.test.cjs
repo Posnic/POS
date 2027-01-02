@@ -81866,6 +81866,18 @@ if(process.env.INVOICE_BROWSER_DIR)for(const width of [390,768,1280]){
   await (await panel.$('.assist-invoice a[href="#/receivings/new"]')).click();
   evidence.destination=await page.evaluate(()=>location.hash);
   assert.equal(evidence.destination,'#/receivings/new');
+  cloud=false;subscriptionState='community';
+  await launch();
+  await page.type('#ai-assist-chat textarea','Import products from this supplier invoice photo.');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#ai-assist-chat').innerText.includes('Receive stock separately.'));
+  const manual=await panel.evaluate(el=>({text:el.innerText,overflow:el.scrollWidth>el.clientWidth,
+    focused:document.activeElement===el.querySelector('textarea'),routes:window.events.map(e=>e.route)}));
+  assert.match(manual.text,/Inventory → Items.*invoice SKU.*\nReceive stock separately\. Photo import requires Cloud\./);
+  assert.deepEqual(manual.routes,['ask-posnic/access']);
+  assert.ok(manual.focused&&!manual.overflow);
+  assert.equal(await db.collection('items').countDocuments(scope),1);
+  await capture('community');
   fs.writeFileSync(path.join(dir,'Invoice-widget-'+width+'.json'),JSON.stringify({instruction,scanned,...evidence,created},null,2));
  });
 }

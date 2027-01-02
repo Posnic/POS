@@ -10937,6 +10937,10 @@ $(function () {
             if(local){
                 if(!access.cloud){
                     const offer=access.state==='expired'?'renew':access.state==='community'?'signup':null;
+                    if(importPhoto&&offer==='signup'){
+                        line(i18n.t('lang_assist_manual_invoice_items','In Inventory → Items, check each invoice SKU and add missing items.\nReceive stock separately. Photo import requires Cloud.'),false,true);
+                        cloudOffer(offer);return;
+                    }
                     line(offer==='renew'?'Renew Posnic Cloud to read attachments on this device.':offer?'Reading attachments on this device is available with Posnic Cloud.':'Reopen AI Assist to check file access for this outlet.',false,true);
                     cloudOffer(offer);return;
                 }
