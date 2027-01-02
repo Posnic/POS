@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
 const jquery = require('jquery');
 
-test('offline invoice requires permission and deliberate confirmation of the same saved revision', () => {
+for (const client of ['desktop','web']) test(client + ' offline invoice requires permission and deliberate confirmation of the same saved revision', () => {
  const html=fs.readFileSync('frontend/modules/gstReadiness.html','utf8');
  const core=fs.readFileSync('frontend/static/script/js/core/PosnicPro.js','utf8');
  const {window}=new JSDOM(html,{runScripts:'outside-only'});
@@ -43,9 +43,17 @@ test('offline invoice requires permission and deliberate confirmation of the sam
  attempt.cb({data:{status:'ready',json:'{}',guidance:'Review'}});
  assert.deepEqual(downloads,['invoice-IN_1.json']);
 
- // Desktop permissions can change while a saved invoice is being reviewed.
- window.electronAPI={};
+ // Permissions can change while a saved invoice is being reviewed.
+ if(client==='desktop') window.electronAPI={};
  for (const role of ['sales','report']) {
+   enter();check();
+   const preview=pending.shift();
+   app.userACL[role].read=false;
+   preview.cb(response);
+   assert.equal($('#offline-invoice').prop('hidden'),true);
+   assert.equal($('#offline-invoice-no').val(),'');
+   assert.equal($('#offline-invoice-fields input').length,0);
+   app.userACL[role].read=true;
    enter();check();pending.shift().cb(response);
    app.userACL[role].read=false;
    $('#offline-invoice-save').trigger('click');

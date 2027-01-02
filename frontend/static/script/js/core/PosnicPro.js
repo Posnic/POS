@@ -6890,9 +6890,9 @@ PosnicPro.gstreadiness = {
         function reset() {
             request++; revision = null; fields.empty(); result.empty(); save.prop('hidden',true);
         }
-        // Desktop roles can change while a review or its confirmation is pending.
+        // Roles can change while a review or its confirmation is pending.
         function lostAccess() {
-            if (!(window.electronAPI || /Electron/i.test(navigator.userAgent)) || canRead()) return false;
+            if (canRead()) return false;
             reset();
             number.val('');
             $('#offline-invoice').prop('hidden',true);
