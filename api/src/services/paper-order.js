@@ -19,6 +19,7 @@ const clientConfig = () => ({
       }
     : {}),
 });
+const orderReading = require('./order-reading');
 const enabled = (branch) => branch.captain_paper_orders === true;
 async function scope(req, settings = false) {
   if (!req.user?._id || !allowed(req.user, settings ? 'settings' : 'sales'))
@@ -28,15 +29,17 @@ async function scope(req, settings = false) {
 async function options(req) {
   const c = await scope(req);
   return {
-    enabled: enabled(c.branch),
+    enabled: orderReading.available() && enabled(c.branch),
+    orderReading: orderReading.available(),
     configured: Boolean(config().bucket && config().region),
-    referenceAttachments: true,
-    itemReferenceAttachments: true,
-    stagedPhotoUpload: true,
+    referenceAttachments: enabled(c.branch),
+    itemReferenceAttachments: enabled(c.branch),
+    stagedPhotoUpload: orderReading.available() && enabled(c.branch),
   };
 }
 async function settings(req) {
   const c = await scope(req, true);
+  if (!orderReading.available()) fail('Order reading is unavailable.', 403);
   if (typeof req.body?.enabled !== 'boolean') fail('Choose whether to enable paper orders.');
   if (req.body.enabled && (!config().bucket || !config().region))
     fail('Configure private order-photo storage and AWS Textract on the server first.', 503);
@@ -129,8 +132,15 @@ function parse(blocks) {
   }
   return { table, pax, lines: lines.slice(0, 100), truncated: lines.length > 100 };
 }
-async function recognize(req, referenceOnly = false, mobileContext = null) {
+async function recognize(
+  req,
+  referenceOnly = false,
+  mobileContext = null,
+  referenceRequest = false
+) {
   const c = mobileContext || (await scope(req));
+  if (!orderReading.available() && !(referenceOnly && referenceRequest))
+    fail('Order reading is unavailable.', 403);
   if (!(mobileContext ? c.config.photoOrders === true : enabled(c.branch)))
     fail('Photo orders are not enabled for this branch.', 403);
   const cfg = config();
@@ -315,7 +325,8 @@ async function mobileOptions(req) {
   if (!mobile.allowed(req.user, 'sales')) fail('Sales permission is required.', 403);
   const c = await mobile.context(req);
   return {
-    enabled: c.config.photoOrders === true,
+    orderReading: orderReading.available(),
+    enabled: orderReading.available() && c.config.photoOrders === true,
     configured: Boolean(config().bucket && config().region),
     handwritingLanguages: ['en'],
     printedLanguages: ['en', 'de', 'fr', 'es', 'it', 'pt'],
@@ -344,7 +355,7 @@ async function attach(req) {
     if (!line) fail('Choose an item from this order.', 422);
     item = { id: req.body.itemId, name: String(line.item_name || line.name || '') };
   }
-  const result = await recognize(req, true);
+  const result = await recognize(req, true, null, true);
   const photo = await reference(req.db, c, result.id, String(where._id), req.user._id, item);
   const saved = await req.db.collection('sales').updateOne(
     { ...where, 'order_photos.id': { $ne: photo.id } },
