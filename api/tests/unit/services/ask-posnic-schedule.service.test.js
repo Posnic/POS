@@ -80,7 +80,7 @@ describe('AI Assist summary schedules', () => {
     ).toBe(expected);
   });
 
-  test.each(['smtp', 'brevo', 'sendgrid', 'postmark', 'resend', 'sms'])(
+  test.each(['smtp', 'brevo', 'sendgrid', 'postmark', 'resend', 'mailkube', 'sms'])(
     'claims, delivers, and advances a due schedule once through %s',
     async (provider) => {
       mockRows = [

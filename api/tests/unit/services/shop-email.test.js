@@ -192,3 +192,148 @@ test('test-email and email-settings reject staff and malformed recipients withou
   expect(res.status).toHaveBeenCalledWith(400);
   expect(axios.post).not.toHaveBeenCalled();
 });
+
+describe('Mailkube email API', () => {
+  const key = 'mk_test_not_a_key';
+  const config = { ...smtp, email_method: 'api', email_provider: 'mailkube', email_api_key: key };
+  const accepted = {
+    data: { id: 'mk-uuid', message_id: '<mk-uuid@msg.mailkube.com>' },
+    headers: {},
+    status: 200,
+  };
+  const sender = () => resolve(config).transporter;
+  let version;
+  beforeEach(() => {
+    version = process.env.POSNIC_APP_VERSION;
+  });
+  afterEach(() => {
+    if (version === undefined) delete process.env.POSNIC_APP_VERSION;
+    else process.env.POSNIC_APP_VERSION = version;
+  });
+
+  test('resolves to an API transport and leaves SMTP alone', () => {
+    expect(require('../../../src/services/shop-email').API_PROVIDERS).toContain('mailkube');
+    expect(sender().options.emailApi).toBe('mailkube');
+    expect(() => resolve({ ...config, email_api_key: '' })).toThrow('Add your email API key');
+    const viaSmtp = resolve({ ...smtp, email_provider: 'mailkube' }).transporter;
+    expect(viaSmtp.options).toMatchObject({ port: 587, requireTLS: true });
+    viaSmtp.close();
+  });
+
+  test('posts the message to the Mailkube endpoint with the key and a Posnic User-Agent', async () => {
+    axios.post.mockResolvedValue(accepted);
+    await sender().sendMail(mail);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    const [url, payload, options] = axios.post.mock.calls[0];
+    expect(url).toBe('https://api.mailkube.com/mta/v1/emails');
+    expect(options.headers.Authorization).toBe(`Bearer ${key}`);
+    expect(options.headers['User-Agent']).toMatch(/^Posnic\/\d+\.\d+\.\d+/);
+    expect(options).toMatchObject({ timeout: 30000, maxRedirects: 0 });
+    expect(payload).toMatchObject({
+      from: 'Shop <shop@example.com>',
+      to: ['customer@example.com'],
+      subject: 'Receipt',
+      html: '<b>Total 420</b>',
+      text: 'Total 420',
+    });
+  });
+
+  test('sends PDF attachments as base64 with their content type', async () => {
+    axios.post.mockResolvedValue(accepted);
+    const text = { filename: 'note.txt', content: 'h\u00e9llo', encoding: 'utf8' };
+    await sender().sendMail({ ...mail, attachments: [...mail.attachments, text] });
+    const { attachments } = axios.post.mock.calls[0][1];
+    expect(attachments).toEqual([
+      {
+        filename: 'bill.pdf',
+        content: Buffer.from('%PDF-test').toString('base64'),
+        content_type: 'application/pdf',
+      },
+      {
+        filename: 'note.txt',
+        content: Buffer.from('h\u00e9llo').toString('base64'),
+        content_type: 'application/octet-stream',
+      },
+    ]);
+    expect(Buffer.from(attachments[0].content, 'base64').toString()).toBe('%PDF-test');
+    for (const attachment of [{ path: 'C:/secret' }, { href: 'https://example.com/a.pdf' }, {}]) {
+      await expect(sender().sendMail({ ...mail, attachments: [attachment] })).rejects.toThrow(
+        'Email attachments must contain file data.'
+      );
+    }
+    expect(axios.post).toHaveBeenCalledTimes(1);
+  });
+
+  test('returns the id Mailkube accepted the message under', async () => {
+    axios.post.mockResolvedValue(accepted);
+    await expect(sender().sendMail(mail)).resolves.toEqual({
+      messageId: 'mk-uuid',
+      accepted: ['customer@example.com'],
+      rejected: [],
+    });
+  });
+
+  test('an answer without an id, or no answer at all, is not an acceptance', async () => {
+    axios.post.mockResolvedValue({ data: {}, headers: {}, status: 200 });
+    await expect(sender().sendMail(mail)).rejects.toThrow(/did not confirm/);
+    axios.post.mockRejectedValue({ message: 'timeout of 30000ms exceeded', code: 'ECONNABORTED' });
+    await expect(sender().sendMail(mail)).rejects.toThrow(/could not be confirmed/);
+    expect(axios.post).toHaveBeenCalledTimes(2);
+  });
+
+  test('a rejected key surfaces as HTTP 403 without the key, and is not retried', async () => {
+    const logs = ['log', 'info', 'warn', 'error', 'debug'].map((m) =>
+      jest.spyOn(console, m).mockImplementation(() => {})
+    );
+    axios.post.mockRejectedValue({
+      message: `Request failed with ${key}`,
+      config: { headers: { Authorization: `Bearer ${key}` } },
+      response: { status: 403, data: { error: 'invalid_api_key', detail: key } },
+    });
+    try {
+      const error = await sender()
+        .sendMail(mail)
+        .catch((e) => e);
+      expect(error.message).toContain('HTTP 403');
+      for (const text of [error.message, error.stack, String(error), JSON.stringify(error)])
+        expect(text).not.toContain(key);
+      expect(error.cause).toBeUndefined();
+      expect(axios.post).toHaveBeenCalledTimes(1);
+      for (const spy of logs) expect(JSON.stringify(spy.mock.calls)).not.toContain(key);
+    } finally {
+      logs.forEach((spy) => spy.mockRestore());
+    }
+  });
+
+  test('identifies Posnic by its app version', async () => {
+    axios.post.mockResolvedValue(accepted);
+    process.env.POSNIC_APP_VERSION = '9.8.7';
+    await sender().sendMail(mail);
+    expect(axios.post.mock.calls[0][2].headers['User-Agent']).toBe('Posnic/9.8.7');
+    delete process.env.POSNIC_APP_VERSION;
+    await sender().sendMail(mail);
+    expect(axios.post.mock.calls[1][2].headers['User-Agent']).toMatch(/^Posnic\/\d+\.\d+\.\d+/);
+  });
+
+  test('sends a bare Posnic User-Agent when the version is unknown', async () => {
+    let isolated, isolatedAxios;
+    jest.isolateModules(() => {
+      jest.doMock('../../../src/utils/runtime-info', () => ({ resolveAppVersion: () => null }));
+      isolatedAxios = require('axios');
+      isolated = require('../../../src/services/shop-email');
+    });
+    jest.dontMock('../../../src/utils/runtime-info');
+    isolatedAxios.post.mockResolvedValue(accepted);
+    await isolated.resolve(config).transporter.sendMail(mail);
+    expect(isolatedAxios.post.mock.calls[0][2].headers['User-Agent']).toBe('Posnic');
+  });
+
+  test('the key stays write-only and a provider change clears the old one', () => {
+    expect(
+      settingsUpdate({ email_provider: 'mailkube', email_api_key: '' }, smtp).email_api_key
+    ).toBe('');
+    const pub = publicConfig(config);
+    expect(JSON.stringify(pub)).not.toContain(key);
+    expect(pub.secrets_configured.email_api_key).toBe(true);
+  });
+});
