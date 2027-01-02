@@ -11651,7 +11651,10 @@ PosnicPro.sales.addByBarcode = function (barcode) {
             $('#sales_new_item_name').focus();
             swal({ title: PosnicPro.i18n.t('lang_not_found', 'Not found!'), text: 'Barcode item not found. Please check item page.', icon: 'warning', button: 'Ok' });
         }
-    }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_look_up_the_barcode_please_try_a', 'Could not look up the barcode. Please try again.')); });
+    }, function () {
+        if (PosnicPro.branchSwitchPending === true || revision !== PosnicPro.saleBranchRevision) return;
+        PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_look_up_the_barcode_please_try_a', 'Could not look up the barcode. Please try again.'));
+    });
 };
 // Filter visibility only after native selection. A comma selector containing
 // :visible makes jQuery inspect layout across the entire dashboard on each Enter.
