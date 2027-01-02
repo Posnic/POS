@@ -63,9 +63,27 @@ function reportedDamage(text) {
   )
     return null;
   const q = text
-    .replace(/^(?:so|well|uh|um)[,\s]+/i, '')
+    .replace(/^(?:so|well|uh|um|right)[,\s]+/i, '')
     .replace(/\s*[\u2014,]\s*(?:uh|um|right)\s*[\u2014,]\s*/gi, ' ')
     .replace(/^(?:we had|there was)\s+(?:some\s+)?damage[,\s\u2014:-]+/i, '');
+  const loss =
+    /^(?:(?:i|we) (?:have|need|want) to )?(?:please )?(?:log|record|report|document|note) (?:a |the )?loss of (.+)$/i.exec(
+      q
+    );
+  if (loss) {
+    const row = /^(\S+) (.+)$/.exec(loss[1]);
+    if (!row) return null;
+    const count = /^\d+(?:\.\d{1,3})?$/.test(row[1])
+      ? row[1]
+      : require('./ai-assist-order-lines').spokenNumber(row[1]);
+    const damaged =
+      /^(?:broken|damaged) (.+)$/i.exec(row[2]) ||
+      /^(.+?), (?:they were|it was|they got|it got) (?:broken|damaged)$/i.exec(row[2]);
+    if (count === undefined || !damaged) return null;
+    const goods = damaged[1];
+    if (/[,;]|\b(?:and|then|but|except)\b/i.test(goods)) return null;
+    return { mode: 'damage', value: String(count), goods, trailingUnits: / units?$/i.test(goods) };
+  }
   const entry =
     /^(?:document|report|log|record|note)(?:\s+that)?\s+(\d+(?:\.\d{1,3})?)\s+(.+?)\s+(?:(?:was|were|got|is|are)\s+)?(?:broken|damaged|lost (?:due to|because of) damage)$/i.exec(
       q
@@ -75,11 +93,11 @@ function reportedDamage(text) {
       q
     );
   const hindi =
-    /^(\d+(?:\.\d{1,3})?)\s+(?:damaged|broken|खराब)\s+(.+?)\s+(?:ka|ki|का|की)\s+(?:loss|damage|नुकसान)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो)$/iu.exec(
+    /^(?:मुझे\s+)?(\d+(?:\.\d{1,3})?)\s+(?:damaged|broken|खराब|क्षतिग्रस्त)\s+(.+?)\s+(?:ka|ki|का|की)\s+(?:loss|damage|नुकसान|हानि)\s+(?:record|दर्ज)\s+(?:karo|kijiye|करें|करो|करनी है|करना है)।?$/iu.exec(
       q
     );
   const tamil =
-    /^(\d+(?:\.\d{1,3})?)\s+(?:சேதமடைந்த|உடைந்த)\s+(.+?)(?:[-\s]+(?:வை|ஐ))?\s+(?:இழப்பாக|சேதமாக)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்)$/u.exec(
+    /^(\d+(?:\.\d{1,3})?)\s+(?:சேதமடைந்த|உடைந்த)\s+(.+?)(?:[-\s]+(?:வை|ஐ))?\s+(?:இழப்பாக|சேதமாக|இழப்பை)\s+பதிவு\s+(?:செய்யவும்|செய்|செய்யுங்கள்|செய்ய வேண்டும்)$/u.exec(
       q
     );
   const match = entry || trailing || hindi || tamil;
@@ -510,7 +528,9 @@ async function fromChat(req, text, prefs, order = parse(text), retryQuantity) {
     ? { _id: new ObjectId(selected.id) }
     : code
       ? picker.exactCodes(code[1])
-      : { name: selector };
+      : order.trailingUnits
+        ? { name: { $in: [selector, selector.replace(/ units?$/i, '')] } }
+        : { name: selector };
   const rows = await req.db
     .collection('items')
     .find({ ...trackedItems(c), ...filter })
@@ -553,6 +573,13 @@ async function fromChat(req, text, prefs, order = parse(text), retryQuantity) {
     });
     return prompt(answer);
   };
+  if (
+    order.trailingUnits &&
+    p.name !== selector &&
+    p.unit &&
+    !/^(?:units?|pcs?|pieces?|each|ea|nos?)$/i.test(String(p.unit).trim())
+  )
+    return detail('This item is stocked in ' + p.unit + '. Enter the quantity in that unit.');
   if (
     unit &&
     unit.toLowerCase() !==

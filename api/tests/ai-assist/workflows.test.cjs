@@ -68333,13 +68333,17 @@ test('approved branch transfer conserves stock, rolls back failures and resists 
 });
 
 test('spoken damage reports reduce stock once without withdrawing the item',async()=>{
-  const id=await item('LS-7',{name:'Lime Soda',available_quantity:20});
+  const id=await item('LS-7',{name:'Lime Soda',available_quantity:40});
   const state=async()=>({
     product:await db.collection('items').findOne({_id:id},{projection:{available_quantity:1,status:1,is_deleted:1,isActive:1}}),
     logs:await db.collection('stocklogs').find({...scope,view_item_id:id},{projection:{action:1,opening_balance:1,closing_balance:1}}).sort({_id:1}).toArray()
   });
   const cases=[];
   for(const question of [
+    'I have to log a loss of three damaged Lime Soda units.',
+    'Right, please record a loss of three Lime Soda, they were damaged.',
+    'मुझे 3 क्षतिग्रस्त Lime Soda की हानि दर्ज करनी है।',
+    '3 சேதமடைந்த Lime Soda இழப்பை பதிவு செய்ய வேண்டும்.',
     'Document that 3 Lime Soda were lost due to damage.',
     'so, we had—uh—damage, right—3 Lime Soda got damaged, need to record the loss.',
     '3 damaged Lime Soda ka loss record karo.',
@@ -68362,6 +68366,22 @@ test('spoken damage reports reduce stock once without withdrawing the item',asyn
     assert.deepEqual([log.action,log.opening_balance,log.closing_balance],['damage',opening,opening-3]);
     cases.push({question,review,route,receipt,log});
   }
+  const before=await state();
+  await item('LS-8',{name:'Lime Soda Units',available_quantity:12});
+  await item('BULK',{name:'Rice',unit:'kg',item_weight_machine_based:true});
+  const weight=await ask('We need to report a loss of three damaged Rice units');
+  assert.ok(!weight.stock_review);
+  assert.match(weight.answer,/stocked in kg/);
+  const ambiguous=await ask('Record a loss of three damaged Lime Soda units');
+  assert.ok(!ambiguous.stock_review);
+  assert.match(ambiguous.answer,/single tracked product/);
+  for(const question of ['I do not want to log a loss of three damaged Lime Soda units',
+    'If we need to log a loss of three damaged Lime Soda', 'Record a loss of three Lime Soda, they were not damaged',
+    'I need to log a loss of two damaged Lime Soda and one Soap']){
+    const r=await ask(question);
+    assert.ok(!r.stock_review&&!r.proposal,question);
+  }
+  assert.deepEqual(await state(),before);
   if(process.env.ASSIST_DAMAGE_PROOF)fs.writeFileSync(process.env.ASSIST_DAMAGE_PROOF,JSON.stringify(cases,null,2));
 });
 
