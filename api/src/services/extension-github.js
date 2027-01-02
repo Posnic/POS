@@ -157,7 +157,10 @@ async function installedSources(db, scope, { includePin = false } = {}) {
 // selected a repository group. Return only its fingerprint to the shop.
 async function savedSelection(db, scope, target) {
   const source = await require('./extension-install-queue').readSource(
-    db, scope, target.id, target.packageDigest
+    db,
+    scope,
+    target.id,
+    target.packageDigest
   );
   if (source && (source.reused !== undefined || source.companions !== undefined))
     return selectionDigest(source, target.packageDigest, source.reused, source.companions);
@@ -390,7 +393,11 @@ async function checkSelection(db, scope, target, expected, config, deferUntilCom
     validate();
     return expected;
   } catch (error) {
-    if (error.code === 'extension_activation_checkout_pending' || error.code === 'extension_host_mismatch') throw error;
+    if (
+      error.code === 'extension_activation_checkout_pending' ||
+      error.code === 'extension_host_mismatch'
+    )
+      throw error;
     if (error.message === 'missing_selection')
       throw Object.assign(
         new Error(
@@ -637,7 +644,9 @@ function createSource({
       );
     try {
       const assets = dependencies.resolve(s.manifest, s.repo, recent, locked);
-      if (assets.some((a) => a.lockedDigest && a.packageDigest && a.lockedDigest !== a.packageDigest))
+      if (
+        assets.some((a) => a.lockedDigest && a.packageDigest && a.lockedDigest !== a.packageDigest)
+      )
         fail('Locked package identity changed. Check the version lock before downloading.');
       return { assets, warnings };
     } catch (error) {
@@ -868,7 +877,9 @@ function createSource({
           const packageDigest =
             item.id === asset.id && verifiedDigest
               ? verifiedDigest
-              : item.packageDigest || item.lockedDigest || item.installedLock?.extensions[item.id].packageDigest;
+              : item.packageDigest ||
+                item.lockedDigest ||
+                item.installedLock?.extensions[item.id].packageDigest;
           if (
             rows.some((row) => review.quarantined(config?.root, row, { ...item, packageDigest }))
           ) {

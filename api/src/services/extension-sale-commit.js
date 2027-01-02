@@ -22,17 +22,21 @@ function assertSaleDestination(db) {
 // the fresh manager audit through the sale writer's own connection.
 async function assertRecoveryClaim(db, row, field, claimId) {
   const target = assertSaleDestination(db);
-  if (!claimId || !(await target.collection('extension_payments').findOne(
-    {
-      _id: row._id,
-      license: row.license,
-      branch_id: row.branch_id,
-      extensionId: row.extensionId,
-      saleId: row.saleId,
-      [field + '.claimId']: claimId,
-    },
-    { projection: { _id: 1 } }
-  ))) fail();
+  if (
+    !claimId ||
+    !(await target.collection('extension_payments').findOne(
+      {
+        _id: row._id,
+        license: row.license,
+        branch_id: row.branch_id,
+        extensionId: row.extensionId,
+        saleId: row.saleId,
+        [field + '.claimId']: claimId,
+      },
+      { projection: { _id: 1 } }
+    ))
+  )
+    fail();
 }
 
 // Compare the actual stores before dispatch or settlement. A copied journal
@@ -41,7 +45,9 @@ async function assertRecoveryClaim(db, row, field, claimId) {
 // changing payment evidence. Each concurrent call owns only its own marker.
 async function assertPaymentDestination(db) {
   const target = assertSaleDestination(db);
-  const active = require('../db/tenant-context').currentDb(require('../models/base.model').database);
+  const active = require('../db/tenant-context').currentDb(
+    require('../models/base.model').database
+  );
   if (active?.databaseName !== db.databaseName) fail();
   const name = 'extension_checkout_origins';
   const markers = db.collection(name);
@@ -165,4 +171,10 @@ async function resumeSaleCommit(db, scope, paymentId, stockGrant) {
   require('../sync/nudge').nudgeSyncAgent();
   return sale;
 }
-module.exports = { resumeSaleCommit, assertPaymentLedger, assertSaleDestination, assertRecoveryClaim, assertPaymentDestination };
+module.exports = {
+  resumeSaleCommit,
+  assertPaymentLedger,
+  assertSaleDestination,
+  assertRecoveryClaim,
+  assertPaymentDestination,
+};

@@ -1,8 +1,7 @@
 'use strict';
 const { runStockBatch } = require('./extension-stock-journal');
 async function executeEffect(context, effect) {
-  if (effect?.kind === 'payment.open')
-    return require('./extension-payments').openCheckout(context);
+  if (effect?.kind === 'payment.open') return require('./extension-payments').openCheckout(context);
   if (effect?.kind === 'payment.prepare')
     return require('./extension-payments').preparePayment(context, effect);
   if (effect?.kind === 'payment.split')

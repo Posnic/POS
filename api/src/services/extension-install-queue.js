@@ -38,7 +38,8 @@ function validate(request) {
     !request ||
     (request.sourceVersion !== undefined && request.sourceVersion !== 1) ||
     (request.tillLockDigest !== undefined &&
-      (typeof request.tillLockDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.tillLockDigest))) ||
+      (typeof request.tillLockDigest !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(request.tillLockDigest))) ||
     (request.privateUpdate !== undefined &&
       (typeof request.privateUpdate !== 'string' ||
         !/^[a-f0-9]{64}$/.test(request.privateUpdate))) ||
@@ -53,7 +54,17 @@ function validate(request) {
   )
     throw Object.assign(new Error('extension_install_queue_invalid'), { status: 422 });
 }
-function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate, archiveHash, recovery }) {
+function queue({
+  root,
+  publicKey,
+  id,
+  version,
+  scope,
+  beforeQueue,
+  privateUpdate,
+  archiveHash,
+  recovery,
+}) {
   const requested = {
     id,
     version,
@@ -88,7 +99,12 @@ function queue({ root, publicKey, id, version, scope, beforeQueue, privateUpdate
   });
   if (recovery && !beforeQueue) throw Error('extension_recovery_version_changed');
   if (!recovery) {
-    const digest = require('./extension-till-lock').inspect(root, request, publicKey, archiveHash ?? privateUpdate);
+    const digest = require('./extension-till-lock').inspect(
+      root,
+      request,
+      publicKey,
+      archiveHash ?? privateUpdate
+    );
     if (digest) request.tillLockDigest = digest;
   }
   if (beforeQueue) {
@@ -226,7 +242,9 @@ async function readSource(db, scope, id, packageDigest, required = false) {
   // Older pins stored the verified digest only on the parent record.
   // Always check the signed repository decision against those staged bytes.
   if (pin.source.packageDigest !== undefined && pin.source.packageDigest !== packageDigest)
-    throw Object.assign(new Error('Release identity changed. Review the release again.'), { status: 409 });
+    throw Object.assign(new Error('Release identity changed. Review the release again.'), {
+      status: 409,
+    });
   return { ...pin.source, packageDigest };
 }
 function assertSource(id, source, decisions) {

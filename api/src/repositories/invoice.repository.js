@@ -690,7 +690,9 @@ class InvoiceRepository extends BaseModel {
         key.status = { $ne: 'cancelled' };
       }
       const result = await collection.updateOne(
-        context.extensionSaleId ? { ...key, 'payments.request_id': { $ne: entry.request_id } } : key,
+        context.extensionSaleId
+          ? { ...key, 'payments.request_id': { $ne: entry.request_id } }
+          : key,
         {
           $push: {
             payments: {
@@ -706,11 +708,25 @@ class InvoiceRepository extends BaseModel {
           $set: { updated_date: new Date() },
         }
       );
-      if (!result.matchedCount && context.extensionSaleId &&
-          await collection.findOne({ ...key, payments: { $elemMatch: {
-            request_id: entry.request_id, amount: entry.amount, method: entry.method,
-            reference: entry.reference, note: entry.note,
-          } } }, { projection: { _id: 1 } }))
+      if (
+        !result.matchedCount &&
+        context.extensionSaleId &&
+        (await collection.findOne(
+          {
+            ...key,
+            payments: {
+              $elemMatch: {
+                request_id: entry.request_id,
+                amount: entry.amount,
+                method: entry.method,
+                reference: entry.reference,
+                note: entry.note,
+              },
+            },
+          },
+          { projection: { _id: 1 } }
+        ))
+      )
         return { status: true, data: { id: String(id) }, message: 'Payment already noted' };
       if (!result.matchedCount) return { status: false, data: null, message: 'Invoice not found' };
       return { status: true, data: { id: String(id) }, message: 'Payment noted' };

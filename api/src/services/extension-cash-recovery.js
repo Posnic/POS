@@ -151,7 +151,13 @@ async function settle(db, scope, manager, input, revalidate) {
   const { assertSaleDestination, assertRecoveryClaim } = require('./extension-sale-commit');
   assertSaleDestination(db);
   const claimId = require('node:crypto').randomUUID();
-  const audit = { manager, operationId, claimId, tenderMinor: input.tenderMinor, reviewedAt: new Date() };
+  const audit = {
+    manager,
+    operationId,
+    claimId,
+    tenderMinor: input.tenderMinor,
+    reviewedAt: new Date(),
+  };
   const expected = {
     ...filter,
     _id: row._id,

@@ -30,7 +30,13 @@ function revision(scope, row, marker) {
         row.available_quantity,
         row._syncMeta.stock,
         // A later failure can supersede a review without changing the item.
-        marker && [marker._id, marker.revision, marker.attempts, marker.lastError, marker.updatedAt],
+        marker && [
+          marker._id,
+          marker.revision,
+          marker.attempts,
+          marker.lastError,
+          marker.updatedAt,
+        ],
       ])
     )
     .digest('hex');
@@ -115,20 +121,22 @@ async function retry(db, scope, input, guard) {
     !/^[a-f0-9]{64}$/.test(input.revision)
   )
     access.fail('Refresh stock.');
-  const loadItem = () => db
-    .collection('items')
-    .findOne({ ...filter(scope), _id: new ObjectId(input.id) }, { projection });
+  const loadItem = () =>
+    db
+      .collection('items')
+      .findOne({ ...filter(scope), _id: new ObjectId(input.id) }, { projection });
   const row = await loadItem();
-  if (!row || !ready(row))
-    access.fail('Stock changed. Refresh stock before trying again.', 409);
+  if (!row || !ready(row)) access.fail('Stock changed. Refresh stock before trying again.', 409);
   const marker = await db
     .collection(outbox.COLLECTION)
     .findOne(
       { collection: 'items', documentId: row._id, dedupe: true },
       { projection: markerProjection }
     );
-  if (revision(scope, row, marker) !== input.revision ||
-      !['pending', 'retry'].includes(state(row, marker)))
+  if (
+    revision(scope, row, marker) !== input.revision ||
+    !['pending', 'retry'].includes(state(row, marker))
+  )
     access.fail('Check the current stock sync status.', 409);
   await guard();
   // The till may have received an acknowledgement during the permission check.

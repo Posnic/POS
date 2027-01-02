@@ -36,7 +36,9 @@ function paymentAmount(value, balance) {
   // A register may be disabled, so its currency check cannot enforce this here.
   if (
     round2(amount) !== amount ||
-    (!omitted && typeof value === 'string' && !/^(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/.test(value.trim()))
+    (!omitted &&
+      typeof value === 'string' &&
+      !/^(?:\d+(?:\.\d{0,2}0*)?|\.\d{1,2}0*)$/.test(value.trim()))
   )
     return { error: 'Enter the amount received with at most two decimal places.' };
   if (amount > balance) {
@@ -81,8 +83,11 @@ function validPaymentRequestId(value) {
 // Older debit rows accumulated payments with $inc. Accept only binary
 // representation noise around the exact cent value, never a different cent.
 function samePaidAmount(actual, expected) {
-  return Number.isFinite(actual) && actual >= 0 &&
-    Math.abs(actual - expected) <= Math.min(0.000001, Number.EPSILON * Math.max(1, expected) * 8);
+  return (
+    Number.isFinite(actual) &&
+    actual >= 0 &&
+    Math.abs(actual - expected) <= Math.min(0.000001, Number.EPSILON * Math.max(1, expected) * 8)
+  );
 }
 
 function ledgerConflict() {
@@ -120,10 +125,21 @@ async function saleDebit(transactions, saleKey, customerId) {
 }
 
 async function recordPayment(invoice, payment = {}, context = {}) {
-  if (!validPaymentRequestId(payment.request_id) ||
-      !Number.isFinite(payment.expected_balance) || payment.expected_balance <= 0)
-    return { status: false, message: 'Refresh the invoice and review its balance before collecting.' };
-  return collect(invoice, payment, { ...context, reviewedBalance: payment.expected_balance }, false);
+  if (
+    !validPaymentRequestId(payment.request_id) ||
+    !Number.isFinite(payment.expected_balance) ||
+    payment.expected_balance <= 0
+  )
+    return {
+      status: false,
+      message: 'Refresh the invoice and review its balance before collecting.',
+    };
+  return collect(
+    invoice,
+    payment,
+    { ...context, reviewedBalance: payment.expected_balance },
+    false
+  );
 }
 
 // Imported credit sales have an original debit but may have no invoice.
@@ -222,14 +238,23 @@ async function collect(invoice, payment, context, direct) {
   if (direct && !sale)
     return { status: false, message: 'This credit sale is unavailable. Refresh Sales History.' };
   if (!sale) return { status: false, message: 'The sale behind this invoice was not found' };
-  if (sale.external_sale?.paymentBasis !== 'customer-credit' ||
-      !sale.customer_id || String(sale.customer_id) !== sale.external_sale.creditCustomerId)
+  if (
+    sale.external_sale?.paymentBasis !== 'customer-credit' ||
+    !sale.customer_id ||
+    String(sale.customer_id) !== sale.external_sale.creditCustomerId
+  )
     return { status: false, message: 'Check the imported customer credit sale.' };
   if (!direct) {
-    const linked = await db.collection('invoices').findOne({
-      _id: new ObjectId(String(invoice._id)), license: sale.license, branch_id: sale.branch_id,
-      sale_id: { $in: [sale._id, String(sale._id)] }, status: { $ne: 'cancelled' },
-    }, { projection: { _id: 1 } });
+    const linked = await db.collection('invoices').findOne(
+      {
+        _id: new ObjectId(String(invoice._id)),
+        license: sale.license,
+        branch_id: sale.branch_id,
+        sale_id: { $in: [sale._id, String(sale._id)] },
+        status: { $ne: 'cancelled' },
+      },
+      { projection: { _id: 1 } }
+    );
     if (!linked) return { status: false, message: 'Check the invoice linked to this sale.' };
   }
   if (context.reviewedIdentity && paymentIdentity(sale, invoice) !== context.reviewedIdentity)
@@ -243,12 +268,20 @@ async function collect(invoice, payment, context, direct) {
   const transactions = db.collection('transaction');
   const saleKey = { sale_id: sale._id, ...scope };
   let entry = sale.invoice_payment_receipts?.find((row) => row.requestId === requestId);
-  if (!direct && invoice.status === 'paid' &&
-      (!entry || entry.balance !== 0 || entry.previous !== context.reviewedBalance ||
-       (sale.invoice_payment_pending && sale.invoice_payment_pending !== requestId)))
+  if (
+    !direct &&
+    invoice.status === 'paid' &&
+    (!entry ||
+      entry.balance !== 0 ||
+      entry.previous !== context.reviewedBalance ||
+      (sale.invoice_payment_pending && sale.invoice_payment_pending !== requestId))
+  )
     return { status: false, message: 'This invoice is already paid' };
   if (entry) {
-    if (Boolean(entry.directCredit) !== direct || (!direct && String(entry.invoiceId) !== String(invoice._id)))
+    if (
+      Boolean(entry.directCredit) !== direct ||
+      (!direct && String(entry.invoiceId) !== String(invoice._id))
+    )
       return { status: false, message: 'Review the original payment before continuing.' };
     if (context.beforePayment) await context.beforePayment();
     if (
@@ -326,9 +359,10 @@ async function collect(invoice, payment, context, direct) {
     const debit = customerId ? await saleDebit(transactions, saleKey, customerId) : null;
     if (
       (!debit && (direct || before.paid_amount > 0)) ||
-      (debit && (debit.pending !== before.balance ||
-        !samePaidAmount(debit.amount, before.paid_amount) ||
-        debit.sale_total !== before.total))
+      (debit &&
+        (debit.pending !== before.balance ||
+          !samePaidAmount(debit.amount, before.paid_amount) ||
+          debit.sale_total !== before.total))
     )
       ledgerConflict();
     if (direct) {
@@ -498,8 +532,12 @@ async function collect(invoice, payment, context, direct) {
         { ...debitKey, invoice_payment_ids: requestId },
         { projection: { amount: 1, pending: 1, sale_total: 1 } }
       );
-      if (!posted || posted.pending !== pendingAfter || posted.sale_total !== entry.total ||
-          !samePaidAmount(posted.amount, round2(entry.total - pendingAfter)))
+      if (
+        !posted ||
+        posted.pending !== pendingAfter ||
+        posted.sale_total !== entry.total ||
+        !samePaidAmount(posted.amount, round2(entry.total - pendingAfter))
+      )
         ledgerConflict();
     }
     const description =
@@ -541,8 +579,17 @@ async function collect(invoice, payment, context, direct) {
         returnDocument: 'after',
         includeResultMetadata: false,
         projection: {
-          _id: 0, sale_id: 1, customer_id: 1, branch_id: 1, license: 1,
-          amount: 1, type: 1, pending: 1, date: 1, credit_sale_id: 1, invoice_id: 1,
+          _id: 0,
+          sale_id: 1,
+          customer_id: 1,
+          branch_id: 1,
+          license: 1,
+          amount: 1,
+          type: 1,
+          pending: 1,
+          date: 1,
+          credit_sale_id: 1,
+          invoice_id: 1,
         },
       }
     );

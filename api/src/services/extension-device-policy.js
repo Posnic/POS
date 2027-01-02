@@ -129,9 +129,14 @@ function ownerChoice(row) {
 function validRevision(row, previous, paired = false) {
   const { mode, revision, releaseId, ownerRevision = 0, ownerAssigned = false } = row;
   if (
-    (row.ownerDeferred !== undefined && (paired || row.ownerDeferred !== true ||
-      row.ownerAssigned !== false || !ownerRevision || !['optional', 'recommended'].includes(mode) ||
-      row.catalogue != null || (mode === 'optional' && releaseId !== null))) ||
+    (row.ownerDeferred !== undefined &&
+      (paired ||
+        row.ownerDeferred !== true ||
+        row.ownerAssigned !== false ||
+        !ownerRevision ||
+        !['optional', 'recommended'].includes(mode) ||
+        row.catalogue != null ||
+        (mode === 'optional' && releaseId !== null))) ||
     !Number.isSafeInteger(ownerRevision) ||
     ownerRevision < 0 ||
     typeof ownerAssigned !== 'boolean' ||
@@ -157,15 +162,21 @@ function validRevision(row, previous, paired = false) {
       // Only a live paired response can resolve the till list omitted by a kit.
       if (!paired && choice.ownerDeferred !== row.ownerDeferred) return false;
       if (ownerAssigned !== choice.ownerAssigned) {
-        return paired && choice.ownerDeferred === true && ownerAssigned &&
+        return (
+          paired &&
+          choice.ownerDeferred === true &&
+          ownerAssigned &&
           Number.isSafeInteger(choice.kitExpiresAt) &&
-          typeof releaseId === 'string' && /^[a-f0-9]{64}$/.test(releaseId);
+          typeof releaseId === 'string' &&
+          /^[a-f0-9]{64}$/.test(releaseId)
+        );
       }
       if (ownerAssigned && releaseId !== choice.releaseId) return false;
     }
   }
-  return !samePolicy || (previous.ownerRevision || 0) < ownerRevision ||
-    previous.releaseId === releaseId;
+  return (
+    !samePolicy || (previous.ownerRevision || 0) < ownerRevision || previous.releaseId === releaseId
+  );
 }
 // A signed catalogue may be refreshed repeatedly before a till restarts.
 // Reuse only the exact ZIP previously staged for this assignment. Recheck
@@ -232,14 +243,22 @@ function pairingGuard(source) {
       assignmentFailure('extension_assignment_offline');
     }
     if (!current?.authorization) assignmentFailure('extension_assignment_offline');
-    if (current.authorization.url !== url || current.authorization.token !== token ||
-        current.publicKey !== publicKey) assignmentFailure('extension_assignment_changed');
+    if (
+      current.authorization.url !== url ||
+      current.authorization.token !== token ||
+      current.publicKey !== publicKey
+    )
+      assignmentFailure('extension_assignment_changed');
   };
 }
 function deviceGuard(device, checkPairing) {
   return (live) => {
-    if (live?.deviceId !== device?.deviceId || live?.tenantDb !== device?.tenantDb ||
-        live?.revision !== device?.revision || live?.deviceType !== device?.deviceType) {
+    if (
+      live?.deviceId !== device?.deviceId ||
+      live?.tenantDb !== device?.tenantDb ||
+      live?.revision !== device?.revision ||
+      live?.deviceType !== device?.deviceType
+    ) {
       assignmentFailure('extension_assignment_changed');
     }
     checkPairing?.();
@@ -280,9 +299,14 @@ async function reconcile(db, row, source, config) {
     } catch (error) {
       // If pairing changed during this first transfer, retire only our
       // provisional row. A newer policy or a successful retry owns its row.
-      if (firstTransfer && ['extension_assignment_changed', 'extension_assignment_setup_pending'].includes(error.code)) {
+      if (
+        firstTransfer &&
+        ['extension_assignment_changed', 'extension_assignment_setup_pending'].includes(error.code)
+      ) {
         await collection(db).deleteOne({
-          _id, deliveryRevision: firstTransfer, transferPending: true,
+          _id,
+          deliveryRevision: firstTransfer,
+          transferPending: true,
         });
       }
       throw error;
@@ -300,8 +324,15 @@ async function reconcile(db, row, source, config) {
     // Downloads can finish out of order without a policy revision change.
     // Fence local transitions too, including a retry that returns to the same
     // approval state after staging. Keep equivalent polls byte-for-byte stable.
-    const changed = ['state', 'version', 'releaseId', 'packageDigest', 'stagingDigest', 'kitExpiresAt', 'transferPending']
-      .some((field) => previous?.[field] !== value[field]);
+    const changed = [
+      'state',
+      'version',
+      'releaseId',
+      'packageDigest',
+      'stagingDigest',
+      'kitExpiresAt',
+      'transferPending',
+    ].some((field) => previous?.[field] !== value[field]);
     if (changed) value.deliveryRevision = crypto.randomUUID();
     else if (previous?.deliveryRevision) value.deliveryRevision = previous.deliveryRevision;
     const result = await collection(db).replaceOne(
@@ -724,7 +755,8 @@ async function verifyStartup(db, target, grants, mode) {
       const checkPairedDevice = deviceGuard(device, pairingGuard(source));
       recheckSource = async () => checkPairedDevice(await assertDeviceBranches(db, branches));
       ({ assignments } = await readAssignments(gatewayRequest(source, fetch, 3000), db, {
-        ...source, checkDevice: checkPairedDevice,
+        ...source,
+        checkDevice: checkPairedDevice,
       }));
     } catch {
       fail('extension_assignment_offline');
@@ -744,8 +776,11 @@ async function verifyStartup(db, target, grants, mode) {
         try {
           checkDevice(await policy.assertKitCurrent());
         } catch (error) {
-          if (error.code === 'extension_assignment_changed' ||
-              error.code === 'extension_assignment_setup_pending') throw error;
+          if (
+            error.code === 'extension_assignment_changed' ||
+            error.code === 'extension_assignment_setup_pending'
+          )
+            throw error;
           fail('extension_assignment_kit_unavailable');
         }
       };
@@ -846,10 +881,16 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
     // Manual checks still require the exact shop and branch.
     if (scope instanceof Set) {
       if (!scope.has(row?.branchId)) continue;
-      if (scope instanceof StartupBranches &&
-          !scope.arrived.has(row.branchId) && !scope.missing.has(assignmentKey(row))) continue;
-    } else if (scope &&
-      (row?.license !== String(scope.license) || row?.branchId !== String(scope.branchId))) {
+      if (
+        scope instanceof StartupBranches &&
+        !scope.arrived.has(row.branchId) &&
+        !scope.missing.has(assignmentKey(row))
+      )
+        continue;
+    } else if (
+      scope &&
+      (row?.license !== String(scope.license) || row?.branchId !== String(scope.branchId))
+    ) {
       continue;
     }
     checked++;
@@ -961,8 +1002,8 @@ function watch(
     },
   };
   if (manual) watchers.set(db, handle);
-  const period = Number.isInteger(interval) && interval >= 15 && interval <= 1440
-    ? interval * 60000 : 0;
+  const period =
+    Number.isInteger(interval) && interval >= 15 && interval <= 1440 ? interval * 60000 : 0;
   let delay = 5000;
   let waiting;
   async function check() {
@@ -983,20 +1024,26 @@ function watch(
           scope = new Set();
           break;
         }
-        const rows = await db.collection('branches').find(
-          { _id: { $in: branches.map(id => new ObjectId(id)) }, license: { $type: 'objectId' } },
-          { projection: { _id: 1 } }
-        ).toArray();
+        const rows = await db
+          .collection('branches')
+          .find(
+            {
+              _id: { $in: branches.map((id) => new ObjectId(id)) },
+              license: { $type: 'objectId' },
+            },
+            { projection: { _id: 1 } }
+          )
+          .toArray();
         if (!handle.active()) return;
         if (busy) continue;
-        const local = rows.map(row => String(row._id));
+        const local = rows.map((row) => String(row._id));
         partial = !local.length || local.length < branches.length;
         // A local readiness timer is not permission to keep polling the
         // gateway. Retain the regular refresh deadline for ready branches.
         const binding = JSON.stringify([assignment?.deviceId, assignment?.revision, branches]);
         if (!waiting || waiting.binding !== binding || Date.now() >= waiting.refreshAt)
           waiting = { binding, seen: new Set(), missing: new Map(), refreshAt: Infinity };
-        const arrived = local.filter(id => !waiting.seen.has(id));
+        const arrived = local.filter((id) => !waiting.seen.has(id));
         waiting.seen = new Set(local);
         // A signed review covering several outlets can reject the entire
         // inventory before the last branch arrives. On the next arrival
@@ -1006,7 +1053,9 @@ function watch(
           if (!pending.length) {
             scope = new Set();
           } else {
-            const missing = new Map([...waiting.missing].filter(([, branch]) => waiting.seen.has(branch)));
+            const missing = new Map(
+              [...waiting.missing].filter(([, branch]) => waiting.seen.has(branch))
+            );
             scope = new StartupBranches(pending, missing);
           }
         }

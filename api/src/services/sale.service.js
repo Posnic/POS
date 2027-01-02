@@ -253,7 +253,8 @@ const processSale = async (
       // Only the allocation coordinator can settle that request, even on retry.
       return {
         status: false,
-        message: 'Review the original payment in Extensions before continuing. Do not collect payment again.',
+        message:
+          'Review the original payment in Extensions before continuing. Do not collect payment again.',
       };
     }
     if (

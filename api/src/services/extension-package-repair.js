@@ -222,7 +222,12 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes, pa
   // original device and policy revision through transfer and local repair.
   const guard = policy.deviceGuard(await policy.assertDeviceBranches(db, []));
   const checkDevice = async (scopes = []) =>
-    guard(await policy.assertDeviceBranches(db, scopes.map((scope) => scope.branchId)));
+    guard(
+      await policy.assertDeviceBranches(
+        db,
+        scopes.map((scope) => scope.branchId)
+      )
+    );
   const lock = await acquireRuntimeLock(root);
   try {
     const directory = path.join(root, id);
@@ -250,7 +255,9 @@ async function repairCurrent({ root, publicKey, db, id, packageDigest, bytes, pa
       return receipt;
     };
     requireMatch(paired ? bytes === undefined : Buffer.isBuffer(bytes));
-    const delivery = paired ? await pairedArchive(db, identity, publicKey, check, checkDevice) : null;
+    const delivery = paired
+      ? await pairedArchive(db, identity, publicKey, check, checkDevice)
+      : null;
     if (delivery) bytes = delivery.bytes;
     const verified = await readExtensionArchive(bytes, {
       publicKey,

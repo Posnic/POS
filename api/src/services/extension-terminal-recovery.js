@@ -166,7 +166,9 @@ async function settle(db, scope, manager, input, revalidate) {
       providerCommitDocument: row.providerCommitDocument || { $exists: false },
       'terminalRecoveryResumes.49': { $exists: false },
     },
-    { $push: { terminalRecoveryResumes: { manager, operationId, claimId, reviewedAt: new Date() } } }
+    {
+      $push: { terminalRecoveryResumes: { manager, operationId, claimId, reviewedAt: new Date() } },
+    }
   );
   if (!claimed.matchedCount) unavailable();
   await assertRecoveryClaim(db, row, 'terminalRecoveryResumes', claimId);

@@ -12,31 +12,32 @@ module.exports = function progress(allowed, deltaMilli) {
   // A cached item can be sold before the first compatible refresh. Record
   // only this operation. A dirty legacy row must never be auto-reconciled.
   const original = { $ifNull: [stock, '$$REMOVE'] };
-  const first = process.env.POSNIC_EXTENSION_STOCK_V1 === undefined
-    ? {
-        $cond: [
-          { $and: [allowed, { $eq: ['$_syncMeta.src', 'remote'] }] },
-          {
-            unbound: true,
-            pending: true,
-            cleanStart: {
-              $and: [
-                { $eq: [{ $type: stock }, 'missing'] },
-                { $eq: [{ $type: '$_syncMeta.at' }, 'date'] },
-                { $eq: ['$updated_date', '$_syncMeta.at'] },
-              ],
+  const first =
+    process.env.POSNIC_EXTENSION_STOCK_V1 === undefined
+      ? {
+          $cond: [
+            { $and: [allowed, { $eq: ['$_syncMeta.src', 'remote'] }] },
+            {
+              unbound: true,
+              pending: true,
+              cleanStart: {
+                $and: [
+                  { $eq: [{ $type: stock }, 'missing'] },
+                  { $eq: [{ $type: '$_syncMeta.at' }, 'date'] },
+                  { $eq: ['$updated_date', '$_syncMeta.at'] },
+                ],
+              },
+              base: { $round: [{ $multiply: ['$available_quantity', 1000] }, 0] },
+              acknowledged: 0,
+              mark: null,
+              sequence: 1,
+              total: deltaMilli,
+              trail: [movement],
             },
-            base: { $round: [{ $multiply: ['$available_quantity', 1000] }, 0] },
-            acknowledged: 0,
-            mark: null,
-            sequence: 1,
-            total: deltaMilli,
-            trail: [movement],
-          },
-          original,
-        ],
-      }
-    : original;
+            original,
+          ],
+        }
+      : original;
   return {
     '_syncMeta.stock': {
       $cond: [

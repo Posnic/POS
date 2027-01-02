@@ -289,7 +289,9 @@ function verdict(entries, asset) {
   )
     return { status: 'blocked' };
   return {
-    status: 'approved', id: entry.id, version: entry.version,
+    status: 'approved',
+    id: entry.id,
+    version: entry.version,
     ...(entry.packageDigest && { packageDigest: entry.packageDigest }),
   };
 }
@@ -304,8 +306,12 @@ function isPilot(version) {
 // Missing flags are not a publication decision. Use the same evidence for
 // browsing, locked tag lookups and the final check after download.
 function publishedRelease(release) {
-  return release?.draft === false && typeof release.prerelease === 'boolean' &&
-    validReleaseTag(release.tag_name) && Array.isArray(release.assets);
+  return (
+    release?.draft === false &&
+    typeof release.prerelease === 'boolean' &&
+    validReleaseTag(release.tag_name) &&
+    Array.isArray(release.assets)
+  );
 }
 function releases(repo, items, records, { locked = false } = {}) {
   const assets = [];
@@ -314,14 +320,18 @@ function releases(repo, items, records, { locked = false } = {}) {
     for (const file of release.assets) {
       if (
         file?.state !== 'uploaded' ||
-        !Number.isSafeInteger(file.id) || file.id <= 0 ||
+        !Number.isSafeInteger(file.id) ||
+        file.id <= 0 ||
         !Number.isSafeInteger(file.size) ||
         typeof file.name !== 'string' ||
         !/^[-a-z0-9_.]{1,140}\.zip$/i.test(file.name) ||
         !(file.size > 0 && file.size <= 24 * 1024 * 1024)
       )
         continue;
-      const sha256 = typeof file.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(file.digest) ? file.digest.slice(7) : null;
+      const sha256 =
+        typeof file.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(file.digest)
+          ? file.digest.slice(7)
+          : null;
       const asset = {
         repository: repo,
         tag: release.tag_name,

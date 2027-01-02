@@ -9,7 +9,9 @@ const { readExtensionFile } = require('../../../src/extension-file');
 // Activation still verifies every file and signature independently.
 function checkPinnedHost(root, { id, version, packageDigest }) {
   const { compatibleHost, MAX_BYTES } = require('../../../src/extension-package');
-  const changed = () => { throw new Error('extension_incompatible'); };
+  const changed = () => {
+    throw new Error('extension_incompatible');
+  };
   if (!/^[a-z][a-z0-9.-]{2,99}$/.test(id) || !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version))
     changed();
   let directory = root;
@@ -23,13 +25,15 @@ function checkPinnedHost(root, { id, version, packageDigest }) {
     return JSON.parse(bytes.toString('utf8'));
   }
   const manifest = readPinned('manifest.json', 128 * 1024, packageDigest);
-  const files = manifest.files.filter(file => file.path === 'extension.json');
+  const files = manifest.files.filter((file) => file.path === 'extension.json');
   if (files.length !== 1 || manifest.kind !== 'extension:' + id || manifest.version !== version)
     changed();
   const metadata = readPinned('extension.json', MAX_BYTES, files[0].sha256);
   if (metadata.id !== id || metadata.version !== version) changed();
   if (!compatibleHost(metadata.posnicVersions))
-    throw Object.assign(new Error('Incompatible Posnic version'), { code: 'extension_host_mismatch' });
+    throw Object.assign(new Error('Incompatible Posnic version'), {
+      code: 'extension_host_mismatch',
+    });
 }
 
 function loadVerifiedDirectory(directory, publicKey, capabilities = runtime.capabilities) {

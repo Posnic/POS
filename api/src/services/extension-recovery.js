@@ -61,9 +61,13 @@ function requiredPackage(state, row) {
 // or resume a capture from these fields.
 async function paymentReview(db, scope, extensionId, after) {
   // Bind each page boundary to the previous record without exposing payment IDs.
-  const cursor = (offset, row) => offset + '.' + require('node:crypto').createHash('sha256')
-    .update(JSON.stringify([scope.license, scope.branchId, extensionId, offset, row._id]))
-    .digest('hex');
+  const cursor = (offset, row) =>
+    offset +
+    '.' +
+    require('node:crypto')
+      .createHash('sha256')
+      .update(JSON.stringify([scope.license, scope.branchId, extensionId, offset, row._id]))
+      .digest('hex');
   const offset = after ? Number(after.split('.')[0]) : 0;
   const rows = await db
     .collection('extension_payments')
@@ -94,9 +98,13 @@ async function paymentReview(db, scope, extensionId, after) {
     const saleId = typeof row.saleId?.toHexString === 'function' && row.saleId.toHexString();
     if (
       !/^[a-f0-9]{24}$/.test(saleId) ||
-      !Number.isSafeInteger(row.valueMinor) || row.valueMinor <= 0 ||
-      typeof currencyCode !== 'string' || !/^[A-Z]{3}$/.test(currencyCode) ||
-      !Number.isInteger(currencyDigits) || currencyDigits < 0 || currencyDigits > 4
+      !Number.isSafeInteger(row.valueMinor) ||
+      row.valueMinor <= 0 ||
+      typeof currencyCode !== 'string' ||
+      !/^[A-Z]{3}$/.test(currencyCode) ||
+      !Number.isInteger(currencyDigits) ||
+      currencyDigits < 0 ||
+      currencyDigits > 4
     )
       continue;
     items.push({
@@ -115,14 +123,25 @@ async function paymentReview(db, scope, extensionId, after) {
 }
 
 async function list(db, scope, actor, paymentGuard, { review, after } = {}) {
-  if (review !== undefined && (typeof review !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(review)))
+  if (
+    review !== undefined &&
+    (typeof review !== 'string' || !/^[a-z][a-z0-9.-]{2,99}$/.test(review))
+  )
     fail('Invalid extension.');
-  if (after !== undefined && (!review || typeof after !== 'string' || !/^[1-9][0-9]{0,7}0[.][a-f0-9]{64}$/.test(after)))
+  if (
+    after !== undefined &&
+    (!review || typeof after !== 'string' || !/^[1-9][0-9]{0,7}0[.][a-f0-9]{64}$/.test(after))
+  )
     fail('Invalid payment page.');
   const rows = await db
     .collection('extension_installations')
     .find(
-      { license: scope.license, branch_id: scope.branchId, ...(review && { extensionId: review }), enabled: { $in: [true, false] } },
+      {
+        license: scope.license,
+        branch_id: scope.branchId,
+        ...(review && { extensionId: review }),
+        enabled: { $in: [true, false] },
+      },
       { projection: { extensionId: 1, version: 1, packageDigest: 1, enabled: 1 } }
     )
     .toArray();
@@ -154,14 +173,15 @@ async function list(db, scope, actor, paymentGuard, { review, after } = {}) {
       await paymentGuard();
       // An offline restore can contain many inactive installations. Avoid
       // scanning the branch payment history once for every idle extension.
-      const active = candidates.length === 1
-        ? [candidates[0].extensionId]
-        : await db.collection('extension_payments').distinct('extensionId', {
-            license: scope.license,
-            branch_id: scope.branchId,
-            extensionId: { $in: candidates.map((row) => row.extensionId) },
-            status: { $nin: ['paid', 'cancelled', 'rejected'] },
-          });
+      const active =
+        candidates.length === 1
+          ? [candidates[0].extensionId]
+          : await db.collection('extension_payments').distinct('extensionId', {
+              license: scope.license,
+              branch_id: scope.branchId,
+              extensionId: { $in: candidates.map((row) => row.extensionId) },
+              status: { $nin: ['paid', 'cancelled', 'rejected'] },
+            });
       for (const row of candidates) {
         if (!active.includes(row.extensionId)) continue;
         const review = await paymentReview(db, scope, row.extensionId, after);

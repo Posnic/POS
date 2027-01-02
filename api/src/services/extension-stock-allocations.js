@@ -57,9 +57,11 @@ async function allocateForSale(db, scope, input, { recordShortage = false } = {}
     if (!journal) {
       // Clearing replaces a settled basket with an immutable tombstone. A
       // preparation interrupted after refusal cannot reserve it on replay.
-      if (recordShortage && await collection.findOne(
-        { ...filter, phase: 'cleared' }, { projection: { _id: 1 } }
-      )) return null;
+      if (
+        recordShortage &&
+        (await collection.findOne({ ...filter, phase: 'cleared' }, { projection: { _id: 1 } }))
+      )
+        return null;
       fail('stock_allocation_unavailable');
     }
     const previous = journal.allocations?.[key];

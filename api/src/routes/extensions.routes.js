@@ -686,7 +686,8 @@ function createRouter({
             expectedRevision: row.accessRevision,
           };
       }
-      const status = owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined;
+      const status =
+        owned || withdrawal ? await queue.reviewPending(req.db, config.root, pending) : undefined;
       // Older dashboards already understand review-required.
       const incompatible = status === 'incompatible-host';
       res.json({
@@ -1468,8 +1469,7 @@ function respondError(res, error) {
       'This action needs access that has not been approved for this extension.',
     extension_access_review_stale:
       'The package or its permissions changed. Review the package again.',
-    extension_payment_unresolved:
-      'Resolve the outstanding payment before removing this extension.',
+    extension_payment_unresolved: 'Resolve the outstanding payment before removing this extension.',
     extension_lifecycle_conflict:
       'The extension changed during this request. Refresh and check its current status.',
     extension_install_queue_changed:

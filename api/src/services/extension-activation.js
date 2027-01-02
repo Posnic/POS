@@ -27,7 +27,8 @@ async function scopesCurrent(db, scopes) {
 // atomicWrite's catch. Only the activation writer owns these names, and the
 // caller holds the runtime lock. Never follow links or remove a live journal.
 function removeInterruptedWrites(directory) {
-  const temporary = /^(?:activation\.pending\.json|previous|current)\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/;
+  const temporary =
+    /^(?:activation\.pending\.json|previous|current)\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/;
   for (const name of fs.readdirSync(directory)) {
     if (!temporary.test(name)) continue;
     const file = path.join(directory, name);
@@ -107,10 +108,12 @@ async function checkoutPending(db, extensionId, compatibleScopes = []) {
 // capture awaits manager review. Do not run the command or settle the sale.
 async function restoredCapture(db, scope, id) {
   const payments = db.collection('extension_payments');
-  const rows = await payments.find(
-    { extensionId: id, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
-    { projection: { _id: 1 }, limit: 2 }
-  ).toArray();
+  const rows = await payments
+    .find(
+      { extensionId: id, status: { $nin: ['paid', 'cancelled', 'rejected'] } },
+      { projection: { _id: 1 }, limit: 2 }
+    )
+    .toArray();
   if (!rows.length) return null;
   if (rows.length !== 1) fail('extension_activation_operation_pending');
   const payment = await payments.findOne({
@@ -124,7 +127,11 @@ async function restoredCapture(db, scope, id) {
   });
   if (!payment) fail('extension_activation_operation_pending');
   try {
-    const { captureDigest } = await require('./extension-payments').capturedSale(db, scope, payment);
+    const { captureDigest } = await require('./extension-payments').capturedSale(
+      db,
+      scope,
+      payment
+    );
     return captureDigest;
   } catch (error) {
     if (error.status === 409) fail('extension_activation_operation_pending');
@@ -374,7 +381,16 @@ async function activateStagedVersion({
       .collection('extension_namespaces')
       .find(
         { extensionId: id },
-        { projection: { license: 1, branch_id: 1, lifecycle: 1, revision: 1, pending: 1, 'data.version': 1 } }
+        {
+          projection: {
+            license: 1,
+            branch_id: 1,
+            lifecycle: 1,
+            revision: 1,
+            pending: 1,
+            'data.version': 1,
+          },
+        }
       )
       .toArray();
     const unfinished = namespaces.filter((row) => row.pending);
@@ -383,14 +399,24 @@ async function activateStagedVersion({
       // A restored installation has no active grant. Only a fresh shop
       // approval of the same package can finish a saved terminal receipt.
       const state = unfinished[0];
-      const approved = consentRows.find(({ row, grant }) =>
-        row.enabled === false && !row.accessConsent && grant === row.pendingAccessConsent &&
-        row.version === version && row.packageDigest === verified.packageDigest &&
-        String(row.license) === String(state.license) && String(row.branch_id) === String(state.branch_id)
+      const approved = consentRows.find(
+        ({ row, grant }) =>
+          row.enabled === false &&
+          !row.accessConsent &&
+          grant === row.pendingAccessConsent &&
+          row.version === version &&
+          row.packageDigest === verified.packageDigest &&
+          String(row.license) === String(state.license) &&
+          String(row.branch_id) === String(state.branch_id)
       );
       if (
-        requestedByShop && !sharedPlan && !rollbackFrom && normalized.length === 1 &&
-        unfinished.length === 1 && approved && state.lifecycle?.installed !== false
+        requestedByShop &&
+        !sharedPlan &&
+        !rollbackFrom &&
+        normalized.length === 1 &&
+        unfinished.length === 1 &&
+        approved &&
+        state.lifecycle?.installed !== false
       ) {
         const current = pointer(directory, 'current');
         if (!current || current === version) {
@@ -437,12 +463,18 @@ async function activateStagedVersion({
       // Business backups restore branch installations but not the host
       // pointer. A missing pointer must not turn an upgrade into a fresh
       // install while any shop still has an unresolved checkout.
-      const compatibleScopes = previous && previous !== version
-        ? []
-        : installations
-            .filter((row) => row.license && row.branch_id && row.version === version &&
-              row.packageDigest === verified.packageDigest)
-            .map(({ license, branch_id }) => ({ license, branch_id }));
+      const compatibleScopes =
+        previous && previous !== version
+          ? []
+          : installations
+              .filter(
+                (row) =>
+                  row.license &&
+                  row.branch_id &&
+                  row.version === version &&
+                  row.packageDigest === verified.packageDigest
+              )
+              .map(({ license, branch_id }) => ({ license, branch_id }));
       if (await checkoutPending(db, id, compatibleScopes))
         fail('extension_activation_checkout_pending');
       let previousDigest = null;

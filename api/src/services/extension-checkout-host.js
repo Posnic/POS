@@ -23,8 +23,13 @@ function binding(origin) {
   if (!identity) {
     try {
       const machine = readMachine();
-      if (typeof machine !== 'string' || !machine.trim() ||
-          typeof profile !== 'string' || !profile.trim()) return null;
+      if (
+        typeof machine !== 'string' ||
+        !machine.trim() ||
+        typeof profile !== 'string' ||
+        !profile.trim()
+      )
+        return null;
       identity = createHash('sha256')
         .update(JSON.stringify(['posnic-extension-checkout-v1', machine, profile]))
         .digest('hex');
@@ -32,7 +37,9 @@ function binding(origin) {
       return null;
     }
   }
-  return createHash('sha256').update(identity + ':' + origin).digest('hex');
+  return createHash('sha256')
+    .update(identity + ':' + origin)
+    .digest('hex');
 }
 
 module.exports = { configureDesktop, binding };

@@ -54,9 +54,13 @@ const connectorStates = new Set([
   'unknown',
 ]);
 function validTargets(targets) {
-  return Array.isArray(targets) && targets.length > 0 && targets.length <= 100 &&
+  return (
+    Array.isArray(targets) &&
+    targets.length > 0 &&
+    targets.length <= 100 &&
     new Set(targets).size === targets.length &&
-    targets.every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value));
+    targets.every((value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))
+  );
 }
 async function list(db, scope) {
   if (!enabled()) return;
@@ -114,8 +118,15 @@ async function list(db, scope) {
     items: rows.map(({ extensionId: id, revision, assigned, version, releaseId, targets }) => {
       if (targets != null && !validTargets(targets)) {
         return {
-          id, revision, assigned, version, releaseId,
-          selectionInvalid: true, targets: [], selectedCount: 0, reports: [],
+          id,
+          revision,
+          assigned,
+          version,
+          releaseId,
+          selectionInvalid: true,
+          targets: [],
+          selectedCount: 0,
+          reports: [],
         };
       }
       return {
@@ -143,7 +154,12 @@ async function list(db, scope) {
               r.ownerRevision === revision &&
               (!targets || targets.includes(r.till))
           )
-          .map(({ till, state, connector, reportedAt }) => ({ till, state, connector, reportedAt })),
+          .map(({ till, state, connector, reportedAt }) => ({
+            till,
+            state,
+            connector,
+            reportedAt,
+          })),
       };
     }),
   };

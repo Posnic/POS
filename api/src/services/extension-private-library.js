@@ -28,9 +28,12 @@ async function membership(db, actor, organizationId) {
   if (!member) fail();
 }
 function inAudience(release, organizationId) {
-  return release?.visibility === 'public' ||
-    (release?.visibility === 'private' && Array.isArray(release.organizations) &&
-      release.organizations.includes(organizationId));
+  return (
+    release?.visibility === 'public' ||
+    (release?.visibility === 'private' &&
+      Array.isArray(release.organizations) &&
+      release.organizations.includes(organizationId))
+  );
 }
 function granted(entitlement, releaseId) {
   return Array.isArray(entitlement?.releaseIds) && entitlement.releaseIds.includes(releaseId);
@@ -50,14 +53,12 @@ async function releaseAccess(db, actor, organizationId, releaseId, kind) {
   });
   // Exact release grants avoid interpreting a maintenance expiry as expiry of
   // a version already purchased. New-release eligibility is handled at grant.
-  if (
-    !granted(entitlement, releaseId) ||
-    (kind === 'source' && entitlement.sourceAccess !== true)
-  )
+  if (!granted(entitlement, releaseId) || (kind === 'source' && entitlement.sourceAccess !== true))
     fail();
   const artifact = release.artifacts?.[kind];
   if (
-    !artifact || typeof artifact.sha256 !== 'string' ||
+    !artifact ||
+    typeof artifact.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(artifact.sha256 || '') ||
     !Number.isSafeInteger(artifact.bytes) ||
     artifact.bytes < 1 ||
@@ -73,7 +74,11 @@ async function listReleases(db, actor, organizationId) {
     .find({ organizationId, status: 'active' })
     .limit(500)
     .toArray();
-  const ids = [...new Set(entitlements.flatMap((row) => Array.isArray(row.releaseIds) ? row.releaseIds : []))]
+  const ids = [
+    ...new Set(
+      entitlements.flatMap((row) => (Array.isArray(row.releaseIds) ? row.releaseIds : []))
+    ),
+  ]
     .filter(valid)
     .slice(0, 1000);
   const releases = await db
@@ -87,10 +92,12 @@ async function listReleases(db, actor, organizationId) {
     .limit(1000)
     .toArray();
   return releases
-    .filter((row) => inAudience(row, organizationId) &&
-      entitlements.some(
-        (grant) => grant.extensionId === row.extensionId && granted(grant, row._id)
-      )
+    .filter(
+      (row) =>
+        inAudience(row, organizationId) &&
+        entitlements.some(
+          (grant) => grant.extensionId === row.extensionId && granted(grant, row._id)
+        )
     )
     .map((row) => ({
       id: row._id,
@@ -152,9 +159,18 @@ async function download(db, actor, token, readBlob, { now } = {}) {
   // A slow object read can outlive approval, source access or the ticket.
   // Check the original ticket and its exact scope again before returning bytes.
   await authorize();
-  const current = await tickets.findOne({
-    ...selector, organizationId, releaseId, kind, sha256, bytes: size, expiresAt,
-  }, { projection: { _id: 1 } });
+  const current = await tickets.findOne(
+    {
+      ...selector,
+      organizationId,
+      releaseId,
+      kind,
+      sha256,
+      bytes: size,
+      expiresAt,
+    },
+    { projection: { _id: 1 } }
+  );
   if (!current || actor.id !== userId || !(expiresAt > (now ?? new Date()))) fail();
   // The HTTP layer must authenticate before resolution and send no-store.
   return {

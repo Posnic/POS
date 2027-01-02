@@ -129,7 +129,8 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   const namespaces = durableCollection(db, 'extension_namespaces');
   const previous = await receipts.findOne({ _id: operationId });
   if (previous) {
-    if (previous.digest !== digest || previous.namespaceId !== key._id) fail('extension_request_conflict');
+    if (previous.digest !== digest || previous.namespaceId !== key._id)
+      fail('extension_request_conflict');
     if (!['completed', 'rejected'].includes(previous.status)) fail('extension_recovery_required');
     const active = await namespaces.findOne(
       { ...key, 'pending.operationId': operationId },
@@ -367,7 +368,11 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
             'pending.phase': 'rejected',
             'pending.failureCode': failureCode,
             'pending.receipt': {
-              digest, namespaceId: key._id, status: 'rejected', failureCode, completedAt: new Date(),
+              digest,
+              namespaceId: key._id,
+              status: 'rejected',
+              failureCode,
+              completedAt: new Date(),
             },
           },
         }
@@ -399,7 +404,11 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
             // Commit the receipt with the state. A restored till must never
             // repeat an effect to fill a gap in the separate receipt index.
             'pending.receipt': {
-              digest, namespaceId: key._id, status: 'completed', result, completedAt: new Date(),
+              digest,
+              namespaceId: key._id,
+              status: 'completed',
+              result,
+              completedAt: new Date(),
             },
             'pending.committedStateDigest': fingerprint({ data: nextState }),
             'pending.phase': 'applied',
@@ -412,7 +421,10 @@ async function executeNamespace(db, scope, descriptor, actor, input, dependencie
   }
   if (row.pending?.operationId !== operationId) {
     const completed = await receipts.findOne({
-      _id: operationId, namespaceId: key._id, digest, status: 'completed',
+      _id: operationId,
+      namespaceId: key._id,
+      digest,
+      status: 'completed',
     });
     if (completed) return completed.result;
     fail('extension_recovery_required');
@@ -434,9 +446,13 @@ async function releaseDecision(namespaces, key, row) {
     { $unset: { pending: '' } }
   );
   // Another retry may already have completed the same cleanup.
-  if (!released.modifiedCount && await namespaces.findOne(
-    { ...key, 'pending.operationId': row.pending.operationId }, { projection: { _id: 1 } }
-  ))
+  if (
+    !released.modifiedCount &&
+    (await namespaces.findOne(
+      { ...key, 'pending.operationId': row.pending.operationId },
+      { projection: { _id: 1 } }
+    ))
+  )
     fail('extension_recovery_required');
 }
 
@@ -495,14 +511,19 @@ async function terminalCleanup(db, scope, descriptor, row, { stopForCapture, rec
     typeof p.requestKey !== 'string' ||
     !/^[a-zA-Z0-9:_-]{16,160}$/.test(p.requestKey) ||
     p.operationId !== hash(`${key._id}:${p.requestKey}`) ||
-    p.digest !== fingerprint({ actorId: p.actorId, command: p.command, expectedRevision: p.expectedRevision })
+    p.digest !==
+      fingerprint({ actorId: p.actorId, command: p.command, expectedRevision: p.expectedRevision })
   )
     return;
   const receipts = durableCollection(db, 'extension_command_receipts');
-  if (stopForCapture && (
-    p.phase !== 'applied' || !p.receipt || !p.committedStateDigest ||
-    !/^[a-f0-9]{24}$/i.test(stopForCapture.actorId || '')
-  )) return;
+  if (
+    stopForCapture &&
+    (p.phase !== 'applied' ||
+      !p.receipt ||
+      !p.committedStateDigest ||
+      !/^[a-f0-9]{24}$/i.test(stopForCapture.actorId || ''))
+  )
+    return;
   const id = { _id: p.operationId };
   const indexed = await receipts.findOne(id);
   // Activation's cross-shop inventory projects only data.version. Read the
@@ -514,7 +535,9 @@ async function terminalCleanup(db, scope, descriptor, row, { stopForCapture, rec
   // The projected inventory may predate a migration at the same revision.
   assertStateVersion(current.data, descriptor);
   const receipt = decisionReceipt(
-    key, { ...row, data: current.data }, indexed ? indexed.completedAt : p.receipt?.completedAt
+    key,
+    { ...row, data: current.data },
+    indexed ? indexed.completedAt : p.receipt?.completedAt
   );
   // Older backups have only the index. A missing index requires the exact
   // receipt committed with the state, and conflicting copies always block.
@@ -541,7 +564,8 @@ async function terminalCleanup(db, scope, descriptor, row, { stopForCapture, rec
       const generation = (row.lifecycle?.generation || 0) + 1;
       if (!Number.isSafeInteger(generation)) fail('extension_lifecycle_sequence_exhausted');
       const event = { generation, actorId: stopForCapture.actorId, changedAt: new Date() };
-      unchanged.lifecycle = row.lifecycle === undefined ? { $exists: false } : { $eq: row.lifecycle };
+      unchanged.lifecycle =
+        row.lifecycle === undefined ? { $exists: false } : { $eq: row.lifecycle };
       unchanged.lifecycleAuditPending = { $exists: false };
       update.$set = {
         lifecycle: { ...event, enabled: false, installed: true },

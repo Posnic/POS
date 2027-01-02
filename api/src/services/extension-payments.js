@@ -77,29 +77,43 @@ function ownsOrigin(row) {
 async function openCheckout(context) {
   const scope = paymentScope(context);
   const key = originScope(scope);
-  const origins = context.db.collection('extension_checkout_origins', { writeConcern: { j: true } });
+  const origins = context.db.collection('extension_checkout_origins', {
+    writeConcern: { j: true },
+  });
   const origin = crypto.randomUUID();
   const hostBinding = require('./extension-checkout-host').binding(origin);
   if (hostBinding === null) fail('extension_payment_origin_required');
   try {
-    await origins.updateOne(key, {
-      $setOnInsert: { origin, ...(hostBinding && { hostBinding }) },
-    }, { upsert: true });
+    await origins.updateOne(
+      key,
+      {
+        $setOnInsert: { origin, ...(hostBinding && { hostBinding }) },
+      },
+      { upsert: true }
+    );
   } catch (error) {
     if (error.code !== 11000) throw error;
   }
   let row = await origins.findOne(key);
   // On upgrade, retain the old UUID so replaying a closed checkout cannot
   // create a second sale. Never transfer a bound origin or adopt open work.
-  if (hostBinding && row && !Object.hasOwn(row, 'hostBinding') &&
-      typeof row.origin === 'string' && /^[a-f0-9-]{36}$/.test(row.origin)) {
-    const pending = await context.db.collection('extension_payments').findOne({
-      license: scope.license,
-      branch_id: scope.branch_id,
-      extensionId: scope.extensionId,
-      preparationSequence: { $exists: true },
-      status: { $nin: ['paid', 'cancelled', 'rejected'] },
-    }, { projection: { _id: 1 } });
+  if (
+    hostBinding &&
+    row &&
+    !Object.hasOwn(row, 'hostBinding') &&
+    typeof row.origin === 'string' &&
+    /^[a-f0-9-]{36}$/.test(row.origin)
+  ) {
+    const pending = await context.db.collection('extension_payments').findOne(
+      {
+        license: scope.license,
+        branch_id: scope.branch_id,
+        extensionId: scope.extensionId,
+        preparationSequence: { $exists: true },
+        status: { $nin: ['paid', 'cancelled', 'rejected'] },
+      },
+      { projection: { _id: 1 } }
+    );
     if (pending) fail('extension_payment_origin_required');
     const binding = require('./extension-checkout-host').binding(row.origin);
     if (!binding) fail('extension_payment_origin_required');
@@ -126,13 +140,19 @@ async function assertSaleAbsent(db, saleId) {
 }
 async function checkReplicatedSale(db, row, resumeOnly = false) {
   if (row.preparationSequence === undefined) return;
-  if (row.status === 'submitting' && !resumeOnly && !(await localOrigin(db, row, row.checkoutOrigin)))
+  if (
+    row.status === 'submitting' &&
+    !resumeOnly &&
+    !(await localOrigin(db, row, row.checkoutOrigin))
+  )
     fail('extension_payment_origin_required');
   if (['preparing', 'pending'].includes(row.status)) await checkDispatch(db, row);
 }
 async function checkDispatch(db, row) {
-  if (row.preparationSequence !== undefined &&
-      (!row.checkoutOrigin || !(await localOrigin(db, row, row.checkoutOrigin))))
+  if (
+    row.preparationSequence !== undefined &&
+    (!row.checkoutOrigin || !(await localOrigin(db, row, row.checkoutOrigin)))
+  )
     fail('extension_payment_origin_required');
   await assertSaleAbsent(db, row.saleId);
 }
@@ -300,7 +320,10 @@ async function preparePayment(context, input) {
         // acknowledgement was lost before stockOperationId was saved.
         operationId: keyed ? `checkout:${id}:payment` : `${context.operationId}:payment`,
         lines: row.lines,
-        stream: { id: scope.extensionId, sequence: keyed ? row.preparationSequence : context.sequence },
+        stream: {
+          id: scope.extensionId,
+          sequence: keyed ? row.preparationSequence : context.sequence,
+        },
       }
     );
     if (movement.status === 'rejected') {
@@ -492,7 +515,10 @@ async function confirmRecordedPayment(context, input, method, options = {}) {
     fail('extension_payment_submission_conflict');
   if (options.cashRecovery)
     await require('./extension-sale-commit').assertRecoveryClaim(
-      db, row, 'cashRecovery', options.cashRecovery.audit.claimId
+      db,
+      row,
+      'cashRecovery',
+      options.cashRecovery.audit.claimId
     );
   if (options.captureMatch) {
     const current = await capturedSale(db, context.scope, row);

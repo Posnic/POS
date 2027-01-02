@@ -251,10 +251,17 @@ module.exports = {
         // Only a recorded marketplace payment can need journal recovery after
         // the paid invoice was saved. Never issue or collect again here.
         const requestId = req.body?.request_id;
-        if (!requestId || !Array.isArray(inv.payments) ||
-            !inv.payments.some((row) => row?.request_id === requestId))
+        if (
+          !requestId ||
+          !Array.isArray(inv.payments) ||
+          !inv.payments.some((row) => row?.request_id === requestId)
+        )
           return fail(res, 'This invoice is already paid');
-        const result = await require('../services/extension-credit').recordPayment(inv, req.body, ctx);
+        const result = await require('../services/extension-credit').recordPayment(
+          inv,
+          req.body,
+          ctx
+        );
         return result.status ? ok(res, result.data, result.message) : fail(res, result.message);
       }
       if (!inv.sale_id) {
