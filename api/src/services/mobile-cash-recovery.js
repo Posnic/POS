@@ -64,7 +64,8 @@ function cashPaymentMatches(entry, bill) {
     ((!Object.hasOwn(bill, 'currencyCode') && !Object.hasOwn(bill, 'currencyDigits')) ||
       (bill.currencyCode === entry.sale.currency && bill.currencyDigits === 2)) &&
     ((!Object.hasOwn(bill, 'cash_received') && !Object.hasOwn(bill, 'change_due')) ||
-      (bill.cash_received === payment.received / 100 && bill.change_due === payment.change / 100)) &&
+      (bill.cash_received === payment.received / 100 &&
+        bill.change_due === payment.change / 100)) &&
     (bill.multi_payment == null ||
       (Array.isArray(bill.multi_payment) && bill.multi_payment.length === 0))
   );
