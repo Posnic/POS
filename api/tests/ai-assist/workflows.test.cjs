@@ -97867,14 +97867,29 @@ test('Basket questions prepare a cash review only on explicit request and cancel
  assert.deepEqual(await snapshot(),before);
  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
  assert.deepEqual(await snapshot(),before);
+ const order='Uh, I want to place an order for two Tea, actually uh, cash payment.';
+ const draft=await ask(order);
+ assert.equal(draft.intent,'cash_sale_action',draft.answer);
+ assert.equal(draft.receipt_summary.total,44);
+ assert.equal(draft.receipt_summary.review_items,true);
+ assert.deepEqual(await snapshot(),before);
+ await post('cash-sales/'+draft.cash_review+'/cancel',{revision:0});
+ assert.deepEqual(await snapshot(),before);
  const cash=require('../../src/services/ai-assist-cash-sales');
  assert.equal(cash.parse('Prepare a cash sale for 2 Tea for my review').orderText,'2 Tea');
  for(const text of ['two Tea and pay','two Tea or three Coffee','two Tea for Lee','two Tea and apply a discount','two Tea then confirm','two Tea and hold it','two Tea if available','Tea']){
   assert(!cash.parse(q.replace('two Tea',text)),text);
  }
+ assert.equal(cash.parse("I'd like to place an order for 2 Tea with cash").reviewOnly,true);
+ for(const text of ['two Tea from a supplier','two Tea with card','two Tea if available','Tea','two Tea or Coffee','two Tea for delivery','two Tea then confirm','two Tea on credit','two Tea and charge my account','two Tea instead of coffee']){
+  assert(!cash.parse(order.replace('two Tea',text)),text);
+ }
  cloud=false;
  for(const state of ['community','unknown']){
   subscriptionState=state;
+  const manual=await ask(order);
+  assert.match(manual.answer,/New Sale.*\n.*No bill was saved/);
+  assert.ok(!manual.cash_review&&!manual.action);
   const guide=await ask(q);
   assert.match(guide.answer,/review/i);
   assert(!guide.cash_review&&!guide.proposal&&!guide.action);
