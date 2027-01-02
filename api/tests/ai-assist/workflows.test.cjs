@@ -5565,6 +5565,8 @@ test('photo review checks the current outlet, permissions and item before append
   assert.equal(await gallery(other),undefined);
 });
 for(const [id,question,restricted,name] of [
+  ["spoken-profile-hi","मीरा राव का कस्टमर प्रोफाइल बनाएं, फोन नंबर 0000000000।",false,"मीरा राव"],
+  ["spoken-profile-ta","மீரா ராவ் க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000.",false,"மீரா ராவ்"],
   ["B177","Register a new customer named Mira Rao with test number 0000000000.",false,"Mira Rao"],
   ["B178","Can we add—wait—create a customer? Name’s Mira Rao, and the number is, uh, 0000000000.",true,"Mira Rao"],
   ["B179","टेस्ट फ़ोन नंबर 0000000000 के साथ मीरा राव नाम के ग्राहक को बनाएं।",false,"मीरा राव"],
@@ -71282,7 +71284,53 @@ if(process.env.ASSIST_REFUND_REPLICA!=='1')test('standalone price approval ident
     question,review,before,result,replay,after,changes,audit},null,2));
 });
 
+test('catalog dictation rejects exclusions, alternatives and unrelated instructions',()=>{
+ const {catalogCommand,registration}=require('../../src/services/ai-assist-catalog-language');
+ for(const q of [
+   'चाय या कॉफी नामक एक नई श्रेणी बनाएं।','சாறு அல்லது காபி என்ற கேடகரி படைக்கவும்.',
+   'TEA-84 SKU को बेचना बंद मत करें।','TEA-84 SKU விற்பனை நிறுத்த வேண்டாம்.',
+   'அனைத்து பொருட்களுக்கும் internal barcodes generate செய்யுங்கள்.',
+   'सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें, चाय को छोड़कर।',
+   'காட்டன் கேப் க்கு ஸ்மால் அல்லது லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.'
+ ])assert.equal(catalogCommand(q),null,q);
+ for(const q of ['मीरा या राव का कस्टमर प्रोफाइल बनाएं, फोन नंबर 0000000000।',
+   'மீரா க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000 மற்றும் 1111111111.'])
+   assert.equal(registration(q),null,q);
+ assert.deepEqual(catalogCommand("Can you add a category? It's Fruit Juice, um, the new one."),{kind:'category',name:'Fruit Juice'});
+});
+
+test('catalog dictation in knowledge mode explains the manual step and preserves the shop',async()=>{
+ cloud=false;
+ const totals=()=>Promise.all(['items','categories','customers'].map(name=>db.collection(name).countDocuments(scope)));
+ const before=await totals();
+ for(const state of ['community','unknown']){
+   subscriptionState=state;
+   for(const [question,label] of [
+     ['ताज़ा पेय नामक एक नई श्रेणी बनाएं।',/Categories/],
+     ['மீரா ராவ் க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000.',/Customers/],
+     ['सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें।',/Items/],
+     ['காட்டன் கேப் க்கு ஸ்மால் மற்றும் லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.',/Items/],
+     ['TEA-84 SKU விற்பனை நிறுத்தவும், உடனடியாக.',/SKU/]
+   ]){
+     const r=await ask(question);
+     assert.ok(!r.proposal&&!r.presentation&&!r.action);
+     assert.doesNotMatch(r.answer,/0000000000/);
+     assert.match(r.answer,label);
+     assert.ok(r.answer.split('\n').length<=3);
+   }
+ }
+ assert.deepEqual(await totals(),before);
+});
+
 for(const [id,question,kind,expected] of [
+  ["spoken-category-hi","ताज़ा पेय नामक एक नई श्रेणी बनाएं।","category","ताज़ा पेय"],
+  ["spoken-category-ta","மூலிகை பானம் என்ற கேடகரி படைக்கவும்.","category","மூலிகை பானம்"],
+  ["spoken-category-denied","Can you add a category? It's Fruit Juice, um, the new one.","category",false],
+  ["spoken-size-ta","காட்டன் கேப் க்கு ஸ்மால் மற்றும் லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.","variants",["ஸ்மால்","லார்ஜ்"]],
+  ["spoken-barcode-hi","सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें।","barcodes",true],
+  ["spoken-barcode-ta","அனைத்து பொருட்களுக்கும் பார்கோட் இல்லாதவை உள்ளன, அவற்றுக்கு internal barcodes generate செய்யுங்கள்.","barcodes",true],
+  ["spoken-stop-hi","TEA-84 SKU को बेचना बंद कर दें, तुरंत प्रभाव से।","archive",true],
+  ["spoken-stop-ta","TEA-84 SKU விற்பனை நிறுத்தவும், உடனடியாக.","archive",true],
   ["B169","Please create a new category called Herbal Drinks.","category","Herbal Drinks"],
   ["B170","We need a new category—wait, actually, can we create one for Herbal Drinks?","category",false],
   ["B171","हर्बल ड्रिंक्स नाम की एक नई आइटम कैटेगरी बना दो।","category","हर्बल ड्रिंक्स"],

@@ -37,17 +37,25 @@ function catalogCommand(input) {
       corrected
     );
   const variantsText = spoken ? 'Add ' + spoken[3] + ' ' + spoken[1] + ' for ' + spoken[2] : text;
+  // Only consume a spoken restart when the name has an explicit boundary.
+  const newLabel =
+    /^(?:add|create) a (?:new )?category\?\s+it['’]s ([\p{L}\p{M}\p{N} .&'-]+),\s*(?:um,\s*)?the new one$/iu.exec(
+      text
+    );
+  if (newLabel && !/\b(?:or|instead|not|unless|then|except)\b/i.test(newLabel[1]))
+    return { kind: 'category', name: newLabel[1].trim() };
   const category =
     /^(?:we|i)\s+(?:want|need)\s+a\s+(?:new\s+)?(?:product\s+)?category[,\s\u2014]+(?:(?:wait|actually|uh)[,\s\u2014]+)*(?:can|could)\s+(?:we|you)\s+(?:create|add|make)\s+one\s+(?:for|called|named)\s+(.+)$/iu.exec(
       text
     ) ||
-    /^(.+?)\s+नाम\s+(?:की|का|से)\s+(?:एक\s+)?(?:नई\s+)?(?:(?:आइटम|प्रोडक्ट)\s+)?(?:कैटेगरी|श्रेणी|कैटेगिरी)\s+(?:बना दो|बनाओ|बनाएं|बनाएँ|जोड़ें)$/u.exec(
+    /^(.+?)\s+(?:नाम\s+(?:की|का|से)|नामक)\s+(?:एक\s+)?(?:नई\s+)?(?:(?:आइटम|प्रोडक्ट)\s+)?(?:कैटेगरी|श्रेणी|कैटेगिरी)\s+(?:बना दो|बनाओ|बनाएं|बनाएँ|जोड़ें)$/u.exec(
       text
     ) ||
-    /^(.+?)\s+(?:என்ற|எனும்)\s+(?:புதிய\s+)?(?:பொருள்\s+)?(?:வகையை|வகை|பிரிவை)\s+(?:உருவாக்கவும்|சேர்க்கவும்|உருவாக்கு)$/u.exec(
+    /^(.+?)\s+(?:என்ற|எனும்)\s+(?:புதிய\s+)?(?:பொருள்\s+)?(?:வகையை|வகை|பிரிவை|கேடகரி)\s+(?:உருவாக்கவும்|சேர்க்கவும்|உருவாக்கு|படைக்கவும்)$/u.exec(
       text
     );
-  if (category) return { kind: 'category', name: category[1].trim() };
+  if (category && !/(?:^|\s)(?:मत|नहीं|या|வேண்டாம்|அல்லது|இல்லை)(?:\s|$)/u.test(category[1]))
+    return { kind: 'category', name: category[1].trim() };
 
   const before =
     /^(?:create|add|make|set up)\s+(.+?)\s+(sizes?|colou?rs?)\s+(?:for|to|of)\s+(?:the\s+)?(.+?)(?:\s+(?:product|item))?$/iu.exec(
@@ -55,7 +63,7 @@ function catalogCommand(input) {
     );
   const local =
     /^(.+?)\s+के लिए\s+(.+?)\s+(साइज़|साइज|रंग)\s+(?:ऐड करें|जोड़ें|बनाएं|बना दो)$/u.exec(text) ||
-    /^(.+?)(?:-க்கு|க்கு|க்கு ஏற்ப|ற்கு)\s+(.+?)\s+(அளவுகளைச்?|நிறங்களைச்?)\s+(?:சேர்க்கவும்|உருவாக்கவும்)$/u.exec(
+    /^(.+?)(?:-க்கு|க்கு|க்கு ஏற்ப|ற்கு)\s+(.+?)\s+(அளவுகளைச்?|நிறங்களைச்?|சைஸ்கள்)\s+(?:சேர்க்கவும்|உருவாக்கவும்|கிரியேட் செய்யவும்)$/u.exec(
       text
     );
   if (before || local) {
@@ -100,6 +108,12 @@ function catalogCommand(input) {
     /^(?:sabhi|saare) (?:items|products) ke liye (?:internal )?barcodes? (?:generate|assign|create) karo jo (?:abhi tak )?barcode ke bina hain?$/i.test(
       text
     ) ||
+    /^सभी (?:आइटम|उत्पादों) के लिए जिनका बारकोड (?:गायब|नहीं) है,? (?:उनके लिए )?(?:इंटरनल )?बारकोड (?:जेनरेट करें|बनाएं)$/u.test(
+      text
+    ) ||
+    /^(?:அனைத்து|எல்லா) பொருட்களுக்கும் (?:பார்கோட்|பார்கோடு) இல்லாதவை உள்ளன,? அவற்றுக்கு (?:internal |உள்ளக )?(?:barcodes generate செய்யுங்கள்|பார்கோடு உருவாக்கவும்)$/iu.test(
+      text
+    ) ||
     /^(?:barcode|பார்கோடு) இல்லாத (?:அனைத்து|எல்லா) பொருட்களுக்கும் (?:உள்ளக )?(?:barcode|பார்கோடு)(?:-?களை)? (?:உருவாக்க வேண்டும்|உருவாக்கவும்|சேர்க்கவும்)$/iu.test(
       text
     )
@@ -107,6 +121,9 @@ function catalogCommand(input) {
     return { kind: 'barcodes' };
 
   const archive =
+    /^([\w.-]+) SKU (?:को बेचना बंद (?:कर दें|करें)(?:,? तुरंत(?: प्रभाव से)?)?|விற்பனை(?:யை)? நிறுத்தவும்(?:,? உடனடியாக)?)$/iu.exec(
+      text
+    ) ||
     /^(?:stop selling|discontinue|archive|withdraw)\s+(?:(?:the|that|this)\s+)?(?:(?:product|item)(?:\s+with|,)?\s+)?sku\s+([\w.-]+?)(?:\s+(?:immediately|now)|\?\s+(?:yeah,\s+)?take it off the shelf(?: now)?)?$/i.exec(
       text
     ) ||
@@ -121,6 +138,12 @@ function catalogCommand(input) {
 // a note or a second change must never become part of a new customer.
 function registration(input) {
   const text = input.trim().replace(/[.!?।]+$/u, '');
+  const profile =
+    /^([\p{L}\p{M} .’'-]{1,80}?) (?:का कस्टमर प्रोफाइल (?:बनाएं|बनाएँ|बनाओ),? (?:फोन|फ़ोन) नंबर|க்கு (?:ஒரு )?கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள்,? ஃபோன் நம்பர்) (\+?\d[\d ()-]*\d)$/u.exec(
+      text
+    );
+  if (profile && !/(?:^|\s)(?:मत|नहीं|या|और|வேண்டாம்|அல்லது|மற்றும்)(?:\s|$)/u.test(profile[1]))
+    return { name: profile[1].trim(), phone: profile[2] };
   const local =
     /^(?:टेस्ट\s+)?(?:फ़ोन|फोन|मोबाइल)\s+नंबर\s+(\+?\d[\d ()-]*\d)\s+के साथ\s+(.+?)\s+नाम\s+(?:के|की)\s+ग्राहक(?: को)?\s+(?:बनाएं|बनाएँ|जोड़ें|बना दो)$/u.exec(
       text
@@ -138,4 +161,37 @@ function registration(input) {
     );
   return match ? { name: match[1], phone: match[2] } : null;
 }
-module.exports = { catalogCommand, registration };
+function manualSteps(kind, question, preference) {
+  const locale =
+    !preference || preference === 'auto'
+      ? /[\u0900-\u097f]/u.test(question)
+        ? 'hi'
+        : /[\u0b80-\u0bff]/u.test(question)
+          ? 'ta'
+          : 'en'
+      : preference;
+  const steps = {
+    category: {
+      hi: 'Categories खोलें और नई श्रेणी का नाम दर्ज करें।\nउसी नाम की श्रेणी पहले से न हो तो सेव करें।',
+      ta: 'Categories இல் புதிய வகையின் பெயரை உள்ளிடுங்கள்.\nஅதே பெயர் ஏற்கனவே இல்லையெனில் சேமியுங்கள்.',
+      en: 'Open Categories and enter the new category name.\nCheck for an existing category with that name before saving.',
+    },
+    customer: {
+      hi: 'Customers में पहले फ़ोन नंबर खोजें।\nखाता न मिलने पर नाम और फ़ोन नंबर डालकर सेव करें।',
+      ta: 'Customers இல் முதலில் தொலைபேசி எண்ணைத் தேடுங்கள்.\nகணக்கு இல்லையெனில் பெயர், எண்ணை உள்ளிட்டு சேமியுங்கள்.',
+      en: 'Search Customers by phone first.\nIf there is no match, add the name and phone number and save.',
+    },
+    variants: {
+      hi: 'Inventory → Items में सही SKU खोलें।\nहर विकल्प का आकार, रंग और SKU जाँचकर सेव करें।',
+      ta: 'Inventory → Items இல் சரியான SKU ஐத் திறக்கவும்.\nஒவ்வொரு வகையின் அளவு, நிறம், SKU ஆகியவற்றைச் சரிபார்த்து சேமிக்கவும்.',
+      en: 'Find the exact SKU in Inventory → Items.\nCheck the size, colour and SKU for each variant before saving.',
+    },
+    barcodes: {
+      hi: 'Inventory → Items में केवल खाली बारकोड वाले आइटम देखें।\nहर एक को अलग बारकोड दें। मौजूदा कोड न बदलें।',
+      ta: 'Inventory → Items இல் பார்கோடு இல்லாத பொருட்களை மட்டும் பாருங்கள்.\nதனித்தனி பார்கோடுகளை இடுங்கள். இருக்கும் குறியீடுகளை மாற்றாதீர்கள்.',
+      en: 'In Inventory → Items, find items without a barcode.\nAssign each a unique code and leave existing codes unchanged.',
+    },
+  };
+  return Object.hasOwn(steps, kind) ? steps[kind][locale] : undefined;
+}
+module.exports = { catalogCommand, registration, manualSteps };

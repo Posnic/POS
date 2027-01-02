@@ -4248,6 +4248,14 @@ class AskPosnicController {
           answer =
             'No product was changed. Open Inventory → Items and check the exact SKU before changing availability. ' +
             answer;
+        if (op && ['community', 'unknown'].includes(state)) {
+          const steps = require('../services/ai-assist-catalog-language').manualSteps(
+            op.kind,
+            originalQuestion,
+            preferences.response_language
+          );
+          if (steps) answer = steps;
+        }
         const manualPrice =
           (op?.useOutletCurrency
             ? op.amount + ' in shop currency'
