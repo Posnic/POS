@@ -55,9 +55,15 @@ async function plan(req, entry, sale, minor) {
   return { paymentId: p.reference, gatewayId: p.gatewayId, digital, cash: minor - digital };
 }
 
-// A recorded return survives a timeout at the payment provider. Always retry the same
-// merchant receipt and look up a lost response before attempting another submission.
-async function settle(req, row, deps = {}) {
+// Reserve the first lookup in the same write that makes settling visible.
+// Otherwise a concurrent status check could consume that worker's turn.
+function settlementLease() {
+  return { leaseId: require('node:crypto').randomUUID(), lease: new Date(Date.now() + 60000) };
+}
+
+// Only the worker that persisted the transition to settling may submit.
+// All later requests reconcile the original receipt, including legacy rows.
+async function settle(req, row, deps = {}, initial) {
   const db = req.db.collection('mobile_return_reviews');
   const { paymentId, gatewayId, digital } = row.transfer;
   if (!digital) return row.outcome;
@@ -67,25 +73,62 @@ async function settle(req, row, deps = {}) {
     fail('Check the original refund gateway.', 409);
   const payments = (deps.razorpay || g.client()).payments;
   const receipt = 'mobile_' + String(row._id);
-  const query = { _id: row._id, state: 'settling' };
+  const reservation = initial || settlementLease();
+  const { leaseId } = reservation;
+  const query = {
+    _id: row._id,
+    state: 'settling',
+    license: row.license,
+    branchId: row.branchId,
+    userId: row.userId,
+    device: row.device,
+    journal: row.journal,
+    transfer: { $eq: row.transfer },
+    outcome: { $eq: row.outcome },
+    refundKey: row.refundKey ? { $eq: row.refundKey } : { $exists: false },
+    refundId: row.refundId ? { $eq: row.refundId } : { $exists: false },
+  };
+  const owned = { ...query, leaseId, $expr: { $gt: ['$lease', '$$NOW'] } };
   const pending = { ...row.outcome, status: 'pending' };
-  const claimed = await db.updateOne(
-    { ...query, $or: [{ lease: { $exists: false } }, { lease: { $lt: new Date() } }] },
-    { $set: { lease: new Date(Date.now() + 60000) } }
-  );
-  if (!claimed.modifiedCount) return pending;
+  if (!initial) {
+    const claimed = await db.updateOne(
+      { ...query, $or: [{ lease: { $exists: false } }, { lease: { $lt: new Date() } }] },
+      { $set: reservation }
+    );
+    if (!claimed.modifiedCount) return pending;
+  }
   try {
+    if (initial && !(await db.findOne(owned))) return pending;
     let refund;
     if (row.refundId) refund = await payments.fetchRefund(paymentId, row.refundId);
     else {
-      const list = await payments.fetchMultipleRefund(paymentId, { count: 100 });
-      if (!Array.isArray(list?.items)) return pending;
-      refund = list.items.find((i) => i.receipt === receipt);
+      // A matching first page alone cannot prove the reference is unique.
+      // Bound lookup work and never infer permission to pay from a paged list.
+      const count = 100;
+      let skip = 0;
+      for (;;) {
+        if (skip && !(await db.findOne(owned))) return pending;
+        const list = await payments.fetchMultipleRefund(paymentId, { count, skip });
+        if (!Array.isArray(list?.items) || list.items.length > count) return pending;
+        for (const item of list.items) {
+          if (item?.receipt !== receipt) continue;
+          if (refund) return { ...pending, status: 'review' };
+          refund = item;
+        }
+        if (list.items.length < count) break;
+        skip += count;
+        if (skip >= 1000) return pending;
+      }
       if (!refund) {
-        if (list.items.length >= 100) return pending;
-        // An older unkeyed request might already have succeeded even when
-        // the provider list is empty. Reconcile it, never issue a new POST.
+        if (skip) return pending;
         if (!row.refundKey) return { ...pending, status: 'review' };
+        if (!initial) return pending;
+        const started = await db.updateOne(
+          { ...owned, submittedAt: { $exists: false } },
+          { $currentDate: { submittedAt: true } },
+          { writeConcern: { w: 'majority', j: true } }
+        );
+        if (started.modifiedCount !== 1) return pending;
         const payload = { amount: digital, receipt, speed: 'normal' };
         refund = deps.razorpay
           ? await payments.refund(paymentId, payload)
@@ -103,18 +146,19 @@ async function settle(req, row, deps = {}) {
       return pending;
     const reference = refund.id;
     if (refund.status !== 'processed') {
-      await db.updateOne(query, { $set: { refundId: reference } });
+      const saved = await db.updateOne(owned, { $set: { refundId: reference } });
+      if (!saved.matchedCount) return pending;
       return { ...pending, status: refund.status === 'failed' ? 'review' : 'pending' };
     }
     const outcome = { ...row.outcome, status: 'processed', reference };
-    await db.updateOne(query, {
+    const saved = await db.updateOne(owned, {
       $set: { state: 'complete', refundId: reference, outcome, settled: new Date() },
     });
-    return outcome;
+    return saved.matchedCount ? outcome : pending;
   } catch {
     return pending;
   } finally {
-    await db.updateOne({ _id: row._id }, { $unset: { lease: '' } });
+    await db.updateOne({ _id: row._id, leaseId }, { $unset: { lease: '', leaseId: '' } });
   }
 }
-module.exports = { plan, settle, refundable, cashOnly };
+module.exports = { plan, settle, settlementLease, refundable, cashOnly };

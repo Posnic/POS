@@ -80,9 +80,15 @@ async function post(req, row, deps) {
       fail('Check the replacement receipt at the till.', 409);
     if (existing.state !== 'complete') await mobile.finish(req.db, existing, c, deps);
     const next = row.transfer?.digital ? 'settling' : 'complete';
-    await db.updateOne(criteria, { $set: { state: next }, $unset: { lease: 1, replacement: 1 } });
+    const digital = require('./mobile-digital-refunds');
+    const reservation = next === 'settling' ? digital.settlementLease() : null;
+    const saved = await db.updateOne(criteria, {
+      $set: { state: next, ...reservation },
+      $unset: reservation ? { replacement: 1 } : { lease: 1, replacement: 1 },
+    });
+    if (!saved.modifiedCount) fail('Exchange already in progress.', 409);
     return next === 'settling'
-      ? require('./mobile-digital-refunds').settle(req, row, deps)
+      ? digital.settle(req, row, deps, reservation)
       : row.outcome;
   } catch (error) {
     await db.updateOne(criteria, { $unset: { lease: 1 } });

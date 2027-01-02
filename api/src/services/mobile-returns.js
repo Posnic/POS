@@ -663,12 +663,13 @@ async function finalize(req, row, deps, outcome) {
   if (row.transfer) {
     const { cash, digital: amount } = row.transfer;
     const saved = { ...outcome, cash, digital: amount, status: amount ? 'pending' : 'processed' };
+    const reservation = amount ? digital.settlementLease() : null;
     const result = await db.updateOne(identity, {
-      $set: { state: amount ? 'settling' : 'complete', outcome: saved },
+      $set: { state: amount ? 'settling' : 'complete', outcome: saved, ...reservation },
       $unset: { payload: 1, recovery: 1 },
     });
     if (!result.modifiedCount) return confirm(req, deps);
-    return amount ? digital.settle(req, { ...row, outcome: saved }, deps) : saved;
+    return amount ? digital.settle(req, { ...row, outcome: saved }, deps, reservation) : saved;
   }
   const recovery = row.recovery ?? {
     review: String(row._id),
