@@ -77825,7 +77825,8 @@ test('shift and commission drilldowns retain seller identity across time windows
  assert.doesNotMatch(JSON.stringify(await call(assistant+'history/'+report.conversation_id)),/KWD 12.355|INR 40.00/);
 });
 
-test('commission estimates keep one seller across rate and date changes, ambiguity and reassignment',async()=>{
+test('commission estimates keep one seller across rate and date changes, ambiguity and reassignment',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
  const users=db.collection('users');
  await users.updateOne({_id:owner},{$set:{username:'Mira','access.report.read':true,'access.user.read':true,'access.sales.read':true}});
  await users.updateOne({_id:cashier},{$set:{username:'Ravi Kumar'}});
@@ -94849,7 +94850,8 @@ test('daily payment selections show only requested portions beside the full reco
   }
   assert.deepEqual(await snapshot(),before);
 });
-test('same clock sales resolves the local cutoff and never expands to the full previous day',async()=>{
+test('same clock sales resolves the local cutoff and never expands to the full previous day',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
   const clock=require('../../src/services/ai-assist-stock-window');
   const zone='America/New_York';
   const range=(start,end,now)=>clock.resolve({sameClock:true,start:0},{start_date:start,end_date:end},zone,Date.parse(now));
