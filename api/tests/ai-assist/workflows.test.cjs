@@ -64366,6 +64366,22 @@ test('overdue accounts generate review-only reminders without contacting custome
   if(process.env.REMINDER_PROOF)fs.writeFileSync(process.env.REMINDER_PROOF,JSON.stringify({people,receipts,runs,restricted,individual,targeted},null,2));
 });
 
+test('customer match guidance without live access never claims to have checked accounts',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const question of ['डुप्लिकेट ग्राहक खाते दिखाएँ','ஒரே மாதிரியான வாடிக்கையாளர் கணக்குகளைச் சரிபார்க்கவும்']){
+      const r=await ask(question);
+      assert.ok(!r.presentation&&!r.metrics&&!r.link&&!r.action&&!r.proposal);
+      if(state==='expired') assert.doesNotMatch(r.answer,/Customers/);
+      else{
+        assert.match(r.answer,/Customers/);
+        assert.ok(r.answer.split('\n').length<=3);
+      }
+    }
+  }
+});
+
 test('customer match review groups exact contacts without exposing contacts or merging accounts',async t=>{
   const users=db.collection('users'),customers=db.collection('customers');
   await users.updateOne({_id:owner},{$set:{'access.report.read':true}});
@@ -64404,6 +64420,24 @@ test('customer match review groups exact contacts without exposing contacts or m
   assert.equal(runs[2].reply.presentation.rows.length,11);
   assert.deepEqual(runs.map(r=>r.reply.matchField),['both','phone','email']);
   assert.ok(runs[2].reply.presentation.rows.every(row=>row[2]==='Email'));
+  for(const [question,label] of [
+    ['Uh, could you check for um duplicate customer profiles? I mean, any duplicates in the system?',/12 customer accounts/],
+    ['क्या आप डुप्लीकेट कस्टमर प्रोफाइल्स चेक कर सकते हैं?',/12 ग्राहक/],
+    ['डुप्लिकेट ग्राहक खाते दिखाएँ',/12 ग्राहक/],
+    ['நீயே டுப்ளிகேட் கஸ்டமர் ப்ரொஃபைல்ஸ் சரிபார்க்க முடியுமா?',/12 வாடிக்கையாளர்/],
+    ['ஒரே மாதிரியான வாடிக்கையாளர் கணக்குகளைச் சரிபார்க்கவும்',/12 வாடிக்கையாளர்/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'customer_matches',r.answer);
+    assert.match(r.answer,label);
+    assert.deepEqual(r.presentation.rows,all.rows);
+    assert.ok(!r.proposal&&!r.action);
+    assert.doesNotMatch(JSON.stringify(r),/@example|5550148|Foreign|Deleted|Other outlet|Family|Unrelated/i);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
+  const matching=require('../../src/services/ai-assist-customer-matches');
+  for(const q of ['डुप्लिकेट ग्राहक खाते हटाओ','दिल्ली में डुप्लिकेट ग्राहक खाते दिखाएँ','டுப்ளிகேட் கஸ்டமர் கணக்குகளை இணைக்கவும்','டுப்ளிகேட் கஸ்டமர் பில்களை சரிபார்க்கவும்'])
+    assert.ok(!matching.matches(q),q);
   const refused=await ask('Merge duplicate customer accounts');
   if(process.env.ASSIST_MATCH_UI)await require('./customer-match-review.cjs')(t,{url,token,branch,records,runs,refused,snapshot,before});
   assert.match(refused.answer,/No accounts were changed/);
