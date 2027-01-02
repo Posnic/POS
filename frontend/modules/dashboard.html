@@ -2,6 +2,29 @@
     <div id="containerbar" class="blur-dashboard">
         <div class="breadcrumbbar">
           <div class="col-md-12 loader-login spin">
+            <!-- Greeting + quick links in one compact bar. The greeting is worked
+                 out on the client from the time of day (no request); the links are
+                 one click to the pages people use most, each carrying the same ACL
+                 as its menu item so a user only sees the ones they can open. -->
+            <div class="row">
+                <div class="col-lg-12">
+                    <div class="card m-b-30">
+                        <div class="card-body" style="padding:14px 18px;">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap:10px;">
+                                <h5 class="text-primary mb-0" id="dashboard_greeting"><lang class="lang_welcome">Welcome</lang></h5>
+                                <div class="d-flex flex-wrap" style="gap:8px;">
+                                    <a href="#/sales/new" data-module="sales" data-access="write" class="btn btn-primary btn-sm"><i class="feather icon-plus-circle mr-1"></i><lang class="lang_addnewsale_title">New Sale</lang></a>
+                                    <a href="#/sales" data-module="sales" data-access="read||write||delete" class="btn btn-light btn-sm"><i class="feather icon-shopping-bag mr-1"></i><lang class="lang_salehistory_title">Sales History</lang></a>
+                                    <a href="#/quickreport" data-module="report" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-bar-chart-2 mr-1"></i><lang class="lang_daily_report">Daily Report</lang></a>
+                                    <a href="#/items" data-module="item" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-package mr-1"></i><lang class="lang_itemdetail_title">Items</lang></a>
+                                    <a href="#/items/new" data-module="item" data-access="write" class="btn btn-light btn-sm"><i class="feather icon-plus mr-1"></i><lang class="lang_additem_title">Add Item</lang></a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Setup checklist (Lightspeed study LS1): what this shop has not
                  done yet, from live state. Hides itself when done or dismissed. -->
             <!--
@@ -23,17 +46,16 @@
                         <div class="card-body py-2">
                             <div class="d-flex align-items-center justify-content-between flex-wrap mb-1" style="gap:8px;">
                                 <span class="demo-data-card-title">
-                                    <i class="feather icon-package mr-1"></i><lang class="lang_demo_card_title">Your shop still has its sample records</lang>
+                                    <i class="feather icon-package mr-1"></i><lang class="lang_demo_card_title">Ready to start selling your own products?</lang>
                                 </span>
                                 <span class="demo-data-card-actions">
-                                    <button type="button" class="btn btn-sm btn-outline-danger" id="demo_card_remove"><lang class="lang_demoremove_button">Remove the sample data</lang></button>
-                                    <button type="button" class="btn btn-sm btn-link text-muted" id="demo_card_keep"><lang class="lang_demo_card_keep">Keep them for now</lang></button>
+                                    <button type="button" class="btn btn-sm pos-compact-action pos-compact-primary" id="demo_card_remove"><lang class="lang_demo_start_fresh">Start fresh</lang></button>
+                                    <button type="button" class="btn btn-sm pos-compact-action" id="demo_card_keep"><lang class="lang_demo_card_keep">Keep exploring</lang></button>
                                 </span>
                             </div>
                             <div class="demo-data-card-counts" id="demo_data_card_counts"></div>
                             <small class="text-muted d-block mt-1">
-                                <lang class="lang_demo_card_help">These came with the demo so you could try the till, and the figures on this page include them.
-                                    Removing them takes nothing you created yourself.</lang>
+                                <lang class="lang_demo_card_clean_start_help">Your totals include samples. Starting fresh removes sample records and every sale with a sample product, including mixed sales. You can do this later in Settings → Demo Data.</lang>
                             </small>
                         </div>
                     </div>
@@ -83,29 +105,6 @@
                 </div>
             </div>
 
-            <!-- Greeting + quick links in one compact bar. The greeting is worked
-                 out on the client from the time of day (no request); the links are
-                 one click to the pages people use most, each carrying the same ACL
-                 as its menu item so a user only sees the ones they can open. -->
-            <div class="row">
-                <div class="col-lg-12">
-                    <div class="card bg-primary-rgba m-b-30">
-                        <div class="card-body" style="padding:14px 18px;">
-                            <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap:10px;">
-                                <h5 class="text-primary mb-0" id="dashboard_greeting"><lang class="lang_welcome">Welcome</lang></h5>
-                                <div class="d-flex flex-wrap" style="gap:8px;">
-                                    <a href="#/sales/new" data-module="sales" data-access="write" class="btn btn-primary btn-sm"><i class="feather icon-plus-circle mr-1"></i><lang class="lang_addnewsale_title">New Sale</lang></a>
-                                    <a href="#/sales" data-module="sales" data-access="read||write||delete" class="btn btn-light btn-sm"><i class="feather icon-shopping-bag mr-1"></i><lang class="lang_salehistory_title">Sales History</lang></a>
-                                    <a href="#/quickreport" data-module="report" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-bar-chart-2 mr-1"></i><lang class="lang_daily_report">Daily Report</lang></a>
-                                    <a href="#/items" data-module="item" data-access="read" class="btn btn-light btn-sm"><i class="feather icon-package mr-1"></i><lang class="lang_itemdetail_title">Items</lang></a>
-                                    <a href="#/items/new" data-module="item" data-access="write" class="btn btn-light btn-sm"><i class="feather icon-plus mr-1"></i><lang class="lang_additem_title">Add Item</lang></a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <!-- The six numbers a manager reads, for the chosen period. Financial
                  layer: a salesperson never sees the shop's money totals. -->
             <div class="row" data-module="dashboard" data-access="financials">
@@ -116,12 +115,13 @@
                                 <h5 class="mb-0 text-secondary"><i class="feather icon-bar-chart-2 mr-1"></i> <lang class="lang_totals">Totals</lang> <span class="text-muted" style="font-size:12px;" id="kpi_period_label"></span></h5>
                             </div>
                             <div class="row text-center">
-                                <div class="col-6 col-md-4 col-lg-2 mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_noreturnds">Total Sales</lang></div><h4 class="mb-0" id="kpi_sales"><lang class="lang_text_2">&mdash;</lang></h4></div>
-                                <div class="col-6 col-md-4 col-lg-2 mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_purchase">Total Purchase</lang></div><h4 class="mb-0" id="kpi_purchase"><lang class="lang_text_2">&mdash;</lang></h4></div>
-                                <div class="col-6 col-md-4 col-lg-2 mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_expenses">Total Expenses</lang></div><h4 class="mb-0" id="kpi_expenses"><lang class="lang_text_2">&mdash;</lang></h4></div>
-                                <div class="col-6 col-md-4 col-lg-2 mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_tax">Total Tax</lang></div><h4 class="mb-0" id="kpi_tax"><lang class="lang_text_2">&mdash;</lang></h4></div>
-                                <div class="col-6 col-md-4 col-lg-2 mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_upi">Total UPI</lang></div><h4 class="mb-0" id="kpi_upi"><lang class="lang_text_2">&mdash;</lang></h4></div>
-                                <div class="col-6 col-md-4 col-lg-2 mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_cash">Total Cash</lang></div><h4 class="mb-0" id="kpi_cash"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div class="col-6 col-md-4 col-lg mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_noreturnds">Total Sales</lang></div><h4 class="mb-0" id="kpi_sales"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div class="col-6 col-md-4 col-lg mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_purchase">Total Purchase</lang></div><h4 class="mb-0" id="kpi_purchase"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div class="col-6 col-md-4 col-lg mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_expenses">Total Expenses</lang></div><h4 class="mb-0" id="kpi_expenses"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div class="col-6 col-md-4 col-lg mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_tax">Total Tax</lang></div><h4 class="mb-0" id="kpi_tax"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div id="kpi-upi-tile" class="col-6 col-md-4 col-lg mb-2 branch-upi" hidden><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_upi">Total UPI</lang></div><h4 class="mb-0" id="kpi_upi"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div class="col-6 col-md-4 col-lg mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_total_cash">Total Cash</lang></div><h4 class="mb-0" id="kpi_cash"><lang class="lang_text_2">&mdash;</lang></h4></div>
+                                <div class="col-6 col-md-4 col-lg mb-2"><div class="text-muted" style="font-size:12.5px;"><lang class="lang_card">Card</lang></div><h4 class="mb-0" id="kpi_card"><lang class="lang_text_2">&mdash;</lang></h4></div>
                             </div>
                         </div>
                     </div>
@@ -138,7 +138,7 @@
                                 <span class="text-muted" id="profit_sales_count" style="font-size:12px;"></span>
                             </div>
                             <div class="row text-center align-items-center" style="font-size:13.5px;">
-                                <div class="col-6 col-md mb-2"><div class="text-muted"><lang class="lang_rgrp_sales">Sales</lang></div><div class="f-w-6" id="profit_revenue">-</div></div>
+                                <div class="col-6 col-md mb-2"><div class="text-muted"><lang class="lang_net_sales_excluding_tax">Net sales (excluding tax)</lang></div><div class="f-w-6" id="profit_revenue">-</div></div>
                                 <div class="col-6 col-md mb-2"><div class="text-muted"><lang class="lang_cost_of_goods">Cost of goods</lang></div><div class="f-w-6" id="profit_cogs">-</div></div>
                                 <div class="col-6 col-md mb-2"><div class="text-muted"><lang class="lang_gross_profit">Gross profit</lang></div><div class="f-w-6 text-success" id="profit_gross">-</div></div>
                                 <div class="col-6 col-md mb-2"><div class="text-muted"><lang class="lang_expensecut_title">Expenses</lang></div><div class="f-w-6 text-danger" id="profit_expenses">-</div></div>

@@ -122,6 +122,17 @@ describe('StockLogsRepository', () => {
       expect(r.message).toBe(SUCCESS_MESSAGES.STOCK_LOGS_RETRIEVED);
     });
 
+    test('orders item movements by time before limiting the page despite hashed IDs', async () => {
+      repo.page.mockResolvedValue({ status: true, data: { list: [] } });
+      await repo.getStockLogs({ view_item_id: FAKE_ITEM }, { limit: 5 });
+      expect(repo.page).toHaveBeenCalledWith(
+        'stocklogs',
+        {},
+        expect.objectContaining({ view_item_id: expect.anything() }),
+        { page: 1, limit: 5, sort: { created_date: -1, _id: -1 } }
+      );
+    });
+
     test('applies license and branch filters', async () => {
       repo.page.mockResolvedValue({
         status: true,

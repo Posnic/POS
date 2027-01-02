@@ -161,6 +161,11 @@ class ReceivingRepository extends BaseModel {
       updated_date: new Date(),
     };
 
+    dataToInsert.wording_snapshot = await require('../services/document-wording-snapshot').capture(
+      await this.getCollection('settings'),
+      dataToInsert.license,
+      dataToInsert.branch_id || BaseModel.currentBranch
+    );
     const result = await collection.insertOne(dataToInsert);
     return await this.findById(result.insertedId);
   }
@@ -177,6 +182,9 @@ class ReceivingRepository extends BaseModel {
       updated_by: BaseModel.loggedUser,
       updated_by_id: BaseModel.loggedUser,
     };
+    for (const key of Object.keys(dataToUpdate))
+      if (key === 'wording_snapshot' || key.startsWith('wording_snapshot.'))
+        delete dataToUpdate[key];
 
     await collection.updateOne(
       {
@@ -224,7 +232,12 @@ class ReceivingRepository extends BaseModel {
 
     // Stock log integration (PHP line 950-965)
     // Only log if receiving_status is 'Received' AND stock_management is enabled
-    if (stockManagement && receiving.receiving_status === 'Received' && receiving.items) {
+    if (
+      stockManagement &&
+      receiving.add_to_stock !== false &&
+      receiving.receiving_status === 'Received' &&
+      receiving.items
+    ) {
       const stockLogsRepository = new StockLogsRepository();
       const itemsCollection = await this.getCollection('items');
       const now = new Date();
@@ -281,7 +294,7 @@ class ReceivingRepository extends BaseModel {
           // Update item quantity (PHP line 963)
           await itemsCollection.updateOne(
             { _id: itemObjectId, license: BaseModel.license },
-            { $set: { available_quantity: closingBalance } }
+            { $set: { available_quantity: closingBalance, updated_date: new Date() } }
           );
         } catch (itemError) {
           console.error(`Error processing stock log for item ${item.item_id}:`, itemError);
@@ -455,6 +468,13 @@ class ReceivingRepository extends BaseModel {
       updated_date: new Date(),
     }));
 
+    const settings = await this.getCollection('settings');
+    for (const row of dataToInsert)
+      row.wording_snapshot = await require('../services/document-wording-snapshot').capture(
+        settings,
+        row.license,
+        row.branch_id || BaseModel.currentBranch
+      );
     const result = await collection.insertMany(dataToInsert);
     const insertedIds = Object.values(result.insertedIds);
 

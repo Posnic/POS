@@ -80,30 +80,15 @@ class SettingController extends BaseController {
 
     // Extract branchId - PHP uses $_SESSION['PosnicPro']['settings']['_id']
     // In Node.js, user may have branch_access array (primary) or direct branch_id
-    let branchId = req.tenantContext?.branchId || null;
-
-    // 1. Try to get from session.selectedBranchId (set by changeBranch endpoint)
-    if (!branchId && req.session?.selectedBranchId) {
-      branchId = req.session.selectedBranchId;
-    }
-    // 2. Try to get from session.branch_id (set at login)
-    else if (req.session?.branch_id) {
-      branchId = req.session.branch_id;
-    }
-    // 3. Try user.branch_access[0].branch_id (user's first accessible branch)
-    else if (req.user?.branch_access && req.user.branch_access.length > 0) {
-      branchId = req.user.branch_access[0].branch_id;
-    }
-    // 4. Fall back to user.branch_id
-    else if (req.user?.branch_id) {
-      branchId = req.user.branch_id;
-    }
-    // 5. Fall back to user.branch._id or user.branch
-    else if (req.user?.branch?._id) {
-      branchId = req.user.branch._id;
-    } else if (req.user?.branch) {
-      branchId = req.user.branch;
-    }
+    const branchId =
+      req.tenantContext?.branchId ||
+      req.session?.selectedBranchId ||
+      req.session?.branch_id ||
+      req.user?.branch_access?.[0]?.branch_id ||
+      req.user?.branch_id ||
+      req.user?.branch?._id ||
+      req.user?.branch ||
+      null;
 
     // Extract licenseId - PHP uses self::$license
     let licenseId =
@@ -293,7 +278,12 @@ class SettingController extends BaseController {
       // context (finds or creates the branch's Walk-in) and only a truly
       // contextless call fails. The 400 here kept the heal dead code.
       const settingModel = this.createModelWithContext(req);
-      const result = await settingModel.getDefaultCustomer(customerId);
+      // Checkout uses the current branch default even after a demo reset.
+      // Explicit customer lookups must still report a miss.
+      const result =
+        req.query?.checkout === '1'
+          ? await settingModel.getDefaultCustomer(customerId, { checkout: true })
+          : await settingModel.getDefaultCustomer(customerId);
 
       if (result.status) {
         return res.status(200).json({
@@ -486,6 +476,9 @@ class SettingController extends BaseController {
       settingsService.setModel(settingModel);
 
       const result = await settingsService.updateGeneralSetting(req.body);
+      if (!result.status && [400, 409].includes(result.code)) {
+        return res.status(result.code).json({ type: 'error', message: result.message });
+      }
       if (result.status) {
         return res
           .status(200)
@@ -540,6 +533,13 @@ class SettingController extends BaseController {
       if (!result.status) {
         return res.status(404).json({ type: 'error', message: result.message, data: null });
       }
+      Object.assign(
+        result.data.modules,
+        await require('../services/assist-feature-settings').effective({
+          branchId: result.data.branch_id,
+          licenseId: settingModel.licenseId,
+        })
+      );
       return res.json({ type: 'success', message: 'success', data: result.data });
     } catch (error) {
       console.error('Error in getBranchModules:', error);
@@ -547,6 +547,21 @@ class SettingController extends BaseController {
         .status(500)
         .json({ type: 'error', message: 'Could not read branch modules', data: null });
     }
+  }
+
+  async previewReceiptQuote(req, res) {
+    const number = req.body?.number;
+    if (!Number.isInteger(number) || number < 1 || number > 1330)
+      return res
+        .status(400)
+        .json({ type: 'error', message: 'Choose a Kural number from 1 to 1330.' });
+    const data = require('../helpers/receipt-quote').select({
+      source: 'thirukkural',
+      order: 'fixed',
+      selectedNumber: number,
+      showQr: true,
+    });
+    return res.json({ type: 'success', data });
   }
 
   async previewReceiptQr(req, res) {
@@ -576,6 +591,35 @@ class SettingController extends BaseController {
 
   async updateCommonSettings(req, res) {
     try {
+      if (
+        ['sales_customer_fields', 'quick_sale_name', 'quick_sale_method'].some(
+          (key) => req.body?.[key] !== undefined
+        ) &&
+        !require('../utils/access-resolver').canConfigureCheckoutFields(req.user)
+      ) {
+        return this.error(res, 'Settings permission required.', 403);
+      }
+      // A failed outlet selection must never fall back to editing this till.
+      if (
+        req.body?.target_branch_id !== undefined &&
+        (typeof req.body.target_branch_id !== 'string' ||
+          !/^[0-9a-f]{24}$/i.test(req.body.target_branch_id))
+      )
+        return this.error(res, 'Select a valid branch before saving.', 400);
+      if (
+        req.user?.access?.setting?.write === false &&
+        ['module_ai_assist_enable', 'ask_posnic_enabled', 'ai_enabled'].some(
+          (key) => req.body?.[key] !== undefined
+        )
+      )
+        return this.error(res, 'Settings permission required.', 403);
+      const messageFields = ['whatsapp_receipt', 'sales_sms', 'sales_mail'];
+      if (
+        messageFields.some((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key)) &&
+        !require('../utils/messaging-access').allowed(req.user, 'manage_automation')
+      ) {
+        return this.error(res, 'Messaging permission required.', 403);
+      }
       const settingModel = this.createModelWithContext(req);
       settingsService.setModel(settingModel);
 
@@ -587,6 +631,23 @@ class SettingController extends BaseController {
         return res.status(400).json({
           type: 'error',
           message: 'Exact numeric search must be on or off',
+          data: null,
+        });
+      }
+      if (data.sales_ask_quantity !== undefined && typeof data.sales_ask_quantity !== 'boolean') {
+        return res.status(400).json({
+          type: 'error',
+          message: 'Quantity prompt must be on or off',
+          data: null,
+        });
+      }
+      if (
+        data.sales_save_quick_items !== undefined &&
+        typeof data.sales_save_quick_items !== 'boolean'
+      ) {
+        return res.status(400).json({
+          type: 'error',
+          message: 'Saving quick items must be on or off',
           data: null,
         });
       }
@@ -615,7 +676,11 @@ class SettingController extends BaseController {
        * pressed Save. See utils/bill-number.js.
        */
       try {
-        for (const key of ['sales_search_fields', 'sales_search_display_fields']) {
+        for (const key of [
+          'sales_search_fields',
+          'sales_search_display_fields',
+          'sales_customer_fields',
+        ]) {
           if (data[key] !== undefined)
             require('../helpers/sales-search-fields').validate(key, data[key]);
         }
@@ -671,6 +736,15 @@ class SettingController extends BaseController {
         }
       }
       const result = await settingsService.updateCommonSettings(data);
+      if (result.status && result.data?.target_branch_id) {
+        await require('../services/assist-feature-settings').reconcile(
+          {
+            branchId: result.data.target_branch_id,
+            licenseId: settingModel.licenseId,
+          },
+          data
+        );
+      }
 
       if (result.status) {
         const response = {
@@ -880,7 +954,10 @@ class SettingController extends BaseController {
   // PHP: Forgot Password
   async forgotPassword(req, res) {
     try {
-      if (!req.body.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(req.body.email)) {
+      if (
+        !req.body.email ||
+        !(typeof req.body.email === 'string' && require('validator').isEmail(req.body.email))
+      ) {
         return res.status(400).json({ type: 'error', message: 'Valid email required' });
       }
       const settingModel = this.createModelWithContext(req);
@@ -1286,6 +1363,11 @@ class SettingController extends BaseController {
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.getPriceListsModel();
+      if (
+        result.status &&
+        !require('../utils/access-resolver').moduleAccessAllowed(req.user, 'customer', 'read')
+      )
+        result.data = result.data.filter((list) => !list.customer_id);
       const code = result.status ? 200 : 400;
       return res.status(code).json({
         type: result.status ? 'success' : 'error',
@@ -1299,6 +1381,12 @@ class SettingController extends BaseController {
   }
 
   async savePriceList(req, res) {
+    const { moduleAccessAllowed } = require('../utils/access-resolver');
+    if (
+      !moduleAccessAllowed(req.user, 'setting', 'write') ||
+      !moduleAccessAllowed(req.user, 'customer', 'read')
+    )
+      return res.status(403).json({ type: 'error', message: 'Customer pricing access required.' });
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.savePriceListModel(req.body || {});
@@ -1315,6 +1403,12 @@ class SettingController extends BaseController {
   }
 
   async deletePriceList(req, res) {
+    const { moduleAccessAllowed } = require('../utils/access-resolver');
+    if (
+      !moduleAccessAllowed(req.user, 'setting', 'write') ||
+      !moduleAccessAllowed(req.user, 'customer', 'read')
+    )
+      return res.status(403).json({ type: 'error', message: 'Customer pricing access required.' });
     try {
       const settingModel = this.createModelWithContext(req);
       const result = await settingModel.deletePriceListModel(req.params.id || req.query.id);
@@ -1641,6 +1735,25 @@ class SettingController extends BaseController {
   async getPaymentAll(req, res) {
     try {
       const settingModel = this.createModelWithContext(req);
+      if (req.query?.quick_sale === '1') {
+        const branch = await (
+          await settingModel.getCollection()
+        ).findOne({
+          _id: settingModel.normalizeId(settingModel.branchId),
+          license: settingModel.normalizeId(settingModel.licenseId),
+        });
+        const quick = require('../services/quick-sale');
+        if (
+          !branch ||
+          (!quick.allowed(req.user) &&
+            !require('../utils/access-resolver').canConfigureCheckoutFields(req.user))
+        )
+          return this.error(res, 'Quick sale is not permitted.', 403);
+        return res.json({
+          type: 'success',
+          data: await quick.configuration(await require('../models/base.model').getDb(), branch),
+        });
+      }
       const result = await settingModel.getPaymentAllModel();
       if (result.status) {
         return res
@@ -1834,6 +1947,7 @@ class SettingController extends BaseController {
   async salesSmsReceipt(req, res) {
     try {
       const settingModel = this.createModelWithContext(req);
+      settingModel.receiptPublicBase = require('../utils/public-url').publicBaseUrl(req);
       const result = await settingModel.salesSmsReceiptModel(req.body);
       if (result.status) {
         return res
@@ -1870,6 +1984,7 @@ class SettingController extends BaseController {
       }
 
       const settingModel = this.createModelWithContext(req);
+      if (req.tenantContext?.branchId) settingModel.branchId = req.tenantContext.branchId;
 
       console.log('[WHATSAPP RECEIPT] Step 4 - Model context created:', {
         branchId: settingModel.branchId,
@@ -1892,6 +2007,16 @@ class SettingController extends BaseController {
         branchName: branchExists?.name,
       });
 
+      if (Object.prototype.hasOwnProperty.call(req.body || {}, 'whatsapp_auto_receipt')) {
+        if (!branchExists) return this.error(res, 'Branch not found', 404);
+        if (![true, false, 0, 1, '0', '1'].includes(req.body.whatsapp_auto_receipt))
+          return this.error(res, 'Invalid receipt setting', 400);
+        if (
+          [true, 1, '1'].includes(req.body.whatsapp_auto_receipt) &&
+          !require('../utils/messaging-access').allowed(req.user, 'send_whatsapp')
+        )
+          return this.error(res, 'WhatsApp sending permission required.', 403);
+      }
       const result = await settingModel.saveWhatsAppReceiptModel(req.body);
 
       console.log('[WHATSAPP RECEIPT] Step 6 - Save result:', {
@@ -1921,6 +2046,7 @@ class SettingController extends BaseController {
       }
 
       const settingModel = this.createModelWithContext(req);
+      if (req.tenantContext?.branchId) settingModel.branchId = req.tenantContext.branchId;
       const result = await settingModel.getWhatsAppReceiptModel();
       if (result.status) {
         return res

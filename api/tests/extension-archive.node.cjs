@@ -51,7 +51,7 @@ function zip(entries) {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...local, directory, end]);
 }
-function signedEntries(extra = []) {
+function signedEntries(extra = [], consent = false) {
   const metadata = {
     id: 'posnic.example',
     version: '1.0.0',
@@ -62,6 +62,14 @@ function signedEntries(extra = []) {
     commands: { 'payment.confirmCash': ['write'] },
     requiredCapabilities: ['namespace.commands.v1'],
   };
+  if (consent) {
+    metadata.requiredCapabilities.push('access.consent.v1');
+    metadata.accessPolicy = {
+      version: 1, destinations: [],
+      permissions: [{id:'state.read', required:true, purpose:'Read records for this shop.'}],
+      commands: {'payment.confirmCash':['state.read']},
+    };
+  }
   const entries = [
     { name: 'extension.json', body: Buffer.from(JSON.stringify(metadata)) },
     { name: 'state.json', body: Buffer.from('{}') },
@@ -84,6 +92,57 @@ test('a signed compressed ZIP verifies completely without extracting or executin
   assert.equal(result.contents.get('worker.cjs').toString(), 'module.exports = {};');
   assert.equal(result.contents.size, 3);
   assert.match(result.packageDigest, /^[a-f0-9]{64}$/);
+});
+
+for (const [privateRelease, consent] of [[false,false],[true,false],[true,true]]) test((consent ? 'permissioned private' : privateRelease ? 'private' : 'public') + (consent ? ' update waits for approval before queuing' : ' update queues without changing its current pointer'), async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-feed-install-'));
+  const originalFetch = global.fetch;
+  const names = ['POSNIC_EXTENSIONS_ROOT','POSNIC_EXTENSIONS_PUBLIC_KEY','POSNIC_EXTENSION_UPDATE_FEED','POSNIC_EXTENSION_CLOUD_CONFIG'];
+  const before = names.map(name => process.env[name]);
+  t.after(() => {
+    global.fetch = originalFetch;
+    names.forEach((name,index) => { if (before[index] === undefined) delete process.env[name]; else process.env[name] = before[index]; });
+    fs.rmSync(root,{recursive:true,force:true});
+  });
+  process.env.POSNIC_EXTENSIONS_ROOT = root;
+  process.env.POSNIC_EXTENSIONS_PUBLIC_KEY = keys.publicKey.export({type:'spki',format:'pem'});
+  process.env.POSNIC_EXTENSION_UPDATE_FEED = 'https://updates.example.test/feed';
+  const bytes = zip(signedEntries([], consent));
+  const data = {schemaVersion:1,expiresAt:new Date(Date.now()+86400000).toISOString(),extensions:[{id:'posnic.example',version:'1.0.0',url:'https://updates.example.test/package.zip',sha256:AssetUpdater.hash(bytes),posnicVersions:'>=1.0.0'}],appReleases:[]};
+  delete process.env.POSNIC_EXTENSION_CLOUD_CONFIG;
+  if (privateRelease) {
+    process.env.POSNIC_EXTENSION_CLOUD_CONFIG=path.join(root,'posnic-cloud.json');
+    fs.writeFileSync(process.env.POSNIC_EXTENSION_CLOUD_CONFIG,JSON.stringify({gatewayUrl:'https://updates.example.test',deviceId:'test-till',deviceToken:'private-test-token'}));
+    data.extensions[0].url='https://updates.example.test/v1/extension-releases/posnic.example/'+AssetUpdater.hash(bytes)+'/bundle';
+  }
+  function envelope() { const payload=JSON.stringify(data); const signed={payload,signature:crypto.sign(null,Buffer.from(payload),keys.privateKey).toString('base64')};return JSON.stringify(privateRelease ? {catalogues:[signed]} : signed); }
+  let downloads=0;
+  global.fetch=async (url,settings)=>{if(privateRelease)assert.equal(settings.headers.authorization,'Bearer private-test-token');if(url===data.extensions[0].url){downloads++;return new Response(bytes);}return new Response(envelope());};
+  fs.mkdirSync(path.join(root,'posnic.example'));
+  fs.writeFileSync(path.join(root,'posnic.example','current'),'0.9.0');
+  const installed={id:'posnic.example',version:'0.9.0'};
+  const registry={list:()=>[installed],get:id=>id===installed.id?installed:null};
+  const updates=require('../src/services/extension-updates');
+  assert.equal((await updates.check(registry))[0].compatible,true);
+  data.extensions[0].sha256='0'.repeat(64);
+  await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/verification failed/);
+  assert.equal(fs.existsSync(path.join(root,'.activation-request.json')),false);
+  data.extensions[0].sha256=AssetUpdater.hash(bytes);
+  const result=await updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry);
+  if (consent) {
+    assert.equal(result.restartRequired, false);
+    assert.equal(result.accessReview.permissions[0].id, 'state.read');
+    assert.match(result.packageDigest, /^[a-f0-9]{64}$/);
+    assert.equal(fs.existsSync(path.join(root,'.activation-request.json')),false);
+    assert.equal(fs.readFileSync(path.join(root,'posnic.example','current'),'utf8'),'0.9.0');
+    return;
+  }
+  assert.equal(result.restartRequired,true);
+  assert.equal(fs.readFileSync(path.join(root,'posnic.example','current'),'utf8'),'0.9.0');
+  const pending=JSON.parse(fs.readFileSync(path.join(root,'.activation-request.json')));
+  assert.equal(pending.version,'1.0.0');assert.equal(pending.branchId,'b'.repeat(24));
+  await assert.rejects(updates.install(installed.id,{license:'a'.repeat(24),branchId:'b'.repeat(24)},registry),/queued/);
+  assert.equal(downloads,2);
 });
 for (const name of [
   '../outside.cjs',
@@ -239,7 +298,16 @@ test('activation queue persists only a verified package identity and rejects par
       assert.throws(() => queue.queue({ ...input, ...patch }), /extension_install_queue_invalid/);
     }
     assert.equal(fs.existsSync(path.join(root, '.activation-request.json')), false);
-    const result = queue.queue(input);
+    await assert.rejects(queue.queue({
+      ...input,
+      beforeQueue: async (descriptor) => {
+        assert.equal(descriptor.id, installed.id);
+        assert.equal(descriptor.packageDigest, installed.packageDigest);
+        throw new Error('consent refused');
+      },
+    }), /consent refused/);
+    assert.equal(queue.read(root), null);
+    const result = await queue.queue({ ...input, beforeQueue: async () => {} });
     assert.deepEqual(result, {
       id: installed.id,
       version: installed.version,

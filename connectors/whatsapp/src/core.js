@@ -48,7 +48,7 @@ class ConnectorCore {
     const entry = { client: null, status: 'initializing' };
     this.clients.set(branchId, entry);
     try {
-      const client = this.wa.create(branchId, deviceId);
+      const client = await this.wa.create(branchId, deviceId);
       entry.client = client;
       client.onQr(async (qr) => {
         entry.status = 'qr_ready';

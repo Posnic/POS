@@ -5,6 +5,11 @@ const message =
 const paidMessage =
   'This restaurant bill is already paid. Use Return items to reverse the sale, or Correct payment to change the payment method.';
 async function mutable(db, sale) {
+  if (sale?.external_sale)
+    throw Object.assign(
+      new Error('This marketplace sale is managed by its extension. Use its adjustment workflow.'),
+      { status: 409, statusCode: 409 }
+    );
   if (sale?.payment_correction_pending)
     throw Object.assign(new Error('Finish the pending payment correction first.'), { status: 409 });
   if (!sale?.captain_payment_plan) return;
@@ -23,6 +28,18 @@ async function mutable(db, sale) {
         { captain_payment_plan: id, branch_id: sale.branch_id, license: sale.license },
         { $unset: { captain_payment_plan: '' } }
       );
+    await db.collection('cashregister').updateMany(
+      {
+        branch_id: sale.branch_id,
+        license: sale.license,
+        captain_payment_locks: id,
+        register_status: { $in: ['Opened', null] },
+        closing_tenders: { $exists: false },
+        closing_expected: { $exists: false },
+        register_closedate: { $in: [null, ''] },
+      },
+      { $currentDate: { updated_date: true }, $pull: { captain_payment_locks: id } }
+    );
     await plans.deleteOne({ _id: id, state: 'releasing' });
     if (typeof sale.set === 'function') sale.set('captain_payment_plan', undefined);
     else delete sale.captain_payment_plan;
@@ -72,7 +89,7 @@ async function beginEdit(db, sale) {
       status: 409,
       statusCode: 409,
     });
-  return async () => {
+  const finish = async () => {
     await db
       .collection('sales')
       .updateOne(
@@ -80,5 +97,7 @@ async function beginEdit(db, sale) {
         { $unset: { captain_edit_token: '', captain_edit_until: '' } }
       );
   };
+  finish.token = token;
+  return finish;
 }
 module.exports = { mutable, beginEdit, message };

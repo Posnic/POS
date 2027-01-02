@@ -140,6 +140,29 @@ test('held/training/open tables excluded; paid table included; foreign scope can
   );
   await assert.rejects(read({ ...c, capabilities: [] }), { code: 'access_denied' });
 });
+test('cloud reports reject a different recorded currency or scale before adding sales or refunds', async () => {
+  const c = context();
+  const sales = db.collection('sales');
+  await sales.insertMany([
+    sale(c),
+    sale(c, { currencyCode: 'INR', currencyDigits: 2 }),
+    sale(c, { training: true, currencyCode: 'USD' }),
+  ]);
+  assert.equal((await read(c)).completedSales, 2);
+  for (const snapshot of [{ currencyCode: 'USD' }, { currencyDigits: 3 }]) {
+    const { insertedId } = await sales.insertOne(
+      sale(c, {
+        ...snapshot,
+        date: new Date('2026-10-03T06:00:00Z'),
+        sale_process: 'PartialReturn',
+        items_return: [refund(100)],
+        items_return_total: 100,
+      })
+    );
+    await assert.rejects(read(c), { code: 'summary_unavailable' });
+    await sales.deleteOne({ _id: insertedId });
+  }
+});
 test('invalid money refuses the whole response instead of showing a partial total', async () => {
   const c = context();
   await db.collection('sales').insertMany([sale(c), sale(c, { sales_total: 'broken' })]);

@@ -1,3 +1,4 @@
+const accountAuthority = require('../utils/account-authority');
 const mongoose = require('mongoose');
 const { defineModel, getModel } = require('../db/model-registry');
 const { currentConnection } = require('../db/tenant-context');
@@ -68,8 +69,7 @@ const userSchema = new mongoose.Schema(
       validate: {
         validator: function (email) {
           if (!email) return true; // Allow empty for API users
-          const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-          return emailRegex.test(email);
+          return typeof email === 'string' && require('validator').isEmail(email);
         },
         message: 'Please provide a valid email address',
       },
@@ -110,6 +110,7 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Branch',
     },
+    price_all_branches: { type: Boolean },
     branch_access: {
       // PHP line 184: ['branch_id' => new MongoDB\BSON\ObjectID(...), 'branch_name' => ..., 'branch_image' => ...]
       type: [
@@ -307,6 +308,7 @@ const userSchema = new mongoose.Schema(
     },
     passwordChangedAt: Date,
     authVersion: { type: Number, default: 0 },
+    passwordRecovery: { type: mongoose.Schema.Types.Mixed, select: false },
     localRecovery: { type: mongoose.Schema.Types.Mixed, select: false },
     lastLogin: Date,
     loginAttempts: {
@@ -512,9 +514,16 @@ userSchema.pre('save', function () {
 userSchema.pre('save', function () {
   const now = new Date();
   this.updatedAt = now;
+  this.updated_date = now;
   if (!this.createdAt) {
     this.createdAt = now;
   }
+});
+
+// Query updates bypass save middleware. Profiles, permissions and password
+// changes must advance the same checkpoint that connected tills consume.
+userSchema.pre(['updateOne', 'updateMany', 'findOneAndUpdate'], function () {
+  if (!this.getUpdate()?.$set?.updated_date) this.set({ updated_date: new Date() });
 });
 
 // CRITICAL: Pre-save validation to prevent empty branch_access
@@ -641,70 +650,11 @@ userSchema.statics.userPage = async function (filters = {}, options = {}, contex
     const BaseModel = require('./base.model');
     const baseModel = new BaseModel();
 
-    // Define fields for filter processing (Matches PHP UserModel::$fields)
-    const fields = {
-      _id: { type: 'ObjectId', select: true, name: 'id' },
-      access: { type: 'Array', select: true },
-      activate: { type: 'Bool', select: true },
-      activeregister_id: { type: 'String', select: true },
-      activeregister_name: { type: 'String', select: true },
-      apikey: { type: 'String', select: true },
-      branch_access: { type: 'Array', select: true },
-      Collection: { type: 'String', select: true },
-      created_by: { type: 'String', select: false },
-      created_by_id: { type: 'ObjectId', select: false },
-      created_date: { type: 'Date', select: true },
-      current_registerid: { type: 'ObjectId', select: true },
-      document_name: { type: 'String', select: true },
-      document_backup_date: { type: 'Date', select: true },
-      email: { type: 'String', select: true },
-      expire_date: { type: 'Date', select: true },
-      firstname: { type: 'String', select: true },
-      image: { type: 'String', select: true },
-      lastname: { type: 'String', select: true },
-      license: { type: 'ObjectId', select: false },
-      opening_float: { type: 'String', select: true },
-      password: { type: 'String', select: false },
-      plan: { type: 'Object', select: true, defaultValue: [] },
-      preference: { type: 'Object', select: true },
-      printing_design: { type: 'Object', select: true },
-      register_closedate: { type: 'Date', select: true },
-      register_id: { type: 'ObjectId', select: true },
-      register_name: { type: 'String', select: true },
-      register_opendate: { type: 'Date', select: true },
-      register_status: { type: 'String', select: true },
-      registers: { type: 'Array', select: true },
-      session_id: { type: 'String', select: true },
-      sso_token: { type: 'String', select: true },
-      sso_key: { type: 'String', select: true },
-      sso_secret: { type: 'String', select: true },
-      updated_by: { type: 'String', select: false },
-      updated_by_id: { type: 'ObjectId', select: false },
-      updated_date: { type: 'Date', select: true },
-      updated_registerId: { type: 'ObjectId', select: true },
-      userkey: { type: 'String', select: true },
-      username: { type: 'String', select: true },
-      usertype: { type: 'String', select: true },
-      plan_access: { type: 'Array', select: true },
+    const directory = require('../utils/staff-directory');
+    filters = {
+      ...filters,
+      ...directory.scope(context.user, context.currentBranch, context.license),
     };
-
-    // 1. Process filters using assignFilterObjects (handles types, dates, timezones)
-    filters = baseModel.assignFilterObjects(filters, fields);
-
-    // 2. Apply Branch Filter (PHP: $filters['branch_access.branch_id'] = self::$currentBranch)
-    if (context.currentBranch) {
-      const mongoose = require('mongoose');
-      const branchId = mongoose.Types.ObjectId.isValid(context.currentBranch)
-        ? new mongoose.Types.ObjectId(context.currentBranch)
-        : context.currentBranch;
-
-      filters['branch_access.branch_id'] = branchId;
-    }
-
-    // 3. Apply License Filter
-    if (context.license) {
-      filters.license = context.license;
-    }
 
     // 4. Check Plan Limit (PHP: parent::checkPlan(self::$collectionName, 'getAll'))
     const planLimit = await baseModel.checkPlan('users', 'getAll', context.user);
@@ -728,17 +678,11 @@ userSchema.statics.userPage = async function (filters = {}, options = {}, contex
       .sort(sort)
       .skip(skip)
       .limit(limit)
-      .select('-password -apikey -sso_token -sso_key -sso_secret') // Exclude sensitive fields by default
+      .select(directory.fields(context.user).join(' '))
       .lean();
 
     const rawList = await query.exec();
-    const list = rawList.map((doc) => {
-      const simplified = BaseModel.simplifyFields(doc);
-      // Ensure defaults for arrays that might be missing in lean()
-      if (!simplified.registers) simplified.registers = [];
-      if (!simplified.branch_access) simplified.branch_access = [];
-      return simplified;
-    });
+    const list = rawList.map((doc) => directory.row(context.user, doc));
 
     // Count documents (ensure includeInactive is respected)
     const total = await this.countDocuments(filters).setOptions({
@@ -1036,19 +980,47 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     const BaseModel = require('./base.model');
     const baseModel = new BaseModel('users');
 
+    const {
+      assignedBranches,
+      includesBranch,
+      employeeScope,
+    } = require('../utils/assigned-branches');
+    const allowedBranches = assignedBranches(context.user, context.tenantContext);
+    const isOwner = allowedBranches === null;
+    if (
+      !isOwner &&
+      (accountAuthority.companyOwnerType(data.usertype) ||
+        !(data.branch_data || []).every((row) =>
+          includesBranch(allowedBranches, row.branch_id || row.id)
+        ))
+    ) {
+      return {
+        status: false,
+        message: 'This account or branch assignment requires the company owner.',
+      };
+    }
+    if (
+      id &&
+      String(context.user._id) === String(id) &&
+      accountAuthority.installationOwnerType(context.user.usertype) &&
+      data.user_status !== 'active'
+    ) {
+      return { status: false, message: 'The signed-in owner must remain active.' };
+    }
+
     // PHP lines 115-120: Password handling
     const verify_password = data.check_password;
     let password = '';
     if (verify_password === 'yes' && data.usertype !== 'api') {
       if (
         typeof data.password !== 'string' ||
-        data.password.length < 5 ||
+        Array.from(data.password).length < 8 ||
         data.password.length > 20
       ) {
         return {
           status: false,
           data: null,
-          message: 'Password must contain between 5 and 20 characters',
+          message: 'Password must contain between 8 and 20 characters',
         };
       }
       if (data.retype_password !== undefined && data.retype_password !== data.password) {
@@ -1151,7 +1123,7 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     const selfEdit = userType === id;
     const selfElevate =
       selfEdit &&
-      ['super_admin', 'owner'].includes(String(context.user.usertype || '').toLowerCase());
+      accountAuthority.companyOwnerType(String(context.user.usertype || '').toLowerCase());
     // PHP uses isset() which checks if key exists AND is not null
     // JavaScript equivalent: check if property exists and is truthy
     const constructAccess = (readKey, writeKey, deleteKey) => ({
@@ -1199,7 +1171,8 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
     // role's access merged with any per-user overrides. Users created without a
     // role_id keep the flat-form matrix above (fully backward-compatible).
     // plan.read stays an entitlement (from the creating user); editing your own
-    // record still keeps self-management. Fails open to the flat-form matrix.
+    // record still keeps self-management. Missing roles fail closed: a synced
+    // user must be edited on its role's authoritative installation.
     if (data.role_id) {
       try {
         const roleDb = currentConnection(mongoose.connection).db;
@@ -1209,6 +1182,10 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
               license: context.license,
             })
           : null;
+        if (!roleDoc || !roleDoc.access)
+          throw new Error(
+            'Assigned role is unavailable on this installation. Edit permissions where the role was created.'
+          );
         if (roleDoc && roleDoc.access) {
           access = mergeAccess(roleDoc.access, data.access_overrides || {});
           access.plan = { read: context.user.access?.plan?.read || false };
@@ -1226,7 +1203,7 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
           }
         }
       } catch (roleErr) {
-        console.error('[userInsertUpdate] role resolve failed:', roleErr && roleErr.message);
+        throw roleErr;
       }
     }
 
@@ -1238,6 +1215,10 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
       access.pos = sanitizePosInput(data.pos);
       access.pos_manager_approval = [];
     }
+
+    access.messaging = require('../utils/messaging-access').sanitize(
+      access.messaging || data.messaging
+    );
 
     // PHP lines 238-266: Get branch printing design details
     // PHP lines 239-242: Convert branch_id strings to ObjectID for query
@@ -1392,10 +1373,16 @@ userSchema.statics.userInsertUpdate = async function (data, id, context) {
       // PHP lines 334-360: Edit existing user
       const objectId = new ObjectId(id);
       const updateResult = await this.updateOne(
-        { _id: objectId, license: context.license },
-        { $set: updateData }
+        {
+          _id: objectId,
+          license: context.license,
+          ...employeeScope(allowedBranches),
+          ...(isOwner ? {} : { usertype: { $nin: ['owner', 'super_admin'] } }),
+        },
+        { $set: updateData, $inc: { authVersion: 1 } }
       );
 
+      if (!updateResult.matchedCount) return { status: false, message: 'Employee unavailable.' };
       // Change log
       await baseModel.changeLog('users', context.user._id, objectId, 'update');
 
@@ -1450,7 +1437,7 @@ User.getUserByEmail = async function (email) {
  * @param {String} license - License ID for filtering
  * @returns {Promise<Object>} - Response with user data
  */
-User.exportUserOrder = async function (data, license) {
+User.exportUserOrder = async function (data, license, assignedBranches = null) {
   try {
     // PHP lines 1043-1045: Convert IDs to ObjectIDs
     const arrayMerge = [];
@@ -1475,6 +1462,9 @@ User.exportUserOrder = async function (data, license) {
     // PHP lines 1046-1049: Find users with specific fields
     // Export fields from PHP: firstname, lastname, username, email, usertype
     const cursor = await this.find({
+      ...(assignedBranches === null
+        ? {}
+        : { 'branch_access.branch_id': { $in: assignedBranches } }),
       _id: { $in: arrayMerge },
       license: new mongoose.Types.ObjectId(license),
     })

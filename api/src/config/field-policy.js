@@ -73,6 +73,11 @@ const FIELDS = Object.freeze({
   }),
 
   users: Object.freeze({
+    passwordRecovery: {
+      policy: POLICY.LOCAL_ONLY,
+      encrypt: false,
+      why: 'Email recovery challenges are valid only at the issuing installation.',
+    },
     localRecovery: {
       policy: POLICY.LOCAL_ONLY,
       encrypt: false,

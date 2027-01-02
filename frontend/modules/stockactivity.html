@@ -1,3 +1,15 @@
+<style>
+#stocklogs .stocklogs-toolbar { gap:8px 12px; margin:0; }
+#stocklogs .stocklogs-toolbar > .col-auto { padding:0; }
+#stocklogs .stocklogs-toolbar .page-title { padding:0; white-space:nowrap; }
+#stocklogs #stocklogs_quick_filters, #stocklogs #stocklogs_controls {display:flex; align-items:center; gap:8px; margin:0; white-space:nowrap;}
+#stocklogs #stocklogs_move_dd, #stocklogs #stocklogs_controls .btn {height:32px; min-height:32px; padding-block:0; margin:0;}
+#stocklogs .lf-toolbar-slot {flex:1 1 300px; min-width:0; padding:0;}
+#stocklogs #stocklogs_filter_panel, #stocklogs .lf-quick {margin:0;}
+#stocklogs .lf-search-bar {min-width:0; flex:1 1 160px;}
+#stocklogs .lf-applied {flex-basis:100%;}
+#stocklogs .lf-applied:empty {display:none;}
+</style>
 <div class="vertical-layout page_loader" id="stocklogs" style="display: none">
     <!-- Inventory Logs, built to LIST_PAGE_UX_STANDARD.md: the stock ledger
          the transition machinery writes, read-only by design. A row is a
@@ -6,42 +18,13 @@
          own, so the standard's cross-link rule applies instead of a pane. -->
     <div id="containerbar">
         <div class="breadcrumbbar crumbbar_padding">
-            <div class="row align-items-center row_filter">
+            <div class="row align-items-center row_filter stocklogs-toolbar">
                 <div class="col-auto">
                     <h4 class="page-title break_title mb-0"><lang class="lang_invenlog_title">Inventory Logs</lang></h4>
                 </div>
-                <div class="col">
-                    <div class="lf-panel" id="stocklogs_filter_panel" style="display:none;"></div>
-                </div>
-                <div class="col-auto text-right">
-                    <div class="widgetbar" id="stocklogs_controls">
-                        <div class="btn-group">
-                        <button type="button" class="btn btn-primary-rgba dropdown-toggle" data-toggle="dropdown"
-                            aria-haspopup="true" aria-expanded="false" title="Export CSV" data-t-title="lang_export_csv" aria-label="Export CSV" data-t-aria-label="lang_export_csv">
-                            <i class="feather icon-share"></i>
-                        </button>
-                        <div class="dropdown-menu dropdown-menu-right">
-                            <a class="dropdown-item" href="javascript:void(0)" onclick="PosnicPro.stocklogs.exportCsv(); return false;"><lang class="lang_this_page_what_is_shown">This page (what is shown)</lang></a>
-                            <a class="dropdown-item" href="javascript:void(0)" onclick="PosnicPro.stocklogs.exportAllCsv(); return false;"><lang class="lang_everything_matching_the_filter">Everything matching the filter</lang></a>
-                        </div>
-                        </div>
-                        <button type="button" class="btn btn-primary-rgba lf-btn" id="stocklogs_filter_btn"
-                            data-toggle="tooltip" title="Filter movements" data-t-title="lang_filter_movements">
-                            <i class="feather icon-filter mr-2"></i><lang class="lang_filter">Filter</lang>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="contentbar">
-        <div id="stocklogs_split">
-        <div class="card m-b-30 md-rail" id="stocklogs_list_card">
-            <div class="card-body">
-                <!-- Movement as a labeled dropdown (LIST_PAGE_UX_STANDARD §2:
+                <div class="col-auto stocklogs-movement">                <!-- Movement as a labeled dropdown (LIST_PAGE_UX_STANDARD §2:
                      quick filters are dropdowns, never chips). -->
-                <div class="m-b-10 d-flex align-items-center flex-wrap" style="gap:8px;" id="stocklogs_quick_filters">
+                <div class="d-flex align-items-center" style="gap:8px;" id="stocklogs_quick_filters">
                     <span class="p-qf-label"><lang class="lang_movement">Movement</lang></span>
                     <div class="btn-group">
                         <button type="button" class="btn btn-sm btn-light dropdown-toggle" data-toggle="dropdown"
@@ -54,6 +37,38 @@
                         </div>
                     </div>
                 </div>
+</div>
+
+                <div class="lf-toolbar-slot">
+                    <div class="lf-panel" id="stocklogs_filter_panel" style="display:none;"></div>
+                </div>
+                <div class="col-auto text-right ml-auto lf-actions">
+                    <div class="widgetbar" id="stocklogs_controls">
+                        <div class="btn-group">
+                        <button type="button" class="btn btn-primary-rgba dropdown-toggle" data-toggle="dropdown"
+                            aria-haspopup="true" aria-expanded="false" title="Export CSV" data-t-title="lang_export_csv" aria-label="Export CSV" data-t-aria-label="lang_export_csv">
+                            <i class="feather icon-download mr-1" aria-hidden="true"></i><lang class="lang_export">Export</lang>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-right">
+                            <a class="dropdown-item" href="javascript:void(0)" onclick="PosnicPro.stocklogs.exportCsv(); return false;"><lang class="lang_this_page_what_is_shown">This page (what is shown)</lang></a>
+                            <a class="dropdown-item" href="javascript:void(0)" onclick="PosnicPro.stocklogs.exportAllCsv(); return false;"><lang class="lang_everything_matching_the_filter">Everything matching the filter</lang></a>
+                        </div>
+                        </div>
+                        <button type="button" class="btn btn-primary-rgba lf-btn" id="stocklogs_filter_btn"
+                            data-toggle="tooltip" title="Filter movements" data-t-title="lang_filter_movements">
+                            <i class="feather icon-filter mr-2"></i><lang class="lang_filter">Filter</lang>
+                        </button>
+                    </div>
+                </div>
+                <div id="stocklogs_applied" class="lf-applied" aria-live="polite"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="contentbar">
+        <div id="stocklogs_split">
+        <div class="card m-b-30 md-rail" id="stocklogs_list_card">
+            <div class="card-body">
                 <div id="stocklogs_list_rows" class="md-rail-rows text-muted"><lang class="lang_loading_movements">Loading movements ...</lang></div>
                 <div class="q-pager" id="stocklogs_list_paging"></div>
             </div>

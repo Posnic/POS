@@ -12,11 +12,10 @@ function setup(){
 test('quick dates preserve search and other filters, reset pagination, and synchronize selection',()=>{
  const h=setup();try{const lf=h.w.PosnicPro.listFilter,st=lf.state('sales');st.search='S-123';st.extra={status:'Paid'};
  for(const preset of ['today','yesterday','lastweek','all']){
- h.$('[data-sales-date="'+preset+'"]').trigger('click');assert.equal(st.preset,preset);assert.equal(st.search,'S-123');assert.equal(st.extra.status,'Paid');assert.equal(h.loads.at(-1),1);
- assert.equal(h.$('[data-sales-date="'+preset+'"]').attr('aria-pressed'),'true');assert.equal(h.$('#sales_quick_dates [aria-pressed="true"]').length,1);
+ h.$('#sales_quick_controls .lf-preset').val(preset).trigger('change');assert.equal(st.preset,preset);assert.equal(st.search,'S-123');assert.equal(st.extra.status,'Paid');assert.equal(h.loads.at(-1),1);
  }
  assert.equal(st.from,null);assert.equal(st.to,null);
- h.$('.lf-preset').val('month').trigger('change');assert.equal(h.$('#sales_quick_dates [aria-pressed="true"]').length,0);
+ h.$('.lf-preset').val('month').trigger('change');assert.equal(st.preset,'month');
  }finally{h.dom.window.close();}
 });
 test('last week covers the previous Monday through Sunday across year boundaries',()=>{
@@ -25,4 +24,36 @@ test('last week covers the previous Monday through Sunday across year boundaries
  const r=lf.range('lastweek',now);assert.equal(r.from.getFullYear(),2025);assert.equal(r.from.getMonth(),11);assert.equal(r.from.getDate(),22);assert.equal(r.to.getDate(),28);assert.equal(r.from.getHours(),0);assert.equal(r.to.getHours(),23);assert.equal(r.to.getMilliseconds(),999);
  }
  }finally{h.dom.window.close();}
+});
+
+test('sales calendar uses the same shop time as receipt dates even on a remote computer', () => {
+ const h=setup();
+ try {
+  const {w,$}=h;
+  for (const file of ['moment.js','moment-timezone-with-data.min.js']) {
+   w.eval(fs.readFileSync('frontend/static/script/js/'+file,'utf8'));
+  }
+  w.moment.now=()=>Date.parse('2026-12-22T16:01:00Z');
+  w.PosnicPro.timeZone=()=> 'Asia/Hong_Kong';
+  const lf=w.PosnicPro.listFilter;
+  const dates=()=>lf.legacyFilters('sales',{dateKey:'date'}).date;
+  const choose=p=>$('#sales_quick_controls .lf-preset').val(p).trigger('change');
+  choose('today');
+  assert.equal(dates().$gte,'2026-12-22T16:00:00.000Z');
+  assert.equal(dates().$lte,'2026-12-23T15:59:59.999Z');
+  choose('yesterday');
+  assert.equal(dates().$gte,'2026-12-21T16:00:00.000Z');
+  assert.equal(dates().$lte,'2026-12-22T15:59:59.999Z');
+  const st=lf.state('sales');
+  Object.assign(st,{preset:'custom',from:new w.Date(2026,11,22,10,15),to:new w.Date(2026,11,22,12,29,59,999)});
+  assert.equal(dates().$gte,'2026-12-22T02:15:00.000Z');
+  assert.equal(dates().$lte,'2026-12-22T04:29:59.999Z');
+  w.PosnicPro.timeZone=()=> 'America/New_York';
+  w.moment.now=()=>Date.parse('2026-03-08T16:00:00Z');
+  choose('today');
+  assert.equal(dates().$gte,'2026-03-08T05:00:00.000Z');
+  assert.equal(dates().$lte,'2026-03-09T03:59:59.999Z');
+  choose('all');
+  assert.equal(dates(),undefined);
+ } finally {h.dom.window.close();}
 });

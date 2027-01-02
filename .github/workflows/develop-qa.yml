@@ -9,17 +9,15 @@
 name: Develop QA
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
     branches: [develop]
 
-# pull_request_target runs with a token that can write to the repository, so it
-# is deliberately given the least that allows: labels and a comment, nothing
-# that touches code. It never checks the pull request out, which is the thing
-# that makes this trigger dangerous.
+# Use the merged branch's workflow. No checkout or access to repository
+# contents. Fork and Dependabot tokens cannot label the PR.
 permissions:
+  # PR labels and comments require write access on the pull request.
   pull-requests: write
-  issues: write
 
 jobs:
   label:
@@ -29,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Mark ready for QA
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
         uses: actions/github-script@v9
         with:
           script: |
@@ -69,3 +68,10 @@ jobs:
                 'better found here than by a shopkeeper.',
               ].join('\n'),
             });
+
+      - name: Record manual QA handoff for read-only pull requests
+        if: github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "PR #$NUMBER merged. A maintainer must clear stale QA labels and mark it ready for QA at https://develop.posnic.io." >> "$GITHUB_STEP_SUMMARY"

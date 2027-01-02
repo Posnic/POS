@@ -14,6 +14,7 @@
             "static/style/css/daterangepicker.css",
             "static/style/plugins/bootstrap-xeditable/css/bootstrap-editable.css",
             "static/style/css/custom.css",
+            "static/style/css/message-centre.css",
             "static/style/css/receipt-designer.css",
             "static/style/css/printable-menu.css",
             "static/style/css/about-posnic.css",
@@ -22,6 +23,7 @@
             "static/style/css/modules/receiving.css",
             "static/style/css/modules/sales.css",
             "static/style/css/modules/items-v2.css",
+            "static/style/css/modules/linked-variants.css",
             "static/style/css/modules/kot-v2.css",
             "static/style/css/modules/business-approval.css",
             "static/style/css/modules/font.css",
@@ -33,6 +35,7 @@
             "static/style/plugins/sweet-alert2/sweetalert2.min.css",
             "static/pages/lock-screen.css",
             "static/style/css/record-workspace.css",
+            "static/style/css/modules/register-picker.css",
             "static/style/css/rtl.css"
         ],
         "js": [
@@ -73,11 +76,13 @@
             "static/script/js/core/receipt-data.js",
             "static/script/js/core/themeManager.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/core/extension-frame.js",
             "static/script/js/modules/js/extensions.js",
             "static/script/js/modules/js/sale-extensions.js",
             "static/script/js/core/billing-outlets.js",
             "static/script/js/core/version-badge.js",
+            "static/script/js/core/help-feedback.js",
             "static/script/js/view.js",
             "static/script/js/custom-shortcutkey.js",
             "static/script/js/core/command-palette.js",
@@ -102,14 +107,19 @@
             "static/script/js/plugins/toolbar/jquery.toolbar.js",
             "static/script/js/modules/js/dashboard.js",
             "static/script/js/modules/js/ask_posnic.js",
+            "static/script/js/core/ai-assist-capture.js",
+            "static/script/js/core/ai-assist-printer.js",
+            "static/script/js/core/ai-assist-widget.js",
             "static/script/js/modules/js/roles.js",
             "static/script/js/modules/js/handsets.js",
             "static/script/js/modules/js/registers.js",
             "static/script/js/modules/js/expenses.js",
             "static/script/js/core/dish-facts.js",
             "static/script/js/core/nutrition-pass.js",
+            "static/script/js/vendor/label-qr.js",
             "static/script/js/core/shelf-labels.js",
             "static/script/js/modules/js/items.js",
+            "static/script/js/modules/js/linked-variants.js",
             "static/script/js/modules/js/expiry-reminders.js",
             "static/script/js/modules/js/item-settings-report.js",
             "static/script/js/modules/js/device-notifications.js",
@@ -121,6 +131,7 @@
             "static/script/js/modules/js/items_v2.js",
             "static/script/js/modules/js/lowstock.js",
             "static/script/js/modules/js/inventory_counts.js",
+        "static/script/js/core/quick-stock.js",
             "static/script/js/modules/js/receiving_add.js",
             "static/script/js/modules/js/receiving_view.js",
             "static/script/js/modules/js/weight-bridge.js",
@@ -128,6 +139,9 @@
             "../api/src/helpers/billing-search.js",
             "../api/src/helpers/sale-payment-summary.js",
             "static/script/js/modules/js/restaurant-sale-details.js",
+            "static/script/js/modules/js/cash-denominations.js",
+            "static/script/js/modules/js/salesperson.js",
+            "static/script/js/modules/js/sales-team.js",
             "static/script/js/modules/js/sales.js",
             "static/script/js/modules/js/payment-correction.js",
             "static/script/js/modules/js/order-recovery.js",
@@ -138,6 +152,7 @@
             "../src/receipt-page-layout.js",
             "static/script/js/core/receipt-design-labels.js",
             "static/script/js/core/receipt-designer.js",
+            "static/script/js/core/printer-catalog.js",
             "static/script/js/core/print-settings.js",
             "../api/src/helpers/printable-menu-design.js",
             "static/script/js/core/printable-menu-renderer.js",
@@ -154,12 +169,15 @@
             "static/script/js/modules/js/kot_v2.js",
             "static/script/js/modules/js/kothistory.js",
             "static/script/js/modules/js/settings.js",
+            "static/script/js/modules/js/wording-editor.js",
             "static/script/js/modules/js/desktop-settings.js",
             "static/script/js/modules/js/print-tills.js",
             "static/script/js/modules/js/loyalty.js",
             "static/script/js/modules/js/coupons.js",
             "static/script/js/modules/js/campaigns.js",
             "static/script/js/modules/js/messaging.js",
+            "static/script/js/modules/js/email-providers.js",
+            "static/script/js/modules/js/message-centre.js",
             "static/script/js/modules/js/credit.js",
             "static/script/js/modules/js/cashback.js",
             "static/script/js/modules/js/whatsapp.js",
@@ -204,6 +222,7 @@
             "static/script/js/core/lock-screen.js",
             "static/script/js/core/receipt-data.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/core/version-badge.js",
             "static/script/js/modules/js/users.js",
             "static/script/js/core/offline-recovery.js",
@@ -212,11 +231,14 @@
             "static/script/js/core/demo-mode.js"
         ],
         "css": [
+            "static/style/plugins/select2/select2.css",
             "static/style/css/jquery.toast.min.css",
             "static/style/css/bootstrap.min.css",
+            "static/style/plugins/select2/select2.css",
             "static/style/css/icons.min.css",
             "static/style/css/modules/font.css",
             "static/style/scss/style.scss",
+            "static/style/css/modules/register-picker.css",
             "static/style/css/rtl.css"
         ]
     },
@@ -239,6 +261,7 @@
             "static/script/js/core/receipt-data.js",
             "static/script/js/core/themeManager.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/modules/js/customer_view.js"
         ],
         "css": [
@@ -257,7 +280,6 @@
             "static/script/js/popper.min.js",
             "static/script/js/bootstrap.min.js",
             "static/script/js/modernizr.min.js",
-            "static/script/js/vertical-menu.js",
             "static/script/js/moment.js",
             "static/script/js/moment-timezone-with-data.min.js",
             "static/style/plugins/datepicker/datepicker.min.js",
@@ -273,15 +295,11 @@
             "static/script/js/core/receipt-data.js",
             "static/script/js/core/themeManager.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/modules/js/customer_search.js",
-            "static/script/js/jQuery-Autocomplete.min.js",
-            "static/script/js/vertical.js",
-            "static/script/js/plugins/slick/slick.min.js",
-            "static/script/js/plugins/rangeslider/ion.rangeSlider.min.js",
             "static/script/js/plugins/select2/select2.min.js"
         ],
         "css": [
-            "static/style/plugins/slick/slick.css",
             "static/style/css/bootstrap.min.css",
             "static/style/plugins/select2/select2.css",
             "static/style/css/custom.css",
@@ -289,13 +307,14 @@
             "static/style/scss/style.scss",
             "static/style/css/modules/font.css",
             "static/style/css/modules/sales.css",
-            "static/script/js/plugins/rangeslider/ion.rangeSlider.css"
+            "static/style/css/modules/catalog-display.css"
         ]
     },
     "customersMailPrint": {
         "js": [
             "static/script/js/jquery.min.js",
             "static/script/js/moment.js",
+            "static/script/js/moment-timezone-with-data.min.js",
             "static/script/js/dexie.min.js",
             "static/script/js/jquery-barcode.min.js",
             "static/script/js/JsBarcode.all.min.js",
@@ -309,6 +328,7 @@
             "static/script/js/core/receipt-data.js",
             "static/script/js/jquery.toast.min.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/modules/js/customer_mail.js"
         ],
         "css": [
@@ -330,6 +350,7 @@
             "static/script/js/core/lock-screen.js",
             "static/script/js/core/receipt-data.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/jquery.toast.min.js",
             "static/script/js/modules/js/users.js"
         ],
@@ -344,6 +365,7 @@
     "ssoauth": {
         "js": [
             "static/script/js/jquery.min.js",
+            "static/script/js/plugins/select2/select2.min.js",
             "static/script/js/jquery.validate.min.js",
             "static/script/js/validpassword-showhidepassword.js",
             "static/script/js/dexie.min.js",
@@ -354,14 +376,18 @@
             "static/script/js/core/lock-screen.js",
             "static/script/js/core/receipt-data.js",
             "static/script/js/core/ajax.js",
+            "static/script/js/core/wording-profiles.js",
             "static/script/js/jquery.toast.min.js",
             "static/script/js/modules/js/users.js"
         ],
         "css": [
+            "static/style/plugins/select2/select2.css",
             "static/style/css/bootstrap.min.css",
+            "static/style/plugins/select2/select2.css",
             "static/style/css/jquery.toast.min.css",
             "static/style/css/modules/font.css",
-            "static/style/scss/style.scss"
+            "static/style/scss/style.scss",
+            "static/style/css/modules/register-picker.css"
         ]
     },
     "error-404": {

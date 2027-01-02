@@ -1,4 +1,5 @@
 // src/models/customer.model.js
+const { validCustomerTaxNumber } = require('../constants/customers.constants');
 const BaseModel = require('./base.model');
 require('mongodb');
 
@@ -43,6 +44,7 @@ class CustomerModel extends BaseModel {
         required: true,
       },
       allow_shared_phone: { type: 'Boolean', select: true, default: false },
+      date_of_birth: { type: 'String', select: true },
       alternatePhone: { type: 'String', select: true },
 
       // Address Information
@@ -86,7 +88,7 @@ class CustomerModel extends BaseModel {
       gst_number: {
         type: 'String',
         select: true,
-        match: [/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GST number'],
+        validate: { validator: validCustomerTaxNumber, message: 'Invalid customer tax number' },
       },
       /*
        * The registered business the invoice should be made out to.
@@ -192,16 +194,14 @@ class CustomerModel extends BaseModel {
 
     // Email validation
     if (data.email) {
-      const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/;
-      if (!emailRegex.test(data.email)) {
+      if (!require('validator').isEmail(data.email)) {
         errors.push({ field: 'email', message: 'Invalid email format' });
       }
     }
 
     // GST number validation
     if (data.gst === 'enabled' && data.gst_number) {
-      const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-      if (!gstRegex.test(data.gst_number)) {
+      if (!validCustomerTaxNumber(data.gst_number)) {
         errors.push({ field: 'gst_number', message: 'Invalid GST number format' });
       }
     }
@@ -230,6 +230,7 @@ class CustomerModel extends BaseModel {
       referrer_name: '',
       email: '',
       phone: '',
+      date_of_birth: '',
       alternatePhone: '',
       address: '',
       city: '',

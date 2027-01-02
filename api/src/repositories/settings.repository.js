@@ -78,6 +78,15 @@ class SettingsRepository extends BaseModel {
       ]);
 
       const legacy = await this._legacyBranchDoc(ids);
+      // Older tills stored this switch inside mobile_pos. Handset sign-in still reads it.
+      if (
+        group === 'features' &&
+        legacy &&
+        legacy.module_mobile_pos_enable === undefined &&
+        typeof legacy.mobile_pos?.enabled === 'boolean'
+      ) {
+        legacy.module_mobile_pos_enable = legacy.mobile_pos.enabled;
+      }
       const keys = GROUPS[group] || [];
       const values = {};
       const source = {};
@@ -98,7 +107,12 @@ class SettingsRepository extends BaseModel {
         // account value the way false would
         // The branch mirror is synchronized to desktop; grouped rows are local.
         if (
-          key === 'menu_dayparts' &&
+          [
+            'menu_dayparts',
+            'sales_save_quick_items',
+            'quick_sale_name',
+            'quick_sale_method',
+          ].includes(key) &&
           has(legacy, key) &&
           has(branchRow, key) &&
           new Date(legacy.updated_date || 0) > new Date(branchRow.updated_date || 0)
@@ -376,7 +390,33 @@ class SettingsRepository extends BaseModel {
           if (value !== null && typeof value !== 'boolean')
             return { status: false, message: 'Exact numeric search must be on or off' };
           accepted[key] = value;
-        } else if (['sales_search_fields', 'sales_search_display_fields'].includes(key)) {
+        } else if (key === 'sales_ask_quantity') {
+          if (value !== null && typeof value !== 'boolean')
+            return { status: false, message: 'Quantity prompt must be on or off' };
+          accepted[key] = value;
+        } else if (key === 'quick_sale_name' || key === 'quick_sale_method') {
+          if (options.level === 'account' || typeof value !== 'string' || value.length > 100)
+            return { status: false, message: 'Invalid Quick sale setting.' };
+          if (key === 'quick_sale_method' && value) {
+            const branch = await (
+              await this.getCollection('branches')
+            ).findOne({ _id: ids.branch, license: ids.license });
+            const choices =
+              branch &&
+              (await require('../services/quick-sale').methods(await BaseModel.getDb(), branch));
+            if (!choices?.includes(value))
+              return { status: false, message: 'Choose an enabled payment method.' };
+          }
+          accepted[key] = value.trim();
+        } else if (key === 'sales_save_quick_items') {
+          if (value !== null && typeof value !== 'boolean')
+            return { status: false, message: 'Saving quick items must be on or off' };
+          accepted[key] = value;
+        } else if (
+          ['sales_search_fields', 'sales_search_display_fields', 'sales_customer_fields'].includes(
+            key
+          )
+        ) {
           try {
             accepted[key] = require('../helpers/sales-search-fields').validate(key, value);
           } catch (error) {
@@ -461,7 +501,10 @@ class SettingsRepository extends BaseModel {
         $set: {
           license: ids.license,
           branch_id: isAccount ? null : ids.branch,
-          ...(Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
+          ...(['sales_save_quick_items', 'quick_sale_method', 'quick_sale_name'].some((k) =>
+            Object.prototype.hasOwnProperty.call(toSet, k)
+          ) ||
+          Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
           Object.prototype.hasOwnProperty.call(toSet, 'parcel_cartons') ||
           toClear.includes('parcel_cartons')
             ? { updated_date: new Date() }
@@ -493,7 +536,10 @@ class SettingsRepository extends BaseModel {
           {
             $set: {
               ...toSet,
-              ...(Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
+              ...(['sales_save_quick_items', 'quick_sale_method', 'quick_sale_name'].some((k) =>
+                Object.prototype.hasOwnProperty.call(toSet, k)
+              ) ||
+              Object.prototype.hasOwnProperty.call(toSet, 'menu_dayparts') ||
               Object.prototype.hasOwnProperty.call(toSet, 'parcel_cartons') ||
               toClear.includes('parcel_cartons')
                 ? { updated_date: new Date() }

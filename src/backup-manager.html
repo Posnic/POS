@@ -283,9 +283,9 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.06);
         }
 
-        .backup-table th, .history-table th {
-            background: #506fe4;
-            color: white;
+        .desktop-window .backup-table th, .desktop-window .history-table th {
+            background: var(--w-raised, #edf5fb);
+            color: var(--w-text, #18324a) !important;
             padding: 12px;
             text-align: left;
             font-size: 13px;
@@ -365,7 +365,7 @@
 
         .toast .toast-icon { font-size: 20px; }
         .toast .toast-msg { flex: 1; color: #333; }
-        .toast .toast-close { cursor: pointer; color: #6c757d; font-size: 16px; }
+        .toast .toast-close { cursor: pointer; color: inherit; background: transparent; border: 0; min-width: 32px; min-height: 32px; font-size: 16px; }
 
         @keyframes slideIn {
             from { transform: translateX(100%); opacity: 0; }
@@ -386,6 +386,8 @@
         .modal-backdrop.show { display: flex; }
 
         .modal {
+            max-height: 94vh;
+            overflow-y: auto;
             background: white;
             border-radius: 10px;
             max-width: 500px;
@@ -396,6 +398,19 @@
 
         .modal h2 { margin-bottom: 14px; color: #333; }
         .modal p { color: #555; margin-bottom: 16px; line-height: 1.5; }
+
+        .restore-options { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+        .restore-options legend { font-weight: 600; margin-bottom: 8px; }
+        .restore-options label {
+            display: flex; align-items: flex-start; gap: 12px; padding: 12px;
+            border: 1px solid #cad9e9; border-radius: 8px; cursor: pointer;
+            margin: 0 0 8px; font-weight: 400; line-height: 1.45;
+        }
+        .restore-options input { flex: 0 0 18px; height: 18px; margin-top: 2px; }
+        .restore-options strong { display: block; }
+        .restore-options label:has(:checked) { border-color: #176db0; background: #eff7ff; }
+        .restore-options label:has(#restoreDropExisting:checked) { border-color: #bb6021; background: #fff6ed; }
+        #restoreModal .modal-actions { flex-wrap: wrap; }
 
         .modal-actions {
             display: flex;
@@ -425,6 +440,13 @@
         }
 
         @keyframes spin { to { transform: rotate(360deg); } }
+        #receiptComparison { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #dce3ed; }
+        #receiptComparison h3 { font-size: 16px; }
+        #receiptComparison p { font-size: 14px; line-height: 1.5; margin-top: 6px; }
+        #receiptExport { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 12px; }
+        #receiptExport .form-group { flex: 1 1 200px; min-width: 0; margin: 0; }
+        #receiptSave { min-height: 44px; white-space: normal; }
+        #receiptResult:empty { margin: 0; }
     </style>
   <!-- The shop's theme, applied over this window's own styles. See window-theme.js. -->
   <link rel="stylesheet" href="window-theme.css">
@@ -512,6 +534,18 @@
                     </button>
                 </div>
 
+                <section id="receiptComparison" aria-labelledby="receiptTitle" hidden>
+                    <h3 id="receiptTitle">Check a queued cash sale</h3>
+                    <p id="receiptHelp">For one item paid in cash after the drawer closes. Choose a dated backup to export receipt, drawer and stock details, including IDs and times. Keep the file private. Nothing is uploaded.</p>
+                    <form id="receiptExport">
+                        <div class="form-group">
+                            <label for="receiptNumber">Receipt number</label>
+                            <input id="receiptNumber" required maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="receiptHelp receiptResult">
+                        </div>
+                        <button id="receiptSave" class="btn btn-primary" type="submit">Choose backup and save file</button>
+                    </form>
+                    <p id="receiptResult" role="status"></p>
+                </section>
                 <div id="backupsListContainer">
                     <div class="empty-state">
                         <div class="icon">📦</div>
@@ -567,9 +601,9 @@
                 </div>
 
                 <div class="form-group">
-                    <label>Retention Period (Days)</label>
+                    <label for="setRetention">Retention period (days)</label>
                     <input type="number" id="setRetention" min="1" max="365" value="30">
-                    <div class="help-text">Older backups will be auto-deleted. Range: 1-365 days.</div>
+                    <div class="help-text">Choose 1 to 365 days. Automatic cleanup removes only backups this shop created and can verify. Review older and imported copies manually.</div>
                 </div>
 
                 <div class="actions-bar">
@@ -627,22 +661,24 @@
 
     <!-- Modal: Restore Confirmation -->
     <div class="modal-backdrop" id="restoreModal">
-        <div class="modal">
-            <h2>⚠️ Confirm Restore</h2>
-            <p id="restoreModalText">Are you sure you want to restore this backup? This will replace existing data.</p>
-            <div class="checkbox-row">
-                <input type="checkbox" id="restoreDropExisting" checked>
-                <label for="restoreDropExisting">Drop existing collections before restore (recommended)</label>
-            </div>
-            <div class="alert alert-warning">
-                <strong>⚠️ Warning:</strong> Existing data will be replaced. We recommend running a fresh backup before restoring.
-            </div>
-            <div class="alert alert-info">
-                <strong>� Note:</strong> After restore, the application will automatically restart to ensure all data and sessions are refreshed cleanly. Please log in again afterwards.
-            </div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="restoreTitle" aria-describedby="restoreModalText restoreQueue">
+            <h2 id="restoreTitle">Restore a backup</h2>
+            <p id="restoreModalText"></p>
+            <div class="alert alert-warning" id="restoreQueue" hidden></div>
+            <fieldset class="restore-options">
+                <legend>How should Posnic handle existing records?</legend>
+                <label><input type="radio" name="restoreMode" id="restoreKeepExisting">
+                    <span><strong>Keep existing records</strong> Add records from the backup. Posnic checks for matching record IDs and unique field conflicts before adding records. This check may need extra disk space.</span>
+                </label>
+                <label><input type="radio" name="restoreMode" id="restoreDropExisting">
+                    <span><strong>Replace existing records</strong> Erase current records in each collection included in the backup, including newer sales.</span>
+                </label>
+            </fieldset>
+            <p>Back up current data first. After a successful restore, Posnic will restart and ask you to sign in.</p>
+            <div class="alert alert-danger" id="restoreError" role="alert" hidden></div>
             <div class="modal-actions">
                 <button class="btn btn-secondary" id="restoreCancelBtn">Cancel</button>
-                <button class="btn btn-danger" id="restoreConfirmBtn">🔄 Restore Now</button>
+                <button class="btn btn-danger" id="restoreConfirmBtn" disabled>Restore</button>
             </div>
         </div>
     </div>
@@ -672,11 +708,14 @@
             
             toast.innerHTML = `
                 <span class="toast-icon">${icon}</span>
-                <span class="toast-msg">${message}</span>
-                <span class="toast-close">✕</span>
+                <span class="toast-msg"></span>
+                <button type="button" class="toast-close" aria-label="Dismiss notification">✕</button>
             `;
             
+            toast.querySelector('.toast-msg').textContent = message;
+            toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
             toast.querySelector('.toast-close').addEventListener('click', () => toast.remove());
+            if (type !== 'error') container.querySelectorAll('.toast-success, .toast-info').forEach(t => t.remove());
             container.appendChild(toast);
             
             if (duration > 0) {
@@ -848,16 +887,16 @@
                 b.innerHTML = '<span class="spinner"></span> Running backup...';
             });
             
-            showToast('Backup started...', 'info');
+            buttons.forEach(b => b.setAttribute('aria-busy', 'true'));
             
             try {
                 const result = await api.runBackupNow(false);
                 
                 if (result.success) {
                     if (result.skipped) {
-                        showToast('No data changes - backup skipped (deduplication)', 'warning');
+                        showToast('No changes since the last verified backup. The existing copy was kept.', 'info');
                     } else {
-                        showToast(`✅ Backup complete! ${result.collections} collections, ${formatBytes(result.size)}`, 'success');
+                        showToast(`Backup complete · ${result.collections} ${result.collections === 1 ? 'collection' : 'collections'} · ${formatBytes(result.size)}`, 'success');
                     }
                     // Refresh
                     loadOverview();
@@ -868,6 +907,7 @@
             } catch (err) {
                 showToast(`Error: ${err.message}`, 'error', 6000);
             } finally {
+                buttons.forEach(b => b.removeAttribute('aria-busy'));
                 buttons.forEach(b => {
                     b.disabled = false;
                     b.innerHTML = b.dataset.original;
@@ -1032,7 +1072,7 @@
                     const action = btn.dataset.action;
                     const path = decodeURIComponent(btn.dataset.path);
                     const ts = btn.dataset.ts;
-                    if (action === 'restore') openRestoreModal(path, ts);
+                    if (action === 'restore') openRestoreModal(path, ts, _allBackups.find(b => b.path === path)?.queuedForReview);
                     else if (action === 'delete') openDeleteModal(path, ts);
                 });
             });
@@ -1046,6 +1086,7 @@
                 const result = await api.listBackups();
                 if (!result.success) throw new Error(result.error || 'Unknown error');
                 
+                document.getElementById('receiptComparison').hidden = result.receiptComparison !== true;
                 _allBackups = result.backups || [];
                 _selectedPaths.clear();
 
@@ -1069,14 +1110,74 @@
 
         document.getElementById('btnRefreshBackups').addEventListener('click', loadBackups);
 
+        const receiptNumber = document.getElementById('receiptNumber');
+        const receiptResult = document.getElementById('receiptResult');
+        receiptNumber.oninput = () => { receiptResult.textContent = ''; };
+        document.getElementById('receiptExport').onsubmit = async event => {
+            event.preventDefault();
+            const save = document.getElementById('receiptSave');
+            if (save.disabled) return;
+            const number = receiptNumber.value.trim();
+            if (!/^[A-Za-z0-9_./-]{1,128}$/.test(number)) {
+                receiptResult.textContent = 'Check the receipt number and try again.';
+                receiptNumber.focus();
+                return;
+            }
+            save.disabled = receiptNumber.disabled = true;
+            receiptResult.textContent = 'Checking locally…';
+            const messages = {
+                saved: 'File saved. In the Control Centre, open Cash checks and choose Check a recovered cash sale.',
+                cancelled: 'Cancelled. No file saved.',
+                unsupported: 'Could not verify one queued receipt, closed drawer and stock movement. Keep the original backup.',
+                location: 'Choose a new JSON filename outside the backup folder. Existing files are kept.',
+                unavailable: 'Could not create the comparison file. Check the backup and try again.'
+            };
+            try {
+                const result = await api.exportReceiptComparison(number);
+                receiptResult.textContent = messages[result] || messages.unavailable;
+                if (result === 'saved') receiptNumber.value = '';
+            } catch {
+                receiptResult.textContent = messages.unavailable;
+            } finally {
+                save.disabled = receiptNumber.disabled = false;
+                if (document.activeElement === document.body) receiptNumber.focus();
+            }
+        };
+
         // ============== RESTORE MODAL ==============
         let currentRestorePath = null;
 
-        function openRestoreModal(path, timestamp) {
+        const replaceRecords = document.getElementById('restoreDropExisting');
+        const keepRecords = document.getElementById('restoreKeepExisting');
+        function updateRestoreChoice() {
+            const button = document.getElementById('restoreConfirmBtn');
+            button.disabled = !currentRestorePath || replaceRecords.disabled || !(replaceRecords.checked || keepRecords.checked);
+            button.textContent = replaceRecords.checked ? 'Replace and restore' : 'Restore';
+            button.classList.toggle('btn-danger', replaceRecords.checked);
+            button.classList.toggle('btn-primary', !replaceRecords.checked);
+        }
+        for (const option of [replaceRecords, keepRecords]) option.addEventListener('change', updateRestoreChoice);
+
+        function queueNote(count) {
+            if (!Number.isSafeInteger(count) || count <= 0) return '';
+            return count.toLocaleString() + (count === 1 ? ' record was' : ' records were') +
+                ' queued for sync at backup. Keep the original copy and compare with cloud records before reconnecting.';
+        }
+
+        function openRestoreModal(path, timestamp, queuedForReview) {
+            if (replaceRecords.disabled) return;
+            document.querySelectorAll('#toastContainer .toast-success, #toastContainer .toast-info').forEach(t => t.remove());
             currentRestorePath = path;
+            const warning = document.getElementById('restoreQueue');
+            warning.textContent = queueNote(queuedForReview);
+            warning.hidden = !warning.textContent;
+            keepRecords.checked = replaceRecords.checked = false;
+            updateRestoreChoice();
+            document.getElementById('restoreError').hidden = true;
             document.getElementById('restoreModalText').innerHTML = 
                 `Restore backup from <strong>${formatDate(timestamp)}</strong>?`;
             document.getElementById('restoreModal').classList.add('show');
+            keepRecords.focus();
         }
 
         document.getElementById('restoreCancelBtn').addEventListener('click', () => {
@@ -1090,28 +1191,33 @@
             const confirmBtn = document.getElementById('restoreConfirmBtn');
             const dropExisting = document.getElementById('restoreDropExisting').checked;
             
-            confirmBtn.disabled = true;
-            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring...';
-            showToast('Restore started... do not close the app', 'info');
+            const cancelBtn = document.getElementById('restoreCancelBtn');
+            const error = document.getElementById('restoreError');
+            if (!currentRestorePath || confirmBtn.disabled) return;
+            error.hidden = true;
+            confirmBtn.disabled = cancelBtn.disabled = true;
+            confirmBtn.innerHTML = '<span class="spinner"></span> Restoring… Keep Posnic open';
+            keepRecords.disabled = replaceRecords.disabled = true;
             
             try {
                 const result = await api.restoreBackup(currentRestorePath, { dropExisting });
                 
                 if (result.success) {
                     const restoredCount = (result.restored || []).filter(r => !r.error).length;
-                    const sizeMB = (result.size / 1024 / 1024).toFixed(2);
-                    const durationSec = (result.durationMs / 1000).toFixed(1);
-                    showToast(`✅ Restored ${restoredCount} collections, ${result.totalDocuments} docs (${sizeMB} MB, ${durationSec}s)! App will restart in 2 seconds...`, 'success', 10000);
+                    showToast(`Restored ${restoredCount} ${restoredCount === 1 ? 'collection' : 'collections'} · ${result.totalDocuments} ${result.totalDocuments === 1 ? 'record' : 'records'}. Posnic will restart in 2 seconds.`, 'success', 10000);
+                    currentRestorePath = null;
                     document.getElementById('restoreModal').classList.remove('show');
                 } else {
-                    showToast(`Restore failed: ${result.error}`, 'error', 6000);
+                    throw new Error(result.error || 'Could not read this backup.');
                 }
             } catch (err) {
-                showToast(`Error: ${err.message}`, 'error', 6000);
+                error.textContent = /^(Backup (collection set checksum mismatch|checksum mismatch:|document total mismatch)|Invalid backup|Duplicate backup collection:|Incomplete backup:)/.test(err.message)
+                    ? 'This backup is incomplete or has changed. No data was replaced. Choose another backup or recover the original files.'
+                    : /^Restore incomplete\./.test(err.message) ? err.message : 'Restore failed. ' + err.message;
+                error.hidden = false;
             } finally {
-                confirmBtn.disabled = false;
-                confirmBtn.innerHTML = '🔄 Restore Now';
-                currentRestorePath = null;
+                keepRecords.disabled = replaceRecords.disabled = cancelBtn.disabled = false;
+                updateRestoreChoice();
             }
         });
 
@@ -1285,7 +1391,7 @@
                 /* Match whatever is on screen, even if it has not been saved
                    yet - otherwise the printed schedule contradicts the form
                    directly above it. */
-                const result = await window.electronAPI.getScheduleInstructions({
+                const result = await api.getScheduleInstructions({
                     frequency: document.getElementById('setFrequency').value,
                     time: document.getElementById('setTime').value,
                 });
@@ -1344,7 +1450,8 @@
                 <tr>
                     <td>${formatDate(h.timestamp)}</td>
                     <td>${statusHtml}</td>
-                    <td>${details}</td>
+                    <td>${details}${h.status === 'restored' && queueNote(h.queuedForReview)
+                        ? '<div class="alert alert-warning">' + queueNote(h.queuedForReview) + '</div>' : ''}</td>
                     <td>${h.size ? formatBytes(h.size) : ', '}</td>
                     <td>${h.duration ? (h.duration / 1000).toFixed(1) + 's' : ', '}</td>
                 </tr>

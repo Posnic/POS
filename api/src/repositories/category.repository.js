@@ -64,11 +64,13 @@ class CategoryRepository extends BaseModel {
    * Find category by name and branch
    */
   async findByName(name, branchId) {
-    return await this.model
+    return this.model
       .findOne({
-        name: { $regex: new RegExp(`^${name}$`, 'i') },
+        name,
         branch_id: new Types.ObjectId(branchId),
+        ...(BaseModel.license ? { license: BaseModel.license } : {}),
       })
+      .collation({ locale: 'en', strength: 2 })
       .lean();
   }
 

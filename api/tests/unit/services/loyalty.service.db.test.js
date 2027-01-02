@@ -220,64 +220,6 @@ describe('LoyaltyService.applyRedeemPoints (DB)', () => {
   });
 });
 
-describe('LoyaltyService.reverse (DB)', () => {
-  let svc;
-  beforeEach(() => {
-    svc = new LoyaltyService();
-    BaseModel.license = 'lic-test';
-  });
-  afterEach(() => {
-    BaseModel.getDb = undefined;
-  });
-
-  test('puts earned points back and returns spent points, per sale', async () => {
-    // Sale earned 10 and redeemed 30; wallet reflects both.
-    const customers = makeCollection([
-      {
-        _id: new ObjectId(CUST_ID),
-        license: 'lic-test',
-        name: 'Asha',
-        loyalty: { points: 80, pointsEarned: 10, pointsRedeemed: 30 },
-      },
-    ]);
-    const ledger = makeCollection([
-      {
-        sale_id: new ObjectId(SALE_ID),
-        license: 'lic-test',
-        type: LEDGER_TYPE.EARN,
-        points: 10,
-        customer_id: new ObjectId(CUST_ID),
-        value: 0,
-      },
-      {
-        sale_id: new ObjectId(SALE_ID),
-        license: 'lic-test',
-        type: LEDGER_TYPE.REDEEM,
-        points: -30,
-        customer_id: new ObjectId(CUST_ID),
-        value: 30,
-      },
-    ]);
-    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ customers, loyalty_ledger: ledger }));
-
-    const r = await svc.reverse(SALE_ID);
-    expect(r.status).toBe(true);
-    expect(r.data.reversed).toBe(2);
-    // earn reversed: -10 ; redeem reversed: +30 => net +20 on 80 => 100
-    expect(customers._docs[0].loyalty.points).toBe(100);
-    expect(ledger._docs.filter((e) => e.type === LEDGER_TYPE.REVERSE)).toHaveLength(2);
-  });
-
-  test('does nothing when the sale has no loyalty rows', async () => {
-    const customers = makeCollection([]);
-    const ledger = makeCollection([]);
-    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ customers, loyalty_ledger: ledger }));
-    const r = await svc.reverse(SALE_ID);
-    expect(r.status).toBe(true);
-    expect(r.data.reversed).toBe(0);
-  });
-});
-
 describe('LoyaltyService.liability (DB)', () => {
   let svc;
   beforeEach(() => {

@@ -8,7 +8,7 @@ PosnicPro.users = {
         var roleId = user.role_id && (user.role_id.$oid || user.role_id);
         var role = (PosnicPro.users.rolesCache || []).find(function (entry) { return String(entry._id || entry.id) === String(roleId); });
         if (user.role_name || role) return user.role_name || role.name;
-        if (user.usertype === 'super_admin') return PosnicPro.i18n.t('lang_owner', 'Owner');
+        if (PosnicPro.authority.installationOwner(user.usertype)) return PosnicPro.i18n.t('lang_owner', 'Owner');
         if (user.usertype === 'admin') return PosnicPro.i18n.t('lang_adminaccess_title', 'Admin');
         if (user.usertype === 'api') return PosnicPro.i18n.t('lang_api_integration', 'API integration');
         return PosnicPro.i18n.t('lang_staff', 'Staff');
@@ -91,7 +91,7 @@ PosnicPro.users = {
             PosnicPro.listDoc.title('users', d.username || 'Employee');
             /* super_admin is the shop's root and YOU cannot delete yourself -
                the options simply never show (owner). */
-            var canDelete = d.usertype !== 'super_admin' && !mine;
+            var canDelete = !PosnicPro.authority.installationOwner(d.usertype) && !mine;
             PosnicPro.listDoc.open({
                 key: 'users',
                 id: id,
@@ -260,18 +260,21 @@ PosnicPro.users = {
         if (!$('#users_filter_panel').length) { return; }
         if (!force && $('#users_filter_panel').data('mounted')) { return; }
         $('#users_filter_panel').data('mounted', true);
+        var canSeeEmail = ['owner', 'super_admin'].includes(PosnicPro.local.get('usertype'));
         PosnicPro.listFilter.mount({
             key: 'users',
             rows: '#users_list_rows',
             onRefresh: function () { return PosnicPro.users.loadList(); },
             container: '#users_filter_panel',
+            showTotal: true,
             button: '#users_filter_btn',
-            searchPlaceholder: PosnicPro.i18n.t('lang_search_name_or_email', 'Search name or email'),
+            dateField: PosnicPro.i18n.t('lang_created_date', 'Created date'),
+            searchPlaceholder: canSeeEmail ? PosnicPro.i18n.t('lang_search_employee_records', 'Search employees by name or email') : 'Search employees by name',
             searchFields: [
                 { value: 'all', label: PosnicPro.i18n.t('lang_all_fields', 'All fields') },
                 { value: 'username', label: PosnicPro.i18n.t('lang_name_title', 'Name') },
                 { value: 'email', label: PosnicPro.i18n.t('lang_email_title', 'Email') }
-            ],
+            ].filter(function (field) { return canSeeEmail || field.value !== 'email'; }),
             onChange: function () { PosnicPro.users.loadList(1); }
         });
     },
@@ -279,7 +282,15 @@ PosnicPro.users = {
         PosnicPro.users.mountFilters();
         var self = PosnicPro.users;
         if (page) { self._page = page; }
-        var filters = PosnicPro.listFilter.legacyFilters('users', {});
+        var state = PosnicPro.listFilter.state('users');
+        var filters = {
+            term: PosnicPro.listFilter._applied(state) || '',
+            field: state.field || 'all',
+            exact: !!state.exact,
+            from: state.from ? state.from.toISOString() : undefined,
+            to: state.to ? state.to.toISOString() : undefined,
+            id: state.pickedId && state._picked ? state.pickedId : undefined
+        };
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         PosnicPro.listFilter.request('users', {
             url: 'users',
@@ -288,6 +299,7 @@ PosnicPro.users = {
             var data = (response && response.data) || {};
             var list = data.list || [];
             self._lastRows = list;
+            $('#users_filter_panel .lf-result-total strong').text(Number(data.total) || list.length);
             if (!list.length) {
                 var filtered = PosnicPro.listFilter.activeCount('users') > 0;
                 $('#users_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20">'
@@ -300,7 +312,7 @@ PosnicPro.users = {
                 + '<th class="text-center"><lang class="lang_role">Role</lang></th><th class="text-center"><lang class="lang_userstatus">Status</lang></th></tr></thead><tbody>';
             list.forEach(function (r) {
                 var img = (r.image && r.image !== 'user.svg') ? r.image : 'static/images/default/user.svg';
-                var roleClass = r.usertype === 'super_admin' ? 'badge badge-success-inverse'
+                var roleClass = PosnicPro.authority.installationOwner(r.usertype) ? 'badge badge-success-inverse'
                     : r.usertype === 'admin' ? 'badge badge-primary-inverse' : 'badge badge-info-inverse';
                 var status = r.activate === true
                     ? '<span class="badge badge-success-inverse"><lang class="lang_active">Active</lang></span>'
@@ -319,6 +331,7 @@ PosnicPro.users = {
             PosnicPro.ACLForModule('user');
             self.renderPager(Number(data.total) || list.length);
         }, function () {
+            $('#users_filter_panel .lf-result-total strong').empty();
             $('#users_list_rows').html('<div class="text-center text-muted p-t-20 p-b-20"><lang class="lang_could_not_load_employees_try_again">Could not load employees - try again.</lang></div>');
         });
     },
@@ -326,8 +339,6 @@ PosnicPro.users = {
         var self = PosnicPro.users;
         var p = self._page, size = self.PAGE_SIZE;
         var pages = Math.ceil(total / size) || 1;
-        var label = total + ' ' + (total === 1 ? PosnicPro.i18n.t('lang_employee', 'employee') : PosnicPro.i18n.t('lang_employees', 'employees'));
-        if (pages > 1) { label = 'Page ' + p + ' of ' + pages + ' \u00b7 ' + label; }
         var btn = function (to, text, off, cls) {
             return '<button type="button" class="btn btn-sm ' + (cls || 'btn-secondary-rgba') + ' q-pg-btn"' + (off ? ' disabled' : '')
                 + ' onclick="PosnicPro.users.goPage(' + to + ');">' + text + '</button>';
@@ -341,7 +352,7 @@ PosnicPro.users = {
                 html += '<span class="q-pg-num">' + btn(n, n, false, n === p ? 'btn-primary-rgba' : 'btn-secondary-rgba') + '</span>';
             }
         }
-        html += '<span class="q-pg-count">' + label + '</span>';
+        if (pages > 1) html += '<span class="q-pg-count">Page ' + p + ' of ' + pages + '</span>';
         if (pages > 1) { html += btn(p + 1, '&raquo;', p >= pages); }
         $('#users_list_paging').html(html);
     },
@@ -379,6 +390,10 @@ PosnicPro.users = {
     },
     //This Users Function Used To Add & Edit
     user: function () {
+        if ($('#user_role_id').prop('disabled') && !$('#apiUser').prop('checked')) {
+            PosnicPro.users.showPermissionError(PosnicPro.i18n.t('lang_could_not_load_roles', 'Could not load roles.'));
+            return;
+        }
         var loader = $(".loader-user");
         $("<div class='loadingSpinner'></div>").appendTo(loader);
         PosnicPro.action = 'add';
@@ -609,7 +624,7 @@ PosnicPro.users = {
                 $('#usertype').val(data.usertype);
                 $('#hide_show_user_type').hide();
                 $('#accordionExample').show();
-                if (data.usertype === 'super_admin') {
+                if (PosnicPro.authority.installationOwner(data.usertype)) {
                     $('#accordionExample').hide();
                     $('.icon-help-circle').show();
                 } else {
@@ -698,7 +713,7 @@ PosnicPro.users = {
                 $('#all_delete').prop('checked', allDeleteChecked);
                 
                 // Set user type radio buttons AFTER populating access permissions
-                if (data.usertype === "admin" || data.usertype === "super_admin") {
+                if (PosnicPro.authority.admin(data.usertype)) {
                     $('.adminAccessLabel').show();
                     $('#adminUser').prop('checked', true);
                     $('#normalUser,#apiUser').prop('checked', false);
@@ -781,25 +796,50 @@ PosnicPro.users = {
     },
     // Load the tenant's roles into #user_role_id (GET /roles auto-seeds the
     // defaults), preselect one, and reflect it on the ACL matrix.
-    renderRoleOptions: function (preselectId) {
+    renderRoleOptions: function (preselectId, newEmployee) {
         if (!$('#user_role_id').length) { return; }
         // getUserDetails returns ObjectIds in EJSON form ({$oid: '...'}); an
         // object never matches an <option> value, which showed an assigned role
         // as unset (and a save in that state would null the role out).
         if (preselectId && preselectId.$oid) { preselectId = preselectId.$oid; }
+        var users = PosnicPro.users;
+        var request = users.roleRequest = {};
+        var select = $('#user_role_id').val('').prop('disabled', true).attr('aria-busy', 'true');
+        var failed = function () {
+            if (users.roleRequest !== request) return;
+            select.removeAttr('aria-busy');
+            users.showPermissionError(PosnicPro.i18n.t('lang_could_not_load_roles', 'Could not load roles.'));
+        };
         PosnicPro.get('roles', function (res) {
+            if (users.roleRequest !== request || select[0] !== $('#user_role_id')[0]) return;
             var roles = (res && res.data) || [];
             if (!Array.isArray(roles)) { roles = []; }
+            roles = roles.filter(Boolean).map(function (r) {
+                return Object.assign({}, r, { _id: (r._id && r._id.$oid) || r._id || r.id });
+            });
             PosnicPro.users.rolesCache = roles;
             var $sel = $('#user_role_id');
             $sel.find('option').not('[value=""]').remove();
             roles.forEach(function (r) {
-                $sel.append('<option value="' + (r._id || r.id) + '">' +
-                    PosnicPro.users._escRole(r.name) + '</option>');
+                $sel.append(new Option(r.name, r._id || r.id));
             });
+            if (newEmployee) {
+                var cashier = roles.filter(function (r) {
+                    return r.is_system === true && r.key === 'cashier' && r.access && r.pos &&
+                        r.pos.discount_apply === false && r.pos.price_override === false && (r._id || r.id);
+                });
+                if (cashier.length !== 1) {
+                    // A missing preset must never turn into a silently submitted Custom employee.
+                    return failed();
+                }
+                preselectId = cashier[0]._id || cashier[0].id;
+                $('#normalUser').prop('checked', true);
+            }
             $sel.val(preselectId || '');
+            if (preselectId && !$sel.val()) return failed();
+            $sel.prop('disabled', false).removeAttr('aria-busy');
             PosnicPro.users.applyRoleToForm($sel.val());
-        });
+        }, failed);
     },
     // The granular till permissions shown on the user form. Mirrors
     // POS_PERMISSIONS in api/src/constants/roles.constants.js.
@@ -834,8 +874,7 @@ PosnicPro.users = {
     updatePinRowVisibility: function () {
         if (!$('#users_id').val()) { $('#manager_pin_row').hide(); return; }
         var isAdmin = $('#adminUser').is(':checked') ||
-            ['super_admin', 'admin', 'owner', 'manager', 'store_manager']
-                .indexOf(String($('#usertype').val() || '').toLowerCase()) !== -1;
+            PosnicPro.authority.storeManager(String($('#usertype').val() || '').toLowerCase());
         var canApprove = isAdmin ||
             $('#pos_void_sale').is(':checked') || $('#pos_refund').is(':checked') ||
             $('#pos_discount_apply').is(':checked');
@@ -857,6 +896,7 @@ PosnicPro.users = {
             return String(r._id || r.id) === String(roleId);
         })[0];
         if (!role || !role.access) { return; }
+        if (role.is_system && role.key === 'cashier' && !$('#users_id').val()) $('#normalUser').prop('checked', true);
         $boxes.prop('checked', false);
         $.each(role.access, function (mod, val) {
             if (val && typeof val === 'object') {
@@ -992,7 +1032,7 @@ PosnicPro.users = {
         // exactly what they get (a picked role overrides this).
         PosnicPro.users.fillPosForm({}, false);
         $('#choose_register').empty().trigger('change');
-        PosnicPro.users.renderRoleOptions('');
+        PosnicPro.users.renderRoleOptions('', !document.getElementById('apiMethod').checked);
         if (document.getElementById('apiMethod').checked) {
             $('#apiMethod').prop('checked', true);
             $('.adminAccessLabel').hide();
@@ -1035,7 +1075,8 @@ PosnicPro.users = {
     },
     /*Reset forget password  */
     forgotPassword: function () {
-        var email = $("#email").val();
+        var email = String($("#email").val() || '').trim();
+        $("#email").val(email);
         if (email !== '') {
             if (PosnicPro.validateEmail(email)) {
                 var params = {
@@ -1059,6 +1100,50 @@ PosnicPro.users = {
         }
     },
 
+    // Preserve the text while editing. A character filter can turn -35 into 35
+    // or a decimal comma into a hundredfold increase before the cashier submits.
+    openingFloatError: function ($field, digits) {
+        var id = $field.attr('id') + '_error';
+        var $error = $('#' + id);
+        if (!$error.length) $error = $('<div class="invalid-feedback register-amount-error" role="alert"></div>').attr('id', id).insertAfter($field);
+        var message = Number.isInteger(digits) ?
+            PosnicPro.i18n.t('lang_assist_tender_precision','Enter an amount with up to {digits} decimal places.').replace('{digits}', digits) :
+            PosnicPro.i18n.t('lang_enter_a_valid_amount','Enter a valid amount.');
+        $error.text(message).show();
+        $field.attr({'aria-invalid':'true','aria-describedby':id}).addClass('is-invalid')
+            .off('.openingFloat').one('input.openingFloat', function () {
+                $field.removeAttr('aria-invalid aria-describedby').removeClass('is-invalid');
+                $error.hide();
+            }).trigger('focus');
+    },
+    // A refusal is final. A lost reply may mean the session already opened.
+    registerOpenFailure: function (xhr) {
+        var message = xhr && xhr.responseJSON && xhr.responseJSON.message;
+        if (xhr && xhr.status === 403 && (!message || message === 'Unauthorized')) {
+            return PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that', 'You do not have permission for that.');
+        }
+        if (xhr && [400, 403, 409].includes(xhr.status) && typeof message === 'string' && message.trim()) {
+            return message;
+        }
+        return PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
+    },
+    readOpeningFloat: function ($field) {
+        var text = String($field.val() || '').trim().replace(/[^0-9.]/gu, function (ch) {
+            if (ch === '٫') return '.';
+            for (var zero of '٠۰०০੦૦୦௦౦೦൦෦๐໐၀០０') {
+                var n = ch.codePointAt(0) - zero.codePointAt(0);
+                if (n >= 0 && n <= 9) return String(n);
+            }
+            return ch;
+        });
+        // A comma with three trailing digits could be a grouping separator.
+        if (text.length > 32 || !/^(?:\d+|\d*[.]\d{1,4}|\d*,\d{1,2})$/.test(text)) {
+            PosnicPro.users.openingFloatError($field);
+            return null;
+        }
+        return text.replace(',', '.').replace(/^\./, '0.');
+    },
+
     /*
      * One way to fill a register dropdown, everywhere one exists.
      *
@@ -1069,50 +1154,201 @@ PosnicPro.users = {
      * in-use register shows a note under the select; opening your OWN open
      * register is fine (the server resumes the session) and says so.
      */
-    fillRegisterSelect: function ($selects, list) {
-        var html = '';
-        for (var i = 0; i < list.length; i++) {
-            var row = list[i];
-            var name = row.register_name;
-            var suffix = '';
-            if (row.in_use && row.in_use_by_me) suffix = ' (your open session)';
-            else if (row.in_use) suffix = ' (in use' + (row.in_use_by ? ' by ' + row.in_use_by : '') + ')';
-            html += '<option id="' + row.register_id + '" value="' + row.register_id + '"' +
-                ' data-inuse="' + (row.in_use ? '1' : '') + '"' +
-                ' data-inuseby="' + $('<span>').text(row.in_use_by || '').html() + '"' +
-                ' data-mine="' + (row.in_use_by_me ? '1' : '') + '">' +
-                $('<span>').text(name + suffix).html() +
-                '</option>';
-        }
+    fillRegisterSelect: function ($selects, list, previous) {
+        var label = PosnicPro.i18n.t('lang_select_register', 'Select Register');
+        var unavailable = PosnicPro.i18n.t('lang_unavailable', 'Unavailable');
         $selects.each(function () {
             var $sel = $(this);
-            $sel.html(html);
+            if ($sel.data('openingBranch') === PosnicPro.local.get('branch_id_set') && $sel.data('openingBranch')) return;
+            var sales = this.id === 'sales_choose_register_model';
+            var $float = $(sales ? '#sales_opening_float' : '#opening_float');
+            var $open = $(sales ? '#sales_open_register' : '#open_register_log');
+            var branch = PosnicPro.local.get('branch_id_set');
+            var $refresh = $open.siblings('.register-refresh');
+            if (!$refresh.length) {
+                $refresh = $('<button type="button" class="btn register-refresh"></button>').insertAfter($open);
+            }
+            $refresh.text(PosnicPro.i18n.t('lang_refresh', 'Refresh')).prop('disabled', false);
+            $sel.removeAttr('aria-busy').prop('disabled', false);
+            $float.prop('readOnly', false).triggerHandler('input.openingFloat');
+            if (!sales) $('#posnic_app_card').hide();
+            $sel.off('.registerPicker');
+            if ($sel.data('select2')) $sel.select2('destroy');
+            $sel.empty().attr('aria-label', label);
+            list.forEach(function (row) {
+                var mine = !row.read_only && row.in_use_by_me;
+                var occupied = !!(row.read_only || row.in_use);
+                var reason = row.read_only ? PosnicPro.i18n.t('lang_read_only', 'Read only') : unavailable;
+                var status = mine ? PosnicPro.i18n.t('lang_resume', 'Resume') :
+                    occupied ? reason + (row.in_use_by ? ' · ' + row.in_use_by : '') : '';
+                var option = new Option(row.register_name + (status ? ' (' + status + ')' : ''), row.register_id);
+                option.disabled = occupied && !mine;
+                option.dataset.inuse = occupied ? '1' : '';
+                option.dataset.mine = mine ? '1' : '';
+                option.dataset.name = row.register_name;
+                option.dataset.status = status;
+                if (mine && row.resume_session_id) option.dataset.session = row.resume_session_id;
+                $sel.append(option);
+            });
+            // Never silently transfer a typed float to another register after a refresh.
+            if (previous) {
+                $sel.val(previous);
+                if (!$sel.val()) $float.val('0.00');
+            }
             var $note = $sel.parent().find('.register-inuse-note');
             if (!$note.length) {
-                $note = $('<div class="register-inuse-note" style="display:none;"></div>');
+                $note = $('<div class="register-inuse-note" role="status"></div>').attr('id', this.id + '_status');
                 $sel.after($note);
             }
             var update = function () {
                 var $opt = $sel.find(':selected');
-                if ($opt.data('inuse') && !$opt.data('mine')) {
-                    var who = $opt.data('inuseby');
-                    $note.text('Already open' + (who ? ' by ' + who : ' on another till') +
-                        '. Choose another register, or ask them to close it first.')
-                        .show();
-                } else if ($opt.data('mine')) {
+                var blocked = !PosnicPro.users.canOpenRegister($sel);
+                $open.prop('disabled', blocked).text($opt.attr('data-session') ?
+                    PosnicPro.i18n.t('lang_resume', 'Resume') : PosnicPro.i18n.t('lang_openregbutton', 'Open Register'));
+                $float.closest('.form-group').toggle(!blocked && !$opt.attr('data-session'));
+                if (blocked) {
+                    $note.text($opt.length ? ($opt.attr('data-status') || unavailable) : list.length ? label : unavailable).show();
+                } else if ($opt.attr('data-session')) {
                     $note.text(PosnicPro.i18n.t('lang_this_is_your_open_session_opening_will_res', 'This is your open session - opening will resume it.')).show();
                 } else {
                     $note.hide();
                 }
             };
-            $sel.off('change.inuse').on('change.inuse', update);
+            $sel.on('change.registerPicker', update);
+            var current = function () {
+                return $sel[0].isConnected && $sel.data('registerPicker') === update &&
+                    branch === PosnicPro.local.get('branch_id_set');
+            };
+            $sel.data('registerPicker', update).data('registerBranch', branch);
+            $refresh.off('.registerPicker').on('click.registerPicker', function () {
+                if (!branch || !current() || $refresh.prop('disabled')) return;
+                var selected = $sel.val();
+                $refresh.add($open).add($sel).prop('disabled', true);
+                $float.prop('readOnly', true);
+                $sel.attr('aria-busy', 'true');
+                $note.text(PosnicPro.i18n.t('lang_refresh', 'Refresh') + '…').show();
+                var failed = function () {
+                    if (!current()) return;
+                    $sel.removeAttr('aria-busy');
+                    $float.prop('readOnly', false);
+                    $note.text(PosnicPro.i18n.t('lang_refresh_failed_try_again', 'Refresh failed. Try again.')).show();
+                    $refresh.prop('disabled', false).trigger('focus');
+                };
+                PosnicPro.get({ url: 'branches/userRegisterBranchSelect', data: { id: branch }, timeout: 12000 }, function (response) {
+                    if (!current()) return;
+                    if (!response || response.type !== 'success' || !response.data || !Array.isArray(response.data.register_data)) {
+                        failed();
+                        return;
+                    }
+                    var data = response.data;
+                    if (data.cash_register_enable === false || !data.register_data.length) {
+                        PosnicPro.users.restoreRegisterSession(data);
+                        if (sales) {
+                            $('#salesRegisterModal').modal('hide');
+                        } else {
+                            PosnicPro.users.createCookie('loginuser', 'yes', 1);
+                            window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
+                        }
+                        return;
+                    }
+                    PosnicPro.users.fillRegisterSelect($sel, data.register_data, selected);
+                    $sel.next('.select2').find('.select2-selection').trigger('focus');
+                }, failed);
+            });
+            if ($.fn.select2) {
+                $sel.select2({
+                    width: '100%',
+                    dropdownParent: sales ? $sel.closest('.modal') : $(document.body),
+                    minimumResultsForSearch: 0,
+                    templateSelection: function (data) {
+                        return data.element && data.element.dataset.name || data.text;
+                    },
+                    language: { noResults: function () { return PosnicPro.i18n.t('lang_no_matches', 'No matches.'); } },
+                    dir: document.documentElement.dir || 'ltr'
+                });
+                var $selection = $sel.next('.select2').find('.select2-selection').attr({
+                    'aria-label': label, 'aria-describedby': $note.attr('id')
+                });
+                var dropdown = $sel.data('select2').$dropdown[0];
+                // A still pointer can emit mouseover after a list reflow or window repaint.
+                // Keep the keyboard highlight until the operator actually moves or clicks.
+                var navigating = false;
+                dropdown.addEventListener('keydown', function (event) {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') navigating = true;
+                }, true);
+                dropdown.addEventListener('mouseover', function (event) {
+                    if (navigating) event.stopPropagation();
+                }, true);
+                dropdown.addEventListener('mousemove', function (event) {
+                    if (!navigating || !(event.movementX || event.movementY)) return;
+                    navigating = false;
+                    $(event.target).closest('.select2-results__option[aria-selected]').trigger('mouseenter');
+                });
+                dropdown.addEventListener('mousedown', function () { navigating = false; });
+                // Select2 4.0.6 refocuses the selection a second time on a timer.
+                // A fast Tab between those two focus calls must keep its destination.
+                $sel.on('select2:close.registerPicker', function () {
+                    navigating = false;
+                    var next = null;
+                    var remember = function (event) {
+                        if (event.target !== $selection[0]) next = event.target;
+                    };
+                    document.addEventListener('focusin', remember);
+                    setTimeout(function () {
+                        document.removeEventListener('focusin', remember);
+                        if (next && next.isConnected && document.activeElement === $selection[0]) next.focus();
+                    }, 0);
+                });
+                $sel.off('select2:open.registerPicker').on('select2:open.registerPicker', function () {
+                    // Escape closes before keyup. Paste and touch can reopen without a keydown.
+                    $sel.data('select2').dropdown._keyUpPrevented = false;
+                    var $dropdown = $sel.data('select2').$dropdown;
+                    $dropdown.addClass('register-picker-list');
+                    $dropdown.find('.select2-search__field').attr('aria-label', label);
+                });
+            }
+            if (sales) {
+                var $dialog = $('#salesRegisterModal');
+                var focusPicker = function () {
+                    if (document.activeElement !== $dialog[0] || !current()) return;
+                    var picker = $sel.next('.select2').find('.select2-selection')[0] || $sel[0];
+                    if (!$sel.prop('disabled')) picker.focus();
+                };
+                $dialog.off('.registerPicker').on('focus.registerPicker shown.bs.modal.registerPicker', focusPicker);
+                focusPicker();
+            }
             update();
         });
     },
 
+    canOpenRegister: function ($select) {
+        var $option = $select.find(':selected');
+        return !$select.prop('disabled') && !!$option.val() && (!$option.attr('data-inuse') || !!$option.attr('data-session'));
+    },
+
     restoreRegisterSession: function (data) {
-        var open = data && data.open_register;
-        if (!open || open.register_status !== 'Opened' || open.resume_required !== false) {
+        var disabled = data && data.cash_register_enable === false;
+        PosnicPro.local.set('branch_has_no_registers', disabled ? 'true' : '');
+        if (disabled) {
+            PosnicPro.local.set('cash_register_id', '');
+            PosnicPro.local.set('register_id', '');
+            PosnicPro.local.set('register_name', '');
+        }
+        var open = !disabled && data && data.open_register;
+        // Multiple local shifts require a choice unless this exact session is
+        // still assigned to the cashier and verified on the requesting device.
+        if (!disabled && !open && data && Array.isArray(data.register_data)) {
+            var saved = PosnicPro.local.get('cash_register_id');
+            var matches = data.register_data.filter(function (row) {
+                return saved && row.resume_session_id === saved && row.in_use_by_me === true &&
+                    row.resume_required === false && row.register_id;
+            });
+            if (matches.length === 1) {
+                open = { cash_register_id: saved, register_id: matches[0].register_id,
+                    register_name: matches[0].register_name, resume_required: false, register_status: 'Opened' };
+            }
+        }
+        if (!open || !open.cash_register_id || !open.register_id || open.register_status !== 'Opened' || open.resume_required !== false) {
             PosnicPro.local.set('userRegisterStatus', 'Closed');
             db.currentregister.put({id: '1', register_status: 'closed'});
             return false;
@@ -1126,13 +1362,23 @@ PosnicPro.users = {
         return true;
     },
 
-    selectedRegisterActiveBranchUser: function (id) {
+    selectedRegisterActiveBranchUser: function (id, recover) {
         var params = {
             url: 'branches/userRegisterBranchSelect',
+            quietStatuses: [0, 403, 404, 500, 502, 503, 504],
             data: {id: id}
         };
+        function unavailable() {
+            if (PosnicPro.local.get('branch_id_set') !== id) return;
+            // Reopen the branch picker without retrying a failed request in a loop.
+            if (recover) recover(null);
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_register_load_failed',
+                'Unable to load this register. No changes were made. Retry, or select an open register from the list.'));
+        }
         PosnicPro.get(params, function (response) {
-            if (response.type === 'success') {
+            if (PosnicPro.local.get('branch_id_set') !== id) return;
+            if (response && response.type === 'success' && response.data &&
+                (response.data.cash_register_enable === false || Array.isArray(response.data.register_data))) {
                 var data = response.data;
                 $('#containerbar_sso').show();
                 $('#login_form').hide();
@@ -1145,13 +1391,10 @@ PosnicPro.users = {
                  * not populated yet on a fresh browser at this point.
                  */
                 if (data.cash_register_enable === false) {
-                    PosnicPro.local.set('userRegisterStatus', 'Closed');
-                    PosnicPro.local.set('cash_register_id', '');
-                    PosnicPro.local.set('register_id', '');
-                    PosnicPro.local.set('branch_has_no_registers', 'true');
+                    PosnicPro.users.restoreRegisterSession(data);
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                     return;
                 }
 
@@ -1160,7 +1403,7 @@ PosnicPro.users = {
                     // Continue to dashboard without showing modal
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                 } else if (data.register_data.length > 0) {
                     // No open register - show modal to select one
                     let loader = $(".loader-login");
@@ -1174,77 +1417,82 @@ PosnicPro.users = {
                     PosnicPro.local.set('RegisterId', '');
                     $('.loginform_card').hide();
                     PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
+                    window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
                 }
             } else {
-                PosnicPro.alert(response.type, response.message);
+                unavailable();
             }
-        }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
-        });
+        }, unavailable);
     },
     loginregisterSelectFormSubmit: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
-        let registerId = $('#choose_register_model option:selected').val();
-        let registerNameType = {
-            register_name: registerName,
-            register_Id: registerId,
-            opening_float: $('#opening_float').val()
-        };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerAdd',
-            data: JSON.stringify(Object.assign(registerNameType))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-                PosnicPro.local.set('cash_register_id', response.data);
-                PosnicPro.local.set('register_id', registerId);
-                PosnicPro.local.set('register_name', registerName);
-                PosnicPro.local.set('userRegisterStatus', 'Open');
-                PosnicPro.local.set('hourAlertregister', 'false');
-                $('.loginform_card').hide();
-                PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                window.location = 'dashboard.html#/dashboard';
-            } else {
-                PosnicPro.alert(response.type, response.message);
-            }
+        return PosnicPro.users.submitSelectedRegister($('#choose_register_model'), function () {
+            $('.loginform_card').hide();
+            PosnicPro.users.createCookie('loginuser', 'yes', 1);
+            window.location = typeof posnicDashboardPath === 'function' ? posnicDashboardPath() : 'dashboard.html#/dashboard';
         });
     },
-    //    register cashregister open again 
-    cashregisterOpenForm: function () {
-        let registerName = $('#choose_register_model').find(":selected").text();
-        let registerId = $('#choose_register_model option:selected').val();
-        let registerNameType = {
-            register_name: registerName,
-            register_Id: registerId,
-            opening_float: $('#closingopening_float').val()
+
+    // The reply can be lost after the drawer opens. Never resend blindly.
+    // Refresh verifies the current owner before allowing an explicit resume.
+    submitSelectedRegister: function ($sel, onSuccess) {
+        var branch = $sel.data('registerBranch');
+        var picker = $sel.data('registerPicker');
+        if (!branch || branch !== PosnicPro.local.get('branch_id_set') ||
+                !picker || !PosnicPro.users.canOpenRegister($sel)) return false;
+        var sales = $sel.attr('id') === 'sales_choose_register_model';
+        var $float = $(sales ? '#sales_opening_float' : '#opening_float');
+        var $open = $(sales ? '#sales_open_register' : '#open_register_log');
+        var $refresh = $open.siblings('.register-refresh');
+        var $note = $sel.parent().find('.register-inuse-note');
+        var $opt = $sel.find(':selected');
+        var registerId = $opt.val();
+        var registerName = $opt.attr('data-name');
+        var resume = $opt.attr('data-session');
+        var opening = resume ? 0 : PosnicPro.users.readOpeningFloat($float);
+        if (opening === null) return false;
+        var request = {
+            method: 'POST', url: 'registers/registerAdd', timeout: 20000, quietStatuses: [400, 403, 409],
+            data: JSON.stringify({
+                register_name: registerName, register_Id: registerId,
+                resume_session_id: resume || undefined,
+                opening_float: opening
+            })
         };
-        let params = {
-            method: 'POST',
-            url: 'registers/registerAdd',
-            data: JSON.stringify(Object.assign(registerNameType))
-        };
-        PosnicPro.request(params, function (response) {
-            if (response.type === 'success') {
-                db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
-                // The sale payload sends cash_register_id, and the server only
-                // accepts the session THIS open created (session locking). The
-                // login-path open sets these; this path forgot to, so sales
-                // went out with a stale session id and were refused with
-                // "register is already open on another device".
-                PosnicPro.local.set('cash_register_id', response.data);
-                PosnicPro.local.set('register_id', registerId);
-                PosnicPro.local.set('register_name', registerName);
-                PosnicPro.local.set('userRegisterStatus', 'Open');
-                PosnicPro.local.set('hourAlertregister', 'false');
-                PosnicPro.users.registerMenuDetails();
-                PosnicPro.alert(response.type, response.message);
-            } else {
-                PosnicPro.alert(response.type, response.message);
+        $sel.data('openingBranch', branch).attr('aria-busy', 'true');
+        $sel.add($open).add($refresh).prop('disabled', true);
+        $float.prop('readOnly', true);
+        var finish = function (response) {
+            if ($sel.data('registerPicker') !== picker) return;
+            $sel.removeData('openingBranch').removeAttr('aria-busy');
+            if (!$sel[0].isConnected || branch !== PosnicPro.local.get('branch_id_set')) return;
+            if (!response || response.type !== 'success' || !response.data) {
+                var message = response && response.message ||
+                    PosnicPro.i18n.t('lang_register_open_unknown', 'Check the register status before trying again.');
+                $note.text(message).show();
+                $refresh.prop('disabled', false).trigger('focus');
+                return;
             }
+            db.currentregister.put({id: '1', register_id: registerId, register_name: registerName, register_status: 'open'});
+            PosnicPro.local.set('cash_register_id', response.data);
+            PosnicPro.local.set('register_id', registerId);
+            PosnicPro.local.set('register_name', registerName);
+            PosnicPro.local.set('userRegisterStatus', 'Open');
+            PosnicPro.local.set('hourAlertregister', 'false');
+            onSuccess(response);
+        };
+        PosnicPro.request(request, finish, function (xhr) {
+            var detail = xhr && xhr.responseJSON && xhr.responseJSON.data;
+            if (!resume && xhr && xhr.status === 400 && detail && detail.field === 'opening_float') {
+                if ($sel.data('registerPicker') !== picker || !$sel[0].isConnected ||
+                    branch !== PosnicPro.local.get('branch_id_set')) return;
+                $sel.removeData('openingBranch').removeAttr('aria-busy');
+                $sel.add($refresh).prop('disabled', false);
+                $float.prop('readOnly', false);
+                picker();
+                PosnicPro.users.openingFloatError($float, detail.digits);
+                return;
+            }
+            finish({type: 'error', message: PosnicPro.users.registerOpenFailure(xhr)});
         });
         return false;
     },
@@ -1294,12 +1542,16 @@ PosnicPro.users = {
     },
 
     /*User Selected Branch will OPen*/
-    selectedUserBranchDisplay: function (id) {
+    selectedUserBranchDisplay: function (id, printing, recover) {
         var params = {
             url: 'users/userDefaultBranchSet',
+            quietStatuses: recover ? [403, 404] : [],
             data: {id: id}
         };
         PosnicPro.get(params, function (response) {
+            Object.keys(printing || {}).forEach(function (key) {
+                if (printing[key] != null) PosnicPro.local.set(key, printing[key]);
+            });
             PosnicPro.local.set("branch_id_set", response.data.branch_id);
             PosnicPro.local.set('branchname', response.data.branch_name);
             PosnicPro.local.set('branchimage', response.data.branch_logo);
@@ -1317,19 +1569,16 @@ PosnicPro.users = {
             db.saleAutoFocus.put({id: '1', branch_id: response.data.branch_id, addSale: true, editSale: true, holdSale: true});
             db.recevingAutoFocus.put({id: '1', branch_id: response.data.branch_id, addReceiving: true, editReceiving: true});
 
-            db.currentregister.get('1').then(function (data) {
-                if (data.register_status === 'close') {
-                    PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
-                } else {
-                    PosnicPro.users.createCookie('loginuser', 'yes', 1);
-                    window.location = 'dashboard.html#/dashboard';
-                }
-            }).catch(function () {
-                PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id);
-            });
+            // The cached drawer can belong to another cashier, branch or till.
+            // Only the selected branch can confirm a resumable session.
+            PosnicPro.users.selectedRegisterActiveBranchUser(response.data.branch_id, recover);
         }, function (xhr) {
-            var response = jQuery.parseJSON(xhr.responseText);
-            PosnicPro.alert(response.type, response.message);
+            if (recover) {
+                recover(xhr.status === 403 || xhr.status === 404 ? id : null);
+                return;
+            }
+            var response = xhr.responseJSON || {};
+            if (response.message) PosnicPro.alert(response.type, response.message);
         });
     },
     userVerify: function () {
@@ -1415,6 +1664,7 @@ PosnicPro.users = {
                         PosnicPro.local.set('timezone', response.data['branch_timezone']);
                         PosnicPro.local.set('timeformat', response.data['branch_timeformat']);
                         PosnicPro.local.set('currencySign', response.data['currency_type']);
+                        PosnicPro.local.set('checkout_digits_' + response.data.branchId, String(response.data.checkout_currency_digits ?? 2));
                         PosnicPro.local.set('userplan', response.data['plan']);
                         PosnicPro.users.insertLocalStorage(response);
                         PosnicPro.local.set('countryStateStorage', '');
@@ -1443,27 +1693,12 @@ PosnicPro.users = {
                         }
                         $('.loader').show();
                         $("#body").addClass("body");
-//                        if (response.data['branchCount'] === 1 || response.data['usertype'] === 'super_admin') 
-
-                        db.currentbranch.get('1').then(function (data) {
-                            if (data.user_id === response.data['sid']) {
-                                $(response.data['print_type']).each(function (index, val) {
-                                    if (data.branch_id === val.branch_id.$oid) {
-                                        PosnicPro.local.set('print_type', val.printing_design);
-                                        PosnicPro.local.set('printing_max_char', val.printing_max_char);
-                                        PosnicPro.local.set('printing_size', val.printing_size);
-                                    }
-                                });
-                                PosnicPro.local.set("branch_id_set", data.branch_id);
-                                PosnicPro.local.set('branchname', data.branch_name);
-                                PosnicPro.users.selectedUserBranchDisplay(data.branch_id);
-//                                loader.find(".loadingSpinner:first").remove();
-                                var loader = $(".loader-login");
-                                $("<div class='loadingSpinner'></div>").appendTo(loader);
-                            } else {
-                                PosnicPro.users.selectedBranch(response);
-                            }
-                        }).catch(function () {
+                        // A saved branch is a preference, never proof of current membership.
+                        db.currentbranch.get('1').then(function (saved) {
+                            var preferred = saved && saved.user_id && saved.user_id === response.data.sid
+                                ? saved.branch_id : null;
+                            PosnicPro.users.selectedBranch(response, preferred);
+                        }, function () {
                             PosnicPro.users.selectedBranch(response);
                         });
 
@@ -1486,46 +1721,108 @@ PosnicPro.users = {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_please_enter_username', 'Please enter username'));
         }
     },
-    selectedBranch: function (response) {
-        if (response.data['branchCount'] === 1) {
-            $(response.data['print_type']).each(function (index, val) {
-                if (response.data['branchId'] === val.branch_id.$oid) {
-                    PosnicPro.local.set('print_type', val.printing_design);
-                    PosnicPro.local.set('printing_size', val.printing_size);
-                    PosnicPro.local.set('printing_max_char', val.printing_max_char);
-                }
+    selectedBranch: function (response, preferred, rejected, forcePicker) {
+        var user = response.data;
+        var designs = Array.isArray(user.print_type) ? user.print_type : [];
+        var t = function (key, fallback) { return PosnicPro.i18n.t(key, fallback); };
+        var open = function (row) {
+            var design = designs.find(function (entry) {
+                var branch = entry.branch_id;
+                return branch && (branch.$oid || branch) === row.branch_access;
+            }) || {};
+            PosnicPro.users.selectedUserBranchDisplay(row.branch_access, {
+                print_type: row.printing_design || design.printing_design,
+                printing_max_char: row.printing_max_char || design.printing_max_char,
+                printing_size: row.printing_size || design.printing_size
+            }, function (id) {
+                PosnicPro.users.selectedBranch(response, null, id, true);
             });
-            PosnicPro.local.set("branch_id_set", response.data['branchId']);
-            PosnicPro.local.set('branchname', response.data['branch_name']);
-            PosnicPro.local.set('branchimage', response.data['branch_image']);
-            PosnicPro.users.selectedUserBranchDisplay(response.data['branchId']);
-        } else {
-            $('#containerbar_sso').show();
-            $('#login_form,#forgotslide').hide();
-            $('#Loginslide,#Branch_selection_form').show();
-            $('.formhead').html(PosnicPro.i18n.t('lang_choosebranch_title', 'Choose Branch'));
-            PosnicPro.get('users/userBranchSelection', function (response) {
-                PosnicPro.useBranchList = true;
-                var data = response.data;
-                var i;
-                $('.multi_branch_selection').html('');
-                for (i = 0; i < data.branch_id.length; ++i) {
-                    var row = data.branch_id[i];
-                    var image_path = (row.branch_image !== "store.png") ? row.branch_image : 'static/images/default/' + row.branch_image;
-                    var details = '<div class="col-6"><span id="' + row.branch_access + '" data-print="' + row.printing_design + '" data-printmaxchr="' + row.printing_max_char + '" data-printsize="' + row.printing_size + '" onclick="PosnicPro.users.userAccessBranch(this);" style="cursor:pointer;"><div class="account-box" style="height:266px;"><img loading="lazy" decoding="async" class="img-fluid" style="height:184px;" src="' + image_path + '">' +
-                            '<h5>' + row.branch_name + '</h5></div></span></div>';
-                    $('.multi_branch_selection').append(details);
-                }
-            });
+        };
+        if (!forcePicker && !rejected && user.branchCount === 1 && user.branchId && (!preferred || preferred === user.branchId)) {
+            open({ branch_access: user.branchId });
+            return;
         }
-    },
-    userAccessBranch: function (element) {
-        var id = $(element).attr("id");
-        PosnicPro.local.set('print_type', $(element).data("print"));
-        PosnicPro.local.set('printing_size', $(element).data("printsize"));
-        PosnicPro.local.set('printing_max_char', $(element).data("printmaxchr"));
-        PosnicPro.users.selectedUserBranchDisplay(id);
-        PosnicPro.local.set("branch_id_set", id);
+
+        $('#containerbar_sso').show();
+        $('#login_form,#forgotslide,.loader').hide();
+        $('#Branch_selection_form').show().off('submit.branch').on('submit.branch', function (event) { event.preventDefault(); });
+        var panel = $('.multi_branch_selection').empty().removeClass('row').addClass('text-left');
+        var status = $('<p class="mb-2 text-dark" role="status" tabindex="-1">').appendTo(panel);
+        var choices = $('<div>').appendTo(panel);
+        var actions = $('<div class="d-flex flex-wrap justify-content-between align-items-center mt-3">').appendTo(panel);
+        var refresh = $('<button type="button" class="btn btn-sm btn-outline-primary">').text(t('lang_refresh', 'Refresh')).appendTo(actions);
+        $('<button type="button" class="btn btn-sm btn-link">').text(t('lang_recovery_back_to_login', 'Back to sign in'))
+            .on('click', function () { PosnicPro.users.logoutCheck(); }).appendTo(actions);
+        var unavailable = t('lang_login_branch_unavailable', 'Your previous branch is no longer available. Choose a branch below to continue.');
+        function retry() {
+            refresh.prop('disabled', false).text(t('lang_retry', 'Retry'));
+            status.text(t('lang_login_branches_retry', 'We couldn’t load your branches. Try again or sign in with another account.')).focus();
+        }
+        function load() {
+            refresh.prop('disabled', true);
+            choices.empty();
+            status.removeClass('border rounded p-2');
+            status.text(t('lang_login_branches_loading', 'Loading your branches…'));
+            PosnicPro.get({ url: 'users/userBranchSelection', quietStatuses: [0, 403, 404, 500, 502, 503, 504] }, function (result) {
+                if (!result.data || !Array.isArray(result.data.branch_id)) return retry();
+                var rows = result.data.branch_id.filter(function (row) { return row && row.branch_access && row.branch_access !== rejected; });
+                var match = preferred && rows.find(function (row) { return row.branch_access === preferred; });
+                if (match) return open(match);
+                refresh.prop('disabled', false).text(t('lang_refresh', 'Refresh'));
+                if (!rows.length) {
+                    status.text(t('lang_login_no_branches', 'No branches are available for this account. Ask your administrator for access, then refresh.')).focus();
+                    return;
+                }
+                PosnicPro.useBranchList = true;
+                var previous = PosnicPro.local.get('branch_id_set');
+                var stale = previous && !rows.some(function (row) { return row.branch_access === previous; });
+                if (preferred || rejected || stale) status.addClass('border rounded p-2').text(unavailable);
+                else status.empty();
+                var search;
+                if (rows.length > 10) {
+                    var label = t('lang_search', 'Search');
+                    search = $('<input type="search" class="form-control mb-2">').attr({ placeholder: label, 'aria-label': label }).appendTo(choices);
+                }
+                var list = $('<div class="list-group">').css({ maxHeight: '35vh', overflowY: 'auto' }).appendTo(choices);
+                rows.forEach(function (row) {
+                    var button = $('<button type="button" class="list-group-item list-group-item-action d-flex align-items-center">');
+                    $('<i class="ti-location-pin mr-2" aria-hidden="true">').appendTo(button);
+                    $('<span class="text-break">').text(row.branch_name || t('lang_select_branch', 'Select branch')).appendTo(button);
+                    $('<span class="ml-auto px-1" aria-hidden="true">').text('›').appendTo(button);
+                    button.on('click', function () {
+                        list.find('button').prop('disabled', true);
+                        refresh.prop('disabled', true);
+                        open(row);
+                    }).appendTo(list);
+                });
+                var empty = $('<p role="status" class="mt-2">').text(t('lang_no_branches_match_this_filter', 'No branches match this filter.')).hide().appendTo(choices);
+                if (search) search.on('input', function () {
+                    var query = this.value.trim().toLocaleLowerCase();
+                    list.find('button').each(function () {
+                        this.hidden = !this.querySelector('span').textContent.toLocaleLowerCase().includes(query);
+                        $(this).toggleClass('d-flex', !this.hidden);
+                    });
+                    empty.toggle(!list.find('button:not([hidden])').length);
+                });
+                choices.off('keydown.branch').on('keydown.branch', function (event) {
+                    var buttons = list.find('button:not([hidden]):enabled');
+                    var at = buttons.index(event.target);
+                    if (event.key === 'Escape' && search) {
+                        event.preventDefault();
+                        search.val('').trigger('input').focus();
+                    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || (event.key === 'Enter' && at < 0)) {
+                        event.preventDefault();
+                        if (!buttons.length) return;
+                        if (event.key === 'Enter') buttons.first().trigger('click');
+                        else if (event.key === 'ArrowUp' && at === 0 && search) search.focus();
+                        else buttons.eq(at < 0 ? (event.key === 'ArrowDown' ? 0 : -1) : (at + (event.key === 'ArrowDown' ? 1 : -1)) % buttons.length).focus();
+                    }
+                });
+                (search || list.find('button').first()).focus();
+            }, retry);
+        }
+        refresh.on('click', function () { preferred = null; rejected = null; load(); });
+        load();
     },
     logoutCheck: function () {
         PosnicPro.get('users/logOut', function (response) {
@@ -1590,7 +1887,7 @@ PosnicPro.users = {
         var usertype = $('#adminUser').val();
         $('#admin_table').show();
         $('#select_all_checkbox').hide();
-        if (usertype === 'admin' || usertype === 'super_admin') {
+        if (PosnicPro.authority.admin(usertype)) {
             $('.onoffswitch-checkbox').prop('checked', true).css({"cursor": "not-allowed", "pointer-events": "none"});
             $('.onoffswitch-checkbox-userreport').prop('checked', false).css({"cursor": "not-allowed", "pointer-events": "none"});
             $('.active_user_access_class').addClass('badge badge-success-inverse').removeClass('badge badge-danger-inverse');
@@ -1619,6 +1916,7 @@ PosnicPro.users = {
         }
     },
     defaultMethodAccess: function () {
+        if (!$('#users_id').val() && $('#apiUser').prop('checked')) PosnicPro.users.renderRoleOptions('', true);
         $('#apiUser').prop('checked', false);
         $('#normalUser').prop('checked', true);
         $('.onoffswitch-checkbox').prop('checked', false).css({"cursor": "pointer", "pointer-events": "auto"});
@@ -1633,6 +1931,9 @@ PosnicPro.users = {
             return;
         }
         $('#select_all_checkbox').show();
+        PosnicPro.users.roleRequest = null;
+        $('#user_role_id').val('').prop('disabled', false).removeAttr('aria-busy');
+        PosnicPro.users.applyRoleToForm('');
         $('#adminUser,#normalUser').prop('checked', false);
         $('#apiUser').prop('checked', true).css({"cursor": "pointer", "pointer-events": "auto"});
         $('.onoffswitch-checkbox').prop('checked', false).css({"cursor": "pointer", "pointer-events": "auto"});
@@ -1765,7 +2066,7 @@ PosnicPro.users = {
         });
     },
     changeUserPassword: function () {
-        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{5,20}$/;
+        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,20}$/;
         var new_password = $('#retype_new_password').val();
         var confirm_password = $('#update_new_password').val();
         if ((regexPassword.test(confirm_password)) && (regexPassword.test(new_password))) {
@@ -1774,11 +2075,11 @@ PosnicPro.users = {
                     url: 'users/updateNewPassword',
                     data: JSON.stringify(PosnicPro.getFormData($('#forgotpassword_form')))
                 };
-                PosnicPro.put(params, function (resultData) {
+                PosnicPro.post(params, function (resultData) {
                     if (resultData.type === 'success') {
                         PosnicPro.alert(resultData.type, resultData.message);
                         setTimeout(function () {
-                            location.href = "login.html";
+                            location.href = "/login.html";
                         }, 1000);
                     } else if (resultData.type === 'exist') {
                         PosnicPro.alert('error', resultData.message);
@@ -1799,7 +2100,7 @@ PosnicPro.users = {
     },
     /*Change user account password*/
     changePassword: function () {
-        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{5,20}$/;
+        var regexPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,20}$/;
         var confirm_password = $('#confirm_password').val();
         var new_password = $('#new_password').val();
         if ((regexPassword.test(confirm_password)) && (regexPassword.test(new_password))) {
@@ -1866,8 +2167,8 @@ PosnicPro.users = {
         }).join('');
         $('#users_api').val(apikey);
     },
-    showPermissionError: function () {
-        var error = $('#checkbox_error').text(PosnicPro.i18n.t('lang_permission_is_required', 'Permission is required')).addClass('error').attr({ role: 'alert', tabindex: '-1' }).show();
+    showPermissionError: function (message) {
+        var error = $('#checkbox_error').text(message || PosnicPro.i18n.t('lang_permission_is_required', 'Permission is required')).addClass('error').attr({ role: 'alert', tabindex: '-1' }).show();
         var access = $('#click_collapse').closest('.accordion');
         access.prepend(error);
         $('#user_form_upload').trigger('record-reveal', [error[0]]);
@@ -1876,6 +2177,10 @@ PosnicPro.users = {
         error[0].scrollIntoView({ block: 'nearest' });
     },
     clickNormalForm: function () {
+        if ($('#user_role_id').prop('disabled')) {
+            PosnicPro.users.showPermissionError(PosnicPro.i18n.t('lang_could_not_load_roles', 'Could not load roles.'));
+            return;
+        }
 
         var validator = $("#user_form_upload").validate({
             // Tabs and Select2 hide real required controls. Only omit the API account fields.
@@ -1913,6 +2218,7 @@ PosnicPro.users = {
                 },
                 password: {
                     required: true,
+                    minlength: 8,
                     maxlength: 20
                 },
                 retype_password: {
@@ -1949,18 +2255,18 @@ PosnicPro.users = {
                 },
                 password: {
                     required: "Enter a password",
-                    minlength: "Password must be at least 5 characters",
+                    minlength: "Password must be at least 8 characters",
                     maxlength: "Password should not be more than 20 characters"
                 },
                 retype_password: {
                     required: "Type the password again",
-                    minlength: "Password must be at least 5 characters",
+                    minlength: "Password must be at least 8 characters",
                     maxlength: "Password should not be more than 20 characters",
                     equalTo: "Passwords do not match. Enter the same password in both fields."
                 },
                 email: {
                     required: "Enter the email address",
-                    minlength: "Password must be at least 5 characters",
+                    minlength: "Password must be at least 8 characters",
                     maxlength: "Password should not be more than 20 characters"
                 },
                 branch_id: {
@@ -2076,6 +2382,7 @@ PosnicPro.users = {
         $('.read-selectall-label,.write-selectall-label,.delete-selectall-label').addClass('badge-danger-inverse');
         $('.read-selectall-label,.write-selectall-label,.delete-selectall-label,.write-select-only-label').removeClass('badge-success-inverse');
         $('#ActiveMethod').prop('checked', true);
+        PosnicPro.users.renderRoleOptions('', true);
         $('.error_users').css('display', 'none');
     },
     accountGoToWebsiteURL: function () {
@@ -2371,13 +2678,13 @@ $(document).ready(function () {
             },
             new_password: {
                 required: true,
-                minlength: 5,
+                minlength: 8,
                 strong_password: true,
                 maxlength: 20
             },
             confirm_password: {
                 required: true,
-                minlength: 5,
+                minlength: 8,
                 maxlength: 20,
                 equalTo: "#new_password"
             }
@@ -2388,12 +2695,12 @@ $(document).ready(function () {
             },
             new_password: {
                 required: "Enter New Password",
-                minlength: "Password must be at least 5 characters",
+                minlength: "Password must be at least 8 characters",
                 maxlength: "Password should not be more than 20 characters"
             },
             confirm_password: {
                 required: "Enter Confirm Password",
-                minlength: "Password must be at least 5 characters",
+                minlength: "Password must be at least 8 characters",
                 maxlength: "Password should not be more than 20 characters",
                 equalTo: "Not match confirm Password"
             }
@@ -2484,17 +2791,19 @@ $("#users_password").on("input", function () {
     $("#check_password").val('yes');
 });
 $(function () {
-    $('#search_user_name').autocomplete({
+    const search = $('#search_user_name');
+    if (!search.length || typeof search.autocomplete !== 'function') return;
+    search.autocomplete({
         deferRequestBy: 120,
         lookup: function (query, done) {
             var result = {};
             var suggestions = [];
             var params = {
                 url: 'users/getUserAjaxList',
-                data: 'query=' + query
+                data: { query: query }
             };
             PosnicPro.get(params, function (response) {
-                suggestions: $.map(response.suggestions, function (dataItem) {
+                $.map(response.data.suggestions, function (dataItem) {
                     suggestions.push({"value": dataItem.name, "data": dataItem});
                 });
                 result["suggestions"] = suggestions;
@@ -2506,7 +2815,7 @@ $(function () {
         },
         autoSelectFirst: true,
         onSelect: function (suggestion) {
-            $('#search_user_id').val(suggestion.data.userid);
+            $('#search_user_id').val(suggestion.data.id);
             $('#search_register_id').val(suggestion.data.registerid);
             $('#search_register_name').val(suggestion.data.registername);
         }

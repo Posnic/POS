@@ -81,3 +81,6 @@ frontend/static/style/
 menu/i18n.js
 # Byte-identical to the canonical item text resolver bundled into the API/UI.
 menu/item-localization.js
+
+# Generated from POS templates and the API contract.
+api/src/services/assist-directory/inventory.json

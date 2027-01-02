@@ -1,6 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
+        <link type='file' href='layouts/session-context.html' />
+        <script>
+            function requirePosnicLogin() {
+                if (hasPosnicLoginContext()) return;
+                document.documentElement.style.display = 'none';
+                window.location.replace('login.html' + posnicBranchHash());
+            }
+            requirePosnicLogin();
+            window.addEventListener('pageshow', requirePosnicLogin);
+        </script>
         <!--
             The shop's theme, before the first paint.
 
@@ -294,7 +304,7 @@
                                 localStorage.setItem(K + '_cdeaths', '0');
                                 localStorage.setItem('posnic_fn_probe', '0');
                                 localStorage.setItem('posnic_fresh_boot', '1');
-                                beaconMsg('FRESH BUILD ' + buildId.slice(-30) + ' - streak and probes reset');
+                                // Keep successful build changes local.
                             }
                         } catch (efb) { }
                     });
@@ -959,10 +969,7 @@
             <!-- End js -->
 
             <script type="text/javascript">
-                                                                        if (PosnicPro.users.readCookie('loginuser') === null) {
-                                        window.location = 'login.html';
-                                    }
-                                    $(document).ready(function () {
+                                                                        $(document).ready(function () {
                                         /*
                                          * Lock the till before anything else is
                                          * drawn. The app used to open straight
@@ -985,16 +992,22 @@
                                         });
 
 
-                                        PosnicPro.stocklogs.viewLowStockDashboard();
                                         var branch_id = PosnicPro.local.get('branch_id_set');
                                         $("#branch_name option[value='" + branch_id + "']").prop("selected", "selected");
-                                        PosnicPro.settings.viewSettings(branch_id);
                                     });
 
 
                                     PosnicPro.get('users/getUserAccessDetails', function (response) {
+                                        if (!response || response.type !== 'success' || !response.data) return;
                                         PosnicPro.userACL = response.data;
+                                        if (PosnicPro.sales && PosnicPro.sales.loadCatTiles) {
+                                            PosnicPro.sales.loadCatTiles(response.categoryTiles);
+                                        }
                                         PosnicPro.ACLApplyForAll();
+                                        $(function () {
+                                            PosnicPro.stocklogs.viewLowStockDashboard();
+                                            PosnicPro.settings.viewSettings(PosnicPro.local.get('branch_id_set'));
+                                        });
                                         PosnicPro.dashboard.datePicker();
                                         PosnicPro.redirectPage();
                                     });
@@ -1004,7 +1017,7 @@
                                         for (var i = 0; i < data.length; i++) {
                                             let row = data[i];
                                             PosnicPro.configPaymentType[i] = {
-                                                payment_value: row.payment_value
+                                                payment_value: row.payment_value, enabled: row.enabled !== false
                                             };
                                             let paymentMethod;
                                             paymentMethod = '<option value="' + row.payment_value + '">' + row.payment_value + ' </option>';

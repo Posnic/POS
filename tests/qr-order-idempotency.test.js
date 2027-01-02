@@ -37,8 +37,10 @@ test('the key the apps already send is read', () => {
 
 test('a repeat returns the order that already exists', () => {
   const source = qrOrderSource();
+  assert.match(source, /return this\._duplicateOrderAnswer\(saved\);/);
+  assert.match(source, /saved\.coupon_request_digest !== requestDigest/);
   assert.match(source, /idempotency_key: String\(idempotencyKey\)/);
-  assert.match(source, /if \(already\) return this\._duplicateOrderAnswer\(already\);/,
+  assert.match(source, /if \(already\) return retryAnswer\(already\);/,
     'without returning the existing sale, a resend writes a second ticket');
   /*
    * The answer is built in one place now, because it is returned from two: the
@@ -63,13 +65,13 @@ test('and a repeat that the lookup could not see is caught by the database', () 
     'nothing creates the index, so the race stays open');
   assert.match(source, /this\.isDuplicateIdempotencyError\(error\)/,
     'a lost race is not recognised, so the waiter is told the order failed');
-  assert.match(source, /if \(winner\) return this\._duplicateOrderAnswer\(winner\);/,
+  assert.match(source, /if \(winner\) return retryAnswer\(winner\);/,
     'the order that won the race is not handed back');
 });
 
 test('the lookup is scoped to the shop', () => {
   const source = qrOrderSource();
-  const lookup = source.slice(source.indexOf('if (idempotencyKey)'), source.indexOf('if (!branchDoc)'));
+  const lookup = source.slice(source.indexOf('const previousOrder ='), source.indexOf('if (!branchDoc)'));
   assert.match(lookup, /BaseModel\.license/,
     'an unscoped key lookup could match another shop’s order');
 });

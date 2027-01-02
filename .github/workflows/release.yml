@@ -11,15 +11,19 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build (for re-running a failed release)"
+        description: "Existing tag to build, or exact source ref for a verification-only run"
         required: true
+      verification_only:
+        description: "Build, sign, notarize and test CI artifacts without creating/updating any release or tag"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write   # needed to create the release and upload assets
+  contents: write # needed to create the release and upload assets
 
 jobs:
   # A tag that fails its own tests should never reach a download page.
@@ -87,8 +91,8 @@ jobs:
         # That command refuses to publish anything unsigned, untimestamped, or
         # whose latest.yml does not match the installer beside it.
         include:
-          - { os: macos-latest,   name: macOS,   flag: '--mac' }
-          - { os: ubuntu-latest,  name: Linux,   flag: '--linux --x64' }
+          - { os: macos-latest, name: macOS, flag: "--mac" }
+          - { os: ubuntu-latest, name: Linux, flag: "--linux --x64" }
     runs-on: ${{ matrix.os }}
     # secrets cannot appear in step-level `if:` expressions (GitHub refuses
     # the whole file, silently, as a 0-second startup failure) - so their
@@ -100,7 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: '${{ inputs.tag || github.ref }}'
+          ref: "${{ inputs.tag || github.ref }}"
           submodules: recursive
 
       - uses: actions/setup-node@v7
@@ -108,6 +112,20 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      # API runtime preparation only chmods the host's 7zip-bin binary. The Mac
+      # runner also packages the other architecture, whose npm file can be
+      # 0644. Set both inputs executable BEFORE packaging and signing.
+      - name: Prepare both Mac extractor architectures
+        if: matrix.name == 'macOS'
+        run: |
+          set -euo pipefail
+          for ARCH in x64 arm64; do
+            TOOL="node_modules/7zip-bin/mac/$ARCH/7za"
+            test -f "$TOOL"
+            chmod 755 "$TOOL"
+            test -x "$TOOL"
+          done
 
       # The v1.6.2 tag locks 26.15.3. New macOS runners reject its use of the
       # certificate import password to unlock a randomly-passworded keychain.
@@ -253,6 +271,12 @@ jobs:
       # electron-builder would publish to the release by itself; it is turned
       # off here so that a half-finished matrix never leaves a release with
       # only one platform attached.
+      - name: Require macOS signing and notarization for release artifacts
+        if: matrix.name == 'macOS' && (env.HAVE_MAC_CERT != 'true' || env.HAVE_NOTARY != 'true')
+        run: |
+          echo "::error::macOS release signing and notarization are required. Keep this release unpublished."
+          exit 1
+
       - name: Build
         run: >
           npx electron-builder ${{ matrix.flag }} --publish never
@@ -274,10 +298,16 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.ASC_API_ISSUER }}
         run: |
           set -euo pipefail
-          APP=$(find dist/mac* -maxdepth 1 -name '*.app' | head -1)
-          codesign --verify --deep --strict --verbose=2 "$APP"
+          for APP in dist/mac*/*.app; do
+            test -x "$APP/Contents/MacOS/Posnic"
+            test -x "$APP/Contents/Resources/tools/7za"
+            test -x "$APP/Contents/Resources/mongodb/bin/mongod"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            if [ "$HAVE_NOTARY" = "true" ]; then
+              spctl -a -vv "$APP"
+            fi
+          done
           if [ "$HAVE_NOTARY" = "true" ]; then
-            spctl -a -vv "$APP"
             # electron-builder notarizes the APP while packing - the dmg is
             # born afterwards, signed but ticketless, and Gatekeeper's
             # assessment of the container then says "Unnotarized Developer
@@ -309,6 +339,17 @@ jobs:
         if: matrix.name == 'macOS'
         run: node scripts/prepare-mac-updater.js
 
+      - name: Boot the actual Linux AppImage in an isolated shop
+        if: matrix.name == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb libasound2t64 snapd
+          artifacts=(dist/*.AppImage)
+          test "${#artifacts[@]}" -eq 1
+          RELEASE_COMMIT=$(git rev-parse HEAD) xvfb-run -a node scripts/check-distribution-packages.cjs dist
+
       - name: Generate artifact SBOMs
         run: npm run release:sbom
 
@@ -328,6 +369,7 @@ jobs:
             # beside a store that was silently never updated.
             dist/*.snap
             dist/*.cdx.json
+            dist/PACKAGE-CHECK-*.json
             # The update manifest, without which auto-update cannot work at all:
             # electron-updater fetches latest.yml - latest-mac.yml, latest-linux.yml
             # on the others - to learn what the newest version is. It was built on
@@ -339,9 +381,49 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  verify-mac-packages:
+    name: Verify macOS ${{ matrix.arch }} packages
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64 }
+          - { os: macos-latest, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.tag || github.ref }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with: { name: macOS, path: dist }
+      # A verifier-only repair can test an existing immutable release source
+      # without changing or re-signing its packages. Pin the probe to this
+      # workflow revision; keep the artifact source checkout and reports intact.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: verification-tools
+          sparse-checkout: scripts/check-mac-canvas.cjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Use the workflow revision's canvas verifier
+        run: cp verification-tools/scripts/check-mac-canvas.cjs scripts/check-mac-canvas.cjs
+      - name: Launch both downloaded package formats on native architecture
+        run: RELEASE_COMMIT=$(git rev-parse HEAD) node scripts/check-distribution-packages.cjs dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-check-mac-${{ matrix.arch }}
+          path: dist/PACKAGE-CHECK-*.json
+          if-no-files-found: error
+
   publish:
     name: Publish release
-    needs: build
+    if: github.event_name != 'workflow_dispatch' || !inputs.verification_only
+    needs: [build, verify-mac-packages]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -352,7 +434,7 @@ jobs:
       ASSET_SIGNING_KEY: ${{ secrets.POSNIC_ASSET_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: '${{ inputs.tag || github.ref }}' }
+        with: { ref: "${{ inputs.tag || github.ref }}" }
 
       - uses: actions/download-artifact@v8
         with: { path: artifacts }
@@ -382,7 +464,7 @@ jobs:
           mkdir -p release
           find artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \
             -o -name '*.AppImage' -o -name '*.deb' -o -name '*.snap' -o -name 'latest*.yml' \
-            -o -name '*.blockmap' -o -name '*.cdx.json' \) -exec mv {} release/ \;
+            -o -name '*.blockmap' -o -name '*.cdx.json' -o -name 'PACKAGE-CHECK-*.json' \) -exec mv {} release/ \;
           # The machine-readable statement of what this release IS (version,
           # channel, schema + sync-protocol, oldest supported client). Fleet
           # tooling and the gateway read this instead of parsing file names.
@@ -425,14 +507,14 @@ jobs:
             *)
               cat > release/NOTES.md <<POSNIC_STABLE
           ## Posnic ${TAG}
-          
+
           A stable release. Every installer below is signed by a publisher your
           operating system can check for itself - how, per platform, next.
           POSNIC_STABLE
               ;;
           esac
           cat >> release/NOTES.md <<'POSNIC_COMMON'
-          
+
           ### About the installers
 
           - **Windows** is signed and timestamped. The installer names its
@@ -489,7 +571,7 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: release/*
           generate_release_notes: true
-          draft: true          # a human decides when it goes public
+          draft: true # a human decides when it goes public
           # A pre-release by default, until the installers are signed: with
           # allowPrerelease false, electron-updater ignores pre-releases, so no
           # existing installation is pushed a beta it did not ask for.

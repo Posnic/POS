@@ -30,12 +30,29 @@ function badge(label) {
   return m ? decodeURIComponent(m[1]).replace(/%2C/gi, ',').replace(/%20/g, ' ') : null;
 }
 
-test('the REST endpoint count is the number of routes there are', () => {
+test('the REST endpoint count matches the published route declarations', () => {
   const dir = path.join(ROOT, 'api', 'src', 'routes');
-  const actual = fs.readdirSync(dir)
-    .filter((f) => f.endsWith('.routes.js'))
-    .reduce((n, f) => n + (fs.readFileSync(path.join(dir, f), 'utf8')
-      .match(/router\.(get|post|put|patch|delete)\(/g) || []).length, 0);
+  let actual = 0;
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.routes.js'))) {
+    const source = fs.readFileSync(path.join(dir, file), 'utf8');
+    // Count declarations independently of the docs generator. Commented examples
+    // are not routes. The old cancellation GET is a guarded alias of the POST.
+    const declarations = source.match(/^\s*router\.(get|post|put|patch|delete)\(/gm) || [];
+    actual += declarations.length;
+    if (file === 'sales.routes.js') {
+      const aliases = source.match(/^\s*router\.get\(\s*['"]\/cancel\/:id['"]\s*,/gm) || [];
+      if (aliases.length) {
+        assert.strictEqual(aliases.length, 1);
+        assert.match(source, /^\s*router\.get\(\s*['"]\/cancel\/:id['"]\s*,\s*requireXhrForLegacyCancel\s*,/m);
+        assert.match(source, /^\s*router\.post\(\s*['"]\/cancel\/:id['"]\s*,/m);
+        actual -= 1;
+      }
+    }
+  }
+  const reference = fs.readFileSync(path.join(ROOT, 'docs', 'API.md'), 'utf8');
+  const documented = reference.match(/\*\*(\d[\d,]*) endpoints/);
+  assert.ok(documented, 'the API reference must state the published endpoint count');
+  assert.strictEqual(Number(documented[1].replace(/,/g, '')), actual);
 
   const claimed = parseInt((badge('REST%20API') || '').replace(/\D/g, ''), 10);
   assert.ok(Number.isFinite(claimed), 'the API badge has gone or changed shape');

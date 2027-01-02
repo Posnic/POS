@@ -8,10 +8,8 @@
                     <div class="col-auto">
                         <h4 class="page-title break_title mb-0"><lang class="lang_invoices_title">Invoices</lang></h4>
                     </div>
-                    <div class="col">
-                        <div class="lf-panel" id="invoices_filter_panel" style="display:none;"></div>
-                    </div>
-                    <div class="col-auto text-right">
+
+                    <div class="col-auto text-right ml-auto lf-actions">
                         <div class="widgetbar">
                             <span id="invoices_sort_host"></span>
                             <button type="button" class="btn btn-primary-rgba lf-btn" id="invoices_filter_btn"
@@ -25,6 +23,9 @@
                                 <lang class="lang_addvariant_title">New</lang>
                             </a>
                         </div>
+                    </div>
+                    <div class="col-12 lf-toolbar-slot">
+                        <div class="lf-panel" id="invoices_filter_panel" style="display:none;"></div>
                     </div>
                 </div>
             </div>
@@ -69,7 +70,7 @@
                             <h5 class="mb-0" id="ie_title"><lang class="lang_new_invoice">New invoice</lang></h5>
                             <div>
                                 <button type="button" class="btn btn-sm btn-secondary-rgba" onclick="PosnicPro.invoices.edCancel();"><lang class="lang_cancel_title">Cancel</lang></button>
-                                <button type="button" class="btn btn-sm btn-primary" onclick="PosnicPro.invoices.edSave();"><lang class="lang_save_invoice">Save invoice</lang></button>
+                                <button type="button" class="btn btn-sm btn-primary" id="ie_save" onclick="PosnicPro.invoices.edSave();"><lang class="lang_save_invoice">Save invoice</lang></button>
                             </div>
                         </div>
                         <div class="row">
@@ -82,7 +83,7 @@
                                         <div class="col-md-6 mb-2"><input type="text" id="ie_cust_name" class="form-control form-control-sm" maxlength="120" placeholder="Customer name" data-t-placeholder="lang_customer_name"></div>
                                         <div class="col-md-6 mb-2"><input type="text" id="ie_cust_phone" class="form-control form-control-sm" maxlength="20" placeholder="Phone" data-t-placeholder="lang_phone_title"></div>
                                         <div class="col-md-6 mb-2"><input type="email" id="ie_cust_email" class="form-control form-control-sm" maxlength="120" placeholder="Email" data-t-placeholder="lang_email_title"></div>
-                                        <div class="col-md-6 mb-2"><input type="text" id="ie_cust_gstin" class="form-control form-control-sm" maxlength="20" placeholder="GSTIN / Tax ID" data-t-placeholder="lang_gstin_tax_id"></div>
+                                        <div class="col-md-6 mb-2"><input type="text" id="ie_cust_gstin" class="form-control form-control-sm" maxlength="20" placeholder="Tax ID" data-t-placeholder="lang_tax_id"></div>
                                         <div class="col-12 mb-2"><input type="text" id="ie_cust_address" class="form-control form-control-sm" maxlength="300" placeholder="Address" data-t-placeholder="lang_address_title"></div>
                                     </div>
                                 </div>
@@ -134,8 +135,8 @@
                                     <div class="q-label"><lang class="lang_customer_reference_their_po_job_number">Customer reference (their PO / job number)</lang></div>
                                     <input type="text" id="ie_reference" class="form-control form-control-sm mb-2" maxlength="60" placeholder="Optional - printed on the invoice" data-t-placeholder="lang_optional_printed_on_the_invoice">
                                     <div class="q-label"><lang class="lang_payment_details_2">Payment details</lang></div>
-                                    <input type="text" id="ie_payment" class="form-control form-control-sm mb-1" maxlength="60" placeholder="Method - e.g. Bank transfer / UPI / Cash" data-t-placeholder="lang_method_e_g_bank_transfer_upi_cash">
-                                    <textarea id="ie_bank" class="form-control form-control-sm mb-2" rows="2" maxlength="500" placeholder="Bank details - account name, number, IFSC" data-t-placeholder="lang_bank_details_account_name_number_ifsc"></textarea>
+                                    <input type="text" id="ie_payment" class="form-control form-control-sm mb-1" maxlength="60" placeholder="Payment method" data-t-placeholder="lang_payment_method">
+                                    <textarea id="ie_bank" class="form-control form-control-sm mb-2" rows="2" maxlength="500" placeholder="Bank account and routing details" data-t-placeholder="lang_bank_account_routing_details"></textarea>
                                     <div class="q-label"><lang class="lang_terms">Terms</lang></div>
                                     <textarea id="ie_terms" class="form-control form-control-sm mb-2" rows="2" maxlength="1500"></textarea>
                                     <div class="q-label"><lang class="lang_notes_printed_on_the_invoice">Notes (printed on the invoice)</lang></div>
@@ -176,7 +177,7 @@
                                 <select id="ie_pay_method" class="form-control form-control-sm" style="max-width:150px;" aria-label="Payment method" data-t-aria-label="lang_payment_method">
                                     <option value="Cash"><lang class="lang_cash_title">Cash</lang></option>
                                     <option value="Bank transfer"><lang class="lang_bank_transfer">Bank transfer</lang></option>
-                                    <option value="UPI"><lang class="lang_upi">UPI</lang></option>
+                                    <option class="branch-upi" hidden disabled data-existing-tender value="UPI"><lang class="lang_upi">UPI</lang></option>
                                     <option value="Card"><lang class="lang_card">Card</lang></option>
                                     <option value="Cheque"><lang class="lang_cheque_title">Cheque</lang></option>
                                     <option value="Other"><lang class="lang_other">Other</lang></option>

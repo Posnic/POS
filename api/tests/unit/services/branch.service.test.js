@@ -136,10 +136,10 @@ describe('BranchesService', () => {
       });
     });
 
-    test('calls repository.getBranchStats with no arguments', async () => {
+    test('passes the default filter to repository.getBranchStats', async () => {
       branchesRepository.getBranchStats.mockResolvedValue(MOCK_STATS);
       await branchesService.getBranchStatistics();
-      expect(branchesRepository.getBranchStats).toHaveBeenCalledWith();
+      expect(branchesRepository.getBranchStats).toHaveBeenCalledWith({});
     });
 
     test('returns {status:false, message:error.message, data:null} on error', async () => {
@@ -224,7 +224,7 @@ describe('BranchesService', () => {
 
       await branchesService.searchBranches('Main');
 
-      expect(branchesRepository.searchBranches).toHaveBeenCalledWith('Main', 10);
+      expect(branchesRepository.searchBranches).toHaveBeenCalledWith('Main', 10, {});
     });
 
     test('passes custom limit to repository', async () => {
@@ -232,7 +232,7 @@ describe('BranchesService', () => {
 
       await branchesService.searchBranches('Main', 25);
 
-      expect(branchesRepository.searchBranches).toHaveBeenCalledWith('Main', 25);
+      expect(branchesRepository.searchBranches).toHaveBeenCalledWith('Main', 25, {});
     });
 
     test('handles query with spaces and special characters', async () => {
@@ -240,7 +240,7 @@ describe('BranchesService', () => {
 
       await branchesService.searchBranches('Main & Sub');
 
-      expect(branchesRepository.searchBranches).toHaveBeenCalledWith('Main & Sub', 10);
+      expect(branchesRepository.searchBranches).toHaveBeenCalledWith('Main & Sub', 10, {});
     });
 
     test('handles empty result list correctly', async () => {
@@ -378,10 +378,10 @@ describe('BranchesService', () => {
       });
     });
 
-    test('calls repository.getBranchOptions with no arguments', async () => {
+    test('passes the default filter to repository.getBranchOptions', async () => {
       branchesRepository.getBranchOptions.mockResolvedValue([]);
       await branchesService.getBranchOptions();
-      expect(branchesRepository.getBranchOptions).toHaveBeenCalledWith();
+      expect(branchesRepository.getBranchOptions).toHaveBeenCalledWith({});
     });
 
     test('returns {status:false} on repository error', async () => {
@@ -416,7 +416,7 @@ describe('BranchesService', () => {
     test('calls repository.getFirstBranch with no arguments', async () => {
       branchesRepository.getFirstBranch.mockResolvedValue(null);
       await branchesService.getFirstBranch();
-      expect(branchesRepository.getFirstBranch).toHaveBeenCalledWith();
+      expect(branchesRepository.getFirstBranch).toHaveBeenCalledWith({});
     });
 
     test('returns null on error (NOT a wrapper object)', async () => {

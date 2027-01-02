@@ -12,6 +12,7 @@
  * replays are idempotent (that bridge lives in build step 2).
  */
 
+const { lineCents, orderCents } = require('../utils/purchase-order-amount');
 const BaseModel = require('../models/base.model');
 const { ObjectId } = require('mongodb');
 
@@ -63,7 +64,7 @@ class PurchaseOrderRepository extends BaseModel {
         qty_ordered: qty,
         qty_received: 0,
         unit_cost: unitCost,
-        line_total: Math.round(qty * unitCost * 100) / 100,
+        line_total: lineCents(qty, unitCost) / 100,
       });
     }
     if (!lines.length) return { error: 'No valid lines - each needs an item and a quantity' };
@@ -104,7 +105,7 @@ class PurchaseOrderRepository extends BaseModel {
       if (parsed.error) return { status: false, data: null, message: parsed.error };
       const additionalCosts = this._normalizeAdditionalCosts(data.additional_costs);
 
-      const total = Math.round(parsed.lines.reduce((s, l) => s + l.line_total, 0) * 100) / 100;
+      const total = orderCents(parsed.lines) / 100;
       const additionalTotal =
         Math.round(additionalCosts.reduce((s, c) => s + c.amount, 0) * 100) / 100;
 

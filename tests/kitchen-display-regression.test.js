@@ -163,6 +163,30 @@ test('arrival is AM/PM time only, unassigned table is blank, and lateness has no
  }finally{dom.window.close();}
 });
 
+test('detailed tickets keep table, parcel and room cues while placing time and staff on one row',()=>{
+ const {JSDOM}=require('jsdom'),fs=require('node:fs');
+ const dom=new JSDOM(fs.readFileSync(path.join(__dirname,'../src/kitchen-screen.html'),'utf8'),{runScripts:'dangerously'});
+ try{
+  dom.window.kitchenScreen.setConfig({_fit:{fontPx:40,columns:3,cards:3}});
+  const placedAt=new Date(Date.now()-60000).toISOString();
+  dom.window.kitchenScreen.setTickets([
+   {id:'table',table:'6',ownerName:'Arun',placedAt,items:[{qty:1,name:'Soup'}]},
+   {id:'parcel',table:'Parcel 14',takeaway:true,ownerName:'Priya',placedAt,items:[{qty:1,name:'Rice'}]},
+   {id:'room',roomReference:'201',ownerName:'Meena',placedAt,items:[{qty:1,name:'Tea'}]}
+  ]);
+  for(const [kind,line] of [['table','solid'],['parcel','dashed'],['room','double']]){
+   const card=dom.window.document.querySelector('.ticket.service-'+kind);
+   assert.ok(card,kind);
+   assert.equal(card.querySelector('.top .table .service-icon').tagName.toLowerCase(),'svg');
+   assert.ok(card.querySelector('.top .age'));
+   assert.deepEqual(Array.from(card.querySelector('.ticket-details').children).map(e=>e.className),['arrival','ordered-by']);
+   assert.equal(dom.window.getComputedStyle(card.querySelector('.service-rule')).borderTopStyle,line);
+   assert.equal(card.querySelector('.service-task'),null);
+  }
+  assert.ok(!dom.window.document.querySelector('.service-room').textContent.includes('Room / reference:'));
+ }finally{dom.window.close();}
+});
+
 test('portrait column and font choices survive resize while dishes remain visible', () => {
  const {JSDOM}=require('jsdom'),fs=require('node:fs');
  const dom=new JSDOM(fs.readFileSync(path.join(__dirname,'../src/kitchen-screen.html'),'utf8'),{runScripts:'dangerously'});
@@ -234,12 +258,12 @@ test('arrival sorting defaults to oldest, applies before pagination and keeps un
    {table:'New',placedAt:'2026-09-30T10:00:00Z',items:[]},
    {table:'Old',placedAt:'2026-09-30T09:00:00Z',items:[]}
   ]);
-  assert.equal(board.querySelector('.table').textContent,'Old');
+  assert.equal(board.querySelector('.table').textContent,'Table Old');
   assert.equal(w.document.getElementById('pager').textContent,'1 of 3');
   w.kitchenScreen.setConfig({...cfg,orderSort:'newest'});
-  assert.equal(board.querySelector('.table').textContent,'New');
+  assert.equal(board.querySelector('.table').textContent,'Table New');
   w.kitchenScreen.setConfig({...cfg,orderSort:'oldest'});
-  assert.equal(board.querySelector('.table').textContent,'Old');
+  assert.equal(board.querySelector('.table').textContent,'Table Old');
  } finally {dom.window.close();}
 });
 
@@ -317,7 +341,7 @@ test('one table has one box across rounds, all dishes and cancellations; untable
   assert.equal(board.querySelectorAll('.ticket').length,3);
   const table=board.querySelector('.table').closest('.ticket');
   assert.equal(table.querySelectorAll('.name').length,10);
-  assert.equal(table.querySelector('.table').textContent,'T - 7');
+  assert.equal(table.querySelector('.table').textContent,'Table 7');
   assert.match(table.querySelector('.ticket-body').textContent,/2 - Added fish \(500 each\)/);
   assert.ok(table.querySelector('.ticket-meta > .top .table'),'table heading belongs above the dishes');
   assert.ok(table.querySelector('.ticket-body > .items'),'full dish list follows the heading');

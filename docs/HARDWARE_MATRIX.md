@@ -40,26 +40,31 @@ tested far less than Windows, and no retail hardware has been tried on either.
 
 ## Receipt printers
 
-| Connection | Verified | Notes |
+| Route | Evidence for the software path | Installation check |
 |---|---|---|
-| USB thermal, 80 mm | **Code-tested** | The common case. Install the vendor driver first, then pick it in Device Setup |
-| USB thermal, 58 mm | **Code-tested** | Set the paper width in Device Setup or receipts print wrong |
-| Network (LAN/Wi-Fi) thermal | **By standard** | Needs a fixed IP on the printer |
-| Bluetooth thermal | **By standard** | Pair in Windows first |
-| A4 / Letter laser or inkjet | **Code-tested** | For invoices and reports rather than receipts |
+| Thermal ESC/POS text or image | Code-tested | Confirm active emulation, graphics commands, columns and printable dots on this device. |
+| HTML or PDF via an OS queue | Code-tested | Verify graphics support, paper form, scaling, pagination and output on the installed driver. |
+| Network or Bluetooth | Device-specific | Verify an appropriate queue or adapter and recovery after disconnect. Pairing alone is insufficient. |
+| A4 or Letter documents | Code-tested | Verify invoice or report settings independently from thermal receipts. |
 
-Receipts are sent as **ESC/POS** — a byte stream straight to the printer, with
-no page rendering, no scaling and no driver layout. That is why they come out
-identical on different printers and why they are fast. Column widths, wrapping
-and totals alignment are covered by `escpos-receipt.test.js`,
-`escpos-columns.test.js` and `escpos-report.test.js`.
+Windows queue visibility and a successful text test cannot establish receipt
+compatibility. Raw jobs need a compatible printer language. Do not assume an
+automatic driver fallback after submission. Check the queue and paper before
+retrying an uncertain job.
 
-If a printer will not take ESC/POS, Posnic falls back to rendering a page and
-printing it through the Windows driver. That path works with anything Windows
-can print to, and is slower.
+### Using the manufacturer driver
 
-**Any printer Windows can see should work.** If Notepad can print to it, Posnic
-can.
+Install the manufacturer's driver for your printer through the operating system.
+In desktop Print settings, choose the installed queue under Sales receipts and
+select **System printer driver · HTML** or **PDF · printer driver**. In a browser,
+choose the installed queue in the print dialog.
+
+**Detect paper** reads the active driver form where supported. It cannot sense
+a roll change. When the form is ambiguous, confirm the loaded width and the
+printable area in the driver's preferences. Preview the layout, save it and
+test one receipt before using it at checkout. Check the actual cut and margins.
+
+Physical evidence is required for each model, driver, interface and feature claim.
 
 ---
 

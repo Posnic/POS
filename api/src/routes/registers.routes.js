@@ -21,11 +21,15 @@ const bindController = (handler, controller = registersController) => {
     throw new TypeError('Invalid controller handler supplied to router');
   }
 
-  return (req, res, next) => handler.call(controller, req, res, next);
+  return (req, res, next) => handler.call(controller.forRequest(), req, res, next);
 };
 
 // Apply authentication middleware to all routes
 router.use(protect);
+if (process.env.POSNIC_COUNTER_MESSAGES_DB) {
+  router.get('/counterMessages', bindController(registersController.counterMessages));
+  router.post('/counterMessages', bindController(registersController.counterMessages));
+}
 
 // PHP: getDataChanges
 router.get('/getDataChanges', bindController(registersController.getDataChanges));

@@ -28,6 +28,7 @@ const {
  * There were 78 handlers across this file and three others, and not one looked
  * at event.senderFrame. backup:restore and backup:delete were among them.
  */
+const { isPackagedPage } = require('./ipc-guard');
 const ipcMain = require('./ipc-guard').guard(rawIpcMain);
 require('./billing-windows').register({ ipcMain, BrowserWindow });
 const {
@@ -55,6 +56,21 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock({
   startedAt: new Date().toISOString(),
   pid: process.pid
 });
+
+const profiles = new (require('./shop-profiles').ShopProfiles)(app.getPath('userData'));
+const runningProfile = profiles.state.active;
+let nextProfile = null;
+process.env.POSNIC_MULTIPLE_SHOPS = profiles.state.shops.length > 1 ? '1' : '0';
+const isolatedShop = customUserData || runningProfile !== 'original';
+process.env.POSNIC_ISOLATED_SHOP = isolatedShop ? '1' : '0';
+if (runningProfile !== 'original') {
+  const directory = profiles.directory(runningProfile);
+  require('./user-data-path').configure(app, { POSNIC_USER_DATA: directory });
+}
+if (isolatedShop) {
+  process.env.POSNIC_UPLOADS_DIR = path.join(app.getPath('userData'), 'uploads');
+  process.env.FILE_UPLOAD_PATH = process.env.POSNIC_UPLOADS_DIR;
+}
 
 /*
  * Failing to get the lock means one of two very different things.
@@ -137,7 +153,7 @@ const { OrderAlert } = require('./order-alert');
    of them has the speaker. See src/kitchen-announce.js. */
 const kitchenAnnounce = require('./kitchen-announce');
 const SyncAgentManager = require('./sync-agent-manager');
-const { cloudServerUrl, validateActivation } = require('./cloud-activation');
+const { cloudServerUrl, validateActivation, deviceAuthorization } = require('./cloud-activation');
 const { AssetUpdater } = require('./asset-updater');
 
 // === FILE-BASED LOGGING (for packaged exe debugging) ===
@@ -783,7 +799,22 @@ function closeApiServer() {
   if (!server || typeof server.close !== 'function') return Promise.resolve();
 
   return new Promise((resolve, reject) => {
+    // A session save or checkout can finish after close() checks for idle
+    // sockets. Reap only idle connections while active responses drain.
+    let idleTimer;
+    if (typeof server.closeIdleConnections === 'function') {
+      const deadline = Date.now() + SHUTDOWN_TIMEOUTS.apiServer;
+      idleTimer = setInterval(() => {
+        if (Date.now() >= deadline) clearInterval(idleTimer);
+        else {
+          server.closeIdleConnections();
+          server.closeUnusedPreconnections?.();
+        }
+      }, 100);
+      idleTimer.unref();
+    }
     server.close(error => {
+      clearInterval(idleTimer);
       if (error) reject(error);
       else resolve();
     });
@@ -820,13 +851,13 @@ function shutdownSteps() {
       label: 'Sync agent',
       says:  'Stopping the sync agent...',
       ms:    SHUTDOWN_TIMEOUTS.backupScheduler,
-      run:   () => { if (syncAgentManager) syncAgentManager.stop(); },
+      run:   () => nextProfile ? require('./cloud-local-reset').stopSync(syncAgentManager) : syncAgentManager?.stop(),
     },
     {
       label: 'Connectors',
       says:  'Stopping connectors...',
       ms:    SHUTDOWN_TIMEOUTS.backupScheduler,
-      run:   () => { if (connectorSupervisor) connectorSupervisor.stopAll(); },
+      run:   () => connectorSupervisor?.stopAll(),
     },
     {
       label: 'API server',
@@ -890,7 +921,11 @@ async function performGracefulShutdown(onProgress) {
     if (onProgress) {
       try { onProgress(i, steps.length, step.says); } catch (e) { /* never stop a shutdown to draw */ }
     }
-    await withTimeout(step.label, step.run, step.ms);
+    const result = await withTimeout(step.label, step.run, nextProfile && step.label === 'Sync agent' ? 5000 : step.ms);
+    if (nextProfile && result.status !== 'completed') {
+      nextProfile = null;
+      relaunchAfterQuit = false;
+    }
   }
   if (onProgress) {
     try { onProgress(steps.length, steps.length, 'Closed safely.'); } catch (e) { /* as above */ }
@@ -971,7 +1006,7 @@ async function runScheduledTaskAndExit(taskName) {
     const creds = store.read(
       [
         path.join(userData, '.mongodb-credentials.json'),
-        path.join(__dirname, '.mongodb-credentials.json'),
+        ...(isolatedShop ? [] : [path.join(__dirname, '.mongodb-credentials.json')]),
       ],
       userData,
       safeStorage
@@ -1222,6 +1257,7 @@ function osMachineId() {
 }
 
 function getMachineId() {
+  if (runningProfile !== 'original') return runningProfile;
   const file = path.join(app.getPath('userData'), '.machine-id');
 
   /* The system's answer wins, every time. The cached file is only consulted
@@ -1256,12 +1292,29 @@ function getMachineId() {
 }
 
 let cloudConnectionBusy = false;
-let cloudResetUri = null;
-async function connectCloudDevice(activation, base) {
+
+// A first assignment is not a live connection until both files exist. Only
+// an explicit retry may use this private, fully written configuration.
+const pendingConnection = CLOUD_CONFIG_FILE + '.pending';
+function interruptedConnection() {
+  if (fs.existsSync(CLOUD_CONFIG_FILE) || !fs.existsSync(pendingConnection)) return null;
+  const file = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  const stat = fs.lstatSync(pendingConnection);
+  if (!stat.isFile() || stat.size > 131072 || !fs.existsSync(file)) return null;
+  const config = JSON.parse(fs.readFileSync(pendingConnection, 'utf8'));
+  if (!config?.devicePolicy || config.localDb !== 'PosnicPro' ||
+      Object.keys(config).some(key => !['gatewayUrl','deviceToken','deviceId','devicePolicy','localDb','statusPort'].includes(key))) return null;
+  validateActivation(config, config.gatewayUrl);
+  require('./replica-enrolment').verifySyncProfile(file, config);
+  return config;
+}
+const { cloudLocalMongoUri } = require('./cloud-local-mongo');
+
+async function connectCloudDevice(activation, base, recovering = false) {
   if (cloudConnectionBusy) return { ok: false, error: 'A cloud connection is already in progress.' };
   cloudConnectionBusy = true;
-  cloudResetUri = null;
-  try { return await connectVerifiedCloudDevice(activation, base); }
+
+  try { return await connectVerifiedCloudDevice(activation, base, recovering); }
   catch (error) {
     if (error.code === 'LOCAL_SHOP_CONFLICT') return { ok: false, code: error.code, error: error.message };
     throw error;
@@ -1269,30 +1322,38 @@ async function connectCloudDevice(activation, base) {
   finally { cloudConnectionBusy = false; }
 }
 
-async function connectVerifiedCloudDevice(activation, base) {
+async function connectVerifiedCloudDevice(activation, base, recovering) {
   const { deviceToken, deviceId, gatewayUrl } = validateActivation(activation, base);
 
   // Local installs enable MongoDB auth during setup; the agent must use
   // the same credentials. Fresh cloud-mode installs have no auth yet.
-  let localUri = `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}`;
-  try {
-    const credFile = path.join(app.getPath('userData'), '.mongodb-credentials.json');
-    if (fs.existsSync(credFile)) {
-      const creds = JSON.parse(fs.readFileSync(credFile, 'utf8'));
-      if (creds.uri) localUri = creds.uri;
-    }
-  } catch (credErr) {
-    console.warn('[Cloud] Could not read MongoDB credentials:', credErr.message);
-  }
+  const localUri = cloudLocalMongoUri(app);
 
   // Enrollment must never merge two shops. Staff login itself stays local;
   // this online check only runs when connecting or resuming cloud setup.
   const identityFile = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  // A fresh sign-in must never downgrade a partially restored managed till
+  // to an unrestricted connection or consume an interrupted approval.
+  const enrollment = require('./replica-enrolment');
+  const hadAssignment = enrollment.managedAtStartup(identityFile, CLOUD_CONFIG_FILE);
+  if (!recovering && (fs.existsSync(pendingConnection) ||
+      (hadAssignment && (!fs.existsSync(identityFile) || !fs.existsSync(CLOUD_CONFIG_FILE))))) {
+    throw Object.assign(new Error('This till has an incomplete connection. Resume setup or open a separate profile.'), {code:'LOCAL_SHOP_CONFLICT'});
+  }
   const identityResponse = await fetch(`${gatewayUrl}/v1/device/identity`, {
     headers: { authorization: `Bearer ${deviceToken}` }, redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
   if (!identityResponse.ok) throw new Error('Could not verify which cloud shop this device belongs to. Check your connection and retry.');
   const identity = await identityResponse.json();
+  const devicePolicy = require('./replica-enrolment').verifyPolicy(activation, identity);
+  if (hadAssignment && !devicePolicy) {
+    throw Object.assign(new Error('The shop owner must confirm this till’s branch assignment.'), {code:'LOCAL_SHOP_CONFLICT'});
+  }
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop' && process.env.POSNIC_MANAGED_SERVER !== '1') {
+    throw Object.assign(new Error('This assignment requires a branch server.'), {code:'LOCAL_SHOP_CONFLICT'});
+  }
+  const existingProfile = profiles.findConnection(gatewayUrl, identity.tenantDb);
+  if (existingProfile) throw Object.assign(new Error('This shop is already on this computer. Open ' + existingProfile.name + ' from Shops on this computer.'), { code: 'LOCAL_SHOP_CONFLICT' });
   let savedTenant = null;
   try { savedTenant = JSON.parse(fs.readFileSync(identityFile, 'utf8')).tenantDb; }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -1306,14 +1367,22 @@ async function connectVerifiedCloudDevice(activation, base) {
     const businessCounts = await Promise.all(['items', 'sales', 'customers', 'purchases'].map(
       (name) => db.collection(name).countDocuments({}, { limit: 1 })
     ));
-    try {
-      verifiedIdentity = require('./cloud-shop-identity').assertSameShop({
-        identity, savedTenant, localBranchIds: branches.map((branch) => String(branch._id)), userCount,
-        businessDataCount: businessCounts.reduce((sum, count) => sum + count, 0),
-      });
-    } catch (error) {
-      if (error.code === 'LOCAL_SHOP_CONFLICT') cloudResetUri = localUri;
-      throw error;
+    verifiedIdentity = require('./cloud-shop-identity').assertSameShop({
+      identity, savedTenant, localBranchIds: branches.map(branch => String(branch._id)), userCount,
+      businessDataCount: businessCounts.reduce((sum, count) => sum + count, 0),
+    });
+    if (devicePolicy) {
+      if (recovering) {
+        if (!savedTenant || !await emptyReplica(db)) {
+          throw Object.assign(new Error('This profile is no longer empty. Contact the shop owner before continuing.'), {code:'LOCAL_SHOP_CONFLICT'});
+        }
+        require('./replica-enrolment').verifyResume(interruptedConnection(), deviceId, devicePolicy);
+      } else if (savedTenant) {
+        const old = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+        require('./replica-enrolment').verifyResume(old, deviceId, devicePolicy);
+      } else if (!await emptyReplica(db)) {
+        throw Object.assign(new Error('Use an empty profile to download selected branches.'), {code:'LOCAL_SHOP_CONFLICT'});
+      }
     }
     // First-download enrollment can run before the API starts. Repair the old
     // business-wide supplier constraint before the agent pulls branch copies.
@@ -1321,27 +1390,58 @@ async function connectVerifiedCloudDevice(activation, base) {
     await require(path.join(migrationRoot, 'api/src/database/migrations/supplier-email-index'))
       .migrateSupplierEmailIndex(db);
   } finally { await localClient.close(); }
-  // Create once, exclusively: do not follow or overwrite a file installed
-  // between verification and enrollment by another process.
-  try {
-    fs.writeFileSync(identityFile, JSON.stringify({ tenantDb: verifiedIdentity.tenantDb }), { mode: 0o600, flag: 'wx' });
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    const binding = JSON.parse(fs.readFileSync(identityFile, 'utf8'));
-    if (binding.tenantDb !== verifiedIdentity.tenantDb) throw new Error('The local shop connection changed. Restart Posnic and try again.');
-  }
-
-  fs.writeFileSync(CLOUD_CONFIG_FILE, JSON.stringify({
+  const nextConfig = JSON.stringify({
     gatewayUrl,
     deviceToken,
     deviceId,
-    localUri,
+    ...(devicePolicy ? {devicePolicy} : {}),
     localDb: 'PosnicPro',
-    statusPort: 5055
-  }, null, 2), { mode: 0o600 });
-  fs.chmodSync(CLOUD_CONFIG_FILE, 0o600);
+    statusPort: Number(process.env.SYNC_AGENT_PORT)
+  }, null, 2);
+  // Finish the private config write before claiming an empty profile. Leave
+  // the prior connection intact until the shop binding has been verified.
+  const firstAssignment = devicePolicy && !savedTenant;
+  let staged = pendingConnection;
+  if (recovering) {
+    if (fs.readFileSync(pendingConnection,'utf8') !== JSON.stringify(activation, null, 2)) {
+      throw Object.assign(new Error('Setup changed. Restart setup.'), {code:'LOCAL_SHOP_CONFLICT'});
+    }
+  } else {
+    staged = CLOUD_CONFIG_FILE + '.' + require('node:crypto').randomUUID() + '.tmp';
+    const fd = fs.openSync(staged, 'wx', 0o600);
+    try {
+      try {
+        fs.writeFileSync(fd, nextConfig);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (firstAssignment) {
+        fs.renameSync(staged, pendingConnection);
+        staged = pendingConnection;
+      }
+    } catch (error) {
+      fs.rmSync(staged, { force: true });
+      throw error;
+    }
+  }
+  let bound = false;
+  try {
+    require('./replica-enrolment').persistBinding(
+      fs, identityFile, verifiedIdentity.tenantDb, deviceId, devicePolicy
+    );
+    bound = true;
+    if (devicePolicy) process.env.POSNIC_MANAGED_PROFILE = identityFile;
+    fs.renameSync(staged, CLOUD_CONFIG_FILE);
+  } catch (error) {
+    if (bound && staged === pendingConnection) {
+      return {ok:false,canResume:true,error:'Could not finish saving this connection. Close other copies of Posnic and retry.'};
+    }
+    if (!recovering) fs.rmSync(staged, { force: true });
+    throw error;
+  }
 
-  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app });
+  if (!syncAgentManager) syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
   syncAgentManager.stop();
   syncAgentManager.stopped = false;
   try {
@@ -1349,6 +1449,9 @@ async function connectVerifiedCloudDevice(activation, base) {
     if (!started) throw new Error('Cloud sync could not start. Please retry or contact support.');
   } catch (error) {
     return { ok: false, canResume: true, error: error.message || 'Cloud sync could not start. Please retry.' };
+  }
+  if (devicePolicy && devicePolicy.deviceType !== 'connected_desktop') {
+    global.apiServer?.startTerminalListener?.();
   }
   console.log('[Cloud] Device activated:', deviceId);
   createMenu(); // refresh: local-only entries (e.g. Backup Manager) hide
@@ -1362,10 +1465,12 @@ async function connectVerifiedCloudDevice(activation, base) {
 
 ipcMain.handle('cloud:resume', async () => {
   try {
+    const pending = interruptedConnection();
+    if (pending) return await connectCloudDevice(pending, pending.gatewayUrl, true);
     const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
     return await connectCloudDevice(config, config.gatewayUrl);
   } catch (error) {
-    return { ok: false, error: 'Could not resume cloud setup. Please sign in again.' };
+    return { ok: false, error: 'Could not resume cloud setup. Check your connection and retry. If this continues, contact the shop owner.' };
   }
 });
 
@@ -1451,6 +1556,30 @@ const assetUpdater = new AssetUpdater({
 });
 const BRAND_FILE = path.join(BRAND_DIR, 'brand.json');
 
+// Desktop workers and windows share one paired agent and its durable decision.
+async function pairedCloudPaused() {
+  if (!fs.existsSync(CLOUD_CONFIG_FILE)) return false;
+  try {
+    const response = await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/cloud-access`, {
+      signal: AbortSignal.timeout(1500)
+    });
+    if (response.status === 404) return false; // previous agent protocol
+    return !response.ok || (await response.json()).cloudPaused !== false;
+  } catch { return true; } // wait for this profile's agent to read its persisted state
+}
+async function observeCloudDenial(response) {
+  if (response.status !== 403 || !fs.existsSync(CLOUD_CONFIG_FILE)) return;
+  const body = await response.clone().json().catch(() => null);
+  if (body?.code !== 'TRIAL_EXPIRED') return;
+  await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/verify-cloud-denial`, {
+    method: 'POST', headers: { 'x-posnic-local': '1' }, signal: AbortSignal.timeout(12000)
+  }).catch(() => {});
+}
+async function pairedFetch(url, options) {
+  const response = await fetch(url, { ...options, redirect: 'error' });
+  await observeCloudDenial(response);
+  return response;
+}
 let captainDiscoveryBusy = false;
 async function refreshCaptainDiscovery() {
   if (captainDiscoveryBusy) return;
@@ -1460,13 +1589,13 @@ async function refreshCaptainDiscovery() {
     let config;
     try { config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    if (!config.gatewayUrl || !config.deviceToken || !config.localUri) return;
+    if (!config.gatewayUrl || !config.deviceToken || await pairedCloudPaused()) return;
     let savedTenant;
     try { savedTenant = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8')).tenantDb; }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    client = new (require('mongodb').MongoClient)(config.localUri, { serverSelectionTimeoutMS: 3000 });
+    client = new (require('mongodb').MongoClient)(cloudLocalMongoUri(app, config.localUri), { serverSelectionTimeoutMS: 3000 });
     await client.connect();
-    await require('./cloud-captain-discovery').refresh({ config, savedTenant, db: client.db(config.localDb || 'PosnicPro') });
+    await require('./cloud-captain-discovery').refresh({ config, savedTenant, db: client.db(config.localDb || 'PosnicPro'), fetchImpl: pairedFetch });
   } finally {
     try { if (client) await client.close(); }
     finally { captainDiscoveryBusy = false; }
@@ -1476,11 +1605,11 @@ async function refreshCaptainDiscovery() {
 async function refreshBrand() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
-  if (!cfg.gatewayUrl || !cfg.deviceToken) return;
-  const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
-  const headers = { authorization: 'Bearer ' + cfg.deviceToken };
+  if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
+  const base = cloudServerUrl(cfg.gatewayUrl);
+  const headers = { authorization: deviceAuthorization(cfg.deviceToken) };
 
-  const response = await fetch(`${base}/v1/brand`, { headers, signal: AbortSignal.timeout(15_000) });
+  const response = await pairedFetch(`${base}/v1/brand`, { headers, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) return;                       // suspended, or an older gateway
   const brand = await response.json();
 
@@ -1505,7 +1634,7 @@ async function refreshBrand() {
     ]) {
       const target = path.join(BRAND_DIR, file);
       if (!flag) { if (fs.existsSync(target)) fs.unlinkSync(target); continue; }
-      const img = await fetch(`${base}/v1/brand/logo?which=${which}`, { headers, signal: AbortSignal.timeout(20_000) });
+      const img = await pairedFetch(`${base}/v1/brand/logo?which=${which}`, { headers, signal: AbortSignal.timeout(20_000) });
       if (!img.ok) continue;
       fs.writeFileSync(target, Buffer.from(await img.arrayBuffer()));
     }
@@ -1524,11 +1653,11 @@ async function refreshBrand() {
 async function refreshLimits() {
   if (!fs.existsSync(CLOUD_CONFIG_FILE)) return;
   const cfg = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
-  if (!cfg.gatewayUrl || !cfg.deviceToken) return;
-  const base = String(cfg.gatewayUrl).replace(/\/+$/, '');
+  if (!cfg.gatewayUrl || !cfg.deviceToken || await pairedCloudPaused()) return;
+  const base = cloudServerUrl(cfg.gatewayUrl);
 
-  const response = await fetch(`${base}/v1/limits`, {
-    headers: { authorization: 'Bearer ' + cfg.deviceToken },
+  const response = await pairedFetch(`${base}/v1/limits`, {
+    headers: { authorization: deviceAuthorization(cfg.deviceToken) },
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) return;              // suspended, or an older gateway
@@ -1544,6 +1673,7 @@ async function refreshLimits() {
  * Called on every theme change and once on load, so the bar follows a theme
  * switched in Config without a restart.
  */
+require('./assist-dictation-ipc').registerAssistDictation(ipcMain, () => mainWindow);
 ipcMain.handle('theme:chrome', async (_event, theme) => applyWindowChrome(theme));
 
 /*
@@ -1591,11 +1721,15 @@ ipcMain.handle('theme:palette', async () => {
   return null;
 });
 
-ipcMain.handle('cloud:status', async () => {
+ipcMain.handle('cloud:status', async (_event, setupOnly) => {
+  if (setupOnly === true) {
+    try { return { interrupted: !!interruptedConnection() }; }
+    catch { return { interrupted: false }; }
+  }
   const connected = fs.existsSync(CLOUD_CONFIG_FILE);
   let sync = null;
   try {
-    const response = await fetch('http://127.0.0.1:5055/status', {
+    const response = await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/status`, {
       signal: AbortSignal.timeout(2000)
     });
     if (response.ok) sync = await response.json();
@@ -1605,7 +1739,40 @@ ipcMain.handle('cloud:status', async () => {
   return { connected, sync, running: !!(syncAgentManager && syncAgentManager.child) };
 });
 
+ipcMain.handle('cloud:check-access', async () => {
+  try {
+    const response = await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/check-cloud-access`, {
+      method: 'POST', headers: { 'x-posnic-local': '1' }, signal: AbortSignal.timeout(12000)
+    });
+    return response.ok ? await response.json() : null;
+  } catch { return null; }
+});
 ipcMain.handle('cloud:signup', () => shell.openExternal('https://www.posnic.com/cloud'));
+ipcMain.handle('cloud:open-web-pos', async event => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame) return false;
+  try {
+    const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+    const identity = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8'));
+    const url = await require('./cloud-login-recovery').onlineAddress({ config, identity });
+    if (!url) return false;
+    await shell.openExternal(url);
+    return true;
+  } catch { return false; }
+});
+ipcMain.handle('cloud:password-recovery', async () => {
+  try {
+    const config = JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE, 'utf8'));
+    const identity = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cloud-shop-identity.json'), 'utf8'));
+    const url = await require('./cloud-login-recovery').recoveryAddress({ config, identity });
+    if (!url) return { ok: false, error: 'This local shop is not connected to cloud. Use its offline recovery options.' };
+    await shell.openExternal(url);
+    return { ok: true };
+  } catch (_) {
+    return { ok: false, error: 'Could not open the linked cloud shop. Check your internet connection and cloud connection, then try again.' };
+  }
+});
+ipcMain.handle('cloud:plans', () => shell.openExternal('https://www.posnic.com/pricing.html'));
 /*
  * Pairing this till with a code, instead of the shop's password.
  *
@@ -1674,6 +1841,24 @@ ipcMain.handle('cloud:pair', async (_event, { serverUrl, code, waitForShopMs } =
  * saying "I am the desktop app" is trivially forged.
  */
 const WEBSITE_API = process.env.POSNIC_WEBSITE_API || 'https://www.posnic.com';
+async function emptyReplica(db) {
+  const root = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+  const {synced} = require(path.join(root, 'api/src/sync/collections.json'));
+  return require('./replica-enrolment').isEmpty(db, Object.keys(synced));
+}
+
+async function freshReplicaCandidate() {
+  if (fs.existsSync(CLOUD_CONFIG_FILE) || fs.existsSync(pendingConnection) ||
+      fs.existsSync(path.join(app.getPath('userData'),'cloud-shop-identity.json'))) return false;
+  let client;
+  try {
+    client = new (require('mongodb').MongoClient)(cloudLocalMongoUri(app), {serverSelectionTimeoutMS:2000});
+    await client.connect();
+    return await emptyReplica(client.db('PosnicPro'));
+  } catch { return false; }
+  finally { if (client) await client.close().catch(()=>{}); }
+}
+
 const browserCloudAuth = new (require('./browser-cloud-auth').BrowserCloudAuth)({
   website: WEBSITE_API,
   openExternal: (url) => shell.openExternal(url),
@@ -1683,6 +1868,7 @@ ipcMain.handle('cloud:authorize-browser', async (_event, { intent = 'login', ser
     const website = serverUrl ? cloudServerUrl(serverUrl) : WEBSITE_API;
     const activation = await browserCloudAuth.authorize({
       website, intent, machineId: getMachineId(), deviceName: require('os').hostname(),
+      emptyReplica: (intent === 'login' || intent === 'signup') && await freshReplicaCandidate(),
     });
     // Return to the exact window that started approval, including first-run setup.
     // Focusing is best-effort and must never turn a valid authorization into a failure.
@@ -1755,21 +1941,16 @@ ipcMain.handle('cloud:create-account', async (_event, details = {}) => {
 ipcMain.handle('cloud:check-data', async () => {
   try {
     const { MongoClient } = require('mongodb');
-    let uri = `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}`;
-    const credFile = path.join(app.getPath('userData'), '.mongodb-credentials.json');
-    if (fs.existsSync(credFile)) {
-      try {
-        const creds = JSON.parse(fs.readFileSync(credFile, 'utf8'));
-        if (creds.uri) uri = creds.uri;
-      } catch (e) { /* fall through */ }
+    const client = new MongoClient(cloudLocalMongoUri(app), { serverSelectionTimeoutMS: 3000 });
+    try {
+      await client.connect();
+      const db = client.db('PosnicPro');
+      const users = await db.collection('users').countDocuments();
+      const branches = await db.collection('branches').countDocuments();
+      return { ok: true, users, branches };
+    } finally {
+      await client.close();
     }
-    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 3000 });
-    await client.connect();
-    const db = client.db('PosnicPro');
-    const users = await db.collection('users').countDocuments();
-    const branches = await db.collection('branches').countDocuments();
-    await client.close();
-    return { ok: true, users, branches };
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -1798,6 +1979,7 @@ ipcMain.handle('connectors:enable', async (event, payload) => {
     if (!CONNECTOR_NAME_RE.test(String(name || ''))) {
       return { ok: false, error: 'Not a valid connector name' };
     }
+    if (connectorSupervisor?.desktopGrants?.has(name)) return {ok:false,error:'Use the installed extension to manage this connection.'};
     if (typeof token !== 'string' || !token.startsWith('posnic_')) {
       return { ok: false, error: 'That does not look like a Posnic API token' };
     }
@@ -1839,6 +2021,10 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
+    if(connectorSupervisor.desktopGrants?.has(name)){
+      connectorSupervisor.registerDesktop(name,null);
+      fs.writeFileSync(file,JSON.stringify({enabled:false}),{mode:0o600});
+    }
     connectorSupervisor.stop(name);
     return { ok: true, connectors: connectorSupervisor.status() };
   } catch (error) {
@@ -1847,6 +2033,9 @@ ipcMain.handle('connectors:disable', async (event, payload) => {
 });
 
 ipcMain.handle('cloud:disconnect', async () => {
+  if (process.env.POSNIC_MANAGED_PROFILE) {
+    return { ok:false,error:'Finish syncing and retire this computer from device management before disconnecting.' };
+  }
   try {
     if (syncAgentManager) syncAgentManager.stop();
     if (fs.existsSync(CLOUD_CONFIG_FILE)) fs.unlinkSync(CLOUD_CONFIG_FILE);
@@ -1873,7 +2062,7 @@ ipcMain.handle('desktop:open', (_event, target) => {
   }
   switch (target) {
     case 'hardware': openHardwareManager(); break;
-    case 'backup': if (!fs.existsSync(CLOUD_CONFIG_FILE)) openBackupManager(); break;
+    case 'backup': openBackupManager(); break;
     case 'update': openUpdateManager(); break;
     case 'cloud': openCloudManager(); break;
     /* The viewer rather than the file. shell.openPath handed a 40,000 line
@@ -1934,7 +2123,8 @@ ipcMain.handle('desktop:capabilities', () => ({
    * page can put the number on screen without a new round trip.
    */
   version: app.getVersion(),
-  backup: !fs.existsSync(CLOUD_CONFIG_FILE)
+  backup: true,
+  cloudConnected: fs.existsSync(CLOUD_CONFIG_FILE)
 }));
 
 // Startup is an operating-system preference, shared by Settings and the shell.
@@ -2247,6 +2437,10 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
   const { setupUpdateIPC } = require('./update-integration');
   /* Kept so the quit handler can ask whether an update is waiting. */
   updateService = setupUpdateIPC({
+    extensionRoots: () => [...new Set([
+      ...profiles.state.shops.map(shop => path.join(profiles.directory(shop.id), 'extensions')),
+      ...(process.env.POSNIC_EXTENSIONS_ROOT ? [process.env.POSNIC_EXTENSIONS_ROOT] : [])
+    ])],
     beforeInstall: async () => {
       const result = await getBackupManager().runBackup({
         force: true,
@@ -2404,7 +2598,7 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
         (parsed.hostname === 'localhost' ||
           parsed.hostname === '127.0.0.1' ||
           parsed.hostname === '[::1]')) ||
-        parsed.protocol === 'file:');
+        isPackagedPage(parsed));
 
     if (!local) {
       console.log(`[Security] blocked navigation to ${url}`);
@@ -2428,6 +2622,8 @@ function createWindow(showStartupLoader = !isWarmStartup()) {
     // Let Chromium own the asynchronous chooser. A synchronous dialog here
     // blocks the embedded Captain API and KOT polling until somebody closes it.
     const filename = item.getFilename ? item.getFilename() : path.basename(item.getURL());
+    if (webContents && webContents === mainWindow?.webContents)
+      require('./assist-download')(item, webContents);
     const defaultPath = path.join(app.getPath('downloads'), filename || 'download');
     const ext = path.extname(filename || '').replace('.', '');
     const filters = ext
@@ -2537,6 +2733,9 @@ async function redirectToWizard() {
 async function redirectToLogin() {
   if (mainWindow) {
     const origin = `http://localhost:${apiPort()}`;
+    // Refresh credentials before trusting either a remembered session or a
+    // typed password. The API skips this for standalone Community shops.
+    await require('./startup-auth').refreshUsersBeforeLogin(origin);
     const cookies = await session.defaultSession.cookies.get({ url: origin });
     const hasSavedCookie = hasUnexpiredAuthCookie(cookies);
     const hasSavedLogin = hasSavedCookie
@@ -2611,6 +2810,7 @@ function createMenu() {
     {
       label: 'File',
       submenu: [
+        { label: 'Shops on this computer', click: openShopProfiles },
         { label: 'App Settings', click: () => openAppSettings('app') },
         { type: 'separator' },
         {
@@ -2620,15 +2820,15 @@ function createMenu() {
             openHardwareManager();
           }
         },
-        // Local file backup/export is a local-edition feature; cloud
-        // subscribers' data is backed up by Posnic Cloud.
-        ...(fs.existsSync(CLOUD_CONFIG_FILE) ? [] : [{
+        // A connected desktop still holds local data and unsent work. Backups
+        // remain available when cloud access expires or the network is down.
+        {
           label: 'Backup Manager',
           accelerator: 'CmdOrCtrl+B',
           click: () => {
             openBackupManager();
           }
-        }]),
+        },
         {
           label: getUpdateMenuLabel(),
           accelerator: 'CmdOrCtrl+U',
@@ -3714,9 +3914,11 @@ async function removeFullAccountData(resetUri) {
   const pathsToRemove = [
     path.join(userDataPath, '.mongodb-credentials.json'),
     path.join(userDataPath, '.mongodb-setup-done'),
-    path.join(__dirname, '.mongodb-credentials.json'),
-    path.join(__dirname, '.mongodb-setup-done'),
-    path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
+    ...(isolatedShop ? [] : [
+      path.join(__dirname, '.mongodb-credentials.json'),
+      path.join(__dirname, '.mongodb-setup-done'),
+      path.join(__dirname, '..', 'api', '.mongodb-credentials.json'),
+    ]),
     mongoDBManager?.dataPath,
     mongoDBManager?.logPath ? path.dirname(mongoDBManager.logPath) : null
   ].filter(Boolean);
@@ -3735,33 +3937,12 @@ async function removeFullAccountData(resetUri) {
   console.log('[AccountReset] Full account removal finished; relaunching');
 }
 
-ipcMain.handle('cloud:reset-local-shop', async (event) => {
-  let page;
-  try { page = require('url').fileURLToPath(event.senderFrame.url); } catch { return { ok: false, error: 'Open cloud setup to reset this computer.' }; }
-  if (!['install-wizard.html', 'cloud-setup.html'].some(name => page === path.join(__dirname, name)) || !cloudResetUri || cloudConnectionBusy) {
-    return { ok: false, error: 'Try connecting to the cloud shop first.' };
+ipcMain.handle('cloud:manage-shops', event => {
+  const page = require('url').fileURLToPath(event.senderFrame.url);
+  if (event.senderFrame !== event.sender.mainFrame || !['install-wizard.html', 'cloud-setup.html'].some(name => page === path.join(__dirname, name))) {
+    throw new Error('Open cloud setup to manage shops.');
   }
-  cloudConnectionBusy = true;
-  try {
-    const uri = cloudResetUri;
-    const reset = require('./cloud-local-reset');
-    const verify = () => reset.verifyLocalDatabase({ uri, dataPath: mongoDBManager?.dataPath, MongoClient: require('mongodb').MongoClient });
-    await verify();
-    const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
-      type: 'warning', title: 'Delete existing local shop data?',
-      message: 'Delete this computer’s local shop data and restart setup?',
-      detail: 'A verified recovery copy will be saved before local data is replaced. Unsynced work stays in that copy and will not upload automatically. Hardware settings, cloud records and existing backups are kept. Setup stops if the copy cannot be verified.',
-      buttons: ['Keep existing data', 'Delete local data and restart'], defaultId: 0, cancelId: 0, noLink: true,
-    });
-    if (answer.response !== 1) return { ok: false, cancelled: true };
-    await saveAndResetLocalSetup(true, uri);
-    cloudResetUri = null;
-    relaunchAfterQuit = true;
-    app.quit();
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: 'Could not reset local data: ' + error.message };
-  } finally { cloudConnectionBusy = false; }
+  openShopProfiles();
 });
 
 function confirmFullAccountRemoval() {
@@ -3810,13 +3991,17 @@ function confirmFullAccountRemoval() {
 // by these handlers; recovery files stay local and outside the active database.
 let setupExistingShop = false;
 function assertSetupPage(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Open setup to continue.');
+  }
   let page;
   try { page = require('url').fileURLToPath(event.senderFrame.url); } catch { /* refused below */ }
   if (page !== path.join(__dirname, 'install-wizard.html')) throw new Error('Open setup to continue.');
 }
 ipcMain.handle('install:state', async event => {
   assertSetupPage(event);
-  return { existing: setupExistingShop, connected: fs.existsSync(CLOUD_CONFIG_FILE) };
+  return { existing: setupExistingShop, connected: fs.existsSync(CLOUD_CONFIG_FILE), addingShop: runningProfile !== 'original' && !fs.existsSync(CLOUD_CONFIG_FILE) };
 });
 ipcMain.handle('install:continue', async event => {
   assertSetupPage(event);
@@ -3840,9 +4025,14 @@ async function saveAndResetLocalSetup(keepHardware, resetUri) {
     const databaseProcess = mongoDBManager.mongoProcess;
     await mongoDBManager.stop();
     if (!databaseProcess || (databaseProcess.exitCode === null && databaseProcess.signalCode === null)) throw new Error('The database is still closing. Restart and retry.');
-    await clearRendererStorage();
     const userData = app.getPath('userData');
-    const recovery = require('./setup-recovery').resetSavedData({ userData, recoveryRoot: path.join(app.getPath('documents'), app.getName() + '-Recovery'), keepHardware: keepHardware });
+    const recovery = await require('./setup-recovery').resetSavedData({
+      userData, recoveryRoot: path.join(app.getPath('documents'), app.getName() + '-Recovery'), keepHardware,
+      verifyRestore: archive => require('./verify-shop-recovery').verifyShopRecovery({
+        archive, binary: mongoDBManager.mongoPath, uri, MongoClient: require('mongodb').MongoClient
+      })
+    });
+    await clearRendererStorage();
     fs.rmSync(path.join(userData, '.setup-review'), { force: true });
     console.log('[Setup] Recovery copy verified:', recovery);
 }
@@ -3878,10 +4068,25 @@ const BackupManager = require('./backup-manager');
 
 let backupManager = null;
 
+function runOwnerBackup(request) {
+  if (!process.env.POSNIC_MANAGED_PROFILE) return { success: false };
+  let portable;
+  if (request) {
+    const binding = JSON.parse(fs.readFileSync(process.env.POSNIC_MANAGED_PROFILE, 'utf8'));
+    require('./replica-enrolment').verifySyncProfile(process.env.POSNIC_MANAGED_PROFILE, JSON.parse(fs.readFileSync(CLOUD_CONFIG_FILE,'utf8')));
+    if (!binding.managed || !binding.tenantDb || binding.tenantDb !== process.env.POSNIC_PORTABLE_BACKUP_DB ||
+        binding.deviceId !== request.deviceId || binding.devicePolicy?.revision !== request.revision ||
+        binding.devicePolicy.mode !== 'selected') return { success: false };
+    portable = { publicKey: request.publicKey, branches: binding.devicePolicy.offline };
+  }
+  return getBackupManager().runBackup({ force: true, _manual: true, _ownerCopy: true, _portable: portable });
+}
+
 function getBackupManager() {
   if (!backupManager) {
     backupManager = new BackupManager({
       userDataPath: app.getPath('userData'),
+      getDocumentsPath: () => app.getPath('documents'),
       getMongoUri: () => process.env.MONGODB_URI || `mongodb://127.0.0.1:${process.env.POSNIC_MONGO_PORT || 47017}/PosnicPro`,
       dbName: 'PosnicPro'
     });
@@ -3902,9 +4107,9 @@ function getBackupManager() {
         }
       }
 
-      // Broadcast to backup window if open (to refresh UI)
+      // A manual run already returns its result to the requesting window.
       try {
-        if (backupWindow && !backupWindow.isDestroyed()) {
+        if (!isManual && backupWindow && !backupWindow.isDestroyed()) {
           backupWindow.webContents.send('backup:result', result);
         }
       } catch (e) { }
@@ -3949,12 +4154,7 @@ function requireBackupWindow(event, managerOnly = false) {
 // Get default backup path (Documents/Posnic-Backups)
 ipcMain.handle('backup:get-default-path', (event) => {
   requireBackupWindow(event);
-  try {
-    const documentsPath = app.getPath('documents');
-    return path.join(documentsPath, 'Posnic-Backups');
-  } catch (e) {
-    return path.join(app.getPath('userData'), 'backups');
-  }
+  return getBackupManager().defaultConfig.path;
 });
 
 // Open folder picker
@@ -4068,16 +4268,59 @@ ipcMain.handle('backup:run-now', async (event, force) => {
 ipcMain.handle('backup:list', (event) => {
   requireBackupWindow(event);
   try {
-    return { success: true, backups: getBackupManager().listBackups() };
+    return { success: true, backups: getBackupManager().listBackups(), receiptComparison: process.env.POSNIC_OWNER_RECOVERY_COMPARE === '1' };
   } catch (err) {
     return { success: false, error: err.message };
   }
 });
 
-// Restore from backup
+// Paths come only from native dialogs. Do not grant restore or deletion access.
+let exportingReceipt = false;
+ipcMain.handle('backup:compare-receipt', async (event, number) => {
+  requireBackupWindow(event, true);
+  if (exportingReceipt || process.env.POSNIC_OWNER_RECOVERY_COMPARE !== '1' ||
+      typeof number !== 'string' || !/^[A-Za-z0-9_./-]{1,128}$/.test(number)) return 'unavailable';
+  exportingReceipt = true;
+  try {
+    const pick = await dialog.showOpenDialog(backupWindow, {
+      title: 'Choose the dated Posnic backup folder', properties: ['openDirectory'],
+      buttonLabel: 'Check receipt'
+    });
+    if (pick.canceled || pick.filePaths.length !== 1) return 'cancelled';
+    requireBackupWindow(event, true);
+    const folder = pick.filePaths[0];
+    const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+    const manager = getBackupManager();
+    const facts = await manager.comparisonFile(folder, number, path.join(hostRoot, 'api/src/services'));
+    if (!facts) return 'unsupported';
+    requireBackupWindow(event, true);
+    const save = await dialog.showSaveDialog(backupWindow, {
+      title: 'Save a new receipt comparison file',
+      defaultPath: 'posnic-receipt-' + facts.saleId.slice(-8) + '.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (save.canceled || !save.filePath) return 'cancelled';
+    requireBackupWindow(event, true);
+    if (path.extname(save.filePath).toLowerCase() !== '.json' ||
+        manager._isInside(folder, path.dirname(save.filePath))) return 'location';
+    fs.writeFileSync(save.filePath, JSON.stringify(facts), { flag: 'wx', mode: 0o600 });
+    return 'saved';
+  } catch (error) {
+    return error.code === 'EEXIST' ? 'location' : 'unavailable';
+  } finally {
+    exportingReceipt = false;
+  }
+});
+
 ipcMain.handle('backup:restore', async (event, folderPath, options) => {
   requireBackupWindow(event, true);
   try {
+    // Restoring an older local snapshot while connected could upload stale
+    // records into the cloud. Make a backup freely, but detach deliberately
+    // before replacing local data. Never silently unlink or reset a device.
+    if (fs.existsSync(CLOUD_CONFIG_FILE)) {
+      return { success: false, error: 'Disconnect this device from Cloud before restoring a local backup. Restoring while connected could overwrite newer cloud data.' };
+    }
     const result = await getBackupManager().restoreBackup(folderPath, options || {});
 
     // After successful restore: full app restart for a clean state.
@@ -4091,22 +4334,22 @@ ipcMain.handle('backup:restore', async (event, folderPath, options) => {
     if (result.success) {
       // Schedule restart AFTER returning the success response to the renderer,
       // so the UI can show the success toast first.
-      setTimeout(() => {
+      setTimeout(async () => {
+        if (shutdownInProgress) return;
         try {
-          console.log('🔄 Restore complete - restarting app for clean state...');
-
-          // Clear all storage caches just to be safe
           if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.session.clearStorageData({
+            await mainWindow.webContents.session.clearStorageData({
               storages: ['localstorage', 'sessionstorage', 'cookies', 'indexdb', 'cachestorage']
-            }).catch(() => { });
+            });
           }
-
-          app.relaunch();
-          app.exit(0);
         } catch (e) {
-          console.error('Failed to restart app:', e.message);
+          console.error('Failed to clear browser data after restore:', e.message);
         }
+        // Use the same shutdown as Restart so the API and bundled MongoDB
+        // release the profile before Electron starts the replacement process.
+        if (shutdownInProgress) return;
+        relaunchAfterQuit = true;
+        app.quit();
       }, 2000); // 2 second delay so user sees the success toast
     }
 
@@ -4173,7 +4416,7 @@ function startSyncBadgeWatcher() {
       return;
     }
     try {
-      const response = await fetch('http://127.0.0.1:5055/status', { signal: AbortSignal.timeout(2000) });
+      const response = await fetch(`http://127.0.0.1:${process.env.SYNC_AGENT_PORT}/status`, { signal: AbortSignal.timeout(2000) });
       const status = response.ok ? await response.json() : null;
       if (status && status.online === false) {
         mainWindow.setOverlayIcon(redDot, 'Cloud sync offline');
@@ -4273,9 +4516,7 @@ function createTray() {
         ...branchItems,
         { label: 'App Settings', click: () => openAppSettings('app') },
         { label: 'Hardware Manager', click: () => openHardwareManager() },
-        ...(fs.existsSync(CLOUD_CONFIG_FILE) ? [] : [
-          { label: 'Backup Manager', click: () => openBackupManager() }
-        ]),
+        { label: 'Backup Manager', click: () => openBackupManager() },
         { label: 'Updates & Recovery', click: () => openUpdateManager() },
         { label: 'Posnic Cloud...', click: () => openCloudManager() },
         { type: 'separator' },
@@ -4298,6 +4539,51 @@ function createTray() {
 }
 
 let cloudWindow = null;
+let profilesWindow = null;
+function openShopProfiles() {
+  if (profilesWindow && !profilesWindow.isDestroyed()) return profilesWindow.focus();
+  profilesWindow = new BrowserWindow({ width: 640, height: 570, title: 'Shops on this computer', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+  profilesWindow.on('closed', () => { profilesWindow = null; });
+  profilesWindow.loadFile(path.join(__dirname, 'shop-profiles.html'));
+}
+function assertProfilesWindow(event) {
+  if (!profilesWindow || event.sender !== profilesWindow.webContents || event.senderFrame !== event.sender.mainFrame ||
+      require('url').fileURLToPath(event.senderFrame.url) !== path.join(__dirname, 'shop-profiles.html')) throw new Error('Open Shops on this computer.');
+}
+async function currentShopName() {
+  const db = global.mongooseConnection?.db;
+  if (db) {
+    const branch = await db.collection('branches').findOne({}, { projection: { branch_name: 1 } });
+    profiles.rename(branch?.branch_name);
+  }
+  return profiles.state.shops.find(shop => shop.id === runningProfile).name;
+}
+ipcMain.handle('shops:current', async event => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Open the main shop window.');
+  return { name: await currentShopName(), multiple: profiles.state.shops.length > 1 };
+});
+ipcMain.handle('shops:manage', event => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Open the main shop window.');
+  openShopProfiles();
+});
+ipcMain.handle('shops:list', async event => {
+  assertProfilesWindow(event);
+  await currentShopName();
+  return { ...profiles.state, connected: fs.existsSync(CLOUD_CONFIG_FILE) };
+});
+ipcMain.handle('shops:open', async (event, id) => {
+  assertProfilesWindow(event);
+  if (nextProfile || cloudConnectionBusy || id === runningProfile) throw new Error('Shop switch unavailable.');
+  if (id === 'connect') { openCloudManager(); profilesWindow.close(); return; }
+  if (id === 'add' && (mongoDBManager?.usingExternal || !mongoDBManager?.mongoProcess)) {
+    throw new Error('A separate shop requires the desktop-managed database.');
+  }
+  if (id !== 'add') profiles.directory(id);
+  nextProfile = id === 'add' ? profiles.add() : id;
+  relaunchAfterQuit = true;
+  app.quit();
+});
 function openCloudManager() {
   if (cloudWindow && !cloudWindow.isDestroyed()) {
     cloudWindow.focus();
@@ -4555,12 +4841,22 @@ app.whenReady().then(async () => {
    * only place the numbers are decided.
    */
   try {
-    const { resolveLocalPorts } = require('./local-ports');
+    const { resolveLocalPorts, resolveSyncStatusPort } = require('./local-ports');
     const ports = await resolveLocalPorts({
       appName: app.getName(),
       userDataPath: app.getPath('userData'),
+      isolated: customUserData,
+      ownsMongo: port => new MongoDBManager()._ownsRunningMongo(port),
     });
+    process.env.SYNC_AGENT_PORT = String(await resolveSyncStatusPort(ports));
     process.env.POSNIC_MONGO_PORT = String(ports.mongoPort);
+    process.env.POSNIC_RESOLVED_MONGO_PORT = String(ports.mongoPort);
+    if (isolatedShop) {
+      // Ignore inherited connections. Only this shop's own credentials may override the local endpoint.
+      process.env.MONGODB_URI = 'mongodb://127.0.0.1:' + ports.mongoPort + '/PosnicPro';
+    } else if (process.env.MONGODB_URI) {
+      process.env.MONGODB_URI = require('./cloud-local-mongo').resolvedLocalUri(process.env.MONGODB_URI);
+    }
     process.env.PORT = String(ports.apiPort);
     if (!process.env.MONGODB_URI) {
       /* mongod is deliberately bound to IPv4 loopback only. `localhost` may
@@ -4685,13 +4981,13 @@ app.whenReady().then(async () => {
       console.error('  Failed to start bundled MongoDB:', error.message);
       console.log('Checking for a system MongoDB service...\n');
       // Fail fast with an actionable screen instead of hanging on a dead DB.
-      const systemMongoAvailable = !customUserData && await mongoDBManager.isPortOpen(2000);
+      const systemMongoAvailable = await mongoDBManager._ownsRunningMongo();
       if (!systemMongoAvailable) {
         updateStartupStatus(
           'error',
           'Database could not be started',
-          error.code === 'MONGODB_PROFILE_MISMATCH' ? error.message :
-            'Automatic repair was attempted. Click Restart App; if this repeats, open the log file and contact Posnic support.'
+          ['MONGODB_PROFILE_MISMATCH', 'MONGODB_PROFILE_RECOVERY'].includes(error.code) ? error.message :
+            error.message + ' Check available disk space and the database log before retrying. Your data has not been repaired or reset.'
         );
         return; // do not start the API against a dead database
       }
@@ -4699,25 +4995,18 @@ app.whenReady().then(async () => {
     }
     // If the database process dies mid-session (power event, OOM), restart it
     // once automatically instead of leaving the POS frozen.
-    mongoDBManager.onUnexpectedExit = async () => {
-      updateHealthStatus({ mongodb: 'crashed', mongodbCrashedAt: new Date().toISOString() });
-      try {
-        await mongoDBManager.start();
-        updateHealthStatus({ mongodb: 'ready', mongodbRestartedAt: new Date().toISOString() });
-        console.log('MongoDB restarted after unexpected exit');
-      } catch (restartError) {
-        console.error('MongoDB restart failed:', restartError.message);
-        updateHealthStatus({ status: 'error', mongodb: 'failed' });
-        dialog.showErrorBox(
-          'Posnic - Database stopped',
-          'The local database stopped and could not be restarted automatically.\n' +
-          'Please close and reopen Posnic. If the problem repeats, contact support.'
-        );
+    mongoDBManager.onUnexpectedExit = require('./database-restart')({
+      stopping: () => shutdownInProgress,
+      start: () => mongoDBManager.start({ allowRepair: false }),
+      status: state => updateHealthStatus({ mongodb: state, mongodbRecoveryAt: new Date().toISOString() }),
+      failed: error => {
+        console.error('MongoDB recovery stopped:', error.code || error.name);
+        dialog.showErrorBox('Posnic - Database stopped', error.message + '\nYour data has not been reset or repaired.');
       }
-    };
+    });
   } else {
     console.log(' Bundled MongoDB not found');
-    const systemMongoAvailable = !customUserData && await mongoDBManager.isPortOpen(2000);
+    const systemMongoAvailable = await mongoDBManager._ownsRunningMongo();
     if (!systemMongoAvailable) {
       updateStartupStatus(
         'error',
@@ -4806,6 +5095,7 @@ app.whenReady().then(async () => {
    * served. This one runs inside the till, so it looks.
    */
   billManager = new BillManager(hardwareManager, {
+    observeCloudDenial,
     /*
      * WHETHER TO ASK THE CLOUD AT ALL, read fresh on every pass.
      *
@@ -4820,7 +5110,11 @@ app.whenReady().then(async () => {
      */
     findCloudPrint: async () => {
       try {
-        return require('./device-preferences').cloudPrintRelay();
+        const relay = require('./device-preferences').cloudPrintRelay();
+        if (relay.enabled && (relay.apiUrl || process.env.POSNIC_CLOUD_API) && await pairedCloudPaused()) {
+          return { ...relay, enabled: false };
+        }
+        return relay;
       } catch (e) {
         return { enabled: false, apiUrl: '', key: '' };
       }
@@ -5045,7 +5339,7 @@ app.whenReady().then(async () => {
  *   while they are looking the other way.
  *
  *   SILENT UNLESS THE SHOP USES HANDSETS. module_captain_enable, read with the
- *   same absent-means-on rule the rest of the app uses.
+ *   explicit opt-in and restaurant settings.
  *
  *   SILENT UNLESS SOMETHING IS ACTUALLY WRONG. A machine that cannot be read
  *   produces no dialog at all; see verdict().
@@ -5101,10 +5395,10 @@ async function reportHandsetReachability() {
     console.warn('[Handsets] the firewall rule was not created:', fixed.error);
     await dialog.showMessageBox(target, {
       type: 'info',
-      title: 'Nothing was changed',
-      message: 'Windows did not grant permission, so the firewall was left as it was.',
-      detail: 'Nothing on this computer has changed. You can try again from the Windows Firewall '
-        + 'settings, or the next time Posnic starts.',
+      title: 'Firewall repair did not complete',
+      message: 'Windows did not complete the requested firewall repair.',
+      detail: 'Permission may have been declined, or Windows could not apply the rule. '
+        + 'The repair may be incomplete. Please share the support log if help is needed.',
       buttons: ['OK'],
       noLink: true,
     });
@@ -5116,14 +5410,13 @@ async function reportHandsetReachability() {
   console.log(`[Handsets] after repair: ${after.kind}`);
   await dialog.showMessageBox(target, {
     type: after.ok ? 'info' : 'warning',
-    title: after.ok ? 'Handsets can reach this till' : 'Still blocked',
-    message: after.ok
-      ? 'Windows Firewall now allows Posnic to accept connections from the shop network.'
-      : 'The rule was added, but something is still refusing connections.',
-    detail: after.ok
-      ? 'Staff phones on the same Wi-Fi should find this till straight away. There is nothing '
-        + 'to restart.'
-      : `${handsets.explain(after)}\n\nThis is worth sending to support along with the log file.`,
+    title: after.kind === 'reachable' ? 'Firewall rule verified' : 'Firewall check incomplete',
+    message: after.kind === 'reachable'
+      ? 'A Windows Firewall allow rule was found for this network.'
+      : 'The repair finished, but access from staff phones has not been verified.',
+    detail: after.kind === 'reachable'
+      ? 'Try connecting the Captain app from a staff phone on the same shop network.'
+      : `${handsets.explain(after)}\n\nThis check is for Captain staff phones, not the weighing scale. Please share the support log if help is needed.`,
     buttons: ['OK'],
     noLink: true,
   });
@@ -5230,7 +5523,10 @@ function getInstallCredentials() {
 }
 
 // The wizard runs in a renderer and has to send the same pair the API checks.
-ipcMain.handle('install:credentials', () => getInstallCredentials());
+ipcMain.handle('install:credentials', event => {
+  assertSetupPage(event);
+  return getInstallCredentials();
+});
 
 /*
  * Secrets this installation signs and encrypts with.
@@ -5342,6 +5638,10 @@ function startServer() {
    * the root app version - the api's own package version is meaningless here.
    */
   process.env.POSNIC_DESKTOP = '1';
+  const identityFile = path.join(app.getPath('userData'), 'cloud-shop-identity.json');
+  if (require('./replica-enrolment').managedAtStartup(identityFile, CLOUD_CONFIG_FILE)) {
+    process.env.POSNIC_MANAGED_PROFILE = identityFile;
+  }
   process.env.POSNIC_APP_VERSION = app.getVersion();
 
   /*
@@ -5422,6 +5722,12 @@ function startServer() {
   // Server startup is now async due to MongoDB setup
   const startServerFn = require(serverPath);
   startServerFn({
+    retirementGate: require('./retirement-gate')(app.getPath('userData')),
+    maintenanceAccess: require('./maintenance-access').createMaintenanceAccess(
+      app.getPath('userData'), (action, input) => require('./maintenance-access').runMaintenanceAction(
+        { manager: getBackupManager(), updateService, version: app.getVersion() }, action, input
+      )
+    ),
     onProgress: ({ stage, text, details, progress }) => {
       if (stage === 'timing' && details) {
         if (details.name === 'apiModulesLoaded') {
@@ -5520,11 +5826,13 @@ function startServer() {
         setInterval(runAssetCheck, 24 * 60 * 60 * 1000);
       }
 
+      require('./user-data-path').clearUpgradeReview(app.getPath('userData'), result.needsWizard);
+
       // Start optional cloud sync agent (no-op unless installed + activated).
       // start() is async since the self-update apply step (U3.5); a rejection
       // must not become an unhandled one.
       try {
-        syncAgentManager = new SyncAgentManager({ app });
+        syncAgentManager = new SyncAgentManager({ app, backup: runOwnerBackup });
         if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(syncAgentManager.start()).catch((e) =>
           console.warn('[SyncAgent] failed to start:', e.message)
         );
@@ -5542,10 +5850,14 @@ function startServer() {
         const { ConnectorSupervisor } = require('./connector-runtime');
         const resourcesRoot = app.isPackaged ? process.resourcesPath : __dirname;
         const connectorKeyFile = path.join(resourcesRoot, 'asset-signing-key.pub');
+        const dedicatedConnectorKeyFile = path.join(resourcesRoot, 'connector-signing-key.pub');
         connectorSupervisor = new ConnectorSupervisor({
           root: path.join(app.getPath('userData'), 'connector-runtime'),
           publicKey: fs.existsSync(connectorKeyFile)
             ? fs.readFileSync(connectorKeyFile, 'utf8')
+            : null,
+          connectorPublicKey: fs.existsSync(dedicatedConnectorKeyFile)
+            ? fs.readFileSync(dedicatedConnectorKeyFile, 'utf8')
             : null,
           apiPort: () => apiPort(),
           appVersion: app.getVersion(),
@@ -5558,7 +5870,19 @@ function startServer() {
         const adopt = fs.existsSync(sevenZip)
           ? { extract: (zip, dest) => extractZip(sevenZip, zip, dest), loadTree: (d) => loadTree(d, d) }
           : {};
-        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve(connectorSupervisor.startAll(adopt)).catch((e) =>
+        if (!fs.existsSync(path.join(app.getPath('userData'), '.setup-review'))) Promise.resolve((async () => {
+          const hostRoot = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+          const registry = require(path.join(hostRoot, 'api/src/services/extension-runtime'));
+          if (global.mongooseConnection?.db && fs.existsSync(dedicatedConnectorKeyFile)) {
+            const results = await require(path.join(hostRoot, 'src/extension-desktop-connector')).prepare({
+              profile: app.getPath('userData'), db: global.mongooseConnection.db, storage:safeStorage,
+              register:(name,grant)=>connectorSupervisor.registerDesktop(name,grant),
+              descriptors: registry.list(), publicKey: fs.readFileSync(dedicatedConnectorKeyFile,'utf8'),
+            });
+            for (const result of results) console.log('[extension desktop]', result.id, result.state, result.code || '');
+          }
+          await connectorSupervisor.startAll(adopt);
+        })()).catch((e) =>
           console.warn('[connectors] failed to start:', e.message)
         );
       } catch (connErr) {
@@ -5810,7 +6134,7 @@ app.on('before-quit', async event => {
    * the version it has and is asked again tomorrow, which is the safe
    * direction to fail in.
    */
-  const installOnQuit = updateService && updateService.shouldInstallOnQuit();
+  const installOnQuit = !nextProfile && updateService && updateService.shouldInstallOnQuit();
   const readyToInstall = installOnQuit
     ? (async () => {
         const prepared = await updateService.prepareQuitInstall();
@@ -5858,6 +6182,12 @@ app.on('before-quit', async event => {
            * second pass has nothing left to do.
            */
           if (relaunchAfterQuit) {
+              if (nextProfile) {
+                profiles.activate(nextProfile);
+                for (const name of ['MONGODB_URI', 'POSNIC_SYNC_PAIRED', 'POSNIC_EXTENSIONS_ROOT', 'POSNIC_KEY', 'POSNIC_SECRET',
+                  'JWT_SECRET', 'SESSION_SECRET', 'ENCRYPTION_KEY', 'ENCRYPTION_IV', 'KIOSK_API_KEY', 'POSNIC_BRAND_DIR', 'POSNIC_ASSET_DIR',
+                  'POSNIC_UPLOADS_DIR', 'FILE_UPLOAD_PATH']) delete process.env[name];
+              }
               console.log('[Shutdown] Restarting');
               app.relaunch();
               app.quit();

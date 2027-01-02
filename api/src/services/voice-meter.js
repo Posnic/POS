@@ -80,11 +80,16 @@ const TICK_SECONDS = 30;
 /** The most one tick may add. A late tick is a slow network, not a longer call. */
 const TICK_MAX_SECONDS = 45;
 /** Sessions nobody will tick again are swept when a new one opens. */
+const SILENT_MS = 4 * TICK_SECONDS * 1000;
 const STALE_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
 
-function scope(context) {
+function scope(context, reading = false) {
+  const license = String(context?.licenseId || BaseModel.license || '');
   return {
-    license: BaseModel.license,
+    license:
+      reading && /^[a-f0-9]{24}$/i.test(license)
+        ? { $in: [license, new ObjectId(license)] }
+        : license,
     branch_id: String((context && context.branchId) || ''),
   };
 }
@@ -94,13 +99,14 @@ function scope(context) {
  *
  * @returns {Promise<string>} the session id the page must send back with every tick
  */
-async function open({ model, feature }, context) {
+async function open({ model, feature, hold }, context) {
   const db = await BaseModel.getDb();
   const now = new Date();
   const row = {
     ...scope(context),
     model: String(model || ''),
     feature: String(feature || 'voice_order_live'),
+    ...(hold ? { hold } : {}),
     started_at: now,
     last_seen_at: now,
     seconds: 0,
@@ -108,7 +114,11 @@ async function open({ model, feature }, context) {
   };
   const out = await db.collection(sessionCollection).insertOne(row);
   db.collection(sessionCollection)
-    .deleteMany({ started_at: { $lt: new Date(now.getTime() - STALE_AFTER_MS) } })
+    .deleteMany({
+      ...scope(context, true),
+      hold: { $exists: false },
+      started_at: { $lt: new Date(now.getTime() - STALE_AFTER_MS) },
+    })
     .catch(() => {});
   return String(out.insertedId);
 }
@@ -131,20 +141,29 @@ async function tick(id, body, context) {
   const said = linesFrom(body);
   const db = await BaseModel.getDb();
   const rows = db.collection(sessionCollection);
-  const now = new Date();
-  const row = await rows.findOne({ _id: new ObjectId(id), ...scope(context), ended: false });
-  if (!row) return { status: false, message: 'no_session', data: null };
-
-  const since = (now.getTime() - new Date(row.last_seen_at || row.started_at).getTime()) / 1000;
-  const delta = Math.max(0, Math.min(TICK_MAX_SECONDS, Math.round(since)));
-  await rows.updateOne(
-    { _id: row._id },
-    {
-      $inc: { seconds: delta },
-      $set: { last_seen_at: now, ended: end },
-      ...(said.length ? { $push: { said: { $each: said, $slice: -MOST_LINES } } } : {}),
-    }
-  );
+  const session = { _id: new ObjectId(id), ...scope(context, true), ended: false };
+  let row, delta;
+  // A page may send the last heartbeat and a hangup beacon together.
+  // Only the writer that advances this revision can charge the interval.
+  for (;;) {
+    row = await rows.findOne(session);
+    if (!row) return { status: false, message: 'no_session', data: null };
+    const last = new Date(row.last_seen_at || row.started_at).getTime();
+    const now = new Date(Math.max(Date.now(), last));
+    const elapsed = Math.min(TICK_MAX_SECONDS * 1000, now.getTime() - last);
+    const milliseconds = (row.elapsed_ms ?? row.seconds * 1000) + elapsed;
+    delta = Math.round(milliseconds / 1000) - row.seconds;
+    const claimed = await rows.updateOne(
+      { ...session, revision: row.revision ?? null },
+      {
+        $inc: { seconds: delta, revision: 1 },
+        ...(row.hold ? { $unset: { hold: '' } } : {}),
+        $set: { last_seen_at: now, elapsed_ms: milliseconds, ended: end },
+        ...(said.length ? { $push: { said: { $each: said, $slice: -MOST_LINES } } } : {}),
+      }
+    );
+    if (claimed.matchedCount) break;
+  }
   if (delta > 0) {
     await budget.record(
       {
@@ -153,23 +172,69 @@ async function tick(id, body, context) {
         ...budget.voiceTokens(delta),
         seconds: delta,
         calls: 0,
+        ...(row.hold ? { hold: row.hold } : {}),
       },
       context
     );
   }
+  if (row.hold) await budget.releaseHold(row.hold);
   const seconds = (Number(row.seconds) || 0) + delta;
 
   /* The brake. Read lazily: ai.service is the one that needs this file's
      neighbour, and a require at the top would run in a circle. */
-  const { cap } = await require('./ai.service').settingsFor(context);
-  if (cap && !end) {
-    const room = await budget.withinCap(context, cap);
-    if (!room.ok) {
-      await rows.updateOne({ _id: row._id }, { $set: { ended: true, ended_by: 'cap' } });
-      return { status: false, message: 'cap', data: { seconds } };
+  if (!end) {
+    const { cap } = await require('./ai.service').settingsFor(context, row.feature);
+    if (cap) {
+      const room = await budget.withinCap(context, cap, {
+        model: row.model,
+        ...budget.voiceTokens(TICK_MAX_SECONDS),
+      });
+      // Never attach a reservation to a line closed or advanced by another tick.
+      const current = { ...session, revision: (row.revision || 0) + 1 };
+      if (!room.ok) {
+        await rows.updateOne(current, { $set: { ended: true, ended_by: 'cap' } });
+        return { status: false, message: 'cap', data: { seconds } };
+      }
+      if (room.hold) {
+        const renewed = await rows.updateOne(current, { $set: { hold: room.hold } });
+        if (!renewed.matchedCount) await budget.releaseHold(room.hold);
+      }
     }
   }
   return { status: true, data: { seconds, ended: end, next: end ? 0 : TICK_SECONDS } };
+}
+
+// Four missed heartbeats. A late heartbeat and recovery compete on the
+// same revision. Keep the hold on the row until its transfer is durable,
+// so another worker can finish after a crash without counting it twice.
+async function recoverSilent(context) {
+  const db = await BaseModel.getDb();
+  const sessions = db.collection(sessionCollection);
+  const cutoff = new Date(Date.now() - SILENT_MS);
+  const filter = {
+    ...scope(context, true),
+    hold: { $exists: true },
+    last_seen_at: { $lt: cutoff },
+    $or: [{ ended: false }, { ended_by: 'timeout' }],
+  };
+  const candidates = await sessions
+    .find(filter, {
+      projection: { hold: 1, revision: 1, ended: 1 },
+    })
+    .limit(50)
+    .toArray();
+  for (const row of candidates) {
+    const key = { _id: row._id, ...filter, 'hold.token': row.hold.token };
+    if (!row.ended) {
+      const claim = await sessions.updateOne(
+        { ...key, ended: false, revision: row.revision ?? null },
+        { $set: { ended: true, ended_by: 'timeout' }, $inc: { revision: 1 } }
+      );
+      if (!claim.matchedCount) continue;
+    }
+    await budget.closeUnconfirmedVoice(row.hold);
+    await sessions.updateOne(key, { $unset: { hold: '' } });
+  }
 }
 
 /**
@@ -187,7 +252,7 @@ async function recent(context, howMany = 5) {
   const db = await BaseModel.getDb();
   const rows = await db
     .collection(sessionCollection)
-    .find(scope(context))
+    .find(scope(context, true))
     .sort({ started_at: -1 })
     .limit(Math.max(1, Math.min(20, Number(howMany) || 5)))
     .toArray();
@@ -205,6 +270,7 @@ async function recent(context, howMany = 5) {
 
 module.exports = {
   open,
+  recoverSilent,
   tick,
   recent,
   linesFrom,

@@ -78,3 +78,25 @@ test('oversized, mismatched and failed responses never reach the UI; failures ar
   await assert.rejects(requestConnector({ ...f.args, fetcher: async () => { calls++; throw Error('secret transport detail'); } }), /extension_connector_unavailable/);
   assert.equal(calls, 1);
 });
+
+test('database transport binds branch and digest, never reads a file or falls back',async t=>{
+ const key=crypto.randomBytes(32),secret=crypto.randomBytes(32);
+ const old=process.env.POSNIC_EXTENSION_GRANT_KEK;
+ t.after(()=>{if(old===undefined)delete process.env.POSNIC_EXTENSION_GRANT_KEK;else process.env.POSNIC_EXTENSION_GRANT_KEK=old;});
+ process.env.POSNIC_EXTENSION_GRANT_KEK=key.toString('base64');
+ let record;
+ const db={collection:()=>({replaceOne:async(q,v)=>{record={...q,...v};},findOne:async q=>record?._id===q._id&&record.enabled?record:null})};
+ const store=require('../api/src/services/extension-grants').grants(db,key);
+ const binding={...scope,extensionId:descriptor.id,packageDigest:descriptor.packageDigest};
+ await store.save(binding,secret);
+ assert.ok(!JSON.stringify(record).includes(secret.toString('base64')));
+ const args={descriptor,actor,scope,db,input:{operation:'orders.list'},load:()=>assert.fail(),fetcher:async(url,opts)=>{
+ assert.match(url,/^http:\/\/127\.0\.0\.1:48610\/installed\/[a-f0-9]{64}\/v1\/requests$/);
+ assert.equal(opts.headers['x-posnic-signature'],crypto.createHmac('sha256',secret).update(opts.body).digest('hex'));
+ return Response.json({requestId:JSON.parse(opts.body).requestId,result:true});}};
+ assert.equal(await requestConnector(args),true);
+ await assert.rejects(requestConnector({...args,scope:{...scope,branchId:'9'.repeat(24)}}),/not_provisioned/);
+ await assert.rejects(requestConnector({...args,descriptor:{...descriptor,packageDigest:'b'.repeat(64)}}),/not_provisioned/);
+ record.enabled=false;await assert.rejects(requestConnector(args),/not_provisioned/);
+ record.enabled=true;record.tag='';await assert.rejects(requestConnector(args),/not_provisioned/);
+});

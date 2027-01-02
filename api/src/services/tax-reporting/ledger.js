@@ -56,7 +56,7 @@ function buildLedger({ scope, period: requestedPeriod, sources, documents }) {
   const excluded = [];
 
   for (const document of documents) {
-    const type = TYPES[document.type];
+    const type = Object.hasOwn(TYPES, document.type) && TYPES[document.type];
     if (!type) throw new TypeError('Unsupported tax document type');
     for (const key of ['tenantId', 'registrationId', 'currency']) {
       if (document[key] !== scope[key]) throw new Error('Document is outside report scope: ' + key);
@@ -84,6 +84,15 @@ function buildLedger({ scope, period: requestedPeriod, sources, documents }) {
       source: type[0],
       type: document.type,
       revision: document.revision,
+      number: document.number ?? null,
+      noteNumber: document.noteNumber ?? null,
+      reason: document.reason ?? null,
+      supplierInvoice: document.supplierInvoice ?? null,
+      supplierDate: document.supplierDate ?? null,
+      party: document.party ?? null,
+      partyTaxId: document.partyTaxId ?? null,
+      place: document.place ?? null,
+      classification: document.classification ?? null,
       branchId: document.branchId,
       documentDate: document.documentDate,
       originalSourceId: document.originalSourceId || null,
@@ -110,6 +119,13 @@ function buildLedger({ scope, period: requestedPeriod, sources, documents }) {
         if (!NATURES.includes(line.nature)) throw new TypeError('Supply nature must be explicit');
         if (line.nature === 'unknown')
           exceptions.push({ code: 'SUPPLY_NATURE_UNKNOWN', sourceId, lineId });
+        const heads = {};
+        for (const key of ['cgst', 'sgst', 'igst', 'cess']) {
+          if (line.heads?.[key] != null) heads[key] = sign(line.heads[key]);
+        }
+        if (Object.keys(heads).length && sum(Object.values(heads)) !== tax) {
+          exceptions.push({ code: 'TAX_HEAD_MISMATCH', sourceId, lineId });
+        }
         // Missing classification is retained. Never fetch a current HSN/rate.
         return {
           lineId,
@@ -117,8 +133,13 @@ function buildLedger({ scope, period: requestedPeriod, sources, documents }) {
           tax,
           quantity,
           nature: line.nature,
+          name: line.name ?? null,
+          heads,
+          rate: line.rate == null ? null : nonNegative(String(line.rate)),
+          discount: line.discount == null ? null : sign(line.discount),
           hsn: line.hsn || null,
           unit: line.unit || null,
+          uqc: line.uqc || null,
         };
       });
       row.net = sum(row.lines.map((line) => line.net));

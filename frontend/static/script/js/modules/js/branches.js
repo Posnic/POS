@@ -1,7 +1,22 @@
 PosnicPro.branches = {
     branchAction: 'add',
     branch_phone: null,
+    applyCurrentBranchIdentity: function (branch) {
+        if (String(branch.id) !== String(PosnicPro.local.get('branch_id_set'))) return false;
+        $('.branch-name,#header_current_branch').text(branch.branch_name || '');
+        PosnicPro.local.set('branchname', branch.branch_name);
+        PosnicPro.local.set('branchemail', branch.store_email);
+        PosnicPro.local.setVolatile('branchphone', branch.store_telephone);
+        PosnicPro.local.set('branchaddress', branch.store_address);
+        PosnicPro.local.set('branchgstin', branch.branch_gstin_number || '');
+        db.customerDisplay.put({id: '2', clear: 'no', get: 'no', branch: [{
+            name: branch.branch_name, phone: branch.store_telephone, email: branch.store_email,
+            address: branch.store_address, image: branch.branch_image
+        }]});
+        return true;
+    },
     showAdd: function () {
+        $('#branch_tax_number,#branch_printing_address,#branch_website,#branch_pincode').val('');
         PosnicPro.branches.loadSelectBranchState(PosnicPro.local.get('countryid'), 'add');
         var loader = $(".loader-branch");
         loader.find(".loadingSpinner:first").remove();
@@ -59,7 +74,7 @@ PosnicPro.branches = {
             if (!Array.from(timezone[0].options).some(function (option) { return option.value === shop.time_zone; })) timezone.append(new Option(shop.time_zone, shop.time_zone));
             timezone.val(shop.time_zone);
             $('#branch_dateformat').val(shop.client_dateformat || 'dd/mm/yyyy');
-            $('#branch_tax_number,#branch_printing_address,#branch_website,#branch_pincode').val('');
+            // Do not clear values typed while the reference lists were loading.
             PosnicPro.settings.applyTaxProfile($('#branch_country').val(), '#branch_tax_number');
             $('#branchSubmitForm').prop('disabled', false);
         }).catch(function () {
@@ -87,7 +102,12 @@ PosnicPro.branches = {
         PosnicPro.branches.loadFullEdit(id);
     },
     loadFullEdit: function (id) {
+        $('#branch-admin-card').prop('hidden', true);
+        $('#branch-admin-result').text('');
+        $('#branch-admin-financials').prop('checked', false);
+        $('#branch-admin-email,#branch-admin-password').val('');
         var request = (this.editRequest || 0) + 1; this.editRequest = request;
+        $('#branchedit_new .india-only').prop('hidden', true).hide();
         var save = $('#setting_add button[type=submit]').prop('disabled', true);
         $('#setting_add').validate().resetForm();
         PosnicPro.settings.stateRequest = (PosnicPro.settings.stateRequest || 0) + 1;
@@ -101,6 +121,15 @@ PosnicPro.branches = {
                 if (PosnicPro.branches.editRequest !== request) return;
                 if (response.type !== 'success') { PosnicPro.alert(response.type, response.message); return; }
                 var d = response.data;
+                if (d._id && String(d._id) !== String(id)) {
+                    PosnicPro.alert('error', PosnicPro.i18n.t('lang_switch_to_this_branch_to_edit_its_settings', 'Switch to this branch to edit its settings.'));
+                    return;
+                }
+                if (PosnicPro.authority.installationOwner(PosnicPro.local.get('usertype'))) {
+                    var base = new URL(typeof API_URL === 'string' ? API_URL : '/api/', location.href);
+                    $('#branch-admin-panel').attr('href', new URL('/api/branch-administration/panel', base).href);
+                    $('#branch-admin-card').prop('hidden', false);
+                }
                 PosnicPro.record_id = id;
                 $('#edit_branch_target,#be_logo_target').val(id);
                 $('#be_page_branch_name').text(d.branch_name || '');
@@ -119,15 +148,16 @@ PosnicPro.branches = {
                 // All reference lists are ready before selecting saved values.
                 $('#setting_country').val(d.country).trigger('change.select2');
                 PosnicPro.settings.loadSelectSettingState(d.country_id, d.state || '');
-                PosnicPro.settings.applyTaxProfile(d.country);
+                PosnicPro.settings.applyTaxProfile(d.country || '');
                 $('#currency_setting').val(d.currency_text).trigger('change.select2');
-                var cv = (d.currency_value && d.currency_value[0]) || { currency_text: 'INR', currency_sign: '₹' };
+                var cv = (d.currency_value && d.currency_value[0]) || { currency_text: d.currency_text || '', currency_sign: d.currency || '' };
                 $('#currencyText').val(cv.currency_sign);
                 $('#currencyTextname').val(cv.currency_text);
                 $('#currency_type').empty().append(
                     '<option value="' + cv.currency_text + '">Text( ' + cv.currency_text + ' )</option>' +
                     '<option value="' + cv.currency_sign + '">Symbol( ' + cv.currency_sign + ' )</option>');
                 $('#currency_type').val(d.currency_type);
+                $('#number_format').val(d.number_format || 'auto');
                 $('#time_zone').val(d.time_zone).trigger('change.select2');
                 $('#storedate').val(d.client_dateformat).trigger('change.select2');
                 $('#serverdate').val(d.server_dateformat);
@@ -135,11 +165,14 @@ PosnicPro.branches = {
                 var image_path = (d.logo && d.logo !== 'store.png') ? d.logo : 'static/images/default/store.png';
                 $('#previewing').attr('src', image_path);
                 $('#setting_logo_value').val(d.logo || 'store.png');
-                $('#be_register_rows').empty();
+                var before = (d.register || []).map(function (row) {
+                    return [String(row.register_id || ''), String(row.register_name || row.name || row).trim()];
+                });
+                $('#be_register_rows').empty().data('before', before);
                 save.prop('disabled', false);
                 $.each(d.register || [], function (i, r) {
                     var name = (r && (r.register_name || r.name)) || (typeof r === 'string' ? r : '');
-                    if (name) { PosnicPro.branches.beAddRegisterRow(name); }
+                    if (name) { PosnicPro.branches.beAddRegisterRow(name, r.register_id); }
                 });
             }, function (xhr) {
                 var response = jQuery.parseJSON(xhr.responseText);
@@ -147,12 +180,12 @@ PosnicPro.branches = {
             });
         });
     },
-    beAddRegisterRow: function (name) {
+    beAddRegisterRow: function (name, registerId) {
         var row = $('<div class="input-group mb-2 be-register-row" style="max-width:340px;">' +
             '<input type="text" class="form-control be-register" maxlength="20" placeholder="Register name" data-t-placeholder="lang_registername_title">' +
             '<div class="input-group-append"><button class="btn btn-outline-danger" type="button">' +
             '<i class="feather icon-x"></i></button></div></div>');
-        row.find('input').val(name || '');
+        row.find('input').val(name || '').data('registerId', registerId || null);
         row.find('button').on('click', function () { row.remove(); });
         $('#be_register_rows').append(row);
     },
@@ -185,7 +218,12 @@ PosnicPro.branches = {
                 PosnicPro.listDoc.body('branches', '<div class="text-danger p-3"><lang class="lang_could_not_open_this_branch">Could not open this branch.</lang></div>');
                 return;
             }
+            var clean = window.PosnicReceiptDesign.optionalStoreText;
+            var printAddress = clean(d.printing_address);
+            var locationAddress = clean(d.store_address);
             PosnicPro.listDoc.title('branches', d.branch_name || 'Branch');
+            var taxLabel = ['india','in','ind'].includes(String(d.country || '').trim().toLowerCase())
+                ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
             var registers = $.map(d.register || [], function (r) {
                 return (r && (r.register_name || r.name)) || (typeof r === 'string' ? r : null);
             }).filter(Boolean);
@@ -202,7 +240,7 @@ PosnicPro.branches = {
                 + PosnicPro.listDoc.stats([
                     { v: String(registers.length || 1), l: registers.length === 1 ? PosnicPro.i18n.t('lang_records_title', 'Register') : PosnicPro.i18n.t('lang_registers_title', 'Registers') },
                     { v: esc(currency || '\u2014'), l: PosnicPro.i18n.t('lang_currency_title', 'Currency') },
-                    { v: d.branch_gstin_number ? 'GST' : '\u2014', l: d.branch_gstin_number ? PosnicPro.i18n.t('lang_registered', 'Registered') : PosnicPro.i18n.t('lang_no_gstin', 'No GSTIN') }
+                    { v: d.branch_gstin_number ? esc(taxLabel) : '\u2014', l: d.branch_gstin_number ? PosnicPro.i18n.t('lang_registered', 'Registered') : PosnicPro.i18n.t('lang_not_configured', 'Not configured') }
                 ])
                 + '</div></div>'
                 + PosnicPro.listDoc.grid([
@@ -213,12 +251,12 @@ PosnicPro.branches = {
                         d.website ? '<div class="q-muted">' + esc(d.website) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_location', 'Location'), lines: [
-                        d.store_address ? '<div>' + esc(d.store_address) + '</div>' : '',
+                        locationAddress ? '<div>' + esc(locationAddress) + '</div>' : '',
                         (d.city || d.pincode) ? '<div class="q-muted">' + esc([d.city, d.pincode].filter(Boolean).join(' - ')) + '</div>' : '',
                         (d.state || d.country) ? '<div class="q-muted">' + esc([d.state, d.country].filter(Boolean).join(', ')) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_module_tax', 'Tax'), lines: [
-                        d.branch_gstin_number ? '<div>GSTIN ' + esc(d.branch_gstin_number) + '</div>' : '<div class="q-muted"><lang class="lang_no_gstin_configured">No GSTIN configured</lang></div>'
+                        d.branch_gstin_number ? '<div>' + esc(taxLabel) + ' ' + esc(d.branch_gstin_number) + '</div>' : '<div class="q-muted"><lang class="lang_not_configured">Not configured</lang></div>'
                     ] },
                     { label: PosnicPro.i18n.t('lang_locale', 'Locale'), lines: [
                         currency ? '<div>' + esc(currency) + '</div>' : '',
@@ -226,7 +264,7 @@ PosnicPro.branches = {
                         d.client_dateformat ? '<div class="q-muted">Dates: ' + esc(d.dateformat_text || d.client_dateformat) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_printing', 'Printing'), lines: [
-                        d.printing_address ? '<div class="q-muted">' + esc(d.printing_address) + '</div>' : ''
+                        printAddress ? '<div class="q-muted">' + esc(printAddress) + '</div>' : ''
                     ] },
                     { label: PosnicPro.i18n.t('lang_registers_title', 'Registers'), lines: [
                         registers.length
@@ -245,6 +283,7 @@ PosnicPro.branches = {
             PosnicPro.alert('warning', PosnicPro.i18n.t('lang_this_window_belongs_to_one_branch_open_ano', 'This window belongs to one branch. Open another outlet from the main window.'));
             return;
         }
+        if (!PosnicPro.settings.canLeaveSale()) return;
         PosnicPro.local.set('changebranchid', id);
         return db.currentregister.get('1').then(function (record) {
             if ((record && record.register_status === 'open') || PosnicPro.local.get('userRegisterStatus') === 'Open') {
@@ -274,7 +313,8 @@ PosnicPro.branches = {
             onRefresh: function () { return PosnicPro.branches.loadList(); },
             container: '#branches_filter_panel',
             button: '#branches_filter_btn',
-            searchPlaceholder: PosnicPro.i18n.t('lang_search_name_phone_or_email', 'Search name, phone or email'),
+            dateField: PosnicPro.i18n.t('lang_created_date', 'Created date'),
+            searchPlaceholder: PosnicPro.i18n.t('lang_search_branch_records', 'Search branches by name, phone, email or address'),
             searchFields: [
                 { value: 'all', label: PosnicPro.i18n.t('lang_all_fields', 'All fields') },
                 { value: 'branch_name', label: PosnicPro.i18n.t('lang_name_title', 'Name') },
@@ -289,7 +329,7 @@ PosnicPro.branches = {
         PosnicPro.branches.mountFilters();
         var self = PosnicPro.branches;
         if (page) { self._page = page; }
-        var filters = PosnicPro.listFilter.legacyFilters('branches', {});
+        var filters = PosnicPro.listFilter.legacyFilters('branches', { dateKey:'created_date' });
         var esc = function (t) { return $('<span>').text(t == null ? '' : t).html(); };
         PosnicPro.listFilter.request('branches', {
             url: 'branches',
@@ -311,6 +351,10 @@ PosnicPro.branches = {
                 + '<th class="br-col-address"><lang class="lang_address_title">Address</lang></th><th class="br-col-state"><lang class="lang_state_title">State</lang></th></tr></thead><tbody>';
             list.forEach(function (r) {
                 var isCurrent = current === String(r._id);
+                if (isCurrent) {
+                    $('.branch-name,#header_current_branch').text(r.branch_name || '');
+                    PosnicPro.local.set('branchname', r.branch_name || '');
+                }
                 html += '<tr class="md-row branches-row highlight-select'
                     + (PosnicPro.listDoc.activeId('branches') === String(r._id) ? ' is-active' : '') + '" data-id="' + esc(r._id) + '" style="cursor:pointer;">'
                     + '<td>' + esc(r.branch_name)
@@ -452,18 +496,7 @@ PosnicPro.branches = {
                         $('#branch_name option[value="' + response.data['id'] + '"]').text(response.data['branch_name']);
                         $(".infobar-settings-sidebar-overlay").css({"background": "transparent", "position": "initial"});
                         $("#infobar-settings-sidebar-branch").removeClass("sidebarshow");
-                        let branch_id = PosnicPro.local.get('branch_id_set');
-                        if (branch_id === response.data['id']) {
-                            $(".branch-name").html(response.data['branch_name']);
-                        }
-                        PosnicPro.local.set('branchname', response.data['branch_name']);
-                        PosnicPro.local.set('branchemail', response.data['store_email']);
-                        PosnicPro.local.setVolatile('branchphone', response.data['store_telephone']);
-                        PosnicPro.local.set('branchaddress', response.data['store_address']);
-                    PosnicPro.local.set('branchgstin', response.data['branch_gstin_number'] || '');
-                        let branchRecord = [];
-                        branchRecord.push({name: response.data['branch_name'], phone: response.data['store_telephone'], email: response.data['store_email'], address: response.data['store_address'], image: response.data['branch_image']});
-                        db.customerDisplay.put({id: '2', 'clear': 'no', 'get': 'no', branch: branchRecord});
+                        PosnicPro.branches.applyCurrentBranchIdentity(response.data);
                         hasher.setHash('branches');
                     }
 
@@ -813,8 +846,14 @@ function validate(input) {
         input.value = '';
 }
 
-$('.register-wrapper').each(function () {
+// Dynamic register rows call rules() before the first click on Save.
+if ($('#branch_add_form').length) PosnicPro.branches.validForm();
+$('#branch_add_form .register-wrapper').each(function () {
     var $wrapper = $('.register-fields', this);
+    // Clear a corrected error while typing, before blur can move Save under the pointer.
+    $wrapper.on('input', '.register_list', function () {
+        if ($(this).siblings('label.error_branch').length) $(this).valid();
+    });
     var i = 0;
     $(".add-field", $(this)).click(function (e) {
         i++;
@@ -826,8 +865,8 @@ $('.register-wrapper').each(function () {
             $('.add-field', $parent).hide();
 
             // Remove previous error message and validation for the new field
-            $('.error_branch', $registerField).remove();
-            $('input', $registerField).removeClass('error').removeData('previousValue');
+            $('label.error_branch', $registerField).remove();
+            $('input', $registerField).removeClass('error error_branch valid').removeAttr('aria-invalid aria-describedby').removeData('previousValue');
 
             // Set validation rules for the new field
             $registerField.find('input').rules('add', {
@@ -840,9 +879,6 @@ $('.register-wrapper').each(function () {
                     maxlength: "Too long!"
                 }
             });
-
-            // Trigger validation for the new field
-            $registerField.find('input').valid();
         }
     });
 
@@ -859,7 +895,6 @@ $('.register-wrapper').each(function () {
 });
 
 $("#branchSubmitForm").one('click', function () {
-    PosnicPro.branches.validForm();
     var $firstChild = $('.register-input:first-child');
     $('.add-field', $firstChild).show();
 });
@@ -869,13 +904,10 @@ $('.remove-field').click(function () {
     $('.add-field', $lastChild).show();
 });
 
-$('#branch_country').one('change', function () {
-    var countrySelect = $('#branch_country');
-    countrySelect.on('select2:select', function (e) {
-        var data = e.params.data;
-        PosnicPro.settings.applyTaxProfile(countrySelect.val(), '#branch_tax_number');
-        PosnicPro.branches.loadSelectBranchState(data.element.attributes['data-setting-id'].value, 'onChange');
-    });
+$('#branch_country').on('change.branchTax', function () {
+    PosnicPro.settings.applyTaxProfile(this.value, '#branch_tax_number');
+}).on('select2:select', function (e) {
+    PosnicPro.branches.loadSelectBranchState(e.params.data.element.attributes['data-setting-id'].value, 'onChange');
 });
 $(function () {
     PosnicPro.lazyPhoneInput('#branch_phone', PosnicPro.branches, 'branch_phone', {
@@ -885,6 +917,30 @@ $(function () {
         hiddenInput: "full",
         utilsScript: "../static/script/js/utils.js"
     });
+});
+
+$(document).on('submit', '#branch-admin-grant', async function (event) {
+    event.preventDefault();
+    var branch = $('#edit_branch_target').val();
+    var command = event.originalEvent?.submitter?.value;
+    if (!branch || !['issue', 'revoke'].includes(command)) return;
+    var form = $(this), buttons = form.find('button').prop('disabled', true);
+    var headers = { 'Content-Type': 'application/json' }, token = localStorage.getItem('posnic_jwt_token');
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (PosnicPro.csrfToken) headers['X-XSRF-TOKEN'] = PosnicPro.csrfToken;
+    var body = { email: $('#branch-admin-email').val(), password: $('#branch-admin-password').val(),
+        financials: $('#branch-admin-financials').prop('checked') };
+    $('#branch-admin-password').val('');
+    $('#branch-admin-result').text('');
+    try {
+        var base = new URL(typeof API_URL === 'string' ? API_URL : '/api/', location.href);
+        var url = new URL('/api/branch-administration/owner/' + encodeURIComponent(branch) + '/' + command, base);
+        var response = await fetch(url, { method: 'POST', headers: headers, credentials: 'include', body: JSON.stringify(body) });
+        var result = await response.json();
+        if (!response.ok) throw Error(result.error || 'Request denied.');
+        if ($('#edit_branch_target').val() === branch) $('#branch-admin-result').text(result.credential || 'Access revoked.');
+    } catch (error) { $('#branch-admin-result').text(error.message); }
+    finally { buttons.prop('disabled', false); }
 });
 
 /* Standard list wiring: Filter button, row click peeks the branch in

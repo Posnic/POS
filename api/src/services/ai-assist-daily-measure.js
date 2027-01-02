@@ -1,0 +1,747 @@
+'use strict';
+
+// Complete daily report requests only. Consume multiword qualifiers as units
+// so a single tender, a second date or a named entity cannot disappear.
+const languages = [
+  {
+    locale: 'en',
+    day: "today|yesterday|today's|yesterday's",
+    // Bare sales already has an outlet-currency-aware report route.
+    sales: 'sales value|sales amount|sales number|takings|ring up|pull in|brought in',
+    total: 'total|in total',
+    clock:
+      'same as now|by this time|as of this time|up to this time|through this time|by now|by the same time|up to now',
+    plainSales: 'sales|turnover|revenue',
+    all: 'all payments added up|all payments included|counting every single payment',
+    average: 'average',
+    receipt: 'per docket|per receipt|per bill',
+    filler:
+      "what's|what is|what was|what did we|how much did we|the|our|from|for|come to|alright|let's see|how much have we|altogether|we've taken|so far|again",
+  },
+  {
+    locale: 'pt',
+    day: 'hoje|ontem',
+    sales: 'vendas registradas|vendas|faturamos',
+    inflow: 'tudo que entrou|tudo o que entrou|o que entrou|entradas',
+    methods: 'por todos os meios|por todos os meios de pagamento|por todas as formas de pagamento',
+    total: 'total',
+    all: 'em todos os métodos de pagamento|em todas as formas de pagamento|somando todas as formas de pagamento',
+    average: 'média',
+    receipt: 'por cupom|por conta nos pedidos|por recibo|por venda',
+    profit: 'lucro bruto',
+    basis:
+      'sem considerar despesas|sem contar despesas fixas|sem contar despesas|antes de tirar despesas',
+    filler:
+      'então|e|? só pra comparar|? só para comparar|só pra comparar|só para comparar|qual|foi|é|o|a|do|das|de|valor|quanto|tá|em|tive|tivemos|com|as|nas|hein|ah|me diz uma coisa|viu|inteiro|de novo|deu|nos|no',
+  },
+  {
+    locale: 'es',
+    day: 'hoy|ayer',
+    sales: 'ventas registradas|ventas',
+    total: 'total',
+    all: 'en todos los métodos de pago|con todos los métodos de pago',
+    average: 'promedio',
+    receipt:
+      'por ticket de venta|por ticket|por cuenta|por recibo|por comprobante|cada cuenta por comprobante',
+    profit: 'ganancia bruta|utilidad bruta|beneficio bruto',
+    basis:
+      'sin incluir gastos generales|sin contar gastos|antes de gastos operativos|antes de restar gastos operativos',
+    filler: 'a ver|hola|oye|cuál|es|el|monto|importe|valor|de|las|la|fue|en|cuánto|eh|y|foi|del',
+  },
+  {
+    locale: 'hi',
+    day: 'आज|कल',
+    sales: 'बिक्री|सेल्स',
+    total: 'कुल',
+    fullDay: 'पूरे दिन में',
+    all: 'सभी भुगतान विधियों के माध्यम से|सभी पेमेंट तरीकों में मिलाकर|सारे भुगतान तरीकों में मिलाकर|सभी पेमेंट मोड के ज़रिए',
+    average: 'औसत|औसतन',
+    receipt: 'प्रति रसीद|हर बिल|प्रति बिल',
+    profit: 'सकल लाभ',
+    earnings: 'कुल मुनाफा|कुल मुनाफ़ा|कमाया',
+    basis: 'खर्च छोड़कर|ओवरहेड्स को छोड़कर|ऑपरेटिंग खर्च घटाने से पहले|कोई ऑपरेटिंग खर्च घटाए बिना',
+    filler:
+      'दर्ज|राशि|कितनी|कितना|क्या|है|था|थी|मूल्य|बिल|से|अर्जित|हुई|का|की|अमाउंट|रहा|बताओ न|में|रुपया|आया|पर|रही|के|हुआ|वैल्यू',
+  },
+  {
+    locale: 'ta',
+    day: 'இன்றைக்கு|இன்று|நேத்து|நேற்றைய தினம்|நேற்று',
+    sales: 'விற்பனை|சேல்ஸ்|விற்பனையில்|சேல்ஸ்ல|விற்பனையும்',
+    Cash: 'கேஷ்|ரொக்கம்|பணம்',
+    Card: 'கார்டு|கார்டு மூலம்|கார்டின்|கார்ட்|அட்டை',
+    UPI: 'யூபிஐ|யூபிஐன்|யுபிஐ|யூபிஐயின்',
+    combine: 'சேர்த்து|மொத்தமாக சேர்த்து|கூட்டி',
+    list: 'எல்லா|அனைத்து',
+    total: 'மொத்தம்|மொத்தமா|மொத்த',
+    all: 'அனைத்து பணம் செலுத்தும் முறைகளிலும்|எல்லா பேமெண்ட் முறைகளிலும் சேர்த்து|எல்லா பேமெண்ட் முறையிலும் சேர்த்து',
+    average: 'சராசரி|சராசரியா',
+    receipt: 'ஒவ்வொரு ரசீத்துக்கான|ஒரு ரசீதுக்கு|ஒரு பில்லுக்கு|ரசீதுக்கு',
+    earnings: 'மொத்த இலாபம்|மொத்த லாபம்|மொத்த ப்ராப்ட்',
+    basis:
+      'மொத்த செலவுகளை கழிக்காமல்|மொத்த செலவுகள் கழிக்கப்படாமல்|ஆபரேட்டிங் செலவு கழிக்காமல்|செலவு கழிக்காம',
+    filler:
+      'பதிவு செய்யப்பட்ட|தொகை|எவ்வளவு|பில்|ஈட்டிய|மதிப்பு|எவ்ளோ|ரேக்கார்ட் ஆச்சு|வந்திருக்கு|இருந்து|கிடைச்ச|வால்யூ|போட்டிருக்கோம்|வந்திருந்து|என்ன|ஆச்சு|வந்துச்சு|ஒட்டுங்களுக்கு|வந்தது',
+  },
+];
+
+// The same day and sales vocabulary can describe a single total or a
+// breakdown. Keep grouping words out of the total and average grammars.
+const breakdowns = {
+  en: {
+    group:
+      'by payment method|by payment type|by payment mode|by method|by tender|by payment methods',
+    split: 'split|break down|breakdown|broken down|break up|separate',
+    plainSales: 'sales|turnover|revenue',
+    paying: 'people been paying|customers been paying',
+    filler:
+      "can you|could you|please|show|show me|give me|how did|how do|how is|how was|how's|how have|how've|were|are|the|our|of|for|me",
+  },
+  es: {
+    group: 'por forma de pago|por método de pago|por tipo de pago|por medio de pago',
+    split: 'distribución|desglose|repartida|dividido|se reparten|se dividen|desglosa',
+    plainSales: 'venta',
+    filler: 'cuál|es|fue|cómo|quedó|la|las|de|el|del|muestra|muéstrame|oye|por favor',
+  },
+  pt: {
+    group:
+      'por forma de pagamento|por método de pagamento|por tipo de pagamento|por meio de pagamento',
+    split: 'divisão|separar|dividir|dividido|divididas|detalhar',
+    amount: 'valor',
+    filler: 'como|foi|ficou|a|o|das|de|as|pode|por favor|mostre|mostrar',
+  },
+  hi: {
+    group:
+      'भुगतान विधि के अनुसार|भुगतान विधियों के अनुसार|पेमेंट के तरीके के हिसाब से|पेमेंट तरीकों में|भुगतान के तरीके से|भुगतान के तरीके के अनुसार',
+    split: 'विभाजित करके|विभाजित|ब्रेकडाउन|बांटकर|बाँटकर|तोड़कर',
+    filler: 'की|को|में|विभिन्न|कैसे|है|दिखाएं|दिखाओ|दिखाइए|अलग-अलग|बताओ',
+  },
+  ta: {
+    group:
+      'பணம் செலுத்தும் முறைகள் வாரியாக|பேமெண்ட் முறை வாரியா|பேமெண்ட் முறையில|கட்டண முறைப்படி|கட்டண முறை வாரியாக|தனித் தனியா|தனித்தனியாக',
+    plainSales: 'விற்பனையை',
+    Cash: 'கேஷ்|ரொக்கம்',
+    Card: 'கார்டு|கார்ட்|அட்டை',
+    UPI: 'யூபிஐ|யூபிஐலாம்|யுபிஐ',
+    split: 'பிரித்துக்|பிரிச்சிருக்கு|பிரேக்டவுன்|பிரித்து',
+    filler:
+      'காட்ட முடியுமா|எப்படி|சொல்லு|காட்டுங்கள்|காட்டு|காட்டவும்|என|எவ்ளோ|ஆச்சு|எவ்வளவு|வந்தது',
+  },
+};
+
+// Product comparisons need both the measure and its subject. A high
+// quantity is not a high selling price, and zero sales is not zero stock.
+// Only consume complete clauses, leaving unrecognised filters to the planner.
+const products = {
+  en: {
+    product: "items|products|skus|things|item|product|one item's|what's|which items|which products",
+    leader: 'the most|most|highest|best selling',
+    sold: 'flying off the shelves|shifting|sold|selling|moved',
+    units:
+      'by unit count|by count|by quantity|by units sold|in terms of actual units sold|in units',
+    none: "with no sales|with no takers|have not been sold|haven't been sold|haven't shifted|didn't sell|sold nothing",
+    stock: 'currently in stock|in stock|on hand',
+    filler:
+      "so|out of everything we've moved|which|any|been|there|sitting|that are|that|even once|at all|got a list of|show me|list",
+  },
+  es: {
+    product: 'productos|artículos|el artículo|el producto|producto|artículo',
+    implied: 'qué se vendió más',
+    leader: 'más vendido|se vendió más|se llevó más|se llevó',
+    units:
+      'por número de unidades|por cantidad de unidades|más unidades vendidas|más unidades|unidades|en unidades',
+    none: 'no han tenido ventas|no han vendido nada|no se han vendido ni uno|no se han vendido|sin ventas',
+    stock: 'en existencia|en existencias|en inventario|en stock',
+    filler: 'qué|cuál|es|fue|pues|aún|aunque estén|que|hay|lista|los|muestra',
+  },
+  pt: {
+    product: 'produtos|itens|produto|item',
+    implied: 'qual tá mais vendido|qual foi o mais vendido',
+    leader: 'mais vendido|mais vendeu',
+    units: 'em quantidade de unidades|em quantidade|em unidades|em termos de quantidade',
+    none: 'não tiveram nenhuma venda|não foram vendidos|não venderam nada|sem venda|sem vendas',
+    noMovement: 'sem nenhuma saída',
+    idle: 'tão parados aqui|estão parados aqui',
+    stock: 'no estoque|em estoque|têm estoque',
+    filler:
+      'ei|qual|quais|foi|o|os|que|tá|hein|no final das contas|estão|mas|ainda|lista|liste|pode',
+  },
+  hi: {
+    product: 'आइटम|सामान|चीज|चीजों|चीज़ों|उत्पाद|वस्तु',
+    leader: 'सबसे अधिक|सबसे ज्यादा|सबसे ज़्यादा',
+    sold: 'बिका|बिकी|बिकने वाला|बिकने वाली',
+    units: 'इकाइयों की संख्या के आधार पर|यूनिट में|यूनिट|इकाइयों में',
+    none: 'कोई बिक्री न होने वाले|बिके ही नहीं|एक भी बिक्री नहीं हुई|एक भी बिकी नहीं हुई|नहीं बिके',
+    stock: 'स्टॉक में मौजूद|स्टॉक में',
+    filler:
+      'कौन सा|कौन-सा|कौन सी|कौन से|है|हैं|थी|था|ऐसे|जो|जिन|की|सूची दिखाओ|अभी तक|उनकी लिस्ट बनाओ',
+  },
+  ta: {
+    product: 'பொருள்|பொருளை|ஐட்டம்|ஐட்டங்க|பொருட்கள்|பொருள்கள்',
+    leader: 'அதிக|அதிகபட்ச|மிகச் சிறப்பா',
+    sold: 'விற்பனையான|விற்றோம்|விற்றிருக்கு|விற்பனையாக போச்சு|விற்பனை ஆன',
+    units: 'அலகுகளில்|எண்ணிக்கையில்|யூனிட்|யூனிட்டுல|எத்தனை யூனிட் விற்றதுனால',
+    none: 'விற்பனை இல்லாமல் இருக்கும்|ஒண்ணும் விற்காத|ஒரு கூட்டுக்கூட விற்காத|ஒரு பொருளும் விற்காத|விற்காத',
+    stock: 'ஸ்டாக்|ஸ்டாக்ல|கையிருப்பில்',
+    filler: 'எது|எந்த|எவை|என்ன|என்னென்ன|எல்லாம்|இருக்கிற|லிஸ்ட் பண்ணு',
+  },
+};
+
+function productMeasure(roles, locale) {
+  if (roles.has('implied'))
+    return roles.size === 2 && roles.has('units') ? { intent: 'top_items', locale } : null;
+  if (!roles.has('product')) return null;
+  // A stock movement alone is not evidence of a sale.
+  if (roles.has('noMovement') || roles.has('idle'))
+    return roles.size === 3 && roles.has('idle') && roles.has('noMovement')
+      ? { intent: 'no_sale_items', locale }
+      : null;
+  if (roles.has('none') && !roles.has('sold') && !roles.has('leader') && !roles.has('units'))
+    return { intent: 'no_sale_items', locale };
+  if (!roles.has('leader') || !roles.has('units') || roles.has('stock') || roles.has('none'))
+    return null;
+  if (!roles.has('sold') && !['es', 'pt'].includes(locale)) return null;
+  return { intent: 'top_items', locale };
+}
+
+const lexicons = languages
+  .flatMap((base) => [
+    base,
+    { locale: base.locale, day: base.day, ...products[base.locale] },
+    {
+      locale: base.locale,
+      day: base.day,
+      sales: base.sales,
+      total: base.total,
+      ...breakdowns[base.locale],
+    },
+  ])
+  .map(({ locale, ...language }) => {
+    const words = new Map();
+    const starts = new Set();
+    let width = 0;
+    for (const [role, phrases] of Object.entries(language)) {
+      for (const phrase of phrases.normalize('NFC').split('|')) {
+        width = Math.max(width, phrase.split(' ').length);
+        if (role === 'day') starts.add(phrase.split(' ')[0]);
+        words.set(phrase, role);
+      }
+    }
+    return {
+      words,
+      width,
+      starts,
+      locale,
+      breakdown: Boolean(language.group),
+      product: Boolean(language.product),
+    };
+  });
+
+function parseMeasure(question) {
+  if (typeof question !== 'string' || !question || question.length > 240) return null;
+  const text = question
+    .normalize('NFC')
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .replace(/[?!।\s]+$/u, '')
+    .replaceAll('?', ' ? ')
+    .replace(/[¿,…\u2014]+|\.{3}/gu, ' ')
+    .trim();
+  // A single method asks for its allocated share, including split tenders.
+  // Keep explicit receipt totals, counts and employee filters on their own paths.
+  const method =
+    /^(?:what (?:are|were|was) (?:my |our )?|how much (?:did (?:i|we) make (?:in|from) |was (?:paid |taken )?(?:in|by) ))(cash|card|upi)(?: sales)? (today|yesterday)$/.exec(
+      text
+    );
+  if (method)
+    return {
+      intent: 'payment_mix',
+      locale: 'en',
+      modes: [{ cash: 'Cash', card: 'Card', upi: 'UPI' }[method[1]]],
+    };
+  // A list ending with “other methods” explicitly requests the whole mix.
+  const inclusive = text.replace(
+    /\b(?:across|between) (?:cash|cards?|upi)(?:\s+(?:cash|cards?|upi))*\s+and other (?:payment )?methods$/u,
+    'by payment method'
+  );
+  const tokens = (
+    inclusive === text
+      ? text
+      : inclusive.replace(/\bcash split by payment method$/, 'sales split by payment method')
+  ).split(/\s+/);
+  for (const { words, width, starts, locale, breakdown, product } of lexicons) {
+    if (!tokens.some((token) => starts.has(token))) continue;
+    const roles = new Set();
+    let i = 0;
+    while (i < tokens.length) {
+      let end = Math.min(tokens.length, i + width);
+      let role;
+      while (end > i && !(role = words.get(tokens.slice(i, end).join(' ')))) end--;
+      if (!role || roles.has(role)) break;
+      if (role !== 'filler') roles.add(role);
+      i = end;
+    }
+    if (i !== tokens.length || !roles.delete('day')) continue;
+    if (product) {
+      const parsed = productMeasure(roles, locale);
+      if (parsed) return parsed;
+      continue;
+    }
+    if (breakdown) {
+      // A named method alone is a filter, never a request for all tenders.
+      const named = ['Cash', 'Card', 'UPI'].filter((k) => roles.has(k));
+      if (named.length && (locale !== 'ta' || named.length < 2)) continue;
+      if (
+        roles.has('group') &&
+        (roles.has('sales') ||
+          roles.has('plainSales') ||
+          (roles.has('split') &&
+            (roles.has('paying') || roles.has('amount') || roles.has('total'))))
+      )
+        return { intent: 'payment_mix', locale, modes: named };
+      continue;
+    }
+    if (
+      roles.has('clock') &&
+      tokens.includes('yesterday') &&
+      roles.has('total') &&
+      roles.size === 3 &&
+      (roles.has('sales') || roles.has('plainSales'))
+    )
+      return { intent: 'recorded_total', locale, sameClock: true };
+    if (
+      roles.has('total') &&
+      roles.has('methods') &&
+      roles.size === 3 &&
+      (roles.has('inflow') || roles.has('sales'))
+    )
+      return { intent: 'payment_mix', locale, modes: [] };
+    const modes = [...roles].filter((key) => ['Cash', 'Card', 'UPI'].includes(key));
+    if (
+      modes.length >= 2 &&
+      roles.has('combine') &&
+      roles.has('sales') &&
+      [...roles].every(
+        (k) => modes.includes(k) || ['list', 'combine', 'sales', 'total'].includes(k)
+      )
+    )
+      return { intent: 'payment_mix', locale, modes };
+    if (
+      roles.has('earnings') &&
+      roles.has('basis') &&
+      [...roles].every((k) => ['earnings', 'sales', 'basis'].includes(k))
+    )
+      return { intent: 'gross_profit', locale };
+    if (roles.has('profit') && [...roles].every((k) => ['profit', 'sales', 'basis'].includes(k)))
+      return { intent: 'gross_profit', locale };
+    if (
+      roles.has('average') &&
+      roles.has('receipt') &&
+      [...roles].every((k) => ['average', 'receipt', 'sales'].includes(k))
+    )
+      return { intent: 'receipt_average', locale };
+    // A day and a total alone do not identify a business measure.
+    if (
+      roles.size === 1 &&
+      roles.has('total') &&
+      ((locale === 'es' && tokens.includes('cuánto')) ||
+        (locale === 'pt' && tokens.includes('quanto')))
+    )
+      return { contextual: true, locale };
+    if (roles.has('total') && roles.has('all') && roles.size === 2)
+      return { intent: 'recorded_total', locale };
+    if (
+      roles.has('sales') &&
+      (roles.has('total') ||
+        roles.has('fullDay') ||
+        roles.has('all') ||
+        tokens.includes('faturamos')) &&
+      [...roles].every((k) => ['sales', 'total', 'all', 'fullDay'].includes(k))
+    )
+      return { intent: 'recorded_total', locale };
+  }
+  return null;
+}
+
+// Keep manual instructions separate from live figures and from payment
+// breakdowns. A tender total can differ from the value of recorded sales.
+const directions = {
+  en: [
+    'Filter Sales History by date.',
+    'Check total sales for this branch.',
+    'Divide total sales by the number of bills.',
+    'Subtract the cost of goods sold from sales.',
+  ],
+  es: [
+    'Filtra Sales History por fecha.',
+    'Consulta las ventas totales de esta sucursal.',
+    'Divide las ventas entre el número de tickets.',
+    'Resta el coste de los productos vendidos a las ventas.',
+  ],
+  pt: [
+    'Filtre Sales History por data.',
+    'Confira o total de vendas desta filial.',
+    'Divida as vendas pelo número de cupons.',
+    'Subtraia das vendas o custo dos produtos vendidos.',
+  ],
+  hi: [
+    'Sales History में तारीख चुनें।',
+    'इस शाखा की कुल बिक्री देखें।',
+    'कुल बिक्री को बिलों की संख्या से भाग दें।',
+    'बिक्री में से बिके माल की लागत घटाएँ।',
+  ],
+  ta: [
+    'Sales History-ல் தேதியைத் தேர்ந்தெடுக்கவும்.',
+    'இந்தக் கிளையின் மொத்த விற்பனையைப் பார்க்கவும்.',
+    'மொத்த விற்பனையை பில்களின் எண்ணிக்கையால் வகுக்கவும்.',
+    'விற்பனையிலிருந்து விற்ற பொருட்களின் அடக்க விலையைக் கழிக்கவும்.',
+  ],
+};
+
+// “Do dia” names a daily report but does not identify the business date.
+function paymentDayMissing(question) {
+  return /^(?:(?:como (?:que )?se dividiu|como ficou|mostre|separe) )?(?:o pagamento|os pagamentos|as vendas) do dia (?:por (?:forma|tipo|método) de pagamento|entre (?:dinheiro|cartão|pix)(?: (?:dinheiro|cartão|pix))* e (?:tal|outros meios|outras formas))$/u.test(
+    question
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/,/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[?!. ]+$/u, '')
+  );
+}
+
+function paymentSelection(question) {
+  const parsed = parseMeasure(question);
+  if (parsed?.intent === 'payment_mix') return parsed;
+}
+
+function sameClock(question) {
+  return parseMeasure(question)?.sameClock === true;
+}
+
+function dailyMeasure(question) {
+  return parseMeasure(question)?.intent || null;
+}
+
+function totalLocale(question) {
+  if (!/cuánto|quanto/iu.test(question.normalize('NFC'))) return null;
+  const parsed = parseMeasure(question);
+  return parsed?.contextual ? parsed.locale : null;
+}
+
+// Resolve only a complete choice immediately after the daily-total prompt.
+// Regenerate the two read-only requests locally, never execute a stored label.
+function totalChoice(text) {
+  const choice = text
+    .normalize('NFC')
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?]+$/u, '')
+    .trim();
+  if (
+    /^(?:(?:show(?: me)?|give me|compare) )?both(?: of them| please| side by side)?$|^(?:ambos|ambas|los dos|las dos|os dois|as duas)$/u.test(
+      choice
+    )
+  )
+    return 3;
+  if (/^(?:yes|yes please|subtract (?:it|them|product costs)|deduct (?:it|them))$/.test(choice))
+    return 'deduct';
+  if (/^(?:no|no thanks|do not subtract|don't subtract)$/.test(choice)) return 'keep';
+  if (/^(?:first|the first one|1)$/.test(choice)) return 'first';
+  if (/^(?:second|the second one|2)$/.test(choice)) return 'second';
+  if (
+    /^(?:primera|la primera|primeira|a primeira|sales|total sales|ventas|las ventas|total de ventas|vendas|as vendas|total de vendas)$/u.test(
+      choice
+    )
+  )
+    return 1;
+  if (
+    /^(?:segunda|la segunda|a segunda|gross profit|ganancia bruta|utilidad bruta|beneficio bruto|lucro bruto)$/u.test(
+      choice
+    )
+  )
+    return 2;
+  return null;
+}
+
+function resolveTotalChoice(choice, previous, branch) {
+  const pair = previous?.pending_earnings_pair;
+  if (
+    pair &&
+    pair.branch === branch &&
+    previous.suggestions?.length === 2 &&
+    [
+      'today',
+      'yesterday',
+      'week',
+      'last_week',
+      'month',
+      'last_month',
+      'year',
+      'last_year',
+    ].includes(pair.period)
+  ) {
+    const costs = pair.basis === 'gross' && previous.intent === 'clarification';
+    const net = pair.basis === 'net' && previous.intent === 'earnings_choice';
+    if (!costs && !net) return null;
+    const both = choice === 3;
+    const profit =
+      both ||
+      (costs && (choice === 2 || choice === 'deduct')) ||
+      choice === (costs ? 'first' : 'second');
+    const sales =
+      choice === 1 || (costs && choice === 'keep') || choice === (costs ? 'second' : 'first');
+    if (!profit && !sales) return null;
+    const period = pair.period;
+    const when = ['week', 'month', 'year'].includes(period)
+      ? 'this ' + period
+      : period.replace('_', ' ');
+    const measure = profit ? (costs ? 'gross profit' : 'net profit') : 'total sales';
+    return {
+      intent: profit ? (costs ? 'gross_profit' : 'profit') : 'recorded_total',
+      period,
+      receiptBranch: branch,
+      label: 'Show ' + measure + ' ' + when,
+      ...(both ? { includeSales: 'en' } : {}),
+    };
+  }
+  if (choice === 'first') choice = 1;
+  if (choice === 'second') choice = 2;
+  const pending = previous?.pending_daily_total;
+  if (
+    previous?.intent !== 'clarification' ||
+    !pending ||
+    pending.branch !== branch ||
+    !['es', 'pt', 'en'].includes(pending.locale) ||
+    !['today', 'yesterday'].includes(pending.period) ||
+    ![1, 2, 3].includes(choice)
+  )
+    return null;
+  const { suggestions } = totalFollowup(pending.locale, null, pending.period);
+  if (
+    previous.suggestions?.length !== 2 ||
+    !suggestions.every((label, i) => previous.suggestions[i] === label)
+  )
+    return null;
+  return {
+    intent: choice === 1 ? 'recorded_total' : 'gross_profit',
+    label: suggestions[choice === 3 ? 1 : choice - 1],
+    ...(choice === 3 ? { includeSales: pending.locale } : {}),
+    period: pending.period,
+    receiptBranch: branch,
+  };
+}
+
+function totalFollowup(language, previous, period, preference) {
+  const scope = previous?.scope;
+  if (
+    ['sales', 'recorded_total'].includes(previous?.intent) &&
+    previous.sales_export &&
+    !previous.sales_export.tender &&
+    scope?.branch_id &&
+    scope.from &&
+    scope.to &&
+    !scope.tender &&
+    !scope.measure &&
+    ['today', 'yesterday'].includes(previous.period) &&
+    scope.period_label === previous.period
+  )
+    return { intent: 'recorded_total', period, receiptBranch: scope.branch_id };
+  const locale = !preference || preference === 'auto' ? language : preference;
+  const yesterday = period === 'yesterday';
+  if (locale === 'es') {
+    const day = yesterday ? 'ayer' : 'hoy';
+    return {
+      totalSelection: { locale, period },
+      clarification: `¿Qué total quieres consultar para ${day}?`,
+      suggestions: [`Total de ventas ${day}`, `Ganancia bruta ${day}`],
+    };
+  }
+  if (locale === 'pt') {
+    const day = yesterday ? 'ontem' : 'hoje';
+    return {
+      totalSelection: { locale, period },
+      clarification: `Qual total você quer consultar para ${day}?`,
+      suggestions: [`Total de vendas de ${day}`, `Lucro bruto de ${day}`],
+    };
+  }
+  return {
+    totalSelection: { locale: 'en', period },
+    clarification: `Which total do you want for ${period}?`,
+    suggestions: [`Total sales ${period}`, `Gross profit ${period}`],
+  };
+}
+
+// The receipt grammar also accepts spoken dates and alternative bill names.
+// Use its complete-match check for wording only, never to change the date range.
+function receiptLanguage(question) {
+  if (typeof question !== 'string' || question.length > 240) return null;
+  const text = question.normalize('NFC').toLowerCase();
+  const spanish = /\b(?:hoy|ayer|hasta ahora)\b/u.test(text);
+  const portuguese = /\b(?:hoje|ontem)\b/u.test(text);
+  if (spanish === portuguese || !require('./ai-assist-report-language').receiptAverage(question))
+    return null;
+  return { intent: 'receipt_average', locale: spanish ? 'es' : 'pt' };
+}
+
+function responseLocale(question, intent, preference) {
+  if (
+    (intent === 'profit' || intent === 'gross_profit') &&
+    require('./ai-assist-income-language').tamilProfitBasis(question) === intent
+  )
+    return !preference || preference === 'auto'
+      ? 'ta'
+      : Object.hasOwn(directions, preference)
+        ? preference
+        : 'en';
+  const parsed =
+    parseMeasure(question) || (intent === 'receipt_average' && receiptLanguage(question));
+  if (!parsed || (parsed.contextual ? intent !== 'recorded_total' : parsed.intent !== intent))
+    return null;
+  if (!preference || preference === 'auto') return parsed.locale;
+  return Object.hasOwn(directions, preference) ? preference : 'en';
+}
+
+// Summarise the verified rows only. Keep the export columns and full
+// eligible count, even when the presentation is limited to one page.
+const productLabels = {
+  en: {
+    today: 'Today',
+    yesterday: 'Yesterday',
+    top: 'Best sellers by units',
+    none: 'In-stock products with no sales',
+    empty: 'No sales recorded',
+    compare: 'Compare the quantities sold for each product.',
+    check: 'Compare the sold items with current stock in Inventory → Items.',
+  },
+  es: {
+    today: 'Hoy',
+    yesterday: 'Ayer',
+    top: 'Más vendidos por unidades',
+    none: 'Productos en stock sin ventas',
+    empty: 'Sin ventas registradas',
+    compare: 'Compara las unidades vendidas de cada producto.',
+    check: 'Compara los artículos vendidos con las existencias en Inventory → Items.',
+  },
+  pt: {
+    today: 'Hoje',
+    yesterday: 'Ontem',
+    top: 'Mais vendidos por unidades',
+    none: 'Produtos em estoque sem vendas',
+    empty: 'Nenhuma venda registrada',
+    compare: 'Compare as unidades vendidas de cada produto.',
+    check: 'Compare os itens vendidos com o estoque em Inventory → Items.',
+  },
+  hi: {
+    today: 'आज',
+    yesterday: 'कल',
+    top: 'मात्रा के अनुसार सबसे ज़्यादा बिके उत्पाद',
+    none: 'स्टॉक में मौजूद बिना बिक्री वाले उत्पाद',
+    empty: 'कोई बिक्री दर्ज नहीं हुई',
+    compare: 'हर उत्पाद की बिकी हुई मात्रा की तुलना करें।',
+    check: 'बिके हुए सामान की तुलना Inventory → Items में मौजूदा स्टॉक से करें।',
+  },
+  ta: {
+    today: 'இன்று',
+    yesterday: 'நேற்று',
+    top: 'அளவின்படி அதிகம் விற்ற பொருட்கள்',
+    none: 'விற்பனையாகாத கையிருப்புப் பொருட்கள்',
+    empty: 'விற்பனை பதிவாகவில்லை',
+    compare: 'ஒவ்வொரு பொருளின் விற்ற அளவையும் ஒப்பிடுங்கள்.',
+    check: 'விற்ற பொருட்களை Inventory → Items இல் உள்ள இருப்புடன் ஒப்பிடுங்கள்.',
+  },
+};
+function summarizeProducts(answer, question, intent, period, preference) {
+  if (!['top_items', 'no_sale_items'].includes(intent)) return;
+  const history =
+    intent === 'no_sale_items' && period === 'all_time' && /\p{Script=Devanagari}/u.test(question);
+  if (!history && !['today', 'yesterday'].includes(period)) return;
+  const lang = history
+    ? preference && preference !== 'auto'
+      ? preference
+      : 'hi'
+    : responseLocale(question, intent, preference);
+  const copy = productLabels[lang];
+  const table = answer.presentation;
+  if (!copy || !table?.rows) return;
+  if (intent === 'top_items') {
+    const first = table.rows[0];
+    table.title = copy.top;
+    if (first && table.rows[1]?.[1] === first[1]) {
+      answer.answer = copy[period] + ' · ' + copy.top + ' · ' + first[1];
+      return;
+    }
+    answer.answer =
+      copy[period] + ' · ' + (first ? copy.top + '\n' + first[0] + ' × ' + first[1] : copy.empty);
+  } else {
+    const count = table.stats?.[0]?.[1];
+    if (!Number.isSafeInteger(count)) return;
+    if (history && lang !== 'hi') return;
+    table.title = copy.none;
+    answer.answer =
+      (history ? 'पूरे उपलब्ध इतिहास में' : copy[period]) + ' · ' + copy.none + ' · ' + count;
+  }
+}
+
+function manualMeasure(question, intent, preference) {
+  if (
+    intent === 'recorded_total' &&
+    require('./ask-posnic.service').receiptCountRequest(question, true)
+  )
+    return 'Open Sales History and choose the date.\nCount bills marked Paid, including split bills once.';
+  if (intent === 'top_items' || intent === 'no_sale_items') {
+    const lang = responseLocale(question, intent, preference);
+    if (!lang) return null;
+    return (
+      directions[lang][0] + '\n' + productLabels[lang][intent === 'top_items' ? 'compare' : 'check']
+    );
+  }
+  const selection = intent === 'payment_mix' && paymentSelection(question);
+  if (selection) {
+    const lang = responseLocale(question, intent, preference);
+    if (lang === 'es')
+      return 'Abre Payment Report y elige la fecha.\nConsulta las ventas por forma de pago.';
+    if (lang === 'hi')
+      return 'Payment Report में तारीख चुनें।\nभुगतान के तरीके के अनुसार बिक्री देखें।';
+    if (selection.modes.length === 1 && lang === 'en')
+      return (
+        'Open Payment Report and choose the date.\nCheck the ' +
+        selection.modes[0] +
+        ' amount, including split payments.'
+      );
+    if (!selection.modes.length) {
+      if (lang === 'ta')
+        return 'Payment Report-ல் தேதியைத் தேர்ந்தெடுக்கவும்.\nகட்டண முறைப்படி விற்பனையைப் பாருங்கள்.';
+      if (lang === 'en')
+        return 'Open Payment Report and choose the date.\nCheck the sales amount for each payment method.';
+    }
+    if (lang === 'ta')
+      return 'Payment Report-ல் தேதியைத் தேர்ந்தெடுக்கவும்.\nதேவையான கட்டண முறைகளின் தொகைகளைக் கூட்டவும்.';
+    if (lang === 'pt')
+      return 'Abra Payment Report e escolha a data.\nConfira as vendas por forma de pagamento.';
+    return 'Open Payment Report and choose the date.\nAdd the amounts for the requested payment methods.';
+  }
+  if (intent === 'recorded_total' && sameClock(question))
+    return 'Filter Sales History to yesterday.\nSum sales from midnight up to the current outlet time.';
+  if (intent === 'profit' && responseLocale(question, intent, preference) === 'ta')
+    return directions.ta[0] + '\nமொத்த லாபத்திலிருந்து இயக்கச் செலவுகளைக் கழிக்கவும்.';
+  const index = ['recorded_total', 'receipt_average', 'gross_profit'].indexOf(intent) + 1;
+  const locale = responseLocale(question, intent, preference);
+  if (!index || !locale) return null;
+  const guide = directions[locale];
+  return guide[0] + '\n' + guide[index];
+}
+
+module.exports = {
+  summarizeProducts,
+  sameClock,
+  paymentDayMissing,
+  paymentSelection,
+  dailyMeasure,
+  manualMeasure,
+  responseLocale,
+  totalLocale,
+  totalChoice,
+  resolveTotalChoice,
+  totalFollowup,
+};

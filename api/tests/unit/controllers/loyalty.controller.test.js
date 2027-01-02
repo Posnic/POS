@@ -49,7 +49,11 @@ const CUSTOMER_ID = '60c72b2f9b1e8a001c8e4d2a';
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
 const mockReq = (overrides = {}) => ({
-  user: { name: 'cashier', branch_id: BRANCH_ID },
+  user: {
+    name: 'cashier',
+    branch_id: BRANCH_ID,
+    access: { customer: { read: true, write: true } },
+  },
   tenantContext: { branchId: BRANCH_ID, currency: 'INR' },
   params: {},
   query: {},

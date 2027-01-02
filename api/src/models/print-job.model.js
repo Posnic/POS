@@ -44,6 +44,9 @@ const printJobSchema = new mongoose.Schema(
      * is what a one-till shop wants and what an app that has never been told
      * about tills will send.
      */
+    receipt_root: { type: mongoose.Schema.Types.ObjectId },
+    receipt_copy: { type: Number },
+    counter_id: { type: String, default: null },
     till_id: {
       type: String,
       trim: true,
@@ -138,7 +141,15 @@ const printJobSchema = new mongoose.Schema(
 
 /* The query the till makes every few seconds, and the one that decides whether
    this scales past one shop: branch + status + age. */
+printJobSchema.index({ receipt_root: 1, receipt_copy: -1 }, { sparse: true });
 printJobSchema.index({ branch_id: 1, status: 1, created_at: 1 });
+// The last completed bill can be a reprint of an older sale.
+printJobSchema.index(
+  { branch_id: 1, printed_at: -1, _id: -1 },
+  {
+    partialFilterExpression: { kind: 'bill', status: 'done' },
+  }
+);
 
 /*
  * One row per ticket, enforced by the database.

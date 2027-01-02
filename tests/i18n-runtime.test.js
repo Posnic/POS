@@ -64,6 +64,27 @@ const TA = {
   lang_blank: '   ',
 };
 
+test('custom English wording applies to existing and inserted labels and restores cleanly', async () => {
+  const dom = page('<lang class="lang_takeaway">Takeaway</lang><span translate="no">Product name</span>');
+  const { PosnicPro } = loadI18n(dom, null);
+  let values = { lang_takeaway: 'Parcel' };
+  PosnicPro.wording = { values: () => values };
+  PosnicPro.i18n.apply();
+  assert.equal(dom.window.document.querySelector('lang').textContent, 'Parcel');
+  assert.equal(PosnicPro.i18n.t('lang_takeaway', 'Takeaway'), 'Parcel');
+  const observer = PosnicPro.i18n.watch(dom.window.document.body);
+  const inserted = dom.window.document.createElement('lang');
+  inserted.className = 'lang_takeaway'; inserted.textContent = 'Takeaway';
+  dom.window.document.body.appendChild(inserted);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(inserted.textContent, 'Parcel');
+  values = null;
+  PosnicPro.i18n.restore(); PosnicPro.i18n.apply();
+  assert.equal(inserted.textContent, 'Takeaway');
+  assert.equal(dom.window.document.querySelector('span').textContent, 'Product name');
+  observer.disconnect(); dom.window.close();
+});
+
 /* --------------------------------------------------------------- applying --- */
 
 test('a <lang> tag is translated in place', () => {
@@ -458,5 +479,29 @@ test('browser language detection keeps Chinese scripts and language aliases dist
     ['zh-TW', 'zh-TW'], ['zh', 'zh-CN'], ['fil-PH', 'tl'], ['no-NO', 'nb'], ['iw-IL', 'he']]) {
     assert.equal(PosnicPro.i18n.detect(offered, [locale]), expected, locale);
   }
+  dom.window.close();
+});
+
+test('Receive Stock wording stays on the assigned form and falls back on branch change', () => {
+  const { registry, resolveBundle } = require('../api/src/services/wording-profiles');
+  const labels = registry();
+  const key = 'posnic.lang_receive_stock_supplier_invoice_number';
+  assert.ok(labels.has(key));
+  const state = { schemaVersion: 1, assignments: { shop: { en: { profileId: 'p', revisionId: 'r' } } },
+    profiles: [{ id: 'p', revisions: [{ id: 'r', locale: 'en', overrides: { [key]: 'Challan No.' } }] }] };
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/modules/receivings_write.html'), 'utf8');
+  const label = html.match(/<label for="receiving_supplier_invoice_number">.*?<\/label>/)[0];
+  const dom = page(label + '<lang class="lang_supplier_invoice_number">Supplier invoice number</lang>');
+  const { PosnicPro } = loadI18n(dom, { lang_supplier_invoice_number: 'Supplier invoice number' });
+  let branch = 'shop';
+  PosnicPro.wording = { values: () => resolveBundle(state, branch, 'en', labels).values };
+  const [form, register] = dom.window.document.querySelectorAll('lang');
+  PosnicPro.i18n.apply();
+  assert.equal(form.textContent, 'Challan No.');
+  assert.equal(register.textContent, 'Supplier invoice number');
+  branch = 'other';
+  PosnicPro.i18n.restore();
+  PosnicPro.i18n.apply(form);
+  assert.equal(form.textContent, 'Supplier invoice number');
   dom.window.close();
 });

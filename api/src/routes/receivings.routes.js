@@ -1,3 +1,5 @@
+const accountAuthority = require('../utils/account-authority');
+const { requireActions: messagingPermission } = require('../utils/messaging-access');
 const express = require('express');
 const router = express.Router();
 const receivingsController = require('../controllers/receivings.controller');
@@ -23,6 +25,32 @@ const bindController = (handler) => {
 
 // Apply authentication middleware to all routes
 router.use(protect);
+router.use((req, res, next) => {
+  const user = req.user;
+  const receive = user?.access?.pos?.purchase_receive;
+  const readOnly =
+    ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+    req.path.toLowerCase() === '/exportreceivings';
+  if (
+    !readOnly &&
+    receive === false &&
+    !accountAuthority.moduleAdminType(user.usertype || user.role)
+  ) {
+    return res
+      .status(403)
+      .json({ type: 'error', message: 'Your role cannot change goods receipts.' });
+  }
+  if (
+    !readOnly &&
+    req.body?.source_po_id &&
+    receive === true &&
+    user.access.pos.purchase_order_write === false &&
+    !user.access.pos.supplier_bill_pay
+  ) {
+    req.body.payment_mode = 'On account';
+  }
+  next();
+});
 
 // POST /api/receivings - Create a new receiving
 router.post('/', bindController(receivingsController.create));
@@ -84,16 +112,28 @@ router.get('/getDataChanges', bindController(receivingsController.getDataChanges
 router.get('/receivingsPdf', bindController(receivingsController.receivingsPdf));
 
 // Email the same PDF to the supplier (outward-facing: receiving write).
-router.post('/emailToSupplier', bindController(receivingsController.emailToSupplier));
+router.post(
+  '/emailToSupplier',
+  messagingPermission('send_email'),
+  bindController(receivingsController.emailToSupplier)
+);
 
 // Purchase attachments: the supplier's PO, invoice scans, delivery notes.
-const { documentUpload } = require('../middleware/upload');
+const media = require('../middleware/media');
+const documents = require('../services/purchase-documents');
+const writeDocuments = media.permission('receiving', 'write');
+router.get('/:id/attachments/:attId', media.permission('receiving', 'read'), documents.download);
 router.post(
   '/:id/attachments',
-  documentUpload.single('file'),
+  writeDocuments,
+  media.singleFile(documents.limit),
   bindController(receivingsController.addAttachment)
 );
-router.delete('/:id/attachments/:attId', bindController(receivingsController.removeAttachment));
+router.delete(
+  '/:id/attachments/:attId',
+  writeDocuments,
+  bindController(receivingsController.removeAttachment)
+);
 
 // PHP: exportReceivings() - Excel export
 router.post('/exportReceivings', bindController(receivingsController.exportReceivings));
@@ -146,6 +186,7 @@ router.get(
 // G8: void keeps the record, reverses stock, withdraws the credit
 // Partial receiving: goods arrive in steps; close_short cancels the rest
 router.post('/:id/receive', bindController(receivingsController.receive));
+router.post('/:id/paid-total', bindController(receivingsController.recordPaidTotal));
 router.post('/:id/void', bindController(receivingsController.void));
 router.delete('/delete', bindController(receivingsController.delete));
 

@@ -145,6 +145,7 @@ const WAITING_EVERY_MS = 60 * 1000;
 class BillManager {
   constructor(hardwareManager, options = {}) {
     this.hardware = hardwareManager;
+    this.observeCloudDenial = options.observeCloudDenial;
     /* How the till finds out which shop it is. Injected so this file needs no
        database of its own and can be driven by a test. */
     this.branchId = options.branchId || '';
@@ -466,6 +467,7 @@ class BillManager {
       body: JSON.stringify({
         branchId: this.branchId,
         tillId: this.tillId,
+        counterProtocol: 1,
         kind: 'bill',
         wait,
       }),
@@ -488,6 +490,7 @@ class BillManager {
      * arrive. Said out loud here instead, because it is fixable in one field:
      * the key belongs to the shop's server, not to this machine.
      */
+    if (wait && response.status === 403) await this.observeCloudDenial?.(response);
     if (response.status === 401 || response.status === 403) {
       throw new Error(
         'refused by ' + base + ': this shop has not allowed this till to print. ' +
@@ -509,6 +512,9 @@ class BillManager {
     const jobs = Array.isArray(said) ? said : (said && Array.isArray(said.jobs) ? said.jobs : []);
     const told = said && said.poll ? Number(said.poll.nextMs) : NaN;
 
+    if (typeof said?.probe === 'string' && this.branchId) {
+      void this._answerPrinterCheck(base, key, this.branchId, said.probe).catch(() => {});
+    }
     if (jobs.length) console.log(`[BILL] ${jobs.length} bill(s) to print`);
 
     for (const job of jobs) {
@@ -523,7 +529,7 @@ class BillManager {
         this.lastPrintError = printed.error || 'the printer refused the job';
       }
       /* eslint-disable-next-line no-await-in-loop -- see above */
-      await this._finish(base, key, this._idOf(job), printed.ok, printed.error);
+      await this._finish(base, key, this._idOf(job), printed.ok, printed.error, job.counter_id ? job.attempts : undefined);
     }
 
     /*
@@ -674,6 +680,25 @@ class BillManager {
    * printing it in the wrong room. It is logged, so the wrong room has a
    * reason next to it in the log.
    */
+  async _answerPrinterCheck(base, key, branchId, probe) {
+    let ready = false;
+    try {
+      const name = await this._receiptPrinterName();
+      const queues = await this.hardware.listPrinters({ fresh: true });
+      const printer = queues.find((p) => name && p.name === name);
+      // An idle OS queue is the strongest assurance available without printing.
+      ready = !!printer && printer.status === 0;
+    } catch {
+      ready = false;
+    }
+    await fetch(base + '/sales/receiptCounterReply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', kioskkey: key },
+      body: JSON.stringify({ branchId, probe, ready }),
+      signal: AbortSignal.timeout(8000),
+    });
+  }
+
   async _receiptPrinterName() {
     try {
       const chosen = this.findReceiptPrinter ? await this.findReceiptPrinter() : null;
@@ -783,20 +808,32 @@ class BillManager {
       if (withPictures) withPictures.items = (withPictures.items || []).map(item => ({ ...item,
         name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) }));
 
-      const bytes = sale.receiptDocument
-        ? await require('./bill-design').renderBill({ ...sale.receiptDocument, receipt_line_rows: sale.receiptDocument.receipt_line_rows?.map(item => ({ ...item, name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })), items: (sale.receiptDocument.items || []).map(item => ({ ...item, item_name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })) }, paperWidth, sale._receiptBaseUrl || apiUrl())
-        : await renderReceipt(
-        { ...withPictures, title: gstin ? 'TAX INVOICE' : 'BILL' },
-        {
-          paperWidth,
-          /* The drawer is the cashier business and this is not a payment. */
-          openDrawer: false,
-          cut: true,
-        }
-      );
-
+      const preferences = require('./device-preferences');
+      const stored = preferences.all(true);
+      const profiles = preferences.documentPrintSettings(stored).sales;
+      const target = profiles.find(row => row.name === name) || profiles[0];
+      const media = require('./receipt-media');
+      const route = media.driverOptions(target.name === 'default' || target.name === name ? target : {}, name);
+      const payload = sale.receiptDocument
+        ? { ...sale.receiptDocument, receipt_line_rows: sale.receiptDocument.receipt_line_rows?.map(item => ({ ...item, name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })), items: (sale.receiptDocument.items || []).map(item => ({ ...item, item_name: require('./item-localization').name(item, itemLanguage.receipt || '', itemLanguage.bilingual) })) }
+        : { ...withPictures, title: gstin ? 'TAX INVOICE' : 'BILL' };
+      const baseUrl = sale.receiptDocument ? (sale._receiptBaseUrl || apiUrl()) : undefined;
       const startedAt = Date.now();
-      const result = await this.hardware.sendRawToPrinter(name, bytes, 'Posnic Bill', { jobId: sale._windowsBillJob ? 'bill:' + sale._windowsBillJob : undefined });
+      let result, bytes;
+      if (route && typeof this.hardware.printHTML === 'function') {
+        if (route.receiptOutput?.ask) throw Error('Queued bills require silent printing. Choose a dedicated receipt queue.');
+        if (route.outputMethod === 'save-pdf') throw new Error('Choose a physical printer for queued bills.');
+        const format = route.pageSize.replace('mm', '');
+        const html = sale.receiptDocument
+          ? await require('./bill-design').documentFor(payload, format, baseUrl)
+          : media.saleDocument(payload, paperWidth);
+        result = await this.hardware.printHTML(html, { ...route, copies: 1 });
+      } else {
+        bytes = sale.receiptDocument
+          ? await require('./bill-design').renderBill(payload, paperWidth, baseUrl)
+          : await renderReceipt(payload, { paperWidth, openDrawer: false, cut: true });
+        result = await this.hardware.sendRawToPrinter(name, bytes, 'Posnic Bill', { jobId: sale._windowsBillJob ? 'bill:' + sale._windowsBillJob : undefined });
+      }
 
       /*
        * Written down whether it printed or not, in the same day log the
@@ -818,7 +855,7 @@ class BillManager {
           total: sale && (sale.total ?? sale.sales_total),
           source: 'Floor bill',
           ms: Date.now() - startedAt,
-          printers: [{ name, jobId: result?.jobId, status: ok ? 'success' : 'failed', reason: ok ? undefined : why, bytes: bytes.length }],
+          printers: [{ name, jobId: result?.jobId, status: ok ? 'success' : 'failed', reason: ok ? undefined : why, bytes: bytes?.length }],
         });
       } catch (e) { /* a log that cannot be written must not lose the bill */ }
 
@@ -852,8 +889,17 @@ class BillManager {
    * was already counted when it was claimed, so a printer that is off cannot
    * spin for ever, and a printer that was merely busy gets another go.
    */
-  async _finish(base, key, id, ok, error = '') {
+  async _finish(base, key, id, ok, error = '', attempt) {
     if (!id) return;
+    // Keep raw driver messages and local printer names in the till log.
+    // A queue acknowledgement only needs an actionable, bounded reason.
+    let reason = '';
+    if (!ok) {
+      if (/^No receipt printer is set/i.test(error)) reason = 'Choose a receipt printer on this till.';
+      else if (/\boffline\b/i.test(error)) reason = 'The printer is offline. Check its connection.';
+      else if (/out of paper|paper (?:out|empty)/i.test(error)) reason = 'Load paper in the receipt printer.';
+      else reason = 'Printing failed. Check the receipt log on this till.';
+    }
     try {
       await fetch(`${base}/sales/finishPrintJob`, {
         method: 'POST',
@@ -862,7 +908,7 @@ class BillManager {
           Accept: 'application/json',
           kioskkey: key,
         },
-        body: JSON.stringify({ id, ok, error: ok ? '' : String(error || '') }),
+        body: JSON.stringify({ id, ok, attempt, error: reason }),
       });
     } catch (error) {
       /*

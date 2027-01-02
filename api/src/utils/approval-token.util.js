@@ -33,6 +33,8 @@ const b64 = (buf) => Buffer.from(buf).toString('base64url');
  */
 function signApproval(payload = {}, ttlMs = DEFAULT_TTL_MS) {
   const body = { ...payload };
+  const branch = require('./request-context').getRequestContext()?.currentBranch;
+  if (branch) body.branch_id = String(branch);
   if (!body.exp) body.exp = Date.now() + ttlMs;
   const bodyStr = b64(JSON.stringify(body));
   const sig = crypto.createHmac('sha256', secret()).update(bodyStr).digest('base64url');
@@ -58,6 +60,8 @@ function verifyApproval(token) {
     return null;
   }
   if (!payload || (payload.exp && Date.now() > payload.exp)) return null;
+  const branch = require('./request-context').getRequestContext()?.currentBranch;
+  if ((branch || payload.branch_id) && String(branch) !== payload.branch_id) return null;
   return payload;
 }
 

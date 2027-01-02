@@ -1,4 +1,12 @@
 PosnicPro.salereport = {
+    displaySaleDate: function (value) {
+        // The sales report already uses the branch's date order and wall clock.
+        // Parsing the whole stamp again can swap day/month or lose the time.
+        var stamp = typeof value === 'string' && value.match(/^(\d{2}\/\d{2}\/\d{4}|\d{4}\/\d{2}\/\d{2}) ([01]\d|2[0-3]):([0-5]\d)$/);
+        if (!stamp) return PosnicPro.convertDate(value);
+        if (PosnicPro.local.get('timeformat') !== 'enable') return stamp[1];
+        return stamp[1] + ' ' + moment.utc([2000, 0, 1, Number(stamp[2]), Number(stamp[3])]).format('LT');
+    },
     loadPeriods: function () {
         PosnicPro.mountServingPeriodFilter({ host: '#sales-report-period-filter', select: '#sales-report-period', hint: '#sales-report-period-hint', branch: $('.sale_branch_value').val(),
             change: function () { PosnicPro.salereport.refreshPeriod(); },
@@ -6,6 +14,8 @@ PosnicPro.salereport = {
         });
     },
     refreshPeriod: function () {
+        // A serving period response can arrive after navigation to another report.
+        if (!$('#salereport_new').is(':visible')) return;
         $('#view_salereport, #view_instantreport').data('current_page', 1);
         if ($('#instant-tab-line').hasClass('active')) PosnicPro.instantreport.instantTableTabClick();
         else if ($('#sale-summary-tab-line').hasClass('active')) PosnicPro.salesummaryreport.saleSummaryTabClick();
@@ -78,7 +88,31 @@ PosnicPro.salereport = {
             var per_page = parseInt($('#view_salereport_per_page  option:selected').text());
         }
 
+        var toolbar = $('#sale-report-facets'), customer = toolbar.find('input[type=search]').not('.lf-q');
+        if (toolbar.length && !toolbar.data('mounted')) {
+            toolbar.data('mounted',true);
+                PosnicPro.listFilter.reportPopup(toolbar, toolbar.find('dialog'), toolbar.find('.lf-q'), toolbar.find('.report-popup-toggle'));
+            var pending;
+            function reload() {
+                clearTimeout(pending);
+                pending=setTimeout(function () {
+                    if (!toolbar.is(':visible')) return;
+                    $('#view_salereport').data('current_page',1);
+                    PosnicPro.salereport.salereportTable();
+                },200);
+            }
+            PosnicPro.listFilter.entityPicker(customer,'customers',function (id) { customer.data('party',id); reload(); });
+            toolbar.find('.lf-q').on('input',reload);
+            toolbar.find('select').on('change',reload);
+            toolbar.find('button[aria-pressed]').on('click',function () {
+                var mine=$(this).attr('aria-pressed') !== 'true';
+                $(this).attr('aria-pressed',String(mine)).toggleClass('btn-primary',mine);
+                reload();
+            });
+        }
         var data = {
+            receipt:toolbar.find('.lf-q').val(),customerLookup:customer.data('party'),
+            tender:toolbar.find('select').val(),seller:toolbar.find('button[aria-pressed]').attr('aria-pressed') === 'true' ? 'me' : '',
             page: current_page,
             limit: per_page,
             starting_date: startDate,
@@ -89,7 +123,13 @@ PosnicPro.salereport = {
             url: 'sales/salesReports',
             data: Object.assign({}, data, { serving_period: $('#sales-report-period').val() || undefined })
         };
+        var requestTag = type === 'salereportexport' ? 0 : (table.data('filterRequest') || 0) + 1;
+        if (requestTag) table.data('filterRequest', requestTag);
         PosnicPro.get(params, function (response) {
+            if (requestTag && table.data('filterRequest') !== requestTag) {
+                loader.find('.loadingSpinner:first').remove();
+                return;
+            }
             loader.find(".loadingSpinner:first").remove();
             if (response.type === 'success') {
                     (response.data.total > 0) ? $('#salereport_exportbtn').removeAttr('disabled') : $('#salereport_exportbtn').attr('disabled', 'disabled');
@@ -104,7 +144,7 @@ PosnicPro.salereport = {
                         var rowTotal = response.data.total;
                         if (rowTotal === 0) {
                             $('.reportsale_header').hide();
-                            let dateRange = $('#view_sales_daterange span span[data-toggle="tooltip"]').attr('data-original-title');
+                            let dateRange = daterange;
                 PosnicPro.renderNoRecords('.reportsale_norecord', 'No Records on ' + dateRange);
                             $('#reportsale_img_hide,.reportsale_norecord').show();
 
@@ -122,8 +162,10 @@ PosnicPro.salereport = {
                         for (var i = 0; i < response.data.list.length; i++) {
                             var row = response.data.list[i];
                             var row_no = (table.data('current_page') - 1) * table.data('per_page') + i + 1;
-                            var updateDate = PosnicPro.convertDate(row.string_date);
-                            var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right"><a class="sale_color" href="tel:' + row.customer_phone + '">' + row.customer_phone + '</a></td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + (row.extra_discount || 0) + '</span></td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + row.items_total + '</span></td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
+                            var updateDate = PosnicPro.salereport.displaySaleDate(row.string_date);
+                            var phoneText = String(row.customer_phone || '').trim();
+                            var phoneLink = phoneText ? $('<a class="sale_color">').attr('href', 'tel:' + phoneText).text(phoneText)[0].outerHTML : '';
+                            var trow = '<tr><td><i class="exploder"><span class="feather icon-plus-circle"></span></i></td> <td scope="row">' + row_no + '</td>  <td><a href="#/salereport/' + row._id + '"><i data-toggle="tooltip" class="table_model_item mobile_tooltip" title="View Details" data-t-title="lang_view_details_2">' + row.sales_id + '</i></a></td> <td class="export-date">' + updateDate + '</td> <td>' + row.customer_name + '</td> <td class="text-right">' + phoneLink + '</td> <td class="export-total-item text-center">' + row.number_of_items + '</td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + (row.extra_discount || 0) + '</span></td> <td class="export-price text-right">' + currency + '&nbsp;<span class="number">' + row.items_total + '</span></td> </tr><tr class="explode hide"><td style="background: #f9f8f8; display: none;"  colspan="12"><table class="table table-striped" cellspacing="0" width="100%" id="' + row._id + 'reportaction"><thead><tr><th><lang class="lang_item_name">Item name</lang></th><th class="text-center"><lang class="lang_sku_title">SKU</lang></th><th class="text-right"><lang class="lang_price_title">Price</lang></th><th class="text-right"><lang class="lang_qty_title">Qty</lang></th><th class="text-right"><lang class="lang_discount_title">Discount</lang></th><th class="text-right">Tax [%]</th><th class="text-right"><lang class="lang_total_title">Total</lang></th></tr></thead><tbody></tbody></table></td></tr>';
                             $('#view_salereport').children('tbody').append(trow);
                             for (var j = 0; j < row.items.length; j++) {
                                 var val = row.items[j];
@@ -171,7 +213,7 @@ PosnicPro.salereport = {
                             var date = val.string_date;
                             var id = val.sales_id;
                             var customer = val.customer_name;
-                            var phone = val.customer_phone;
+                            var phone = val.customer_phone || '';
                             var totalitems = val.number_of_items;
                             var extraDiscount = parseFloat(val.extra_discount) || 0;
                             
@@ -289,7 +331,7 @@ PosnicPro.instantreport = {
                         var rowTotal = response.data.total;
                         if (rowTotal === 0) {
                             $('.reportsale_instheader').hide();
-                            let dateRange = $('#view_sales_daterange span span[data-toggle="tooltip"]').attr('data-original-title');
+                            let dateRange = daterange;
                 PosnicPro.renderNoRecords('.reportinstance_norecord', 'No Records on ' + dateRange);
                             $('#reportinstance_img_hide,.reportinstance_norecord').show();
 
@@ -363,7 +405,7 @@ PosnicPro.instantreport = {
 PosnicPro.instantdetails = {
 
     instantdetailsTable: function () {
-        PosnicPro.appendReportTableBody('returndetails');
+        PosnicPro.appendReportTableBody('returndetails', '#view_instantdetails');
         var table = $('#view_instantdetails');
         var current_page = table.data('current_page');
         var per_page = table.data('per_page');
@@ -420,6 +462,10 @@ PosnicPro.instantdetails = {
 
 PosnicPro.salesummaryreport = {
     summaryreportTable: function () {
+        var exportTable = $('#sales-summary-export').removeAttr('data-export-include');
+        var exportRows = exportTable.children('tbody').empty();
+        var request = (exportTable.data('request') || 0) + 1;
+        exportTable.data('request', request);
         var BranchId = $(".sale_branch_value").val().toString();
         if (BranchId !== '') {
             var loader = $(".loader-summary-report");
@@ -437,6 +483,7 @@ PosnicPro.salesummaryreport = {
             };
             PosnicPro.get(params, function (response) {
                 loader.find(".loadingSpinner:first").remove();
+                if (exportTable.data('request') !== request) return;
                 if (response.type === 'success') {
                     var data = response.data;
                     $('#sale_summary_discounts').html(data.discounts.toFixed(2));
@@ -486,6 +533,22 @@ PosnicPro.salesummaryreport = {
                         dineInCard.hide();
                         takeAwayCard.hide();
                     }
+                    $('#sale-summary-line .card.bg-primary-rgba').each(function () {
+                        var card = $(this);
+                        if (card.css('display') === 'none') return;
+                        var metric = card.find('.kanban-tag h5').text().trim();
+                        var amount = card.find('.avatar-group h5').text().replace(/\s+/g, ' ').trim();
+                        var row = $('<tr>').appendTo(exportRows);
+                        $('<td>').text(metric).appendTo(row);
+                        $('<td>').text(amount).appendTo(row);
+                        var orders = card.find('h6 span[id]').text();
+                        if (orders) {
+                            var countRow = $('<tr>').appendTo(exportRows);
+                            $('<td>').text(metric + ' orders').appendTo(countRow);
+                            $('<td>').text(orders).appendTo(countRow);
+                        }
+                    });
+                    exportTable.attr('data-export-include', '');
                 } else {
                     PosnicPro.alert(response.type, response.message);
                 }
@@ -571,4 +634,7 @@ $(document).on("click", "#view_salereport tbody tr td .exploder", function () {
 });
 //end
 
-$(document).on('change.servingPeriod', '.sale_branch_value', function () { PosnicPro.salereport.loadPeriods(); });
+$(document).on('change.servingPeriod', '.sale_branch_value', function () {
+    // All reports share the branch initializer. Only refresh the visible sales report.
+    if ($('#salereport_new').is(':visible')) PosnicPro.salereport.loadPeriods();
+});

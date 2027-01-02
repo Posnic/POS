@@ -1,0 +1,583 @@
+[
+  {
+    "page": "onlineorders",
+    "aliases": ["pending online order review"],
+    "helpTerms": [["review", "see", "check", "find", "view"], ["online"], ["order", "orders"], ["pending", "awaiting approval", "waiting for approval"]],
+    "contextWords": ["my", "our", "incoming", "customer", "for"],
+    "guide": "Open Online orders for this outlet.\nThe queue appears when manual approval is on."
+  },
+  {
+    "page": "onlineorders",
+    "aliases": ["pending approval choices"],
+    "helpTerms": [["review", "see", "check", "find", "view"], ["pending approvals", "pending approval requests", "requests awaiting approval", "requests waiting for approval"]],
+    "contextWords": ["my", "our", "all"],
+    "guide": "Open Online orders for orders held for manual approval.\nFor other requests, which task needs approval?"
+  },
+  {
+    "page": "settings/hardware",
+    "aliases": ["receipt printer selection"],
+    "helpTerms": [["choose", "select", "switch", "change", "set", "configure", "pick"], ["printer"], ["receipt", "receipts", "bill", "bills"]],
+    "contextWords": ["different", "default", "used", "for", "to", "printing", "another", "on", "till"],
+    "guide": "On the desktop till, open Hardware Manager → Receipt Printer.\nChoose the printer and select Save settings."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt branding"],
+    "helpTerms": [["add", "show", "put", "include", "display", "print", "use"], ["logo"], ["receipt", "receipts", "bill", "bills"]],
+    "contextWords": ["shop", "store", "company", "business", "branch", "outlet", "to", "on", "in", "my", "our", "s"],
+    "guide": "Save the logo in Branches. Go to Core Settings → Print → Receipt Design.\nAdd Store logo and select Save designs."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt layout settings"],
+    "helpTerms": [["edit", "change", "customize", "customise", "design", "modify", "adjust"], ["receipt", "receipts"], ["layout", "design", "template", "format"]],
+    "contextWords": ["my", "our", "on", "for", "of"],
+    "guide": "Open Core Settings → Print → Receipt Design.\nIn the Receipt Designer, edit your layout and select Save designs."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee refund access"],
+    "helpTerms": [["cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["give", "grant", "allow", "enable", "permit"], ["return", "returns", "refund", "refunds"]],
+    "contextWords": ["access", "permission", "permissions", "to", "for", "issue", "process", "make", "sales", "sale"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nTill / POS Actions → enable Refund / return. Review the refund limit and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee discount approval"],
+    "helpTerms": [["cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["disable", "block", "prevent", "stop", "restrict", "disallow", "revoke", "remove"], ["discount", "discounts"], ["issuing", "giving", "applying", "apply", "issue", "give", "permission", "permissions", "access", "for", "from"]],
+    "contextWords": ["access", "permission", "permissions", "to", "for", "from", "applying", "issuing", "giving", "manual", "apply", "issue", "give"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nTill / POS Actions → turn off Apply discount for manager approval. Select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee financial visibility"],
+    "helpTerms": [["who can", "who may", "cashier", "cashiers", "staff", "employee", "employees", "user", "users", "team members"], ["change", "control", "manage", "restrict", "hide", "limit", "allow"], ["cost", "costs", "purchase prices", "purchase price"], ["hide", "access", "visibility", "see", "view"]],
+    "contextWords": ["purchase", "item", "product", "from", "to", "for", "can", "who", "may", "see", "view", "access", "visibility", "of"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to review this permission.",
+    "guide": "Employees → Edit → Role → Custom for individual permissions.\nDashboard → Financial figures (₹) also covers profit and expenses. Review access and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee branch assignment"],
+    "helpTerms": [
+      ["assign", "add", "grant", "give", "link"],
+      ["staff", "employee", "employees", "cashier", "cashiers", "user", "users"],
+      ["branch", "branches", "outlet", "outlets"],
+      ["to", "branch access", "outlet access"]
+    ],
+    "contextWords": ["access", "member", "members", "existing", "another", "other", "additional", "different", "second", "single", "one", "multiple", "specific", "selected", "current", "their", "this", "our", "for", "from", "to"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to update the assigned branches.",
+    "guide": "Open Employees → Edit → Choose Branch.\nSelect the additional branch, keep existing assignments and select Save."
+  },
+  {
+    "page": "users",
+    "form": "user_form_upload",
+    "aliases": ["employee branch removal"],
+    "helpTerms": [
+      ["remove", "unassign", "revoke", "unlink"],
+      ["staff", "employee", "employees", "cashier", "cashiers", "user", "users"],
+      ["branch", "branches", "outlet", "outlets"],
+      ["from", "branch access", "outlet access"]
+    ],
+    "contextWords": ["access", "member", "members", "existing", "another", "other", "additional", "different", "second", "single", "one", "multiple", "specific", "selected", "current", "their", "this", "our", "for", "from", "to"],
+    "actionAccess": [["user", "write"]],
+    "readOnlyGuide": "Ask someone with employee write access to update the assigned branches.",
+    "guide": "Open Employees → Edit → Choose Branch.\nDeselect the branch, keep at least one assigned and select Save."
+  },
+  {
+    "page": "inventorycounts",
+    "aliases": ["physical inventory worksheet"],
+    "requiresTracking": true,
+    "helpTerms": [
+      ["start", "begin", "perform", "conduct", "carry out", "open", "launch", "set up"],
+      ["stock count", "inventory count", "stock audit", "inventory audit", "stocktake", "stock take", "physical inventory"]
+    ],
+    "excludeTerms": ["how many", "how much", "delete", "cancel", "undo", "reopen", "difference", "differences", "discrepancies", "last", "and", "scan", "scanner", "barcode"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item write access to start the audit in Stock Counts.",
+    "guide": "Open Stock Counts → Start stock audit. Check the branch first.\nEnter the quantities you counted in New stock, then select Review changes."
+  },
+  {
+    "page": "inventorycounts",
+    "aliases": ["audit product search"],
+    "requiresTracking": true,
+    "helpTerms": [
+      ["scan", "scanner", "scanning", "barcode", "barcodes"],
+      ["stock count", "inventory count", "stock audit", "inventory audit", "stocktake", "stock take", "physical inventory"]
+    ],
+    "excludeTerms": ["how many", "how much", "delete", "checkout", "last", "cancel"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item write access to open the stock audit and check the SKU.",
+    "guide": "Scan a matching SKU in the audit search box.\nEnter New stock manually. Scans don’t add units."
+  },
+  {
+    "page": "stocklogs",
+    "aliases": ["stock adjustment ledger"],
+    "requiresTracking": true,
+    "helpTerms": [
+      ["stock", "inventory"],
+      ["adjustment", "adjustments"],
+      ["log", "logs", "history", "ledger", "records"]
+    ],
+    "excludeTerms": ["how many", "how much", "delete", "clear", "erase", "remove", "undo", "edit", "export", "cancel", "last", "this month", "this week", "and"],
+    "guide": "Open Stock Counts → Inventory logs.\nSearch by item or reference and open the movement to check the adjustment."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["received quantity correction"],
+    "helpTerms": [
+      ["correct", "fix", "edit", "change"],
+      ["purchase", "supplier", "delivery", "received", "receiving"],
+      ["quantity", "quantities", "too many", "too few", "unit count"]
+    ],
+    "contextWords": ["on", "for", "in", "of", "a", "the", "my", "our", "receipt", "invoice", "units", "items", "wrong", "incorrect", "it", "this", "that", "accidentally", "entered", "recorded", "stock", "by", "mistake", "fully", "partially", "partial"],
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Ask someone with receiving access to check the receipt and stock log.",
+    "guide": "Purchases → Received → Edit quantity.\nIf partial, check stock with a manager."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["alternate item supplier"],
+    "guide": "An item saves one supplier. For another supplier, open Purchases → Receive stock.\nChoose the supplier for this delivery, then add the item.",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "An item saves one supplier.\nAsk someone with receiving access to select the other supplier for this delivery."
+  },
+  {
+    "page": "items",
+    "aliases": ["item purchase log"],
+    "guide": "Open Items and select the product.\nCheck Recent stock movements for purchase entries."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier receipt lines"],
+    "helpTerms": [
+      ["supplier", "vendor", "purchase"],
+      ["invoice", "bill", "receipt", "delivery", "purchase"],
+      ["return", "send back"],
+      [
+        "one line",
+        "single line",
+        "one item",
+        "single item",
+        "part of",
+        "one product",
+        "single product"
+      ]
+    ],
+    "guide": "In Purchases, open the receipt → More → Return items.\nSelect only that line. Check quantity and credit first.",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Open the receipt in Purchases.\nAsk someone with receiving access to return the line."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier invoice history"],
+    "helpTerms": [
+      ["supplier", "vendor"],
+      ["invoices", "invoice", "bills", "bill"],
+      ["history", "past", "previous", "older"]
+    ],
+    "guide": "Filter Purchases by supplier and date.\nOpen the order → Supplier invoices and payments."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["open order export"],
+    "helpTerms": [
+      ["purchase order", "purchase orders"],
+      ["export", "download", "csv"],
+      [
+        "unfulfilled",
+        "not been fulfilled",
+        "not completed",
+        "open",
+        "pending",
+        "outstanding",
+        "incomplete",
+        "not received"
+      ]
+    ],
+    "guide": "Filter Purchases by Ordered and select Export.\nRepeat for Partially received to include open lines."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["scan into cart"],
+    "helpTerms": [
+      ["scan", "scanner", "scanning"],
+      ["cart", "basket", "new sale", "bill"],
+      ["item", "items", "product", "products", "barcode"]
+    ],
+    "guide": "In New Sale, click the item search box.\nScan the barcode and check the cart quantity."
+  },
+  {
+    "page": "items",
+    "aliases": ["barcode conflict"],
+    "helpTerms": [
+      ["barcode", "barcodes"],
+      ["duplicate", "duplicates", "two", "multiple", "same", "shared"],
+      ["fix", "correct", "resolve", "remove", "change"]
+    ],
+    "guide": "In Items, check both labels against the products.\nFix Barcode under Codes & variants and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Check both products in Items against their labels.\nAsk someone with item edit access to correct the barcode."
+  },
+  {
+    "page": "items",
+    "aliases": ["weighed products"],
+    "helpTerms": [
+      ["weight", "weighing scale", "weighed", "weigh"],
+      ["charge", "charging", "sell", "selling", "price", "pricing", "set up", "enable"]
+    ],
+    "guide": "Items → Stock & pricing. Set the unit and price.\nEnable Weighing scale and save. Missing? Ask your admin.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Ask someone with item edit access to set up weight pricing.\nConfirm the unit and selling price with them."
+  },
+  {
+    "page": "items",
+    "aliases": ["item photo editing"],
+    "helpTerms": [
+      ["product", "products", "item", "items"],
+      ["photo", "photos", "image", "images", "picture", "pictures"],
+      ["change", "update", "replace", "upload", "edit", "add"]
+    ],
+    "guide": "In Items, edit the product → Photos & details.\nChoose the new image, check the preview and save.",
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "You can view products in Items.\nAsk someone with item edit access to update the photo."
+  },
+  {
+    "page": "items",
+    "aliases": ["catalog price export"],
+    "helpTerms": [
+      ["product", "products", "item", "items", "catalog"],
+      ["price", "prices", "pricing"],
+      ["export", "exported", "download", "csv"]
+    ],
+    "guide": "Items → Export → Everything matching the filter.\nThe CSV includes selling prices."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["parked receipt guidance"],
+    "guide": "A parked bill has no paid receipt yet. Find it under New Sale → Parked.\nFor a paid receipt, resume the sale and print after payment."
+  },
+  {
+    "page": "sales",
+    "aliases": ["paid receipt guidance"],
+    "guide": "Open Sales History and find the paid bill by number or date.\nCheck the total, then choose Print on that bill."
+  },
+  {
+    "page": "settings/general",
+    "aliases": ["receipt paper format"],
+    "guide": "Open Core Settings → Print → Sales receipts.\nChoose Paper size to match the loaded roll or sheet, then save."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["walk in billing"],
+    "guide": "Yes. For a paid sale, use the outlet’s default Walk-in customer in New Sale.\nChoose a saved customer if they will owe a balance."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["cash change directions"],
+    "guide": "In New Sale → Pay, enter the cash received under Tender.\nReturn balance shows how much change to give back."
+  },
+  {
+    "page": "sales/new",
+    "aliases": ["partial sale payment"],
+    "guide": "In New Sale, choose the customer and open Pay.\nEnter only what they paid in Pay amount. Check Due before saving."
+  },
+  {
+    "page": "sales",
+    "aliases": ["credit card receipts"],
+    "guide": "Open Sales History for the period.\nCheck for Credit Card payments, including split bills."
+  },
+  {
+    "page": "sales",
+    "aliases": ["customer credit receipts"],
+    "guide": "Open Sales History for the period.\nLook for sales recorded as Credit."
+  },
+  {
+    "page": "sales",
+    "aliases": ["customer payment methods"],
+    "guide": "Open Sales History for the period.\nCompare payment methods on each customer’s bills."
+  },
+  {
+    "page": "userreport",
+    "aliases": ["cashier activity measures"],
+    "guide": "Employee Reports → Sales by employee.\nCompare the same branch and dates."
+  },
+  {
+    "page": "inventorycounts",
+    "aliases": ["expired stock entry"],
+    "actionAccess": [["item", "write"]],
+    "readOnlyGuide": "Open Stock Counts → Spoilage / damage.\nAsk someone with item write access to record the expired stock.",
+    "guide": "Stock Counts → Spoilage / damage.\nNew entry → Add products. Set the quantity and choose Expired."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["on account purchases"],
+    "guide": "Open Purchases and check the receipts.\nLook for On account, including bills paid later."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["supplier payment entry"],
+    "actionAccess": [["pos", "supplier_bill_pay"]],
+    "readOnlyGuide": "Open the order in Purchases.\nAsk someone with supplier payment access to record it.",
+    "guide": "Purchases → order → Supplier invoices and payments.\nCheck amount → Record payment."
+  },
+  {
+    "page": "purchaseorders",
+    "aliases": ["partial purchase receipt"],
+    "posPermission": "purchase_receive",
+    "actionAccess": [["receiving", "write"]],
+    "readOnlyGuide": "Open Purchases to view the order.\nAsk someone with receiving access to receive it.",
+    "guide": "Open the order in Purchases. Choose Receive, then Partially if shown.\nEnter only what arrived. Set other lines to zero. Leave the rest open."
+  },
+  {
+    "page": "lowstockitems",
+    "aliases": ["close restock basket"],
+    "guide": "Closing the Restock basket leaves stock unchanged.\nReopen it to review the quantities before finishing."
+  },
+  {
+    "page": "lowstockitems",
+    "mobileReport": {
+      "prompt": "Show low stock",
+      "guide": "Use “Show low stock” for this branch’s list."
+    },
+    "actionAccess": [["item", "write"], ["receiving", "write"]],
+    "readOnlyGuide": "Open Low Stock for this branch.",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["low stock", "low stock items", "low stock report", "low stock list", "low stock alerts", "items low on stock", "items running low"],
+    "guide": "Open Low Stock for this branch.\nSelect Restock beside the item."
+  },
+  {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["items below minimum stock"],
+    "guide": "Open Low Stock.\nLook for quantities below the reorder point.",
+    "mobileReport": {
+      "prompt": "Show items below minimum stock",
+      "guide": "Use “Show items below minimum stock” to see only shortages in this branch."
+    }
+  },
+  {
+    "page": "lowstockitems",
+    "operation": "get_items_itemLowStockTable",
+    "aliases": ["items at minimum stock"],
+    "guide": "Open Low Stock.\nLook for quantities equal to the reorder point.",
+    "mobileReport": {
+      "prompt": "Show items at minimum stock",
+      "guide": "Use “Show items at minimum stock” to see exact matches in this branch."
+    }
+  },
+  {
+    "page": "items",
+    "aliases": ["service item setup"],
+    "actionAccess": [["item", "write"]],
+    "guide": "Open Items → Add items → Standard item.\nSelect Service (no stock), enter the name and price, then save.",
+    "readOnlyGuide": "Ask someone with permission to add items to select Service (no stock)."
+  },
+  {
+    "page": "items",
+    "aliases": ["item reorder point"],
+    "actionAccess": [["item", "write"]],
+    "guide": "Open Items and edit the product.\nSet its Reorder point and save.",
+    "readOnlyGuide": "Ask someone with permission to edit items to change the product’s Reorder point."
+  },
+  {
+    "page": "items",
+    "aliases": ["out of stock report", "out of stock items", "items out of stock", "items that are out of stock", "sold out items", "out of stock products", "products that are out of stock"],
+    "guide": "Open Items and choose Out of stock in the Stock level filter.\nCheck the selected branch."
+  },
+  {
+    "page": "settings/taxmodule",
+    "aliases": ["new item tax defaults"],
+    "guide": "Open Settings → Tax → General → Tax Defaults.\nTurn on “Apply a default tax rate to new items”, choose the rate and select Save."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch currency guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nSelect Currency, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to change the outlet currency."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch timezone guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nSelect Time Zone, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to change the outlet time zone."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch address guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and edit the outlet.\nUpdate Address or Printing Address for receipts, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to update the outlet address."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch creation guide"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "Open Branches and select New.\nEnter the outlet details, check the time zone, then Save.",
+    "readOnlyGuide": "Ask a branch administrator to add a branch."
+  },
+  {
+    "page": "branches",
+    "aliases": ["branch upi setup"],
+    "actionAccess": [["branch", "write"]],
+    "guide": "For an Indian outlet, open Branches and edit the branch.\nUnder Pay by UPI, enter the UPI ID and display name, then save.",
+    "readOnlyGuide": "Ask a branch administrator to set up Pay by UPI for your Indian outlet."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
+    "aliases": ["expense category entry"],
+    "helpTerms": [
+      ["expense", "expenses", "money out", "cash book", "cashbook"],
+      ["add", "enter", "create", "set up", "type"],
+      ["category", "categories"]
+    ],
+    "contextWords": ["for", "in", "to", "on", "my", "new", "another", "name", "custom"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book → Add → Money Out.\nType the new name in Category (3 to 20 characters) when recording the expense."
+  },
+  {
+    "page": "itemreport",
+    "aliases": ["item profit instructions"],
+    "reportIntent": "product_profit",
+    "helpTerms": [
+      ["profit", "profits", "profitability"],
+      ["item", "items", "product", "products"],
+      ["see", "view", "check", "find", "look up"],
+      ["per", "each", "individual", "by", "every", "breakdown", "item profit", "product profit", "product profitability", "item profitability"]
+    ],
+    "contextWords": ["the", "gross", "on", "for", "of", "from", "report", "my", "sold", "in", "sales", "made"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for item, sales, report and financial access.",
+    "guide": "Reports → Inventory → Item.\nApply dates. Turn off Group by family for profit per item."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
+    "aliases": ["expense entry"],
+    "actionAccess": [["expense", "write"]],
+    "readOnlyGuide": "Ask your shop admin for permission to record expenses in Cash Book.",
+    "guide": "Open Cash Book and choose Money Out.\nCheck the amount and category before saving."
+  },
+  {
+    "page": "settings/cashbook",
+    "operation": "get_expenses",
+    "directions": "Open Cash Book. Choose Money Out for an expense or Money In for money received.",
+    "aliases": ["cash book", "cashbook", "record an expense", "record a cash movement", "money out", "money in"],
+    "guide": "Open Cash Book to record money received or spent outside sales. Choose Money Out for an expense or Money In for a receipt. Check the amount and category before saving. These entries do not adjust the expected cash in an open register."
+  },
+  {
+    "page": "settings/ai",
+    "operation": "post_ask_posnic_schedules",
+    "directions": "Open Settings → AI Assist → Schedules. Choose History for the last result or Edit for retry settings.",
+    "aliases": ["schedule retries", "how do i change schedule retries", "why did my scheduled report stop", "my scheduled report stopped", "why is my schedule paused"],
+    "guide": "Open Settings → AI Assist → Schedules and check History. A failed preparation retries every 15 minutes, twice by default. Choose Edit to set zero to three retries. If retries ran out, check your permissions and report settings, save any corrections, then choose Resume. An uncertain delivery needs operator review first to avoid a duplicate."
+  },
+  {
+    "page": "settings/ai",
+    "operation": "post_ask_posnic_schedules_id_run",
+    "directions": "Open Settings → AI Assist → Schedules. Choose History to see past runs.",
+    "aliases": ["scheduled reports", "schedule history", "recurring reports", "how do i pause a scheduled report", "how do i resume a scheduled report", "how do i run a scheduled report now"],
+    "guide": "Open Settings → AI Assist → Schedules. As the schedule owner, choose Edit to change delivery, Pause to stop future checks or Resume to restart them. Run now requests a check using the saved recipient. Refresh schedules and choose History to see the outcome. If a delivery needs review, check with the operator before sending again."
+  },
+  {
+    "page": "items",
+    "operation": "post_mobile_v1_inventory_availability",
+    "directions": "Open Items → Tools → Product availability. Search by SKU to find the product.",
+    "aliases": ["product availability", "archive discontinued product", "restore product for sale", "take a product off the till"],
+    "guide": "Open Items and choose Product availability. Search for the SKU, change Available for sale, then review and confirm. AI Assist can withdraw a product when you give its exact name or SKU. Check the affected bundles before approving. To offer it again, choose Product availability on the confirmation and turn Available for sale back on. Earlier receipts remain available for returns."
+  },
+  {
+    "page": "invoices",
+    "aliases": ["invoice line tax options"],
+    "helpTerms": [
+      ["invoice", "invoices"],
+      ["line", "lines", "item", "items", "row"],
+      ["tax", "gst", "vat"],
+      ["change", "edit", "select", "choose", "set", "adjust", "update", "remove"]
+    ],
+    "contextWords": ["one", "single", "just", "individual", "only", "on", "for", "in", "of", "rate", "my", "custom", "catalog", "catalogue", "draft", "issued", "per", "each", "different"],
+    "actionAccess": [["sales", "write"]],
+    "readOnlyGuide": "You need sales edit access to change a draft.\nOnly custom lines have a tax selector.",
+    "guide": "Invoices → Edit draft → choose tax on a custom line.\nCatalog lines and issued invoices have no tax selector."
+  },
+  {
+    "page": "invoices",
+    "operation": "post_invoices_id_payment",
+    "directions": "Open Invoices and select the invoice to see its payments.",
+    "aliases": ["invoice payment", "collect invoice payment", "record payment against invoice"],
+    "guide": "Open the outstanding invoice and choose Record payment. Enter the amount received, select the payment method and confirm. In AI Assist, give the invoice number, amount and payment method. Check the remaining balance before confirming. Retry the same payment request if its result is uncertain."
+  },
+  {
+    "page": "customers",
+    "aliases": ["customer phone editing"],
+    "actionAccess": [["customer", "write"]],
+    "readOnlyGuide": "Open Customers and find the right customer.\nAsk someone with edit access to update Phone.",
+    "guide": "Open Customers, find the customer and choose Edit.\nUpdate Phone and select Save."
+  },
+  {
+    "page": "customers",
+    "aliases": ["customer list export"],
+    "guide": "Open Customers and select Export.\nChoose This page or Everything matching the filter."
+  },
+  {
+    "page": "customers/new",
+    "form": "customer_add_form",
+    "operation": "post_customers",
+    "directions": "Open Customers and search by name or phone number.",
+    "aliases": [
+      "customer",
+      "client"
+    ],
+    "guide": "Open Customers and choose Add Customer. Enter the name and contact details, choose a category if needed, and save. When you choose a GST registration type, check the tax fields shown for that customer."
+  },
+  {
+    "page": "suppliers/new",
+    "form": "supplier_add",
+    "operation": "post_suppliers",
+    "directions": "Open Suppliers and search for the supplier by name.",
+    "aliases": [
+      "supplier",
+      "vendor"
+    ],
+    "guide": "Open Suppliers and choose Add Supplier. Enter the supplier details, complete the required fields shown on the form, and save."
+  },
+  {
+    "page": "quickreport",
+    "view": "modules/dailyReport.html",
+    "aliases": ["day end export"],
+    "helpTerms": [
+      ["day end", "dayend", "end of day", "daily sales"],
+      ["download", "export", "save", "get"],
+      ["pdf", "csv", "excel", "xlsx", "export"]
+    ],
+    "contextWords": ["report", "summary", "sales", "as", "to", "file", "in", "format", "my", "our", "copy", "of"],
+    "actionAccess": [["report", "read"]],
+    "readOnlyGuide": "Ask your shop admin for report access to export the Day-End Summary.",
+    "guide": "Open Reports → Sales → Day-End. Choose the date and select Apply.\nSelect Export, then PDF, CSV or Excel."
+  },
+  {
+    "page": "salereport",
+    "directions": "Open Sales Report. Use Filter to choose the branch and date range.",
+    "view": "modules/salesReport.html",
+    "aliases": [
+      "sales report",
+      "sale report",
+      "report sales"
+    ],
+    "guide": "Open Sales Report and select Filter. Choose a date range and branch, then choose Apply. In the receipt list you can narrow the results by customer or payment method."
+  }
+]

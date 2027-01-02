@@ -1,0 +1,142 @@
+const assert=require('node:assert/strict');
+module.exports=async(page,{db},reload=false)=>{
+    const origin=new URL(page.url()).origin;
+    assert.match(origin,/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+    assert.equal(await db.collection('branches').countDocuments({branch_name:'Test Bakery'}),1);
+    const sales=db.collection('sales'), stock=db.collection('items');
+    assert.equal(await sales.countDocuments(),0);
+    const barcode='8123000001199';
+    await stock.updateOne({name:'Croissant'},{$set:{barcodes:[barcode]}});
+    const initial=await stock.findOne({name:'Croissant'});
+    await page.setViewport({width:1366,height:768});
+    await page.goto(origin+'/public/keyboard-sale.html',{waitUntil:'domcontentloaded'});
+    const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:35000});
+    const snap=name=>process.env.BOARD&&page.screenshot({path:process.env.BOARD+'/'+name+'.png'});
+    const scan=async value=>{
+        await page.focus('#product-query');
+        await page.keyboard.type(value);
+        await page.keyboard.press('Enter');
+    };
+    const channel=await page.createCDPSession(), attempts=[];
+    let paid=0;
+    page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/sales')paid++;});
+    await channel.send('Fetch.enable',{patterns:[{urlPattern:'*/sales/hold',requestStage:'Response'}]});
+    channel.on('Fetch.requestPaused',async({requestId,request,responseStatusCode})=>{
+        if(request.method==='POST' && new URL(request.url).pathname==='/sales/hold'){
+            attempts.push({payload:JSON.parse(request.postData),status:responseStatusCode});
+            console.log('STATE hold status',responseStatusCode);
+            if(attempts.length===1 && responseStatusCode===200)
+                return channel.send('Fetch.failRequest',{requestId,errorReason:'ConnectionClosed'});
+        }
+        await channel.send('Fetch.continueRequest',{requestId});
+    });
+    try{
+        await wait('#product-query');
+        await page.select('.layout-choice','keyboard');
+        await scan('PNSELL1-00000000-0000-4000-8000-000000000154');
+        await wait('.seller-trigger.assigned');
+        await scan(barcode);
+        await wait('#hold-sale:not(:disabled)');
+        await page.keyboard.press('F4');
+        await wait('#park-cart[open]');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#park-cart[open]',{hidden:true});
+        assert.equal(attempts.length,0);
+        const hint=()=>page.$eval('#hold-sale',el=>[el.querySelector('kbd')?.textContent,el.getAttribute('aria-keyshortcuts')]);
+        assert.deepEqual(await hint(),['F4','F4']);
+        await page.click('#open-guide');
+        await page.click('#edit-keys');
+        await page.click('#key-action');
+        await page.keyboard.type('hold');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.$eval('#key-action',el=>el.textContent),'Hold sale');
+        await page.focus('#key-choice');
+        const remapped=async()=>{
+            await page.keyboard.down('Alt');
+            await page.keyboard.press('j');
+            await page.keyboard.up('Alt');
+        };
+        await remapped();
+        await page.click('#key-save');
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await hint(),['Alt+J','Alt+J']);
+        await page.focus('#product-query');
+        await page.keyboard.press('F4');
+        assert.equal(await page.$('#park-cart[open]'),null);
+        await snap('remapped');
+        await remapped();
+        await wait('#park-cart[open]');
+        await snap('confirm');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#park-cart [role=alert]').textContent.length>0,{timeout:30000});
+        assert.equal(attempts.length,1);
+        assert.equal(attempts[0].status,200);
+        const held=await sales.findOne({});
+        assert.equal(held.sale_process,'Hold');
+        assert.equal(held.payment_status,'Unpaid');
+        assert.equal(Number(held.sales_total),Number(initial.selling_price));
+        assert.equal(held.salesperson_credit?.code,'S014');
+        assert.equal(held.salesperson_credit?.via,'badge');
+        const after=await stock.findOne({_id:initial._id});
+        console.log('STATE held',held.sale_process,held.payment_status,held.sales_total,initial.available_quantity,after.available_quantity);
+        assert.equal(after.available_quantity,initial.available_quantity-1);
+        for(let i=0;i<4;i++){
+            await page.keyboard.press('Escape');
+            await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,60)));
+            assert.ok(await page.$('#park-cart[open] #park-confirm:enabled'));
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'park-confirm');
+        }
+        console.log('Escape before submission and repeated Escape during recovery passed');
+        await snap('retry');
+        if(reload){
+            await page.reload({waitUntil:'domcontentloaded'});
+            await wait('.sale-recovery [data-sale-entry]');
+            await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),
+                page.click('.sale-recovery [data-sale-entry]')]);
+            const retry='#desktop-order-recovery[open] section button';
+            await wait(retry);
+            assert.match(await page.$eval('#desktop-order-recovery h5',el=>el.innerText),/hold sale/i);
+            await snap('recovery');
+            await page.focus(retry);
+        }
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(reload?'#desktop-order-recovery section button':'#park-cart[open]',{hidden:true,timeout:30000});
+        assert.equal(attempts.length,2);
+        assert.deepEqual(attempts[0],attempts[1]);
+        assert.equal(paid,0);
+        assert.equal(await sales.countDocuments(),1);
+        assert.deepEqual(await sales.findOne({}),held);
+        assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+        if(reload){
+            console.log('Unpaid hold recovery after reload passed');
+            return;
+        }
+        await page.waitForFunction(()=>document.activeElement.id==='product-query');
+        await page.click('#parked');
+        await wait('#parked-list div button');
+        await snap('held');
+        console.log('Held retry passed');
+        let lookups=0;
+        page.on('request',request=>{
+            if(new URL(request.url()).pathname==='/sales-team/lookup')lookups++;
+        });
+        await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),
+            page.click('#parked-list div button')]);
+        await page.waitForFunction(()=>document.querySelectorAll('[id^=touchsale_item_qty]').length===1 &&
+            window.PosnicPro?.sales?.seller?.value()==='S014',{timeout:45000});
+        await wait('#classic-salesperson .seller-trigger');
+        assert.match(await page.$eval('#classic-salesperson .seller-trigger',el=>el.innerText),/Meena/);
+        assert.equal(await page.$eval('#grand_total',el=>Number(el.value)),Number(held.sales_total));
+        assert.equal(await page.$eval('[id^=touchsale_item_qty]',el=>Number(el.value)),1);
+        assert.equal(lookups,1);
+        assert.deepEqual(await sales.findOne({}),held);
+        assert.deepEqual(await stock.findOne({_id:initial._id}),after);
+        assert.equal(paid,0);
+        await snap('restored');
+        console.log('Restored parked seller, quantity and total with one roster lookup');
+    }catch(error){
+        console.log('STATE failure',await page.evaluate(()=>document.body.innerText.slice(-420)));
+        await snap('hold-error');
+        throw error;
+    }finally{await channel.send('Fetch.disable');await channel.detach();}
+};

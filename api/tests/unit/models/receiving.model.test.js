@@ -1371,7 +1371,7 @@ describe('Receiving — static method registration', () => {
         src.indexOf('invoice_total_declared !== undefined'),
         src.indexOf('invoice_total_mismatch')
       );
-      expect(mismatchBlock).toMatch(/chargesTotal/);
+      expect(mismatchBlock).toMatch(/computedGrand = updateData\.total_amount/);
       /* the tax heads never see a charge */
       const taxBlock = src.slice(src.indexOf('igst_tax:'), src.indexOf('tax_fields:'));
       expect(taxBlock).not.toMatch(/charge/i);

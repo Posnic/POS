@@ -31,7 +31,7 @@ class BaseController {
     const role = (user.usertype || user.role || '').toLowerCase();
 
     // The tenant's own top accounts bypass the matrix.
-    if (['super_admin', 'owner', 'admin'].includes(role)) {
+    if (require('../utils/account-authority').moduleAdministrator(user)) {
       return true;
     }
 

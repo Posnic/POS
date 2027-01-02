@@ -57,6 +57,7 @@ function processJs(index, page, url) {
     if (!isJs) {
         return false;
     }
+    if (!fs.existsSync(url)) throw new Error(`Missing JavaScript source for ${page}: ${url}`);
     let base = path.basename(url);
     let isMinJs = base.includes('.min.js')
     if (!isMinJs) {
@@ -67,16 +68,9 @@ function processJs(index, page, url) {
 }
 
 function mergeNonMinJsFile(index, page, url) {
-    if (!fs.existsSync(url)) {
-        console.log('WARNING !!!'+ url + ' FILE NOT EXIST')
-        taskCount--;
-        return;
-    }
     fs.readFile(url, "utf8", function read(err, data) {
         if (err) {
-            console.log('ERROR reading', url, err);
-            taskCount--;
-            return;
+            throw err;
         }
         minifyFile(url, data).then(function (code) {
             js[page][index] = code;
@@ -86,11 +80,6 @@ function mergeNonMinJsFile(index, page, url) {
 }
 
 function mergeMinJsFile(index, page, url) {
-    if (!fs.existsSync(url)) {
-        console.log('WARNING !!!'+ url + ' FILE NOT EXIST')
-        taskCount--;
-        return;
-    }
     fs.readFile(url, "utf8", function read(err, data) {
         if (err) {
             throw err;

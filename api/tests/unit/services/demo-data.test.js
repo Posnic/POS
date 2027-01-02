@@ -240,6 +240,17 @@ describe('every doorway to selling honours the demo filter', () => {
 
   test.each(DOORWAYS)('%s excludes deleted items', (name, until) => {
     const body = fnBody(name, until);
+    if (name === 'async getOnlineSalesItems(' || name === 'async getOnlineItemsAjaxList(') {
+      expect(body).toContain("require('../services/ask-posnic-catalog').activeCatalog()");
+      const { activeCatalog } = require('../../../src/services/ask-posnic-catalog');
+      expect(activeCatalog()).toMatchObject({
+        del_status: { $nin: [1, '1', true] },
+        is_deleted: { $ne: true },
+        is_active: { $nin: [false, 0, 'false', '0'] },
+        item_status: { $nin: ['instant', 'inactive', 'draft', 'deleted'] },
+      });
+      return;
+    }
     expect(body).toMatch(/del_status: \{ \$nin: \[1, '1', true\] \}/);
   });
 

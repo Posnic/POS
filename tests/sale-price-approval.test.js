@@ -16,3 +16,14 @@ test('sale-only price approval reaches checkout without requiring a discount', (
   assert.equal(JSON.parse(params.data).price_override_approval_token, 'signed-price-approval');
   assert.equal(JSON.parse(params.data).items[0].sale_inline_item_price, 70);
 });
+
+test('catalogue savings reach tender, but an incremental line or bill discount needs approval',()=>{
+ const PosnicPro={sales:{lineEdit:{},SaleTableLineItems:{sku:{addSalesLineItemDiscountPercentage:10}}},posCan:()=>false,i18n:{t:(_,s)=>s}};
+ let approved=0,prompted=0;
+ PosnicPro.requireManagerApproval=(action)=>{assert.equal(action,'discount_apply');prompted++};
+ vm.runInNewContext(source.slice(source.indexOf('PosnicPro.sales._num ='),source.indexOf('/*********** START - ADD NEW SALES')),{PosnicPro});
+ const run=(pct,extra=0)=>PosnicPro.sales.guardDiscountApproval({data:JSON.stringify({items:[{item_id:'sku',item_price_total:1000,item_quantity:2,item_discount_percentage:pct}],extra_discount:extra})},()=>approved++);
+ run(10);run(15);run(10,20);
+ assert.equal(approved,1);
+ assert.equal(prompted,2);
+});

@@ -48,10 +48,7 @@ concurrency:
 # silently does nothing on the runner - which is the one place it was needed.
 env:
   TZ: Asia/Kolkata
-  # puppeteer arrives as a transitive dependency (whatsapp-web.js) and its
-  # postinstall downloads a whole Chrome from Google's CDN - which 403s
-  # often enough to fail unrelated commits at `npm ci`. No CI job launches
-  # a browser, so the download is pure risk with no benefit.
+  # Use the hosted runner's Chrome for browser tests. Other jobs need no download.
   PUPPETEER_SKIP_DOWNLOAD: "1"
 
 # Least privilege for GITHUB_TOKEN.
@@ -102,9 +99,16 @@ jobs:
       # where those stand.
       - name: Unit tests
         working-directory: api
+        # Patched MongoDB drivers dynamically import their runtime adapters inside Jest.
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
         run: |
-          npx jest -c jest.ci.config.js --ci --forceExit             --coverageReporters=text-summary --coverage 2>&1 | tee ../.jest-api.log
+          node --experimental-vm-modules node_modules/jest/bin/jest.js -c jest.ci.config.js --ci --forceExit             --coverageReporters=text-summary --coverage 2>&1 | tee ../.jest-api.log
           exit ${PIPESTATUS[0]}
+
+      - name: Owner ledger replica-set integration
+        working-directory: api
+        run: node --test --test-force-exit tests/owner.integration.cjs
 
       - name: Mobile POS integration
         working-directory: api
@@ -115,6 +119,10 @@ jobs:
       - name: Captain pairing and delivery authority integration
         working-directory: api
         run: node --test tests/captain-access.integration.cjs
+
+      - name: Concurrent Captain submissions and replay protection
+        working-directory: api
+        run: node --test --test-force-exit tests/captain-concurrency.integration.cjs
 
       # The README carries a test count, a coverage figure and an endpoint
       # count. All three are hardcoded and all three drift; the readiness audit
@@ -159,15 +167,14 @@ jobs:
       # exists to cause cannot happen. These boot the real server against a
       # real MongoDB and talk to it over HTTP.
       #
-      # The URI is a secret and never appears in this file. Without it the
-      # tests skip and say why, rather than passing quietly - a green tick
-      # that means nothing is worse than a job that is not there.
-      #
-      # On a release tag that is not good enough. A skip is invisible in the
-      # summary, so the one job that talks to a real database could quietly not
-      # run on the only build that reaches shops. Releases fail instead, and
-      # say what to do about it.
-      #
+      # Branch and PR checks use a fresh loopback mongod. Run the same
+      # write/read/drop preflight and REST tests even without secrets.
+      # Tags and manual builds retain their existing hosted checks.
+      - name: REST smoke tests on isolated MongoDB
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
+        working-directory: api
+        run: node ../.github/scripts/test-local-rest.cjs
+
       # Checking the secret is non-empty is not enough either. A cluster whose
       # allowlist excludes the runner, a user scoped to one database, or a free
       # cluster that has auto-paused all pass that check and then fail as
@@ -182,10 +189,24 @@ jobs:
         run: node scripts/check-ci-database.js
 
       - name: REST smoke tests
+        if: github.event_name != 'pull_request' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/'))
         working-directory: api
         env:
           CI_MONGODB_URI: ${{ secrets.CI_MONGODB_URI }}
-        run: npx jest tests/api --ci --forceExit --runInBand
+        run: node --experimental-vm-modules node_modules/jest/bin/jest.js tests/api --ci --forceExit --runInBand
+
+      - name: Install local AI Assist PDF worker assets
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: AI Assist workflows against isolated MongoDB
+        working-directory: api
+        run: |
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          export PUPPETEER_EXECUTABLE_PATH="$chrome" ASSIST_BROWSER_BIN="$chrome" CHROME_PATH="$chrome"
+          npm run test:ai-assist
+          node --test --test-concurrency=1 tests/business-return.integration.cjs tests/business-stock.integration.cjs tests/item-expiry-reminders.integration.cjs
 
   api-docs:
     name: API docs are current

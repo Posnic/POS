@@ -68,7 +68,7 @@
   const cash=at('cashTab');const cpin=cash.querySelector('[name="cdPin"]').closest('div').parentElement;
   const auto=at('cdAutoOpen').parentElement;const test=at('cdOpenBtn');const save=cash.querySelector('[onclick="cdSaveConfig()"]');
   const printer=at('cdPrinterConfig');const cashStatus=at('cdStatus');
-  cash.replaceChildren(cashStatus,panel('Drawer connection',[printer]),panel('When to open',[auto,details('Drawer connector',[cpin])]),panel('Test the drawer',[make('p','hw-note','Test only when the counter is attended.'),test]),panel('',[save]));
+  cash.replaceChildren(cashStatus,panel('Drawer connection',[printer]),panel('When to open',[at('cdManualOpen').parentElement,auto,details('Drawer connector',[cpin])]),panel('Test the drawer',[make('p','hw-note','Test only when the counter is attended.'),test]),panel('',[save]));
   test.textContent='Test open drawer';save.textContent='Save changes';save.classList.add('btn-primary');
   printer.querySelector('label').textContent='Connected through printer';printer.querySelector('button').textContent='Refresh printers';
   heading('cashTab','Cash drawer','Choose its printer connection and when the drawer opens.');

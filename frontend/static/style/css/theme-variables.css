@@ -2605,6 +2605,13 @@ body {
    harmonises, with universal fallbacks so it stays meaningful.
    ===================================================================== */
 .jq-toast-wrap { width: 340px; }
+@media (max-width: 391px) {
+    .jq-toast-wrap.bottom-right,
+    .jq-toast-wrap.top-right {
+        right: 12px;
+        max-width: calc(100vw - 24px);
+    }
+}
 .jq-toast-single {
     position: relative;
     background: var(--theme-card-bg, #ffffff) !important;
@@ -3022,7 +3029,7 @@ html:not([data-theme]) .card-body {
 #infobar-settings-sidebar-tender-details.sidebarview .infobar-settings-sidebar-head {
     display: block !important;
     position: fixed !important;
-    top: 12px !important;
+    top: calc(var(--titlebar-h, 0px) + 12px) !important;
     right: 8px !important;
     left: auto !important;
     width: auto !important;
@@ -3569,11 +3576,25 @@ html:not([data-theme]) .loadingSpinner::after {
 .sales-history-stat strong { font-variant-numeric:tabular-nums; }
 @media(max-width:767px) { .sales-history-summary { margin-left:0; width:100%; } }
 /* Recovery notice stays in document flow below the fixed dashboard chrome. */
-#offline_recovery_notice{margin-top:84px!important}
+#offline_recovery_notice { margin-top: calc(var(--posnic-header-height, 70px) + 14px) !important; }
 
-/* One compact sale search row; customer actions stay inside its popup. */
-.sales-search-toolbar { flex-wrap: nowrap; gap: 8px; margin-bottom: 12px; }
-.sales-search-toolbar #sales_new_item_name { min-width: 0; }
+/* The item list follows its input width. Use the width of the Classic sale pane. */
+.sale-item-search { margin-bottom: 12px; }
+.sale-item-search #sales_new_item_name { min-width: 0; flex: 1 1 100%; }
+:where(.sales-search-toolbar) { display: contents; }
+#sales_new:has(#items_view_hide[style*="display: none"]) .sales-search-toolbar { display: none; }
+/* A pending item lookup can finish after focus moves into a customer form. */
+body:has(#sale_pay_target:not([hidden]), #sales_customer_btn[aria-expanded="true"], #sales_customer_search:not([hidden]), #infobar-settings-sidebar-customer.sidebarshow) .sales-item-suggestions {
+    display:none !important;
+}
+.sales-item-suggestions .sug-name,
+.sales-item-suggestions .sug-meta,
+.sales-item-suggestions .sug-side,
+.sales-item-suggestions .sug-stock {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.sales-item-suggestions .sug-side { max-width: 40%; }
 .sales-search-toolbar .sales-customer-btn { flex: 0 0 40px; padding: 6px; }
 #sales_customer_popup { width: 440px; max-height: min(640px, 75vh); overflow-y: auto; color: var(--theme-text-primary); }
 #sales_customer_popup #sales_new_customer_name { margin-bottom: 8px; }
@@ -3581,15 +3602,229 @@ html:not([data-theme]) .loadingSpinner::after {
 #sales_customer_results .autocomplete-suggestions { position: relative !important; top: auto !important; left: auto !important; width: 100% !important; max-height: 180px !important; }
 #sales_customer_add_new { background: transparent; border: 1px solid currentColor; margin: 10px 0; }
 
-/* Direct customer entry alongside item search; optional details stay compact. */
-.sales-search-toolbar .sales-customer-entry { flex:0 1 38%; min-width:180px; margin:0; gap:0; flex-wrap:nowrap; position:relative; }
+/* Direct customer entry in the sale header; optional details stay compact. */
+.sales-search-toolbar .sales-customer-entry { flex:1 1 210px; min-width:185px; max-width:330px; margin:0; gap:0; flex-wrap:nowrap; position:relative; }
 .sales-search-toolbar .sales-customer-entry input { width:0; flex:1 1 0; border-radius:5px 0 0 5px; }
 .sales-search-toolbar .sales-customer-btn { height:38px; border-radius:0 5px 5px 0; }
 .sales-customer-search-pop { position:absolute; top:44px; right:0; width:100%; min-width:260px; z-index:1051; padding:8px; background:var(--theme-body-bg); color:var(--theme-text-primary); border:1px solid var(--theme-border-color); border-radius:8px; box-shadow:0 8px 24px #0003; }
-#sales_customer_popup { width:360px; padding:16px; }
+#sales_customer_popup { top:0; width:360px; padding:16px; }
 #sales_customer_popup .sales-customer-address { margin:16px 0; }
 #sales_customer_popup .sales-customer-pop-action { display:inline-flex; }
 #sales_customer_add_new { width:100%; text-align:left; border:0; border-top:1px solid var(--theme-border-color); margin:4px 0 0; border-radius:0; }
 .sales-customer-gst[hidden],#sales_customer_search[hidden] { display:none!important; }
 #sales_gst_breakdown { color:var(--theme-text-primary); margin-top:4px; }
-@media(max-width:480px) { .sales-search-toolbar { flex-wrap:wrap; } .sales-search-toolbar #sales_new_item_name { flex-basis:100%; } .sales-search-toolbar .sales-customer-entry { flex-basis:100%; } }
+#sales_new .sale-header-actions { container: seller-tools / inline-size; }
+@media (max-width: 1100px) {
+    .sales-search-toolbar .sales-customer-search-pop { inset-inline: 0 auto; }
+}
+@container seller-tools (max-width: 800px) {
+    .sales-search-toolbar .sales-customer-entry { flex: 1 1 180px; }
+    .sales-search-toolbar .sales-customer-entry input { max-width: none; }
+    .sales-search-toolbar .sales-customer-search-pop { inset-inline: 0 auto; min-width: min(260px, 100cqw); }
+}
+
+/* Shared badge selector in the Classic customer toolbar and Modern cart. */
+:is(#classic-salesperson, #seller-selection) .seller-trigger {
+    display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px;
+    border: 1px solid var(--theme-border-color); border-radius: 5px; cursor: pointer;
+    color: var(--theme-text-secondary); background: var(--theme-card-bg); font-size: 14px;
+}
+.seller-trigger svg { flex: none; color: var(--theme-primary-color); }
+.seller-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#classic-salesperson { flex: 0 0 auto; }
+#classic-salesperson .seller-trigger { width: clamp(146px, 10vw, 180px); justify-content: center; }
+:is(#classic-salesperson, #seller-selection) .seller-trigger:is(.assigned, :hover) {
+    background: color-mix(in srgb, var(--theme-primary-color) 9%, var(--theme-card-bg));
+    border-color: var(--theme-primary-color); color: var(--theme-primary-color); font-weight: 600;
+}
+.seller-trigger.assigned span { text-align: start; font-size: 14px; line-height: 16px; min-width: 0; }
+.seller-trigger.assigned small { display: block; font-size: 11px; line-height: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.seller-trigger.assigned small::before { content: "✓ "; }
+.seller-picker .seller-clear { padding: 6px 0; margin-top: 8px; border: none; background: none; color: var(--theme-primary-color); cursor: pointer; font-size: 14px; }
+:is(#classic-salesperson, #seller-selection) .seller-trigger.invalid { border-color: #cb4545; color: #cb4545; }
+:is(#classic-salesperson, #seller-selection) .seller-picker {
+    position: fixed; inset: auto; margin: 0; padding: 16px; border-radius: 10px;
+    width: min(340px, 95vw); max-height: 90dvh; overflow: auto; box-sizing: border-box;
+    border: 1px solid var(--theme-border-color); background: var(--theme-card-bg);
+    color: var(--theme-text-primary); box-shadow: 0 8px 32px #14264b26;
+}
+dialog.seller-picker::backdrop { background: rgb(17 33 68 / 12%); }
+.seller-picker header, .seller-picker > div { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.seller-picker header button { border: none; background: transparent; color: inherit; font-size: 21px; cursor: pointer; }
+.seller-picker > div button { border: none; border-radius: 5px; background: var(--theme-primary-color); color: var(--theme-btn-primary-text); padding: 8px 12px; cursor: pointer; }
+.seller-picker > div input { flex: 1; min-width: 0; }
+.seller-picker select { margin-top: 10px; width: 100%; }
+.seller-picker p, .seller-picker small { color: var(--theme-text-muted); font-size: 14px; margin: 6px 0 14px; }
+.seller-picker small:not(:empty) { display: block; margin: 8px 0 0; }
+.sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 0 1 194px; }
+@container seller-tools (max-width: 620px) {
+    #classic-salesperson .seller-trigger { width: min(166px, 40cqw); }
+    .sales-search-toolbar:has(#classic-salesperson:not([hidden])) .sales-customer-entry { flex: 1 1 150px; min-width: 128px; }
+}
+
+#v-pills-cashregister #close_cash_edit {
+    min-height: 44px;
+    color: var(--theme-text-primary, #212529);
+    text-decoration: underline;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#close_cash_review dl > div { align-items: center; }
+#close_cash_review dt { min-width: 0; }
+#v-pills-cashregister #register_close_reason:focus,
+#close_cash_edit:focus {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+#delete_denomination_modal .modal-footer .btn {
+    min-height: 44px;
+    min-width: 6rem;
+    margin: .375rem;
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+}
+#delete_denomination_modal .modal-footer .btn:enabled:hover {
+    text-decoration: underline;
+}
+#delete_denomination_modal .modal-footer .btn:focus,
+#v-pills-cashregister #register_delete_sheet:focus {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
+#v-pills-cashregister #register_delete_sheet {
+    min-height: 44px;
+    color: var(--theme-text-primary, #212529) !important;
+    background-color: var(--theme-card-bg, #fff) !important;
+    border-color: currentColor !important;
+}
+/* Keep the selected register action legible on warm, light and dark counters. */
+#v-pills-cashregister #register_cloeButton {
+    min-height: 44px;
+    width: 100%;
+}
+#delete_denomination_modal #register_delete_confirm,
+#v-pills-cashregister #register_cloeButton {
+    color: var(--theme-card-bg, #fff) !important;
+    background-color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#v-pills-cashregister #register_cloeButton:enabled:hover {
+    text-decoration: underline;
+}
+#v-pills-cashregister #register_cloeButton:focus {
+    outline: 3px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 3px;
+    box-shadow: none !important;
+}
+
+/* Keep register controls clear of the fixed dashboard bar on keyboard focus. */
+#v-pills-cashregister :is(input, button, textarea, a) {
+    scroll-margin-block-start: 6rem;
+}
+@media (min-width: 1200px) and (min-height: 680px) {
+    /* On side-by-side tills keep the count in view as focus moves to Close. */
+    #v-pills-cashregister #register_cloeButton {
+        scroll-margin-block-start: min(29rem, 65vh);
+    }
+}
+/* Register worksheet: a fixed target for each note, even at zero. */
+#register_render_amount {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr));
+    gap: .6rem;
+    margin-bottom: 1rem;
+}
+#register_render_amount .register-note {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 3.5rem 2.75rem;
+    align-items: stretch;
+    border-radius: 6px;
+    border: 1px solid var(--theme-border-color, #acb4bb);
+    color: var(--theme-text-primary, #212529);
+    font-variant-numeric: tabular-nums;
+}
+#register_render_amount .register-note > * {
+    min-width: 0;
+    min-height: 44px;
+    text-align: center;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: transparent;
+    padding: .25rem;
+    border: 0;
+    overflow-wrap: anywhere;
+}
+#register_render_amount .register-note input {
+    border-inline: 1px solid var(--theme-border-color, #acb4bb);
+    background: var(--theme-body-bg, #f5f6f8);
+}
+#register_render_amount button:enabled:hover,
+#register_render_amount button:enabled:active {
+    color: var(--theme-card-bg, white);
+    background: var(--theme-text-primary, #212529);
+}
+#register_render_amount :disabled { opacity: .55; cursor: not-allowed; }
+#register_render_amount input[aria-invalid=true] { border: 2px dashed currentColor; }
+#register_render_amount .register-note > :focus,
+#apply_register_count:focus {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+#apply_register_count, #saveDenominationBtn { min-height: 44px; white-space: normal; }
+
+#register_render_amount input::placeholder {
+    color: var(--theme-text-secondary, #555) !important;
+    opacity: 1 !important;
+}
+#register_overview_body .register-replica {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    margin-inline-end: .4rem;
+    padding: .25rem .5rem;
+    border: 1px solid var(--theme-border-color);
+    border-radius: .375rem;
+    font-size: .9375rem;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--theme-text-primary);
+    background: var(--theme-card-bg);
+    vertical-align: middle;
+}
+.register-note-actions {
+    display: flex;
+    justify-content: center;
+    gap: .65rem;
+    flex-wrap: wrap;
+}
+.register-note-actions .btn {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#v-pills-cashregister .register-note-actions .btn-primary {
+    color: var(--theme-card-bg, #fff) !important;
+    background-color: var(--theme-text-primary, #212529) !important;
+    border-color: var(--theme-text-primary, #212529) !important;
+}
+#v-pills-cashregister .register-note-actions .btn-primary:focus {
+    outline: 2px solid var(--theme-text-primary, #212529) !important;
+    outline-offset: 2px;
+}
+#v-pills-cashregister #apply_register_count {
+    color: var(--theme-text-primary, #212529);
+    background-color: var(--theme-card-bg, white);
+    border-color: currentColor;
+}
+#v-pills-cashregister #apply_register_count:enabled:hover { text-decoration: underline; }
+#v-pills-cashregister #apply_register_count:focus {
+    outline: 2px solid currentColor !important;
+    outline-offset: 2px;
+}

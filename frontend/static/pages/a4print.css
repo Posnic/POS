@@ -263,6 +263,13 @@
     page-break-inside: avoid;
   }
 
+  /* Let the layout rows enclosing the entire item table span pages.
+     Keeping them together creates a blank sheet on long invoices. */
+  body #receipt_wrapper tr:has(.print-invoice-a4-table-content) {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
   /*
    * Keep the totals with something above them.
    *

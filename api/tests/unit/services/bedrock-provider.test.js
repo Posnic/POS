@@ -25,6 +25,61 @@ test('a dedicated Bedrock profile does not replace process-wide AWS credentials'
   }
 });
 
+test('managed requests reuse transport but isolate payloads and drain prior configuration', async () => {
+  const { BedrockRuntimeClient } = require('@aws-sdk/client-bedrock-runtime');
+  const prior = process.env.AWS_REGION;
+  const first = { send: jest.fn(), destroy: jest.fn() };
+  let finish;
+  first.send
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    )
+    .mockResolvedValue({ usage: { inputTokens: 2 } });
+  const second = {
+    send: jest.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue({ usage: {} }),
+    destroy: jest.fn(),
+  };
+  BedrockRuntimeClient.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
+  try {
+    process.env.AWS_REGION = 'test-a';
+    const slow = provider.ask({ prompt: 'first' });
+    expect((await provider.ask({ prompt: 'second' })).tokensIn).toBe(2);
+    expect(first.send.mock.calls.map(([cmd]) => cmd.input.messages[0].content)).toEqual([
+      [{ text: 'first' }],
+      [{ text: 'second' }],
+    ]);
+    let finishEmbedding;
+    first.send.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishEmbedding = resolve;
+        })
+    );
+    const search = provider.embed('Approved help');
+    process.env.AWS_REGION = 'test-b';
+    await expect(provider.ask({ prompt: 'third' })).rejects.toThrow('offline');
+    expect(first.destroy).not.toHaveBeenCalled();
+    finish({ usage: { inputTokens: 7 } });
+    expect((await slow).tokensIn).toBe(7);
+    expect(first.destroy).not.toHaveBeenCalled();
+    finishEmbedding({
+      body: Buffer.from(
+        JSON.stringify({ embedding: Array(256).fill(0.0625), inputTextTokenCount: 2 })
+      ),
+    });
+    expect((await search).tokensIn).toBe(2);
+    expect(first.destroy).toHaveBeenCalledTimes(1);
+    await provider.ask({ prompt: 'fourth' });
+    expect(second.send).toHaveBeenCalledTimes(2);
+  } finally {
+    if (prior === undefined) delete process.env.AWS_REGION;
+    else process.env.AWS_REGION = prior;
+  }
+});
+
 test('Bedrock uses Converse with bounded output and returns usage for the ledger', async () => {
   const client = {
     send: jest.fn(async () => ({
@@ -98,4 +153,61 @@ test('embedding output with missing usage or invalid dimensions cannot be treate
       })
     ).rejects.toThrow('Invalid embedding');
   }
+});
+
+test.each(['low', 'medium'])('Nova sends %s effort within the POS output cap', async (effort) => {
+  const client = { send: jest.fn(async () => ({ usage: {} })) };
+  await provider.ask({ prompt: 'Check stock', effort }, client);
+  const input = client.send.mock.calls[0][0].input;
+  expect(input.additionalModelRequestFields.reasoningConfig).toEqual({
+    type: 'enabled',
+    maxReasoningEffort: effort,
+  });
+  expect(input.inferenceConfig.maxTokens).toBe(4000);
+});
+
+test('native report planning keeps filters and schema choices without repeating the catalog', async () => {
+  const tool = (name, properties, description) => ({
+    toolSpec: { name, description, inputSchema: { json: { type: 'object', properties } } },
+  });
+  const tools = [
+    tool('report', { report: { enum: ['total', 'profit'] }, period: { enum: ['today'] } }),
+    tool('add_customer', {}),
+    tool('stock_expiry', { period: { enum: ['next_days'] } }, 'Use the requested duration'),
+  ];
+  const context = {
+    question: 'And this week?',
+    lastReport: { intent: 'total', employee: 'Rita' },
+    reports: { total: 'Sales' },
+    accessMode: 'ask',
+    expectedDeliveryPeriods: ['next week'],
+  };
+  const body = {
+    ...context,
+    otherReportKeys: ['profit'],
+    periods: ['today'],
+    availableActionTools: ['add_customer'],
+    expiryReport: {
+      description: 'Use the requested duration',
+      periods: ['next_days'],
+      jsonFormat: {},
+    },
+  };
+  async function sent(input, feature = 'assist_report_routing') {
+    const client = { send: jest.fn().mockResolvedValue({ usage: {} }) };
+    await provider.ask({ prompt: JSON.stringify(input), tools, feature }, client);
+    const command = client.send.mock.calls[0][0].input;
+    expect(command.toolConfig.tools).toEqual(tools);
+    return JSON.parse(command.messages[0].content[0].text);
+  }
+  expect(await sent(body)).toEqual({ ...context, expiryReport: { jsonFormat: {} } });
+  expect(await sent(body, 'other')).toEqual(body);
+  const extra = {
+    ...body,
+    otherReportKeys: ['another'],
+    periods: ['tomorrow'],
+    availableActionTools: ['new_tool'],
+    expiryReport: { description: 'Extra guidance' },
+  };
+  expect(await sent(extra)).toEqual(extra);
 });

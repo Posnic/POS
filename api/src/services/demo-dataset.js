@@ -49,7 +49,7 @@ const MAX_ZIP_BYTES = 25 * 1024 * 1024;
  */
 const DATASET_TRADES = {
   auto_parts: 'Auto parts & garage',
-  restaurant: 'Restaurant & cafe',
+  restaurant: 'Restaurant',
   bakery: 'Bakery',
   textile: 'Clothing & textiles',
   hardware: 'Hardware & tools',
@@ -65,8 +65,8 @@ const DATASET_KEY_BY_TYPE = {
   automobile: 'auto_parts',
   garage: 'auto_parts',
   restaurant: 'restaurant',
-  cafe: 'restaurant',
-  coffee: 'restaurant',
+  fashion_boutique: 'textile',
+  convenience_store: 'retail',
   bakery: 'bakery',
   textile: 'textile',
   textiles: 'textile',
@@ -88,7 +88,7 @@ function datasetKeyFor(businessType) {
   const key = String(businessType == null ? '' : businessType)
     .trim()
     .toLowerCase();
-  return DATASET_KEY_BY_TYPE[key] || null;
+  return Object.hasOwn(DATASET_KEY_BY_TYPE, key) ? DATASET_KEY_BY_TYPE[key] : null;
 }
 
 function datasetUrl(currency, trade) {
@@ -205,7 +205,8 @@ function toPack(dataset, imageFor, people) {
 
   return {
     datasetId: String(dataset.datasetId || ''),
-    currency: String(dataset.currency || ''),
+    currency: String(dataset.currency || '').toUpperCase(),
+    countryCode: String(dataset.countryCode || dataset.country_code || '').toUpperCase(),
     categories,
     products,
     /* Null rather than empty when the dataset carries none, so the seeder can

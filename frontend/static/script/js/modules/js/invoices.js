@@ -50,6 +50,7 @@ PosnicPro.invoices = {
         $('.vertical-menu li a').removeClass('active');
         $('.page_loader,#osk-container').hide();
         $('.page-title-box,#invoices_new').show();
+        PosnicPro.invoices.mountFilters();
         $('#invoices_view_card,#invoices_edit_card').hide();
         $('#invoices_list_card').show();
         $('#invoices_new .contentbar').removeClass('master-detail invoices-split rail-collapsed');
@@ -273,7 +274,8 @@ PosnicPro.invoices = {
         if (!ed) { return; }
         var esc = PosnicPro.invoices._esc;
         var money = PosnicPro.invoices._money;
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var kenyaInvoice = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var logo = PosnicPro.local.get('branchimage');
         var custName = $.trim($('#ie_cust_name').val());
         var due = $('#ie_due_date').val();
@@ -321,10 +323,10 @@ PosnicPro.invoices = {
                 + '<td class="text-right">' + money(PosnicPro.quotes._edLineTotal(l)) + '</td></tr>';
         });
         h += '</tbody><tfoot>'
-            + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td><td class="text-right">' + money(m.subtotal) + '</td></tr>'
+            + '<tr class="q-sub"><td colspan="4" class="text-right">' + (kenyaInvoice ? 'Net value' : '<lang class="lang_subtotal">Subtotal</lang>') + '</td><td class="text-right">' + money(kenyaInvoice ? m.subtotal - m.taxSum : m.subtotal) + '</td></tr>'
             + (m.taxRows && m.taxRows.length
                 ? m.taxRows.map(function (t) {
-                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
+                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + (kenyaInvoice ? ' (included in total)' : '') + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
                 }).join('')
                 : (m.taxSum > 0 ? '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_module_tax">Tax</lang></td><td class="text-right">' + money(m.taxSum) + '</td></tr>' : ''))
             + (m.qdisc > 0 ? '<tr class="q-sub"><td colspan="4" class="text-right">Discount' + (m.dtype === 'percent' ? ' (' + m.dval + '%)' : '') + '</td><td class="text-right">-' + money(m.qdisc) + '</td></tr>' : '');
@@ -592,7 +594,8 @@ PosnicPro.invoices = {
         var d = PosnicPro.invoices._d;
         var open = PosnicPro.invoices._editable(inv);
         var booked = PosnicPro.invoices._booked(inv);
-        var taxLabel = PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID');
+        var kenyaInvoice = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE';
+        var taxLabel = window.PosnicReceiptDesign?.countryCode?.({}, PosnicPro.local.get('country_setting')) === 'KE' ? 'KRA PIN' : (PosnicPro.local.get('gst_action') === 'enable' ? PosnicPro.i18n.t('lang_gstin', 'GSTIN') : PosnicPro.i18n.t('lang_tax_id', 'Tax ID'));
         var ed = function (f, val, ph) {
             if (!open) { return esc(val) || '<span class="text-muted">-</span>'; }
             return '<span class="q-edit" contenteditable="true" data-f="' + f + '" data-ph="' + ph + '">' + (esc(val) || '') + '</span>';
@@ -656,8 +659,8 @@ PosnicPro.invoices = {
                 + '<td class="text-right">' + money(l.line_total) + '</td></tr>';
         });
         body += '</tbody><tfoot>'
-            + '<tr class="q-sub"><td colspan="4" class="text-right"><lang class="lang_subtotal">Subtotal</lang></td>'
-            + '<td class="text-right">' + money(inv.subtotal) + '</td></tr>'
+            + '<tr class="q-sub"><td colspan="4" class="text-right">' + (kenyaInvoice ? 'Net value' : '<lang class="lang_subtotal">Subtotal</lang>') + '</td>'
+            + '<td class="text-right">' + money(kenyaInvoice ? Number(inv.subtotal) - Number(inv.tax_total || 0) : inv.subtotal) + '</td></tr>'
             + (inv.discount && inv.discount.computed > 0
                 ? '<tr class="q-sub"><td colspan="4" class="text-right">Discount'
                     + (inv.discount.type === 'percent' ? ' (' + inv.discount.value + '%)' : '')
@@ -672,7 +675,7 @@ PosnicPro.invoices = {
                 var rows = PosnicPro.quotes._taxBreakup(inv.items, function (l) { return Number(l.tax_amount) || 0; });
                 if (!rows.length) { rows = [{ label: PosnicPro.i18n.t('lang_module_tax', 'Tax'), amount: Number(inv.tax_total) }]; }
                 return rows.map(function (t) {
-                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
+                    return '<tr class="q-sub"><td colspan="4" class="text-right">' + esc(t.label) + (kenyaInvoice ? ' (included in total)' : '') + '</td><td class="text-right">' + money(t.amount) + '</td></tr>';
                 }).join('');
             })()
             + '<tr class="q-grand"><th colspan="4" class="text-right"><lang class="lang_total">TOTAL</lang></th>'
@@ -692,8 +695,8 @@ PosnicPro.invoices = {
             + (function () {
                 var sections = {
                     payment: '<div class="q-label"><lang class="lang_payment_details_2">Payment details</lang></div>'
-                        + '<div>' + ed('payment_method', inv.payment_method, 'e.g. Bank transfer / UPI / Cash') + '</div>'
-                        + '<div class="q-muted">' + ed('bank_details', inv.bank_details, 'Account name, number, IFSC') + '</div>',
+                        + '<div>' + ed('payment_method', inv.payment_method, PosnicPro.i18n.t('lang_payment_method', 'Payment method')) + '</div>'
+                        + '<div class="q-muted">' + ed('bank_details', inv.bank_details, PosnicPro.i18n.t('lang_bank_account_routing_details', 'Bank account and routing details')) + '</div>',
                     terms: '<div class="q-label"><lang class="lang_terms_conditions">Terms &amp; conditions</lang></div>' + ed('terms', inv.terms, 'e.g. Payment within 30 days of the invoice date.'),
                     custom: (inv.custom_blocks || []).map(function (b) {
                         return '<div class="q-label">' + esc(b.title || '') + '</div><div class="mb-2">' + esc(b.text || '') + '</div>';
@@ -1049,6 +1052,14 @@ PosnicPro.invoices = {
         var inv = PosnicPro.invoices._current;
         if (!inv) { return; }
         var due = PosnicPro.invoices._booked(inv) ? Number(inv.balance || 0) : Number(inv.total || 0);
+        // Preserve one request across retries, independent of other tabs reviewing the same balance.
+        PosnicPro.invoices._paymentAttempt = {
+            invoice: String(inv._id),
+            revision: Number(inv.payment_revision || 0),
+            session: PosnicPro.sales && PosnicPro.sales.saleRegisterId
+                ? PosnicPro.sales.saleRegisterId() : PosnicPro.local.get('cash_register_id') || '',
+            key: 'counter-' + Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-')
+        };
         $('#ie_pay_amount').val(due.toFixed(2));
         $('#ie_pay_balance').html(PosnicPro.invoices._money(due));
         $('#ie_pay_reference').val('');
@@ -1061,10 +1072,23 @@ PosnicPro.invoices = {
         if (!inv) { return; }
         var amount = parseFloat($('#ie_pay_amount').val());
         if (!(amount > 0)) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_enter_the_amount_received', 'Enter the amount received.')); return; }
+        if ($('#ie_pay_confirm').prop('disabled')) { return; }
+        var attempt = PosnicPro.invoices._paymentAttempt;
+        if (!attempt || attempt.invoice !== String(inv._id) || attempt.revision !== Number(inv.payment_revision || 0)) {
+            PosnicPro.invoices.payClose();
+            return;
+        }
         var $btn = $('#ie_pay_confirm').prop('disabled', true);
         PosnicPro.post({
             url: 'invoices/' + inv._id + '/payment',
-            data: JSON.stringify({ amount: amount, method: $('#ie_pay_method').val() || '', reference: $.trim($('#ie_pay_reference').val()) })
+            data: JSON.stringify({
+                request_id: attempt.key,
+                payment_revision: attempt.revision,
+                register_id: attempt.session,
+                amount: amount,
+                method: $('#ie_pay_method').val() || '',
+                reference: $.trim($('#ie_pay_reference').val())
+            })
         }, function (r) {
             $btn.prop('disabled', false);
             PosnicPro.alert(r.type, r.message);
@@ -1097,14 +1121,21 @@ PosnicPro.invoices = {
     saveFromSale: function () {
         try {
             var lines = $('#sales_new_items_table tbody tr').map(function () {
-                var itemid = $(this).find(':nth-child(9)').text();
+                var row = $(this);
+                var identity = row.find('[name="addSalesLineItemId"]');
+                var itemid = identity.text();
                 if (!itemid) { return null; }
+                var cartLine = PosnicPro.sales.SaleTableLineItems[itemid] || {};
+                var price = $('#addSalesLineItemSellingPrice_' + itemid).text() || $('#addSalesLineItemPrice_' + itemid).text();
                 return {
-                    item_id: $('#addSalesLineItemId_' + itemid).text(),
+                    item_id: identity.attr('data-product-id') || itemid,
                     item_name: $('#addSalesLineItemName_' + itemid).text(),
                     barcode_id: $('#addSalesLineItemBarcodeId_' + itemid).text(),
                     qty: parseFloat($('#touchsale_item_qty' + itemid).val()) || 1,
-                    unit_price: parseFloat(String($('#addSalesLineItemPrice_' + itemid).text()).replace(/,/g, '')) || 0
+                    unit_price: parseFloat(price.replace(/,/g, '')) || 0,
+                    tax_name: cartLine.tax_name || '',
+                    tax_value: parseFloat($('#addSalesLineItemTax_' + itemid).text()) || 0,
+                    tax_type: /^ex/i.test($('#addSalesLineItemTaxType_' + itemid).text().trim()) ? 'exclusive' : 'inclusive'
                 };
             }).get().filter(Boolean);
             if (!lines.length) { PosnicPro.alert('warning', PosnicPro.i18n.t('lang_add_at_least_one_item_then_save_the_invoic', 'Add at least one item, then save the invoice.')); return false; }
@@ -1141,11 +1172,15 @@ PosnicPro.invoices.mountFilters = function () {
     if (!$('#invoices_filter_panel').length) { return; }
     PosnicPro.listFilter.mount({
         key: 'invoices',
+        inlineSearchHint: 'Search invoices',
+        showStatusChip: true,
+            partyFilter: 'customers',
             rows: '#invoices_list_rows',
             onRefresh: function () { return PosnicPro.invoices.load(true); },
         container: '#invoices_filter_panel',
         button: '#invoices_filter_btn',
         searchPlaceholder: PosnicPro.i18n.t('lang_search_customer_or_invoice', 'Search customer or invoice #'),
+        defaultPreset: 'today',
         dateField: PosnicPro.i18n.t('lang_created', 'Created'),
         searchFields: [
             { value: 'all', label: PosnicPro.i18n.t('lang_all_fields', 'All fields') },

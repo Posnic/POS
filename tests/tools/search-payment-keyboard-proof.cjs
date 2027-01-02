@@ -19,7 +19,7 @@ const puppeteer = require(path.join(ROOT, 'api/node_modules/puppeteer'));
    $('#save_btn').on('click',()=>{window.saved++;PosnicPro.sales.submissionInProgress=true;$('#save_btn').prop('disabled',true);});
    $('#sales_new_item_name').autocomplete({lookup:[{value:'Tea',data:'tea'}]});
   });
-  const raw=fs.readFileSync(path.join(ROOT,'frontend/static/script/js/modules/js/sales.js'),'utf8');
+  const raw=fs.readFileSync(path.join(ROOT,'frontend/static/script/js/modules/js/sales.js'),'utf8').replace(/\r\n/g,'\n');
   const start=raw.indexOf('if (!PosnicPro.sales._sharedBarcodeEnterBound)');
   const end=raw.indexOf('/*\n * Camera scan',start);
   assert.ok(start>=0 && end>start);
@@ -38,6 +38,19 @@ const puppeteer = require(path.join(ROOT, 'api/node_modules/puppeteer'));
   await page.evaluate(()=>$('.swal2-modal').remove());
   await page.keyboard.press('Enter'); assert.equal(await page.evaluate(()=>window.saved),1);
   await page.keyboard.press('Enter'); assert.equal(await page.evaluate(()=>window.saved),1);
+  // Mix touchscreen payment selection with a physical Enter key.
+  await page.addScriptTag({content:raw.slice(raw.indexOf("$(document).on('change', '.payment_mode'"),raw.indexOf('$(document).ready',raw.indexOf("$(document).on('change', '.payment_mode'")))});
+  await page.evaluate(()=>{
+   $('#tendered_amount').after('<div id="payment_id"><label class="payment_detail"><input hidden class="payment_mode" type="radio" id="UPI">UPI</label><button class="btn-payment-method active">Card</button><input class="payment-amount-input"></div>');
+   $('.btn-payment-method').on('click',()=>$('.payment-amount-input').focus());
+  });
+  for (const [selector,focus] of [['.payment_detail','#tendered_amount'],['.btn-payment-method','.payment-amount-input']]) {
+   await page.evaluate(()=>{window.saved=0;PosnicPro.sales.submissionInProgress=false;$('#save_btn').prop('disabled',false);});
+   await page.tap(selector);
+   assert.equal(await page.evaluate(s=>document.activeElement.matches(s),focus),true);
+   await page.keyboard.press('Enter');await page.keyboard.press('Enter');
+   assert.equal(await page.evaluate(()=>window.saved),1);
+  }
   // No submission is allowed from an inactive payment panel.
   await page.evaluate(()=>{PosnicPro.sales.submissionInProgress=false;$('#save_btn').prop('disabled',false);$('#infobar-settings-sidebar-tender-details').removeClass('sidebarview');});
   await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>window.saved),1);
@@ -57,6 +70,6 @@ const puppeteer = require(path.join(ROOT, 'api/node_modules/puppeteer'));
   await page.evaluate(()=>{PosnicPro.sales.saleProcess='Add';$('.salesBalanceAmount').hide();});await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>window.opens),0);
   await page.evaluate(()=>{$('.salesBalanceAmount').show();PosnicPro.sales.submissionInProgress=true;});await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>window.opens),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS: empty Enter opens payment once; separate Enter in Tender clicks Save once; repeated/modified Enter, disabled Save, modal and inactive payment panel cannot save; buffered barcode/short code, empty cart, modified Enter, KOT, hidden PAY and active submission do not trigger payment.');
+  console.log('PASS: touch then Enter saves once for single and split payment; empty Enter opens payment once; separate Enter in Tender clicks Save once; repeated/modified Enter, disabled Save, modal and inactive payment panel cannot save; buffered barcode/short code, empty cart, modified Enter, KOT, hidden PAY and active submission do not trigger payment.');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

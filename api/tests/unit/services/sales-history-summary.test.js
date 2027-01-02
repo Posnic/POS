@@ -15,6 +15,29 @@ afterAll(async () => {
 beforeEach(async () => {
   await Model.deleteMany({});
 });
+
+test('partial and full returns use remaining totals without changing original invoices', async () => {
+  await Model.insertMany([
+    {
+      sale_process: 'PartialReturn',
+      sales_total: 315,
+      items_total: 210,
+      payment_status: 'Paid',
+      payment_mode: 'Cash',
+    },
+    {
+      sale_process: 'FullReturn',
+      sales_total: 100,
+      items_total: 0,
+      payment_status: 'Paid',
+      payment_mode: 'Cash',
+    },
+  ]);
+  const value = await summary(Model, {});
+  expect(value.currencies[0].total).toBe(210);
+  expect(value.currencies[0].payments).toEqual([{ method: 'Cash', amount: 210 }]);
+  expect((await Model.findOne({ sale_process: 'PartialReturn' })).sales_total).toBe(315);
+});
 test('all matching sales are counted regardless of page, with branch/date/search isolation and cancelled excluded', async () => {
   const date = new Date('2026-10-15T10:00:00Z');
   await Model.insertMany([
@@ -89,4 +112,77 @@ test('cancelled status overrides Paid and unknown or partial statuses never infl
   expect(value.cancelled).toBe(2);
   expect(value.currencies[0].total).toBe(50);
   expect(value.currencies[0].payments).toEqual([{ method: 'Cash', amount: 50 }]);
+});
+
+test('legacy desktop card and Captain card payments are combined under Card', async () => {
+  await Model.insertMany([
+    { sales_total: 100, payment_status: 'Paid', payment_mode: 'CreditCard' },
+    { sales_total: 50, payment_status: 'Paid', captain_payments: [{ method: 'card', amount: 50 }] },
+    { sales_total: 75, payment_status: 'Paid', multi_payment: { CreditCard: 50, Cash: 25 } },
+  ]);
+  const value = await summary(Model, {});
+  expect(value.currencies[0].total).toBe(225);
+  expect(value.currencies[0].payments).toEqual([
+    { method: 'Card', amount: 200 },
+    { method: 'Cash', amount: 25 },
+  ]);
+});
+
+test('completed imports include open credit without booking it as paid', async () => {
+  const sale = {
+    sales_total: 15,
+    external_sale: { paymentBasis: 'customer-credit', currency: 'HKD' },
+  };
+  await Model.insertMany([
+    { ...sale, payment_status: 'Unpaid', payment_pending: 15 },
+    { ...sale, payment_status: 'Partial', payment_pending: 5, paid_amount: 10 },
+    { ...sale, payment_status: 'Paid', payment_pending: 0, payment_mode: 'Cash' },
+    { ...sale, payment_status: 'Cancelled', payment_pending: 15 },
+  ]);
+  const result = await summary(Model, {});
+  expect(result).toMatchObject({
+    count: 1,
+    cancelled: 1,
+    completedCount: 3,
+    currencies: [
+      {
+        currencyCode: 'HKD',
+        total: 15,
+        completedTotal: 45,
+        outstanding: 20,
+        payments: [{ method: 'Cash', amount: 15 }],
+      },
+    ],
+  });
+});
+
+test('returned rows cannot contribute original payments to net sales', async () => {
+  const paid = { payment_status: 'Paid', payment_mode: 'Cash', paid_amount: 18, sales_total: 18 };
+  await Model.insertMany([
+    { ...paid, sale_process: 'FullReturn', items_total: 0, multi_payment: { Cash: 18 } },
+    { ...paid, sale_process: 'FullReturn', items_total: 0 },
+    { ...paid, sale_process: 'PartialReturn', items_total: 12, items_return_total: 6 },
+    {
+      ...paid,
+      sale_process: 'PartialReturn',
+      items_total: 8,
+      items_return_total: 10,
+      multi_payment: { Cash: 12, Card: 6 },
+    },
+    {
+      ...paid,
+      sale_process: 'PartialReturn',
+      items_total: 7,
+      items_return_total: 11,
+      multi_payment: { Cash: 2, Card: 5 },
+    },
+  ]);
+  const { currencies, count } = await summary(Model, {});
+  expect(count).toBe(5);
+  expect(currencies[0].total).toBe(27);
+  expect(currencies[0].payments).toEqual([
+    { method: 'Card', amount: 5 },
+    { method: 'Cash', amount: 14 },
+    { method: 'Unallocated after return', amount: 8 },
+  ]);
 });

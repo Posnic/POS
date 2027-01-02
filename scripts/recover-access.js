@@ -103,7 +103,7 @@ function loadDriver(name) {
   }).limit(200).toArray();
 
   if (!list.length) {
-    console.log('\n  This shop has no users yet. Open Posnic and complete the setup wizard.\n');
+    console.log('\n  This shop has no users yet. For a self-hosted browser installation, run npm run setup:shop -- "My Shop" owner@example.com USD on the server, using your own details. For Electron Desktop, open the app and complete its setup wizard.\n');
     await client.close();
     return;
   }

@@ -2,6 +2,22 @@
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 jest.mock('../../../src/services/sale.service');
+jest.mock('../../../src/middleware/auth', () => ({
+  revalidateOperator: jest.fn(async (req) => req.user),
+}));
+jest.mock('../../../src/services/spoilage', () => ({
+  ...jest.requireActual('../../../src/services/spoilage'),
+  daily: jest.fn().mockResolvedValue([]),
+}));
+jest.mock('../../../src/services/report-closing-stock', () => ({
+  closingStock: jest.fn().mockResolvedValue(new Map()),
+  reconciliation: jest.fn().mockResolvedValue(new Map()),
+}));
+jest.mock('../../../src/services/receipt-document.service', () => ({
+  prepare: jest
+    .fn()
+    .mockResolvedValue({ buffer: Buffer.from('%PDF-test'), filename: 'invoice.pdf' }),
+}));
 jest.mock('../../../src/services/sales-history-summary');
 jest.mock('../../../src/services/paid-bill-edit', () => ({ amend: jest.fn() }));
 jest.mock('../../../src/services/business-checkout-decisions', () => ({
@@ -154,6 +170,13 @@ jest.mock('nodemailer', () => ({
   createTransport: jest.fn(() => ({ sendMail: jest.fn().mockResolvedValue({ messageId: 'ok' }) })),
 }));
 
+jest.mock('../../../src/utils/email', () => ({
+  resolveConfiguredShopTransport: jest.fn(async () => ({
+    transporter: require('nodemailer').createTransport(),
+    from: 'test@example.com',
+  })),
+}));
+
 jest.mock('../../../src/utils/pdfGenerator', () => ({ generateInvoicePDF: jest.fn() }));
 
 // ─── Load after mocks ─────────────────────────────────────────────────────────
@@ -215,10 +238,21 @@ const mockReq = (ov = {}) => ({
 
 const initService = () => {
   salesService.enrichSaleContext = jest.fn().mockImplementation((ctx) => Promise.resolve(ctx));
-  salesService.processSale = jest.fn().mockResolvedValue({
-    status: true,
-    data: { _id: VALID_ID },
-    message: SUCCESS_MESSAGES.SALE_ADDED,
+  salesService.processSale = jest.fn().mockImplementation(async (body, id, process, ctx) => {
+    const rejection = ctx?.reviewDiscounts?.(
+      (Array.isArray(body.items) ? body.items : []).map((item) => ({
+        item,
+        discountAmount: Number(item.item_discount || 0),
+        discountPercentage: 0,
+        catalogueAmount: 0,
+        cataloguePercentage: 0,
+        baseline: 100,
+        total: 100 - Number(item.item_discount || 0),
+      }))
+    );
+    return (
+      rejection || { status: true, data: { _id: VALID_ID }, message: SUCCESS_MESSAGES.SALE_ADDED }
+    );
   });
   salesService.getSaleById = jest
     .fn()
@@ -361,6 +395,20 @@ describe('SalesController', () => {
   });
 
   describe('create', () => {
+    test('sale write access is required even without a discount', async () => {
+      const res = mockRes();
+      await ctrl.create(
+        mockReq({
+          user: restrictedUser(),
+          body: { items: [{ item_id: VALID_ID, item_quantity: 1 }] },
+        }),
+        res,
+        mockNext()
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(salesService.processSale).not.toHaveBeenCalled();
+    });
+
     test.each([true, false])(
       'counter price permission comes from staff access (%s)',
       async (allowed) => {
@@ -370,7 +418,7 @@ describe('SalesController', () => {
             user: adminUser({
               usertype: 'cashier',
               role: 'cashier',
-              access: { pos: { price_override: allowed } },
+              access: { sales: { write: true }, pos: { price_override: allowed } },
             }),
             body: {
               allowCounterPriceOverride: true,
@@ -420,11 +468,36 @@ describe('SalesController', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     });
 
+    test.each([undefined, '507f1f77bcf86cd799439013'])(
+      'rejects a billing replay with missing or unrelated branch %s',
+      async (branch_id) => {
+        Sale.findOne.mockReturnValue({
+          lean: jest.fn().mockResolvedValue({ _id: VALID_ID, branch_id, sales_id: 'PRIVATE-123' }),
+        });
+        const res = mockRes();
+        await ctrl.create(
+          mockReq({
+            tenantContext: { branchId: VALID_BRANCH },
+            body: {
+              billing_transaction_id: 'other-branch',
+              items: [{ item_id: VALID_ID, item_quantity: 1 }],
+            },
+          }),
+          res,
+          mockNext()
+        );
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(JSON.stringify(res.json.mock.calls)).not.toContain('PRIVATE-123');
+        expect(salesService.processSale).not.toHaveBeenCalled();
+      }
+    );
+
     test('returns the existing sale for a repeated billing transaction', async () => {
       Sale.findOne.mockReturnValue({
         lean: jest.fn().mockResolvedValue({
           _id: VALID_ID,
           sales_id: 'SID000123',
+          branch_id: VALID_BRANCH,
           customer_name: 'Customer',
           country_sort: 'IN',
         }),
@@ -508,7 +581,9 @@ describe('SalesController', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ message: ERROR_MESSAGES.DISCOUNT_NEEDS_APPROVAL })
       );
-      expect(salesService.processSale).not.toHaveBeenCalled();
+      expect(await salesService.processSale.mock.results[0].value).toMatchObject({
+        accessRejected: true,
+      });
     });
 
     test('a supplied remote decision cannot bypass the verified checkout gate', async () => {
@@ -563,7 +638,14 @@ describe('SalesController', () => {
     });
 
     test('passes with a valid manager-approval token bound to this cashier', async () => {
-      const token = signApproval({ action: 'discount_apply', cashier_user_id: VALID_ID });
+      const token = signApproval({
+        action: 'discount_apply',
+        cashier_user_id: VALID_ID,
+        discount_scope: require('../../../src/services/checkout-discounts').scope(
+          VALID_BRANCH,
+          discountedBody()
+        ),
+      });
       const res = mockRes();
       await ctrl.create(
         mockReq({ user: cashier(), body: discountedBody({ approval_token: token }) }),
@@ -572,6 +654,24 @@ describe('SalesController', () => {
       );
       expect(res.status).toHaveBeenCalledWith(200);
       expect(salesService.processSale).toHaveBeenCalled();
+    });
+
+    test('a different basket cannot reuse a local discount approval', async () => {
+      const token = signApproval({
+        action: 'discount_apply',
+        cashier_user_id: VALID_ID,
+        discount_scope: require('../../../src/services/checkout-discounts').scope(
+          VALID_BRANCH,
+          discountedBody({ idempotencyKey: 'previous-bill' })
+        ),
+      });
+      const res = mockRes();
+      await ctrl.create(
+        mockReq({ user: cashier(), body: discountedBody({ approval_token: token }) }),
+        res,
+        mockNext()
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     test('rejects a token minted for a different action', async () => {
@@ -700,6 +800,12 @@ describe('SalesController', () => {
       const res = mockRes();
       const next = mockNext();
       await ctrl.update(mockReq({ params: { id: VALID_ID }, body }), res, next);
+      expect(salesService.processSale).toHaveBeenCalledWith(
+        expect.any(Object),
+        VALID_ID,
+        'Edit',
+        expect.objectContaining({ counterCheckout: true })
+      );
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -1101,7 +1207,7 @@ describe('SalesController', () => {
       await ctrl.dailySalesReports(mockReq({ query: q }), res);
       const reportMatch = salesService.getDailySalesReportAggregates.mock.calls[0][0].match;
       expect(reportMatch.$and).toContainEqual(
-        require('../../../src/helpers/reportable-sales').reportableSales()
+        require('../../../src/helpers/reportable-sales').postedSales()
       );
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
@@ -1233,7 +1339,7 @@ describe('SalesController', () => {
       await ctrl.dailyReportPdf(mockReq({ query: q }), res);
       const reportMatch = salesService.getDailyReportPdfAggregates.mock.calls[0][0].match;
       expect(reportMatch.$and).toContainEqual(
-        require('../../../src/helpers/reportable-sales').reportableSales()
+        require('../../../src/helpers/reportable-sales').postedSales()
       );
       expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
     });
@@ -1488,6 +1594,9 @@ describe('SalesController', () => {
         'Hold',
         expect.any(Object)
       );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Sale placed on hold' })
+      );
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -1732,6 +1841,37 @@ describe('SalesController', () => {
 
   // ── returnSales ───────────────────────────────────────────────────────────────
   describe('returnSales', () => {
+    test('only server review metadata reaches the confirmation guard', async () => {
+      const req = mockReq({
+        body: { sales_id: VALID_ID, expectedRefund: 999, mobileReviewId: 'untrusted' },
+        mobileReviewId: VALID_ID,
+        handsetDevice: 'handset',
+        assistExpectedRefund: 125,
+        assistRefundVersion: 'a'.repeat(64),
+        assistRefundExpires: new Date(Date.now() + 60000),
+        verifyAssistRefund: jest.fn(),
+      });
+      await ctrl.returnSales(req, mockRes());
+      expect(salesService.returnSalesOrder).toHaveBeenCalledWith(
+        req.body,
+        expect.objectContaining({
+          mobileReviewId: VALID_ID,
+          reviewDevice: 'handset',
+          expectedRefund: 125,
+          expectedVersion: req.assistRefundVersion,
+          reviewExpires: req.assistRefundExpires,
+          beforeRefund: req.verifyAssistRefund,
+        })
+      );
+    });
+
+    test('a preview flag never reaches the refund processor', async () => {
+      const res = mockRes();
+      await ctrl.returnSales(mockReq({ body: { sale_id: VALID_ID, preview: true } }), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(salesService.returnSalesOrder).not.toHaveBeenCalled();
+    });
+
     test('200 success', async () => {
       const res = mockRes();
       await ctrl.returnSales(mockReq({ body: { sale_id: VALID_ID, return_items: [] } }), res);
@@ -1855,6 +1995,7 @@ describe('SalesController', () => {
       );
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+      expect(require('../../../src/services/receipt-document.service').prepare).toHaveBeenCalled();
     });
 
     test('400 invalid email', async () => {
@@ -1888,6 +2029,25 @@ describe('SalesController', () => {
 
   // ── getCustomerPrint ──────────────────────────────────────────────────────────
   describe('getCustomerPrint', () => {
+    test('keeps saved precision and denomination after the branch changes currency', async () => {
+      salesService.getSaleForCustomerPrint.mockResolvedValueOnce({
+        branch_id: { currency_type: 'INR' },
+        currencyCode: 'KWD',
+        currencyDigits: 3,
+        sales_total: 1.235,
+        round_off: -0.001,
+        items: [],
+      });
+      const res = mockRes();
+      await ctrl.getCustomerPrint(mockReq({ query: { id: VALID_ID } }), res);
+      expect(res.json.mock.calls[0][0].data).toMatchObject({
+        branch_currency: 'KWD',
+        currencyDigits: 3,
+        total_amount: 1.235,
+        round_off: -0.001,
+      });
+    });
+
     test('200 success', async () => {
       const res = mockRes();
       await ctrl.getCustomerPrint(mockReq({ query: { id: VALID_ID } }), res);
@@ -1933,6 +2093,18 @@ describe('SalesController', () => {
       const res = mockRes();
       await ctrl.salesPdf(mockReq({ query: { id: VALID_ID } }), res);
       expect(res.status).toHaveBeenCalledWith(404);
+    });
+
+    test('does not start the PDF stream when operator verification fails', async () => {
+      const { generateInvoicePDF } = require('../../../src/utils/pdfGenerator');
+      require('../../../src/middleware/auth').revalidateOperator.mockRejectedValueOnce(
+        Object.assign(new Error('Session expired'), { statusCode: 403 })
+      );
+      salesService.getSaleForPdf.mockResolvedValue({ _id: VALID_ID });
+      const res = mockRes();
+      await ctrl.salesPdf(mockReq({ query: { id: VALID_ID } }), res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(generateInvoicePDF).not.toHaveBeenCalled();
     });
 
     test('calls generateInvoicePDF on success', async () => {

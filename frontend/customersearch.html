@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8" />
     <title><lang class="lang_posnic_title">Posnic - POS</lang></title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta content="Posnic - Point of Sale" name="description" />
     <meta content="Posnic" name="author" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
@@ -27,248 +27,52 @@
     </script>
 </head>
 
-<body class="vertical-layout customer-display">
-    <!-- Start Containerbar -->
-    <div id="containerbar">
-        <!-- Start Leftbar -->
-        <div class="leftbar">
-            <!-- Start Sidebar -->
-            <div class="sidebar">
-                <!-- Start Navigationbar -->
-                <div class="navigationbar">
-                    <div class="vertical-menu-icon">
-                        <div class="nav flex-column nav-pills" id="v-pills-tab" role="tablist"
-                            aria-orientation="vertical">
-                            <div class="logobar">
-                                <a href="#" class="logo logo-small"><img src="static/images/logo/posnic-logo.svg"
-                                        class="img-fluid" alt="logo"></a>
-                            </div>
-                            <a class="nav-link active" id="v-pills-ecommerce-tab" data-toggle="pill" href="#" role="tab"
-                                aria-controls="v-pills-ecommerce" aria-selected="false"><img
-                                    src="static/images/svg-icon/category.svg" class="img-fluid" alt="Catalog Display"
-                                    data-toggle="tooltip" data-placement="top" title="Catalog Display" data-t-title="lang_customersearch_title"></a>
-                        </div>
-                    </div>
-                    <div class="vertical-menu-detail">
-                        <div class="logobar">
-                            <h1 class="title_h2"><lang class="lang_posnic">Posnic</lang></h1>
-                        </div>
-                        <div class="tab-content" id="v-pills-tabContent">
-                            <div class="tab-pane fade show active" id="v-pills-ecommerce" role="tabpanel"
-                                aria-labelledby="v-pills-ecommerce-tab">
-                                <ul class="vertical-menu">
-                                    <li>
-                                        <h5 class="menu-title">
-                                            <lang class="lang_customersearch_title">Catalog Display</lang>
-                                        </h5>
-                                    </li>
-                                    <li class="active"><a href="javascript:void(0)"
-                                            onclick="return PosnicPro.customersearch.productListFunction();"><img
-                                                src="static/images/svg-icon/dashboard.svg" class="img-fluid"
-                                                alt="dashboard"><lang class="lang_all_product">All Product</lang></a></li>
-                                </ul>
-                            </div>
-                        </div>
-
-                    </div>
-                </div>
-                <!-- End Navigationbar -->
-            </div>
-            <!-- End Sidebar -->
-        </div>
-        <!-- End Leftbar -->
-        <!-- Start Rightbar -->
-        <div class="rightbar">
-            <!-- Start Topbar Mobile -->
-            <div class="topbar-mobile">
-                <div class="row align-items-center">
-                    <div class="col-md-12">
-                        <div class="mobile-logobar">
-                            <h1 class="title_h2"><lang class="lang_posnic">Posnic</lang></h1>
-                        </div>
-                        <div class="mobile-togglebar">
-                            <ul class="list-inline mb-0">
-                                <li class="list-inline-item">
-                                    <div class="menubar">
-                                        <a class="menu-hamburger" href="javascript:void(0)">
-                                            <img src="static/images/svg-icon/menu.svg"
-                                                class="img-fluid menu-hamburger-collapse" alt="collapse">
-                                            <img src="static/images/svg-icon/close.svg"
-                                                class="img-fluid menu-hamburger-close" alt="close">
-                                        </a>
-                                    </div>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <!-- Start Topbar -->
-            <div class="topbar">
-                <!-- Start row -->
-                <div class="row align-items-center">
-                    <!-- Start col -->
-                    <div class="col-md-12 align-self-center">
-                        <div class="togglebar">
-                            <ul class="list-inline mb-0">
-                                <li class="list-inline-item">
-                                    <div class="menubar">
-                                        <a class="menu-hamburger" href="javascript:void(0)">
-                                            <img src="static/images/svg-icon/menu.svg"
-                                                class="img-fluid menu-hamburger-collapse" alt="menu">
-                                            <img src="static/images/svg-icon/horizontal.svg"
-                                                class="img-fluid menu-hamburger-close" alt="close">
-                                        </a>
-                                    </div>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                    <!-- End col -->
-                </div>
-                <!-- End row -->
-            </div>
-            <!-- End Topbar -->
-
-            <!-- Start Breadcrumbbar -->
-            <div class="breadcrumbbar">
-                <div class="row align-items-center">
-                    <div class="col-md-8 col-lg-8">
-                        <div class="breadcrumb-list">
-                        </div>
-                    </div>
-                    <div class="col-md-4 col-lg-4">
-                    </div>
-                </div>
-            </div>
-            <!-- End Breadcrumbbar -->
-            <!-- Start Contentbar -->
-            <div class="contentbar" style="margin-top: 100px;">
-                <!-- Start row -->
-                <div class="row">
-                    <!-- Start col -->
-                    <div class="col-lg-12 col-xl-12 loader-customer-search">
-                        <div class="card m-b-30">
-                            <div class="card-body">
-                                <!-- Start row -->
-                                <div class="row align-items-center ecommerce-sortby">
-                                    <!-- Start col -->
-                                    <div class="col-md-12 col-lg-12 col-xl-4">
-                                        <div class="button-list">
-                                            <div class="chat-list" style="padding-bottom: 0px; margin-bottom: 0px;">
-                                                <div class="chat-search" style="border-bottom: none; padding:0px;">
-                                                    <form>
-                                                        <div class="input-group">
-                                                            <input type="search" class="form-control"
-                                                                id="sales_new_item_name" placeholder="Search" data-t-placeholder="lang_search"
-                                                                aria-label="Search" data-t-aria-label="lang_search" aria-describedby="button-addon3">
-                                                            <div class="input-group-append">
-                                                                <i class="btn"><i class="feather icon-search"></i></i>
-                                                            </div>
-                                                        </div>
-                                                    </form>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-12 col-lg-12 col-xl-4">
-                                        <div class="card m-b-30">
-                                            <div class="card-body">
-                                                <input id="range-slider">
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-12 col-lg-12 col-xl-4">
-                                        <select class="form-control" id="filter_customer_search">
-                                            <option value="new">
-                                                <lang class="lang_new_search">Newest</lang>
-                                            </option>
-                                            <option value="low">
-                                                <lang class="lang_low_search">Price - Low to High</lang>
-                                            </option>
-                                            <option value="high">
-                                                <lang class="lang_high_search">Price - High to Low</lang>
-                                            </option>
-                                        </select>
-                                    </div>
-                                    <!-- End col -->
-                                    <!-- Start col -->
-                                    <div class="col-md-12 col-lg-12 col-xl-4">
-
-                                    </div>
-                                    <!-- End col -->
-                                </div>
-                                <!-- End row -->
-                                <!-- Start row -->
-                                <div class="row" id="list-item">
-                                    <!-- Start col -->
-
-                                    <!-- End col -->
-                                </div>
-                                <!-- Start row -->
-                            </div>
-                        </div>
-                        <div class="card m-b-30">
-                            <div class="card-body ecommerce-pagination">
-                                <div class="row align-items-center">
-
-                                    <div class="col-lg-12 col-xl-6">
-                                        <div class="hint-text">
-                                            <lang class="lang_pages">Pages</lang>
-                                            <b><span id="view_customersearch_page_total"></span></b>
-                                            <lang class="lang_total_of">total of</lang>
-                                            <input type="hidden" id="view_customersearch_total_pages">
-                                            <b><span id="view_customersearch_total"></span></b>
-                                            <lang class="lang_entries">entries</lang>
-                                        </div>
-                                    </div>
-                                    <div class="col-6">
-                                        <nav aria-label="Page navigation example" data-t-aria-label="lang_page_navigation_example">
-                                            <ul class="pagination mb-0">
-                                                <button class="btn previous page-item text-dark-gradient f-w-7"
-                                                    onclick="PosnicPro.customersearch.previousPage()"> <i
-                                                        class="fa fa-angle-left font-20"></i> </button>
-                                                <button class="btn next page-item text-dark-gradient f-w-7"
-                                                    onclick="PosnicPro.customersearch.nextPage()"> <i
-                                                        class="fa fa-angle-right font-20"></i> </button>
-                                            </ul>
-                                        </nav>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                    <!-- End col -->
-                </div>
-                <!-- End row -->
-            </div>
-            <!-- End Contentbar -->
-
-            <!-- Start Footerbar -->
-            <div class="footerbar" style="position: relative;
-                     left: 0;
-                     bottom: 0;">
-                <footer class="footer">
-                    <p class="mb-0">
-                        <script>document.write(new Date().getFullYear());</script> © <a href="http://www.posnic.com/"
-                            class="text-secondary mb-0" target="_blank"><lang class="lang_posnic_innovations_pvt_ltd_all_rights_rese">Posnic Innovations Pvt
-                            Ltd - All Rights Reserved</lang></a>
-                </footer>
-            </div>
-            <!-- End Footerbar -->
-
-        </div>
-        <!-- End Rightbar -->
+<body class="catalog-display">
+    <div class="catalog-head">
+        <strong data-t="lang_posnic">Posnic</strong>
+        <span data-t="lang_customersearch_title">Catalog Display</span>
     </div>
-    <!-- End Containerbar -->
+    <section class="catalog-content" role="main">
+        <h1><span data-t="lang_products">Products</span> <span id="view_customersearch_total" aria-live="polite"></span></h1>
+        <form id="catalog-form" role="search">
+            <div id="catalogue-search">
+                <input role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="catalog-options" id="catalog-query" type="search" placeholder="Search products" data-t-placeholder="lang_search_products"
+                aria-label="Search products" data-t-aria-label="lang_search_products" autocomplete="off">
+                <div id="catalog-options" role="listbox" aria-label="Products" data-t-aria-label="lang_products" hidden></div>
+            </div>
+            <button type="button" id="price-toggle" aria-expanded="false" aria-controls="catalog-range">
+                <span data-t="lang_selling_price">Selling Price</span> <span aria-hidden="true">▾</span>
+            </button>
+            <select id="filter_customer_search" aria-label="Sort by" data-t-aria-label="lang_sort_by">
+                <option value="new" data-t="lang_new_search">Newest</option>
+                <option value="low" data-t="lang_low_search">Price - Low to High</option>
+                <option value="high" data-t="lang_high_search">Price - High to Low</option>
+            </select>
+            <div id="catalog-range" hidden>
+                <label><span data-t="lang_from">From</span> <input id="catalog-low" type="number" min="0" step="any" inputmode="decimal"></label>
+                <label><span data-t="lang_to">to</span> <input id="catalog-high" type="number" min="0" step="any" inputmode="decimal"></label>
+                <button type="submit" data-t="lang_apply">Apply</button>
+            </div>
+        </form>
+        <div class="catalog-feedback">
+            <span id="catalog-status" role="status"></span>
+            <button id="catalog-retry" data-t="lang_retry" hidden>Retry</button>
+            <button id="catalog-clear" data-t="lang_clear_filters" hidden>Clear filters</button>
+        </div>
+        <div id="list-item"></div>
+        <div class="catalog-pager" hidden>
+            <button class="previous" data-t="lang_previous">Previous</button>
+            <span id="view_customersearch_page_total"></span>
+            <button class="next" data-t="lang_next">Next</button>
+        </div>
+    </section>
 
-    <div class="modal fade" id="view_item_details" tabindex="-1" role="dialog" aria-modal="true">
+    <div class="modal fade" id="view_item_details" aria-labelledby="customer_item_name" tabindex="-1" role="dialog" aria-modal="true">
         <div class="modal-dialog modal-lg" role="document">
             <div class="modal-content">
                 <div class="modal-body loader-customer-search-view">
                     <div class="col-md-12 col-lg-12 col-xl-12">
-                        <div class="card m-b-30">
+                        <div class="card catalog-summary">
                             <div class="card-body">
                                 <button type="button" class="close" data-dismiss="modal" aria-label="Close" data-t-aria-label="lang_close_title">
                                     <span aria-hidden="true"><lang class="lang_text">&times;</lang></span>
@@ -276,25 +80,19 @@
                                 <div class="row">
                                     <div class="col-lg-6 col-xl-5" id="list_scroll_image">
 
-                                        <div class="product-slider-box product-box-for" id="item_display_preview_for">
-                                        </div>
-                                        <div id="item_display_preview_for_parent"></div>
-
-                                        <div class="product-slider-box product-box-nav" id="item_display_preview_nav">
-                                        </div>
-                                        <div id="item_display_preview_nav_parent"></div>
-
+                                        <img id="catalog-photo" alt="">
+                                        <div id="catalog-photos"></div>
                                     </div>
                                     <div class="col-lg-6 col-xl-7">
                                         <p><span class="badge badge-light font-16" id="item_view_category"></span></p>
                                         <h2 class="font-22" id="customer_item_name"></h2>
-                                        <p class="text-primary font-26 f-w-7 my-3"><span
+                                        <p class="catalog-money font-26 f-w-7 my-3"><span
                                                 class="hide-total-customer-search"><strike><sup class="font-16"><span
-                                                            class="current-currency">₹</span>&nbsp;</sup><span
+                                                            class="current-currency"></span>&nbsp;</sup><span
                                                         id="item_view_sellingprice"
                                                         class="font-18 text-dark-gradient"></span></strike> <span
                                                     class="text-dark font-18"><lang class="lang_just">Just</lang></span></span> <sup
-                                                class="font-16"><span class="current-currency">₹</span>&nbsp;</sup><span
+                                                class="font-16"><span class="current-currency"></span>&nbsp;</sup><span
                                                 id="item_view_sellingprice_discount"></span></p>
 
                                         <div class="button-list mt-5 mb-5">
@@ -310,7 +108,7 @@
                         </div>
                     </div>
 
-                    <div class="col-lg-12">
+                    <div class="col-lg-12" id="catalog-secondary">
                         <div class="card m-b-30">
                             <div class="card-header">
                                 <h5 class="card-title"><lang class="lang_product_details">Product Details</lang></h5>

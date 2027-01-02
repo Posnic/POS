@@ -854,8 +854,11 @@ const parseSalesFilters = (rawFilters = {}) => {
         if (range.$lte) {
           const end = parseSaleDate(range.$lte);
           if (end) {
-            // Set to end of day
-            end.setHours(23, 59, 59, 999);
+            // Preserve explicit picker instants, including the shop's UTC offset.
+            // Only legacy calendar dates need an inclusive end of day.
+            if (typeof range.$lte === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(range.$lte)) {
+              end.setUTCHours(23, 59, 59, 999);
+            }
             filter[finalKey].$lte = end;
           }
         }
@@ -997,7 +1000,11 @@ const formatSaleListEntry = (saleDoc) => {
   // when presenting it in the desktop list.
   const allocation = doc.captain_transfer_allocation;
   const money = require('../utils/currency');
-  const currency = allocation ? money.policy(allocation) : null;
+  const recorded =
+    doc.currencyCode ||
+    doc.currency_code ||
+    Number.isInteger(doc.currencyDigits ?? doc.currency_digits);
+  const currency = allocation || recorded ? money.policy(allocation || doc) : null;
   if (allocation) require('../utils/transfer-allocation').read(doc, currency);
   const amount = currency
     ? (value) => money.fromMinor(money.toMinor(value, currency), currency)
@@ -1034,8 +1041,11 @@ const formatSaleListEntry = (saleDoc) => {
   // display date + time consistently regardless of branch changes.
   const stringDate = saleDate ? saleDate.toISOString() : '';
 
-  const salesTotal = Number(doc.sales_total ?? doc.total ?? doc.items_total ?? 0);
-  const subtotal = Number(doc.sales_sub_total ?? doc.subtotal ?? salesTotal);
+  const salesTotal = Number(require('./reportable-sales').remainingSaleTotal(doc));
+  const hasReturn = ['PartialReturn', 'FullReturn'].includes(doc.sale_process);
+  const subtotal = Number(
+    (hasReturn ? doc.items_subtotal : null) ?? doc.sales_sub_total ?? doc.subtotal ?? salesTotal
+  );
 
   const customer = doc.customer && typeof doc.customer === 'object' ? doc.customer : undefined;
 
@@ -1046,6 +1056,10 @@ const formatSaleListEntry = (saleDoc) => {
     _id: id,
     id,
     sales_id: doc.sales_id || doc.invoice_number || doc.alternative_id || '',
+    ...(doc.external_sale?.sourceOrder?.reference
+      ? { order_reference: doc.external_sale.sourceOrder.reference }
+      : {}),
+    ...(doc.external_sale?.currency ? { order_currency: doc.external_sale.currency } : {}),
     token_id: doc.token_id || '',
     takeaway_number: doc.takeaway_number || null,
     customer_id: customer?._id?.toString?.() || doc.customer_id || doc.customer || null,
@@ -1073,6 +1087,7 @@ const formatSaleListEntry = (saleDoc) => {
       parseSaleDate(doc.date) ||
       saleDate,
     updated_date: parseSaleDate(doc.updated_date) || parseSaleDate(doc.updatedAt) || null,
+    sold_by: doc.user_id ? doc.user_name : doc.created_by_id ? doc.created_by : undefined,
     created_by: doc.created_by || doc.user_name || undefined,
     branch_name: doc.branch_name,
     // KOT-specific fields required by frontend kot.js

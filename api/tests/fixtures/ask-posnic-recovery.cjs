@@ -49,11 +49,40 @@ test('process evidence rejects live, foreign, legacy and unverifiable identities
   assert.equal(execution.requireStopped({ ...execution.current(), pid: child.pid, instance: 'exited-test' }), true);
 });
 
+test('stopped worker recovery cannot certify a purchase with a changed line amount',async()=>{
+  const product=new ObjectId();
+  const draft=await platform.createDraft(request,'purchase_order',{orders:[{
+    supplier_name:'Market',items:[{item_id:product,qty_ordered:3,unit_cost:4}]
+  }]});
+  const filter={_id:new ObjectId(draft.id)};
+  await db.collection('ask_posnic_action_drafts').updateOne(filter,{$set:{status:'executing',execution_owner:stopped}});
+  const orders=db.collection('purchase_orders');
+  const record=await identity.insertOnce(orders,{license,branch_id:branch,po_id:'PO-01',status:'draft',
+    supplier_name:'Market',total:12,grand_total:12,additional_total:0,additional_costs:[],
+    items:[{item_id:product,qty_ordered:3,unit_cost:4,line_total:11}]},{askPosnicAction:{id:draft.id,step:0}});
+  const preview=()=>recovery.recoverAction(db,context,draft.id,{...options,apply:false});
+  assert.equal((await preview()).status,'needs_review');
+  await orders.updateOne({_id:record.insertedId},{$set:{'items.0.line_total':12}});
+  assert.equal((await preview()).status,'completed');
+  for(const status of ['cancelled','closed']){
+    await orders.updateOne({_id:record.insertedId},{$set:{status,'items.0.qty_received':1}});
+    assert.equal((await preview()).status,'needs_review');
+  }
+  await orders.updateOne({_id:record.insertedId},{$set:{'items.0.qty_received':3}});
+  assert.equal((await preview()).status,'completed');
+  await orders.updateOne({_id:record.insertedId},{$set:{'items.0.unit_cost':6,'items.0.qty_ordered':2}});
+  const result=await recovery.recoverAction(db,context,draft.id,options);
+  assert.equal(result.status,'needs_review');
+  assert.equal(result.saved,0);
+  assert.equal((await db.collection('ask_posnic_action_drafts').findOne(filter)).status,'needs_review');
+  await assert.rejects(platform.resumeDraft(request,draft.id,async()=>{}),/saved record changed/);
+});
+
 test('completed action recovery reads deterministic output identities without creating records', async () => {
-  const draft = await platform.createDraft(request, 'stock_count', { items: [] });
+  const draft = await platform.createDraft(request, 'stock_count', { items: [{item_id:String(new ObjectId()),expected_quantity:2}] });
   const row = await db.collection('ask_posnic_action_drafts').findOne({ _id: new ObjectId(draft.id) });
   await db.collection('ask_posnic_action_drafts').updateOne({ _id: row._id }, { $set: { status: 'executing', execution_owner: stopped } });
-  await db.collection('inventory_counts').insertOne({ _id: identity.records(row)[0].id, license, branch_id: branch, ask_posnic_action_id: draft.id, ask_posnic_step: 0 });
+  await db.collection('inventory_counts').insertOne({ _id: identity.records(row)[0].id, license, branch_id: branch, ask_posnic_action_id: draft.id, ask_posnic_step: 0, items: row.payload.items });
   const preview = await recovery.recoverAction(db, context, draft.id, { ...options, apply: false });
   assert.equal(preview.status, 'completed');
   assert.equal((await db.collection('ask_posnic_action_drafts').findOne({ _id: row._id })).status, 'executing');
@@ -63,7 +92,7 @@ test('completed action recovery reads deterministic output identities without cr
 });
 
 test('an interrupted action with no saved output gets a new review but keeps the original record identity', async () => {
-  const draft = await platform.createDraft(request, 'stock_count', { items: [{ name: 'Tea' }] });
+  const draft = await platform.createDraft(request, 'stock_count', { items: [{ item_id:String(new ObjectId()),name:'Tea',expected_quantity:4 }] });
   await db.collection('ask_posnic_action_drafts').updateOne({ _id: new ObjectId(draft.id) }, { $set: { status: 'executing', execution_owner: stopped } });
   assert.equal((await recovery.recoverAction(db, context, draft.id, options)).remaining, 1);
   let validated = false;
@@ -71,7 +100,8 @@ test('an interrupted action with no saved output gets a new review but keeps the
   assert.equal(validated, true);
   const outcomes = await Promise.allSettled([1, 2].map(() => platform.confirmDraft(request, review.token, async (_type, payload, savedDraft) => {
     const col = db.collection('inventory_counts');
-    return identity.insertOnce(col, { license, branch_id: branch, items: payload.items }, { askPosnicAction: { id: String(savedDraft._id), step: 0 } });
+    const record = await identity.insertOnce(col, { license, branch_id: branch, items: payload.items }, { askPosnicAction: { id: String(savedDraft._id), step: 0 } });
+    return {stock_count:{id:String(record.insertedId),item_count:record.document.items.length}};
   })));
   assert.equal(outcomes.filter((result) => result.status === 'fulfilled').length, 1);
   const saved = await db.collection('inventory_counts').findOne({});
@@ -139,7 +169,68 @@ test('index recovery never reclaims a cache entry owned by a live or foreign wor
   assert.equal((await db.collection('ask_posnic_local_vectors').findOne({})).state, 'processing');
 });
 
-test('an expired report build cannot send after another sweep pauses it', async () => {
+for (const scenario of ['retry', 'exhausted', 'delivering', 'outlet changed', 'company changed']) {
+  test('schedule worker fencing during ' + scenario, async () => {
+    const row = await schedules.save(context, {
+      report: 'sales', frequency: 'daily', destination: 'nobody@example.invalid',
+      retry_limit: scenario === 'exhausted' ? 0 : 1,
+    });
+    const collection = db.collection(schedules.COLLECTION);
+    const key = { _id: row._id };
+    const at = new Date('2026-10-01T09:00:00Z');
+    await collection.updateOne(key, { $set: { next_run_at: at } });
+    const sent = [];
+    const receipt = { status: 'sent', provider: 'smtp', reference: 'synthetic-ack' };
+    let ready, release;
+    const started = new Promise(resolve => { ready = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const first = schedules.runDue(context, async () => {
+      if (scenario !== 'delivering') { ready(); await gate; }
+      return 'original';
+    }, async (_, report) => {
+      sent.push(report);
+      ready();
+      await gate;
+      return receipt;
+    }, at);
+    await started;
+    let snapshot;
+    try {
+      if (scenario.endsWith('changed')) {
+        await collection.updateOne(key, { $set: {
+          [scenario === 'outlet changed' ? 'branch_id' : 'license']: String(new ObjectId()),
+        } });
+      } else {
+        const second = await schedules.runDue(context, async () => 'replacement', async (_, report) => {
+          sent.push(report);
+          return receipt;
+        }, new Date(+at + 16 * 60000));
+        assert.deepEqual(second.map(r => r.status), scenario === 'retry' ? ['sent'] : []);
+      }
+      snapshot = await collection.findOne(key);
+    } finally {
+      release();
+    }
+    const result = await first;
+    assert.deepEqual(sent, scenario === 'retry' ? ['replacement'] : scenario === 'delivering' ? ['original'] : []);
+    assert.equal(result[0].status, scenario === 'delivering' ? 'needs_review' : 'superseded');
+    assert.deepEqual(await collection.findOne(key), snapshot, 'stale worker changed the new state');
+    if (scenario === 'retry') {
+      assert.equal(snapshot.run_attempts, 2);
+      assert.equal(snapshot.last_status, 'sent');
+      assert.equal(snapshot.last_delivery.reference, receipt.reference);
+    } else if (scenario === 'exhausted') {
+      assert.equal(snapshot.enabled, false);
+      assert.equal(snapshot.last_status, 'suspended');
+    } else if (scenario === 'delivering') {
+      assert.equal(snapshot.enabled, false);
+      assert.equal(snapshot.last_status, 'needs_review');
+      assert.ok(snapshot.delivering_at);
+    }
+  });
+}
+
+test('an expired legacy report build without phase information cannot send after a pause', async () => {
   const row = await schedules.save(context, { report: 'sales', frequency: 'daily', destination: 'nobody@example.invalid' });
   await db.collection(schedules.COLLECTION).updateOne({ _id: row._id }, { $set: { next_run_at: new Date(0) } });
   let resume, started;
@@ -147,6 +238,8 @@ test('an expired report build cannot send after another sweep pauses it', async 
   let calls = 0;
   const run = schedules.runDue(context, () => new Promise((resolve) => { resume = resolve; started(); }), async () => { calls++; });
   await built;
+  // Older workers did not record whether delivery had started.
+  await db.collection(schedules.COLLECTION).updateOne({ _id: row._id }, { $unset: { run_phase: '' } });
   await schedules.runDue(context, async () => 'other', async () => { calls++; }, new Date(Date.now() + 16 * 60000));
   const paused = await db.collection(schedules.COLLECTION).findOne({ _id: row._id });
   assert.equal(paused.enabled, false); assert.ok(paused.running_at);
@@ -155,6 +248,40 @@ test('an expired report build cannot send after another sweep pauses it', async 
   resume('report'); await run;
   assert.equal(calls, 0);
 });
+
+for (const field of ['license', 'branch_id']) {
+  test('queued delivery cannot confirm after a change to ' + field, async () => {
+    const queueId = new ObjectId();
+    const job = {
+      _id: new ObjectId(), ...wall, last_status: 'queued',
+      last_delivery: { reference: String(queueId), status: 'queued' },
+    };
+    const col = db.collection(schedules.COLLECTION);
+    await col.insertOne(job);
+    await db.collection(require('../../src/services/whatsapp-outbox').OUTBOX).insertOne({
+      _id: queueId, status: 'sent', sent_at: new Date(),
+      scheduled: { id: String(job._id), ...wall },
+    });
+    const replacement = String(new ObjectId());
+    let attempts = 0;
+    const interleaved = {
+      collection: name => {
+        assert.equal(name, schedules.COLLECTION);
+        return {
+          aggregate: pipeline => col.aggregate(pipeline),
+          updateOne: async (filter, update) => {
+            attempts++;
+            await col.updateOne({ _id: job._id }, { $set: { [field]: replacement } });
+            return col.updateOne(filter, update);
+          },
+        };
+      },
+    };
+    await schedules.reconcileQueued(interleaved, { context });
+    assert.equal(attempts, 1);
+    assert.deepEqual(await col.findOne({ _id: job._id }), { ...job, [field]: replacement });
+  });
+}
 
 test('an old delivery completion cannot overwrite a newer claim', async () => {
   const row = await schedules.save(context, { report: 'sales', frequency: 'daily', destination: 'nobody@example.invalid' });
@@ -172,6 +299,7 @@ test('schedule recovery keeps delivery paused and advances past the interrupted 
   assert.equal(result.enabled, false); assert.ok(result.next_run_at > new Date());
   const reviewed = await db.collection(schedules.COLLECTION).findOne({ _id: row._id });
   assert.equal(reviewed.running_at, undefined); assert.equal(reviewed.last_status, 'reviewed');
+  assert.deepEqual(reviewed.activity.map(event=>event.status),['reviewed']);
   const resumed = await schedules.save(context, { ...reviewed, id: String(row._id), enabled: true });
   assert.equal(resumed.enabled, true);
 });

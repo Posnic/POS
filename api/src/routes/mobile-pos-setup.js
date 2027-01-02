@@ -102,12 +102,19 @@ async function load() {
   state = await call(paymentView ? '' : 'settings');
   $('accounts').replaceChildren();
   state.upiAccounts.forEach(account);
+  if (paymentView && state.upiAvailable !== true) {
+    $('branch').textContent = state.branch;
+    $('settings').hidden = true;
+    message('Receiving accounts are unavailable for this branch.');
+    return;
+  }
   if (paymentView) {
     $('branch').textContent = state.branch;
     $('settings').hidden = false;
     return;
   }
   $('branch').textContent = state.branch;
+  document.querySelector('[data-nav=branchpayments]').hidden = state.canConfigureUpi !== true;
   $('feature-status').textContent = state.enabled
     ? 'Mobile POS is enabled for this branch.'
     : 'Mobile POS is off. Enable it in Settings → Features.';
@@ -160,15 +167,59 @@ async function load() {
   showAddress();
   $('addresses').append(select, image);
   $('settings').hidden = false;
-  $('attention').replaceChildren();
-  (state.attention || []).forEach((row) => {
-    const p = document.createElement('p');
-    p.textContent =
-      (row.sale?.receipt || '') + ' · ' + row.state + ' · ' + (row.issues || []).join('; ');
-    $('attention').append(p);
-  });
-  $('attention-section').hidden = !state.attention?.length;
+  renderAttention();
 }
+function resumable() {
+  return (state.attention || [])
+    .filter((row) => row.canResume === true && !row.policyReview && row.state === 'pending')
+    .slice(0, 50);
+}
+function renderAttention() {
+  const rows = state.attention || [];
+  $('attention').replaceChildren();
+  for (const row of rows) {
+    const p = document.createElement('p');
+    const label = row.policyReview
+      ? 'Payment pending review'
+      : row.canResume
+        ? 'Sync interrupted'
+        : 'Needs attention';
+    p.textContent = [row.sale?.receipt, label, ...(row.issues || [])].filter(Boolean).join(' · ');
+    $('attention').append(p);
+  }
+  const count = resumable().length;
+  $('attention-section').hidden = !rows.length && !$('attention-result').textContent;
+  $('attention-more').hidden = !state.attentionAfter;
+  $('recover').hidden = !count;
+  $('recover').textContent = 'Resume interrupted sync (' + count + ')';
+}
+async function updateAttention(task) {
+  if ($('recover').disabled) return;
+  $('recover').disabled = $('attention-more').disabled = true;
+  try {
+    await task();
+  } catch (e) {
+    $('attention-result').textContent = e.message;
+  } finally {
+    $('recover').disabled = $('attention-more').disabled = false;
+  }
+}
+$('attention-more').onclick = () =>
+  updateAttention(async () => {
+    const next = await call('settings?attentionAfter=' + encodeURIComponent(state.attentionAfter));
+    if (!next.attentionScope || next.attentionScope !== state.attentionScope)
+      throw Error('Branch changed. Reopen Mobile POS settings.');
+    const original = state.attention.length;
+    state.attention.push(...next.attention);
+    state.attentionAfter = next.attentionAfter;
+    renderAttention();
+    const list = $('attention');
+    const offset = next.attention.findIndex((row) => row.canResume);
+    const first = list.children[original + Math.max(0, offset)];
+    if (first)
+      list.scrollTop += first.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.focus({ preventScroll: true });
+  });
 $('add').onclick = () => account();
 $('settings').onsubmit = async (e) => {
   e.preventDefault();
@@ -232,12 +283,21 @@ $('pair').onclick = async () => {
   }
 };
 load().catch(message);
-$('recover').onclick = async () => {
-  try {
-    const r = await call('recover', {});
-    message('Resumed ' + r.recovered + ' sales.');
-    await load();
-  } catch (e) {
-    message(e);
-  }
-};
+$('recover').onclick = () =>
+  updateAttention(async () => {
+    const journals = resumable().map((row) => row._id);
+    if (!journals.length) return;
+    const result = await call('recover', { journals });
+    $('attention-result').textContent = result.recovered
+      ? result.recovered === 1
+        ? 'One sale resumed.'
+        : result.recovered + ' sales resumed.'
+      : 'No sales resumed. Check the current list.';
+    // Only refresh the queue. Reloading the settings form discards unsaved edits.
+    const next = await call('settings?attentionOnly=1');
+    if (!next.attentionScope || next.attentionScope !== state.attentionScope)
+      throw Error('Branch changed. Reopen Mobile POS settings.');
+    state.attention = next.attention;
+    state.attentionAfter = next.attentionAfter;
+    renderAttention();
+  });

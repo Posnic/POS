@@ -20,7 +20,8 @@
         method = String(method || '').trim();
         amount = Number(amount);
         if (!method || !Number.isFinite(amount) || amount <= 0) return;
-        const key = method.toLowerCase();
+        const rawKey = method.toLowerCase();
+        const key = /^(credit[ _-]?card|debit[ _-]?card)$/.test(rawKey) ? 'card' : rawKey;
         const label = { cash: 'Cash', card: 'Card', upi: 'UPI' }[key] || method;
         const entry = result.get(key) || { method: label, amount: 0 };
         entry.amount += amount;
@@ -48,6 +49,29 @@
       result = collect(sale.captain_payments);
     if (result.length) return result;
     const method = String(sale.payment_mode || '').trim();
+    const credit = sale.external_sale?.paymentBasis === 'customer-credit';
+    const receipts = sale.invoice_payment_receipts;
+    // Prefer the collection journal. Never use an inconsistent journal as a tender.
+    if (credit && Array.isArray(receipts) && receipts.length) {
+      const payments = collect(
+        receipts.map((entry) => ({
+          method: entry?.input?.method,
+          amount: entry?.amount,
+        }))
+      );
+      const total = payments.reduce((sum, row) => sum + row.amount, 0);
+      if (Math.round(total * 100) === Math.round(Number(sale.paid_amount) * 100)) return payments;
+      return [];
+    }
+    // Older imports may only record the final tender on the settled sale.
+    if (
+      credit &&
+      ((receipts != null && !Array.isArray(receipts)) ||
+        /^credit$/i.test(method) ||
+        !/^paid$/i.test(String(sale.payment_status || '')) ||
+        !/^0+(?:[.]0+)?$/.test(String(sale.payment_pending).trim()))
+    )
+      return [];
     // A legacy mixed label does not contain enough information to invent a split.
     if (!method || /[,;+]|\bmixed\b|\bsplit\b/i.test(method)) return [];
     let amount = sale.paid_amount;
@@ -57,7 +81,50 @@
       amount = sale.items_total == null ? sale.sales_total : sale.items_total;
     return collect([{ method: method, amount: amount }]);
   }
-  const api = { rows: rows };
+  // Only explicitly opted-in references belong on a guest receipt. Reports keep
+  // their original method grouping and money; the saved sale drives reprints.
+  function receiptRows(sale) {
+    const key = (method) =>
+      String(method || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^(credit[ _-]?card|debit[ _-]?card)$/, 'card');
+    const references = new Map();
+    let payments = sale.captain_payments;
+    if (typeof payments === 'string') {
+      try {
+        payments = JSON.parse(payments);
+      } catch (_) {
+        payments = [];
+      }
+    }
+    for (const payment of Array.isArray(payments) ? payments : []) {
+      for (const tender of Array.isArray(payment?.tenders) && payment.tenders.length
+        ? payment.tenders
+        : [payment]) {
+        if (tender?.printReference !== true || typeof tender.reference !== 'string') continue;
+        const reference = Array.from(tender.reference, (character) =>
+          character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? ' ' : character
+        )
+          .join('')
+          .trim()
+          .slice(0, 100);
+        if (!reference) continue;
+        const method = key(tender.method);
+        const values = references.get(method) || new Set();
+        values.add(reference);
+        references.set(method, values);
+      }
+    }
+    return rows(sale).map((row) => {
+      const values = references.get(key(row.method));
+      return {
+        ...row,
+        method: values?.size ? row.method + ' · ' + Array.from(values).join(', ') : row.method,
+      };
+    });
+  }
+  const api = { rows: rows, receiptRows: receiptRows };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PosnicSalePayments = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,4 +1,5 @@
 'use strict';
+const accountAuthority = require('../utils/account-authority');
 const { context, allowed, fail } = require('../utils/branch-access');
 const choices = ['always_available', 'track_quantities'];
 async function read(req) {
@@ -9,7 +10,7 @@ async function read(req) {
   };
 }
 async function save(req) {
-  if (!req.user || !['owner', 'super_admin', 'admin'].includes(req.user.usertype))
+  if (!req.user || !accountAuthority.moduleAdminType(req.user.usertype))
     fail('An administrator must choose the shop stock preference.', 403);
   const preference = req.body?.preference;
   if (!choices.includes(preference)) fail('Choose how new items handle stock.');

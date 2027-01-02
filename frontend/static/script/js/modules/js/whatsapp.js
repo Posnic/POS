@@ -14,12 +14,27 @@ PosnicPro.whatsapp = {
     statusCheckInterval: null,
     qrCheckInterval: null,
     templates: [],
+    lastQRCode: null,
+    connected: false,
+
+    // The connection name is internal; first-time shops have no saved value.
+    setDeviceId: function(value) {
+        this.deviceId = String(value || '').trim() || 'posnic';
+        $('#whatsapp_device_id, #messaging_wa_device').val(this.deviceId);
+        return this.deviceId;
+    },
+    resolveDeviceId: function() {
+        return this.setDeviceId($('#whatsapp_device_id').val() || $('#messaging_wa_device').val() || this.deviceId);
+    },
 
     /**
      * Initialize WhatsApp connection
      */
     connect: function() {
-        const deviceId = $('#whatsapp_device_id').val().trim();
+        if (this.connectPending) return;
+        const deviceId = this.resolveDeviceId();
+        $('#whatsapp_device_id').val(deviceId);
+        $('#messaging_wa_device').val(deviceId);
         
         if (!deviceId) {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_please_enter_a_device_id', 'Please enter a Device ID'));
@@ -31,37 +46,49 @@ PosnicPro.whatsapp = {
         // Show loading state
         $('#whatsapp_connect_btn').prop('disabled', true).html('<i class="feather icon-loader"></i> Connecting...');
         
-        // Resolve the currently selected branch (same source the rest of the app uses)
-        const branchId = PosnicPro.local.get('branch_id_set');
-        if (!branchId) {
-            this.hideConnectLoading();
-            $('#whatsapp_connect_btn').prop('disabled', false).html('<i class="feather icon-link mr-1"></i> Connect WhatsApp');
-            $('#whatsapp_refresh_status').prop('disabled', false);
-            PosnicPro.alert('error', PosnicPro.i18n.t('lang_please_select_a_branch_before_connecting_w', 'Please select a branch before connecting WhatsApp'));
-            return;
-        }
+        this.connectPending = true;
+        const initialize = () => {
+            this.connectPending = false;
+            // Offline desktop sessions can have a selected server branch without a
+            // browser-stored selection. The API resolves and authorizes that branch.
+            const branchId = PosnicPro.local.get('branch_id_set');
 
-        // Initialize connection
-        const params = {
-            url: 'whatsapp/initialize',
-            data: { device_id: deviceId, branch_id: branchId }
+            // Poll while initialization is pending; WhatsApp may wait for phone authentication.
+            this.startStatusPolling();
+
+            // Initialize connection
+            const params = {
+                url: 'whatsapp/initialize',
+                data: { device_id: deviceId, ...(branchId ? { branch_id: branchId } : {}) }
+            };
+
+            PosnicPro.post(params, (response) => {
+                if (response.type === 'success') {
+                    // Status owns the display; initialization may finish after ready.
+                    // Never restore a QR spinner over an already connected session.
+                
+                    // Start polling for QR code
+                    this.checkStatus(true);
+                
+                    PosnicPro.alert('success', PosnicPro.i18n.t('lang_connecting_to_whatsapp', 'Connecting to WhatsApp...'));
+                } else {
+                    $('#whatsapp_connect_btn').prop('disabled', false).html('<i class="feather icon-link"></i> Connect WhatsApp');
+                    PosnicPro.alert('error', response.message || 'Failed to initialize connection');
+                }
+            }, () => {
+                this.showConnectButton();
+                this.checkStatus(true);
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_confirm_the_connection_refresh_t', 'Could not confirm the connection. Refresh the status before trying again.'));
+            });
         };
-
-        PosnicPro.post(params, (response) => {
-            if (response.type === 'success') {
-                // Show QR container
-                $('#whatsapp_qr_container').show();
-                $('#whatsapp_connect_btn').hide();
-                
-                // Start polling for QR code
-                this.startQRPolling();
-                
-                PosnicPro.alert('success', PosnicPro.i18n.t('lang_connecting_to_whatsapp', 'Connecting to WhatsApp...'));
-            } else {
-                $('#whatsapp_connect_btn').prop('disabled', false).html('<i class="feather icon-link"></i> Connect WhatsApp');
-                PosnicPro.alert('error', response.message || 'Failed to initialize connection');
-            }
-        });
+        if (PosnicPro.messaging && PosnicPro.messaging.enableForPhoneConnection) {
+            PosnicPro.messaging.enableForPhoneConnection(deviceId, initialize, () => {
+                this.connectPending = false;
+                this.showConnectButton();
+            });
+        } else {
+            initialize();
+        }
     },
 
     /**
@@ -76,6 +103,7 @@ PosnicPro.whatsapp = {
             
             if (attempts > maxAttempts) {
                 clearInterval(this.qrCheckInterval);
+            this.qrCheckInterval = null;
                 PosnicPro.alert('error', PosnicPro.i18n.t('lang_qr_code_generation_timeout_please_try_agai', 'QR code generation timeout. Please try again.'));
                 this.resetUI();
                 return;
@@ -96,11 +124,13 @@ PosnicPro.whatsapp = {
                         
                         // Start status checking
                         clearInterval(this.qrCheckInterval);
+            this.qrCheckInterval = null;
                         this.startStatusPolling();
                     }
                     
                     if (status === 'connected') {
                         clearInterval(this.qrCheckInterval);
+            this.qrCheckInterval = null;
                         this.onConnected();
                     }
                 }
@@ -112,7 +142,13 @@ PosnicPro.whatsapp = {
      * Start polling for connection status
      */
     startStatusPolling: function() {
+        if (this.statusCheckInterval) return;
         this.statusCheckInterval = setInterval(() => {
+            if (!$('#whatsapp_status_badge').length) {
+                clearInterval(this.statusCheckInterval);
+                this.statusCheckInterval = null;
+                return;
+            }
             this.checkStatus(true);
         }, 3000); // Check every 3 seconds
     },
@@ -121,7 +157,7 @@ PosnicPro.whatsapp = {
      * Check connection status
      */
     checkStatus: function(silent = false) {
-        const deviceId = this.deviceId || $('#whatsapp_device_id').val().trim();
+        const deviceId = this.resolveDeviceId();
         
         if (!deviceId) {
             if (!silent) {
@@ -143,18 +179,22 @@ PosnicPro.whatsapp = {
                 
                 if (connected) {
                     this.onConnected();
+                } else if (status === 'authenticated' || status === 'initializing') {
+                    $('#whatsapp_qr_code').empty();
+                    this.lastQRCode = null;
+                    $('#whatsapp_qr_container').hide();
+                    $('#whatsapp_connect_btn').hide();
                 } else if (status === 'qr_ready') {
                     // QR code is ready, fetch and display it
                     this.fetchAndDisplayQR();
-                } else if (status === 'not_initialized' || status === 'disconnected') {
+                } else if (status === 'not_initialized' || status === 'disconnected' || status === 'auth_failed') {
                     // Only show connect button for truly disconnected states
                     this.showConnectButton();
                 }
             } else {
-                // If status check fails, show connect button
-                this.showConnectButton();
+                this.showStatusUnavailable();
             }
-        });
+        }, () => this.showStatusUnavailable());
     },
 
     /**
@@ -163,10 +203,18 @@ PosnicPro.whatsapp = {
     fetchAndDisplayQR: function() {
         const params = {
             url: 'whatsapp/getQRCode',
-            data: { device_id: this.deviceId }
+            data: { device_id: this.resolveDeviceId() }
         };
 
         PosnicPro.get(params, (response) => {
+            // Ignore a QR response that arrived after authentication/ready.
+            if (this.connected || this.currentStatus !== 'qr_ready') return;
+            if (!response.data?.qr_code || (response.data.status && response.data.status !== 'qr_ready')) {
+                this.lastQRCode = null;
+                $('#whatsapp_qr_code').empty();
+                $('#whatsapp_qr_container').hide();
+                return;
+            }
             if (response.type === 'success' && response.data && response.data.qr_code) {
                 // Show QR container and hide buttons
                 $('#whatsapp_qr_container').show();
@@ -175,12 +223,16 @@ PosnicPro.whatsapp = {
                 $('#whatsapp_connected_info').hide();
                 $('#whatsapp_device_id').prop('disabled', true);
                 
-                // Display QR code
+                // Replace only when WhatsApp supplies a new code, avoiding image flicker.
+                if (this.lastQRCode !== response.data.qr_code) {
+                this.lastQRCode = response.data.qr_code;
                 $('#whatsapp_qr_code').html(`
                     <img loading="lazy" decoding="async" src="${response.data.qr_code}" alt="WhatsApp QR Code" style="max-width:300px; border:1px solid #ddd; padding:10px; border-radius:8px;">
-                    <p class="mt-3 text-muted"><lang class="lang_scan_this_qr_code_with_whatsapp_on_your_ph">Scan this QR code with WhatsApp on your phone</lang></p>
+                    <p class="mt-3 text-muted"><lang class="lang_scan_this_qr_code_with_whatsapp_on_your_ph">Scan this QR code with WhatsApp on your phone</lang></p><p class="text-muted"><lang class="lang_checks_for_a_fresh_qr_code_every_3_seconds">Checks for a fresh QR code every 3 seconds while waiting for your phone.</lang></p>
                 `);
                 
+                }
+
                 // Start status polling if not already started
                 if (!this.statusCheckInterval) {
                     this.startStatusPolling();
@@ -193,9 +245,11 @@ PosnicPro.whatsapp = {
      * Show connect button for new/failed connections
      */
     showConnectButton: function() {
+        this.connected = false;
         $('#whatsapp_qr_container').hide();
         $('#whatsapp_connected_info').hide();
-        $('#whatsapp_connect_btn').show();
+        this.lastQRCode = null;
+        $('#whatsapp_connect_btn').show().prop('disabled', false).html('<i class="feather icon-link"></i> Connect WhatsApp');
         $('#whatsapp_disconnect_btn').hide();
         $('#whatsapp_device_id').prop('disabled', false);
     },
@@ -203,19 +257,45 @@ PosnicPro.whatsapp = {
     /**
      * Update status badge
      */
+    // An unreachable status endpoint does not prove that the phone was unlinked.
+    showStatusUnavailable: function() {
+        this.connected = false;
+        if (PosnicPro.messaging) {
+            PosnicPro.messaging.waConnected = false;
+            PosnicPro.messaging.updateReadiness();
+        }
+        $('#whatsapp_status_badge').hide();
+        if (!$('#whatsapp_status_error').length) {
+            $('<p id="whatsapp_status_error" class="text-muted mt-2 mb-0" role="status"></p>').insertAfter('#whatsapp_status_badge');
+        }
+        $('#whatsapp_status_error').text(PosnicPro.i18n.t('lang_could_not_confirm_the_connection_refresh_t', 'Could not confirm the connection. Refresh the status before trying again.')).show();
+        $('#whatsapp_connected_info, #whatsapp_qr_container, #whatsapp_connect_btn, #whatsapp_disconnect_btn').hide();
+        $('#whatsapp_refresh_status').prop('disabled', false);
+    },
     updateStatusBadge: function(status, connected) {
+        $('#whatsapp_status_error').remove();
+        $('#whatsapp_status_badge').show();
+        this.currentStatus = status;
+        if (status !== 'qr_ready') {
+            this.lastQRCode = null;
+            $('#whatsapp_qr_code img').remove();
+        }
         const badge = $('#whatsapp_status_badge');
         
         const statusMap = {
-            'not_initialized': { text: 'Not Connected', class: 'badge-secondary' },
-            'initializing': { text: 'Initializing...', class: 'badge-info' },
-            'qr_ready': { text: 'QR Ready - Scan Now', class: 'badge-warning' },
-            'authenticated': { text: 'Authenticated', class: 'badge-info' },
+            'not_initialized': { text: 'Not linked', class: 'badge-secondary' },
+            'initializing': { text: 'Preparing your QR code…', class: 'badge-info' },
+            'qr_ready': { text: 'Ready to scan', class: 'badge-warning' },
+            'authenticated': { text: 'Finishing connection…', class: 'badge-info' },
             'connected': { text: 'Connected', class: 'badge-success' },
             'disconnected': { text: 'Disconnected', class: 'badge-danger' },
-            'auth_failed': { text: 'Authentication Failed', class: 'badge-danger' }
+            'auth_failed': { text: 'Could not link phone', class: 'badge-danger' }
         };
 
+        if (PosnicPro.messaging) {
+            PosnicPro.messaging.waConnected = !!connected;
+            PosnicPro.messaging.updateReadiness();
+        }
         const statusInfo = statusMap[status] || statusMap['not_initialized'];
         
         badge.removeClass('badge-secondary badge-info badge-warning badge-success badge-danger')
@@ -227,13 +307,14 @@ PosnicPro.whatsapp = {
      * Handle successful connection
      */
     onConnected: function() {
-        // Clear intervals
+        const wasConnected = this.connected;
+        this.connected = true;
         if (this.qrCheckInterval) {
             clearInterval(this.qrCheckInterval);
+            this.qrCheckInterval = null;
         }
-        if (this.statusCheckInterval) {
-            clearInterval(this.statusCheckInterval);
-        }
+        // Keep checking so a phone unlink or server disconnect is visible.
+        this.startStatusPolling();
 
         // Update UI
         $('#whatsapp_qr_container').hide();
@@ -247,14 +328,14 @@ PosnicPro.whatsapp = {
         
         this.updateStatusBadge('connected', true);
         
-        PosnicPro.alert('success', PosnicPro.i18n.t('lang_whatsapp_connected', 'WhatsApp connected'));
+        if (!wasConnected) PosnicPro.alert('success', PosnicPro.i18n.t('lang_whatsapp_connected', 'WhatsApp connected'));
     },
 
     /**
      * Disconnect WhatsApp
      */
     disconnect: function() {
-        const deviceId = this.deviceId || $('#whatsapp_device_id').val().trim();
+        const deviceId = this.resolveDeviceId();
         
         if (!deviceId) {
             PosnicPro.alert('error', PosnicPro.i18n.t('lang_device_id_not_found', 'Device ID not found'));
@@ -287,12 +368,15 @@ PosnicPro.whatsapp = {
      * Reset UI to initial state
      */
     resetUI: function() {
+        this.connected = false;
         // Clear intervals
         if (this.qrCheckInterval) {
             clearInterval(this.qrCheckInterval);
+            this.qrCheckInterval = null;
         }
         if (this.statusCheckInterval) {
             clearInterval(this.statusCheckInterval);
+            this.statusCheckInterval = null;
         }
 
         // Reset UI elements
@@ -319,7 +403,7 @@ PosnicPro.whatsapp = {
      * Send WhatsApp message
      */
     sendMessage: function() {
-        const deviceId = this.deviceId || $('#whatsapp_device_id').val().trim();
+        const deviceId = this.resolveDeviceId();
         const phoneNumber = $('#whatsapp_phone_number').val().trim();
         const message = $('#whatsapp_message_text').val().trim();
         
@@ -481,8 +565,8 @@ PosnicPro.whatsapp = {
     /**
      * Toggle WhatsApp receipt setting
      */
-    toggleWhatsAppReceipt: function() {
-        const checkbox = $('#whatsapp_receipt');
+    toggleWhatsAppReceipt: function(key = 'whatsapp_receipt') {
+        const checkbox = $('#' + key);
         const isEnabled = checkbox.is(':checked');
         
         // Disable checkbox during save
@@ -491,7 +575,7 @@ PosnicPro.whatsapp = {
         const params = {
             url: 'settings/saveWhatsAppReceipt',
             data: {
-                whatsapp_receipt: isEnabled ? 1 : 0
+                [key]: isEnabled ? 1 : 0
             }
         };
         
@@ -499,13 +583,16 @@ PosnicPro.whatsapp = {
             // Re-enable checkbox
             checkbox.prop('disabled', false);
             
-            if (response.type === 'success') {
+            if (response.type === 'success' && (key !== 'whatsapp_auto_receipt' || response.data?.[key] === isEnabled)) {
                 PosnicPro.alert('success', PosnicPro.i18n.t('lang_whatsapp_receipt_setting_saved', 'WhatsApp receipt setting saved'));
             } else {
                 // Revert checkbox state if save failed
                 checkbox.prop('checked', !isEnabled);
                 PosnicPro.alert('error', response.message || 'Failed to save WhatsApp receipt setting');
             }
+        }, () => {
+            checkbox.prop('checked', !isEnabled).prop('disabled', false);
+            PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_save_whatsapp_receipt_settings', 'Could not save WhatsApp receipt settings.'));
         });
     },
 
@@ -519,7 +606,9 @@ PosnicPro.whatsapp = {
         
         PosnicPro.get(params, (response) => {
             if (response.type === 'success' && response.data) {
-                const isEnabled = response.data.whatsapp_receipt === 1;
+                $('#whatsapp_auto_receipt').prop('checked', response.data.whatsapp_auto_receipt === true)
+                    .prop('disabled', typeof response.data.whatsapp_auto_receipt !== 'boolean');
+                const isEnabled = [true, 1, '1', 'true'].includes(response.data.whatsapp_receipt);
                 $('#whatsapp_receipt').prop('checked', isEnabled).prop('disabled', false);
             } else {
                 // Enable checkbox even if loading fails
@@ -557,12 +646,9 @@ PosnicPro.whatsapp = {
 
         PosnicPro.get(params, (response) => {
             if (response.type === 'success' && response.data) {
-                const deviceId = response.data.whatsapp_device_id;
-                if (deviceId) {
-                    $('#whatsapp_device_id').val(deviceId);
-                    this.deviceId = deviceId;
-                    this.checkStatus(true);
-                }
+                if (branchId !== PosnicPro.local.get('branch_id_set')) return;
+                this.setDeviceId(response.data.whatsapp_device_id);
+                this.checkStatus(true);
             }
         });
     },
@@ -580,10 +666,11 @@ PosnicPro.whatsapp = {
         PosnicPro.get(params, (response) => {
             if (response.type === 'success' && response.data) {
                 // Store templates in object for later use
+                this.receiptDefault = response.receiptDefault || '';
                 this.templates = response.data;
                 this.updateTemplatesTable(response.data);
                 this.updateTemplateDropdown(response.data);
-                console.log('Templates loaded:', response.data);
+
             } else {
                 console.log('No templates found or error:', response);
                 // Show empty state even on error
@@ -626,8 +713,8 @@ PosnicPro.whatsapp = {
 
             tbody.append(`
                 <tr>
-                    <td>${template.name}</td>
-                    <td>${messagePreview}</td>
+                    <td>${$('<span>').text(template.name).html()}${template._id === this.receiptDefault ? ' <span class="badge badge-success">' + $('<span>').text(PosnicPro.i18n.t('lang_default','Default')).html() + '</span>' : ''}</td>
+                    <td>${$('<span>').text(messagePreview).html()}</td>
                     <td>${createdDate}</td>
                     <td>
                         <button type="button" class="btn btn-sm btn-outline-primary mr-1" onclick="PosnicPro.whatsapp.editTemplate('${template._id}')" aria-label="Edit" data-t-aria-label="lang_edit_title">
@@ -652,7 +739,7 @@ PosnicPro.whatsapp = {
         testSelect.append('<option value="" data-t="lang_select_a_template">Select a template...</option>');
 
         templates.forEach(template => {
-            testSelect.append(`<option value="${template._id}">${template.name}</option>`);
+            testSelect.append($('<option>').val(template._id).text(template.name));
         });
     },
 
@@ -698,10 +785,11 @@ PosnicPro.whatsapp = {
                             <div class="form-group">
                                 <label for="template_message">Message <span class="text-danger">*</span></label>
                                 <textarea class="form-control" id="template_message" rows="6" maxlength="1000" required></textarea>
-                                <small class="form-text text-muted">
-                                    Available variables for Sales Receipt templates:
-                                    <br>{customer_name}, {sale_id}, {sale_date}, {total_amount}, {company_name}, {items_list}
-                                </small>
+                                <div class="receipt-caption-settings mt-2" hidden>
+                                    <small class="d-block text-muted mb-2">{customer_name} · {sale_id} · {company_name} · {sale_date} · {total_amount}</small>
+                                    <div class="rounded border p-2 mb-2"><i class="fa fa-file-pdf-o text-danger mr-2" aria-hidden="true"></i><lang class="lang_invoice_attachment">PDF attachment</lang> / <lang class="lang_invoice_pdf_link">PDF download link</lang></div>
+                                    <label class="mb-0"><input type="checkbox" id="receipt_template_default" class="mr-1"> <lang class="lang_rd_set_as_default">Set as default</lang> · <lang class="lang_sales_receipt_2">Sales Receipt</lang></label>
+                                </div>
                             </div>
                         </div>
                         <div class="modal-footer">
@@ -731,15 +819,13 @@ PosnicPro.whatsapp = {
         const messageTextarea = $('#template_message');
         
         const defaultMessages = {
-            'sales_receipt': 'Dear {customer_name},\n\nThank you for your purchase! 🛍️\n\n📋 Sale Details:\n• Sale ID: {sale_id}\n• Date: {sale_date}\n• Total: ₹{total_amount}\n\n{items_list}\n\nVisit again! 😊',
+            'sales_receipt': PosnicPro.i18n.t('lang_invoice_caption','Thank you for your purchase! Here is your invoice.'),
             'payment_reminder': 'Dear {customer_name},\n\nThis is a friendly reminder about your pending payment of ₹{total_amount} for Sale ID: {sale_id}.\n\nPlease make the payment at your earliest convenience.\n\nThank you!'
         };
         
-        if (defaultMessages[templateType]) {
-            messageTextarea.val(defaultMessages[templateType]);
-        } else {
-            messageTextarea.val('');
-        }
+        $('.receipt-caption-settings').prop('hidden', templateType !== 'sales_receipt');
+        const current = messageTextarea.val();
+        if (!current || Object.values(defaultMessages).includes(current)) messageTextarea.val(defaultMessages[templateType] || '');
     },
 
     /**
@@ -758,12 +844,13 @@ PosnicPro.whatsapp = {
         const branchId = PosnicPro.local.get('branch_id_set');
         const params = {
             url: 'whatsapp/saveTemplate',
-            data: {
+            data: JSON.stringify({
+                receipt_default: templateType === 'sales_receipt' && $('#receipt_template_default').prop('checked'),
                 name: name,
                 message: message,
                 template_type: templateType,
                 branch_id: branchId
-            }
+            })
         };
 
         PosnicPro.post(params, (response) => {
@@ -802,7 +889,7 @@ PosnicPro.whatsapp = {
                             <input type="hidden" id="template_id" value="${template._id}">
                             <div class="form-group">
                                 <label for="template_name">Template Name <span class="text-danger">*</span></label>
-                                <input type="text" class="form-control" id="template_name" value="${template.name}" maxlength="100" required>
+                                <input type="text" class="form-control" id="template_name"  maxlength="100" required>
                             </div>
                             <div class="form-group">
                                 <label for="template_type"><lang class="lang_template_type">Template Type</lang></label>
@@ -814,11 +901,12 @@ PosnicPro.whatsapp = {
                             </div>
                             <div class="form-group">
                                 <label for="template_message">Message <span class="text-danger">*</span></label>
-                                <textarea class="form-control" id="template_message" rows="6" maxlength="1000" required>${template.message}</textarea>
-                                <small class="form-text text-muted">
-                                    Available variables for Sales Receipt templates:
-                                    <br>{customer_name}, {sale_id}, {sale_date}, {total_amount}, {company_name}, {items_list}
-                                </small>
+                                <textarea class="form-control" id="template_message" rows="6" maxlength="1000" required></textarea>
+                                <div class="receipt-caption-settings mt-2" hidden>
+                                    <small class="d-block text-muted mb-2">{customer_name} · {sale_id} · {company_name} · {sale_date} · {total_amount}</small>
+                                    <div class="rounded border p-2 mb-2"><i class="fa fa-file-pdf-o text-danger mr-2" aria-hidden="true"></i><lang class="lang_invoice_attachment">PDF attachment</lang> / <lang class="lang_invoice_pdf_link">PDF download link</lang></div>
+                                    <label class="mb-0"><input type="checkbox" id="receipt_template_default" class="mr-1"> <lang class="lang_rd_set_as_default">Set as default</lang> · <lang class="lang_sales_receipt_2">Sales Receipt</lang></label>
+                                </div>
                             </div>
                         </div>
                         <div class="modal-footer">
@@ -835,6 +923,10 @@ PosnicPro.whatsapp = {
         
         // Add modal to body
         $('body').append(modalHtml);
+        $('#template_name').val(template.name);
+        $('#template_message').val(template.message);
+        $('#receipt_template_default').prop('checked', this.receiptDefault === templateId);
+        $('.receipt-caption-settings').prop('hidden', template.template_type !== 'sales_receipt');
         
         // Show modal
         $('#whatsappTemplateModal').modal('show');
@@ -856,12 +948,13 @@ PosnicPro.whatsapp = {
 
         const params = {
             url: 'whatsapp/updateTemplate',
-            data: {
+            data: JSON.stringify({
+                receipt_default: templateType === 'sales_receipt' && $('#receipt_template_default').prop('checked'),
                 template_id: templateId,
                 name: name,
                 message: message,
                 template_type: templateType
-            }
+            })
         };
 
         PosnicPro.post(params, (response) => {
@@ -947,9 +1040,7 @@ PosnicPro.whatsapp = {
 
         const params = {
             url: 'whatsapp/deleteTemplate',
-            data: {
-                template_id: templateId
-            }
+            data: JSON.stringify({ template_id: templateId })
         };
 
         PosnicPro.post(params, (response) => {
@@ -1101,7 +1192,7 @@ $(document).ready(function() {
         
         // Also check status after a short delay to ensure device ID is loaded
         setTimeout(() => {
-            const deviceId = $('#whatsapp_device_id').val().trim();
+            const deviceId = PosnicPro.whatsapp.resolveDeviceId();
             console.log('Checking WhatsApp status on tab switch, device ID:', deviceId);
             if (deviceId) {
                 PosnicPro.whatsapp.checkStatus(true);
@@ -1123,7 +1214,7 @@ $(document).ready(function() {
         // Check connection status when connection tab is shown
         if (target === '#whatsapp-connection') {
             console.log('WhatsApp connection sub-tab shown, checking status...');
-            const deviceId = $('#whatsapp_device_id').val().trim();
+            const deviceId = PosnicPro.whatsapp.resolveDeviceId();
             console.log('Device ID for status check:', deviceId);
             if (deviceId) {
                 PosnicPro.whatsapp.checkStatus(true);
@@ -1156,7 +1247,7 @@ $(document).ready(function() {
     });
     
     // WhatsApp receipt toggle
-    $(document).on('change', '#whatsapp_receipt', function() {
-        PosnicPro.whatsapp.toggleWhatsAppReceipt();
+    $(document).on('change', '#whatsapp_receipt, #whatsapp_auto_receipt', function() {
+        PosnicPro.whatsapp.toggleWhatsAppReceipt(this.id);
     });
 });

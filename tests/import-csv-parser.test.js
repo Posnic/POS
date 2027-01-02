@@ -32,3 +32,20 @@ test('all shipped import samples parse with consistent columns', () => {
     assert.ok(parse(fs.readFileSync(path.join(dir,file),'utf8')).length, file);
   }
 });
+
+test('downloaded report CSV round trips quoted text and preserves numeric credits', async () => {
+  const start = source.indexOf('JSONToCSVConvertor: function');
+  const method = source.slice(start, source.indexOf('/*Import files*/', start));
+  const downloads = [];
+  const api = {reportExport: {_download: (blob, name) => downloads.push({blob, name})}};
+  const convert = Function('PosnicPro', 'return ({' + method + '}).JSONToCSVConvertor')(api);
+  assert.equal(convert([], 'Empty', true), false);
+  const name = 'Café #3, "Tea"\nமதுரை';
+  assert.equal(convert([{_id: 'omit', Supplier: name, Amount: -3.005, Note: null},
+    {Supplier: 'B', Amount: 0, Note: ' =1+2'}], 'Supplier returns', true), true);
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].name, 'Supplier_returns.csv');
+  assert.deepEqual(parse(await downloads[0].blob.text()), [
+    ['Supplier', 'Amount', 'Note'], [name, '-3.005', ''], ['B', '0', "' =1+2"]
+  ]);
+});

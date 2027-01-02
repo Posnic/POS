@@ -84,11 +84,75 @@ router.post(
 
 // Protect all remaining item routes to ensure req.user context is available
 router.use(protect);
+router.use((req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (body && req.catalogueSharingConflicts) {
+      body.branchSharingConflicts = req.catalogueSharingConflicts;
+      body.message =
+        (body.message || 'Saved.') +
+        ' ' +
+        req.catalogueSharingConflicts +
+        ' branch updates need review. Open Items → Apply to branches to review and retry.';
+    } else if (body && req.catalogueSharingQueued) {
+      body.branchSharingQueued = true;
+      body.message =
+        (body.message || 'Saved.') + ' Updates to other branches will run in cloud after sync.';
+    }
+    return json(body);
+  };
+  next();
+});
+const catalogueSharing = require('../services/catalogue-sharing');
+const catalogueAction = (fn) => async (req, res) => {
+  try {
+    res.json({ type: 'success', data: await fn(req) });
+  } catch (e) {
+    res.status(400).json({ type: 'error', message: e.message });
+  }
+};
+router.get('/catalogue-sharing', catalogueAction(catalogueSharing.policy));
+router.put('/catalogue-sharing', catalogueAction(catalogueSharing.policy));
+router.post(
+  '/catalogue-sharing',
+  catalogueAction(async (req) => {
+    const c = await catalogueSharing.context(req);
+    const db = await require('../models/base.model').getDb();
+    const rows = await db
+      .collection('items')
+      .find(
+        {
+          branch_id: new (require('mongodb').ObjectId)(c.branchId),
+          license: new (require('mongodb').ObjectId)(c.licenseId),
+          item_status: { $ne: 'instant' },
+          is_deleted: { $ne: true },
+          del_status: { $nin: [1, '1', true] },
+        },
+        { projection: { _id: 1 } }
+      )
+      .limit(2001)
+      .toArray();
+    return catalogueSharing.distribute(
+      req,
+      req.body.ids || rows.map((r) => r._id),
+      req.body.branches || 'all'
+    );
+  })
+);
 const stockPreference = require('../services/item-stock-preference');
+const { BranchAccessError } = require('../utils/branch-access');
+const { AppError } = require('../middleware/errorHandler');
 const preferenceHandler = (fn) => async (req, res, next) => {
   try {
     res.json({ type: 'success', data: await fn(req) });
   } catch (error) {
+    // Only branch policy errors have a trusted public status and message.
+    if (error instanceof BranchAccessError) {
+      if (error.status === 403) {
+        return res.status(403).json({ type: 'error', message: 'Item access denied.', data: null });
+      }
+      if (error.status === 422) return next(new AppError(error.message, 422));
+    }
     next(error);
   }
 };
@@ -157,7 +221,10 @@ router
 
 // Legacy item details endpoint
 // GET /api/items/category/:categoryId - Get items by category
-router.get('/category/:categoryId', bindController(itemsController.getByCategory));
+router.get(
+  ['/filter/category/:categoryId', '/category/:categoryId'],
+  bindController(itemsController.getByCategory)
+);
 
 // GET /api/items/search - Search items by name or barcode
 router.get('/search', bindController(itemsController.search));
@@ -242,6 +309,7 @@ router.get('/demo/status', bindController(itemsController.demoStatus));
 // Raise/lower prices across many items at once; and a per-item price history.
 // V1 variant families: all-or-nothing creation of linked variant items,
 // and the members of one family for the edit page's strip.
+router.post('/linkedVariants', bindController(itemsController.linkedVariants));
 router.post('/createFamily', bindController(itemsController.createFamily));
 router.get('/family', bindController(itemsController.getFamily));
 router.get('/priceGrid', bindController(itemsController.priceGrid));
@@ -264,7 +332,10 @@ router.post('/bulkUpdatePrices', bindController(itemsController.bulkUpdatePrices
 router.post('/bulkPricePreview', bindController(itemsController.bulkPricePreview));
 router.post('/bulkSetMargin', bindController(itemsController.bulkSetMargin));
 router.post('/marginPreview', bindController(itemsController.marginPreview));
-router.get('/priceHistory/:id', bindController(itemsController.getPriceHistory));
+router.get(
+  ['/history/prices/:id', '/priceHistory/:id'],
+  bindController(itemsController.getPriceHistory)
+);
 router.get('/bulkPriceHistory', bindController(itemsController.getBulkPriceUpdates));
 
 // Add/remove stock across many items at once, with a note, audited to stocklogs.
@@ -295,6 +366,7 @@ router.get('/getReceivingItemsAjaxList', bindController(itemsController.getRecei
 router.get('/bySupplier', bindController(itemsController.getItemsBySupplier));
 
 // Reasoned per-item stock adjustment: count sets, loss/damage subtract.
+router.post('/repairStockJournal', bindController(itemsController.repairStockJournal));
 router.post('/stockAdjustment', bindController(itemsController.stockAdjustment));
 
 // PHP: updateKioskStatus() - Update kiosk status

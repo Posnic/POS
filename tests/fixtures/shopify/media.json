@@ -1,0 +1,59 @@
+{
+  "P1": {
+    "featuredMedia": {
+      "id": "gid://shopify/MediaImage/1",
+      "mediaContentType": "IMAGE",
+      "status": "READY",
+      "image": {
+        "url": "https://images.example.invalid/front.jpg"
+      }
+    },
+    "media": {
+      "nodes": [
+        {
+          "id": "gid://shopify/MediaImage/2",
+          "mediaContentType": "IMAGE",
+          "status": "READY",
+          "image": {
+            "url": "https://images.example.invalid/back.jpg"
+          }
+        },
+        {
+          "id": "gid://shopify/Video/3",
+          "mediaContentType": "VIDEO",
+          "status": "READY"
+        },
+        {
+          "id": "gid://shopify/MediaImage/1",
+          "mediaContentType": "IMAGE",
+          "status": "READY",
+          "image": {
+            "url": "https://images.example.invalid/front.jpg"
+          }
+        },
+        {
+          "id": "gid://shopify/ExternalVideo/4",
+          "mediaContentType": "EXTERNAL_VIDEO",
+          "status": "READY"
+        },
+        {
+          "id": "gid://shopify/Model3d/5",
+          "mediaContentType": "MODEL_3D",
+          "status": "READY"
+        },
+        {
+          "id": "gid://shopify/MediaImage/6",
+          "mediaContentType": "IMAGE",
+          "status": "PROCESSING",
+          "image": null
+        }
+      ]
+    }
+  },
+  "P2": {
+    "featuredMedia": null,
+    "media": {
+      "nodes": []
+    }
+  }
+}

@@ -115,7 +115,9 @@ class RegisterService {
       : rawCashDetails || {};
     const saleDetails = sourceData.sale_details || [];
 
-    const counted_amount = commonDetails.counted_amount || 0;
+    const counted_amount = Object.hasOwn(commonDetails, 'counted_amount')
+      ? commonDetails.counted_amount
+      : 0;
 
     let pendingtotal = 0;
     let refund = 0;
@@ -146,6 +148,8 @@ class RegisterService {
       }
     }
 
+    refund = commonDetails.refunds ?? refund;
+    count = commonDetails.transactions ?? count;
     const payment_report = total + refund;
     const recive_payement = payment_report - pendingtotal;
     const total_amount = total - pendingtotal;
@@ -153,9 +157,11 @@ class RegisterService {
     const cashin = cashDetails.cashin_amount || 0;
     const cashout = cashDetails.cashout_amount || 0;
     const payment_data = total_amount + opening + cashin;
-    const expectedval_data = payment_data - cashout;
+    const expectedval_data = commonDetails.expected_cash ?? payment_data - cashout;
     const netsale = recive_payement - refund;
-    const difference = counted_amount - total;
+    const difference = Object.hasOwn(commonDetails, 'difference')
+      ? commonDetails.difference
+      : counted_amount - total;
 
     return {
       status: true,

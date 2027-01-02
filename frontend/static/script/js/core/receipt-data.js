@@ -122,7 +122,13 @@
             if (!name) return;
             var qty = textOf($r.find('.item-qty'));
             var amount = amountOf($r.find('.item-total'));
-            out.push({ name: name, qty: qty || '1', amount: amount == null ? 0 : amount });
+            var item = { name: name, qty: qty || '1', amount: amount == null ? 0 : amount };
+            if ($r.attr('data-mrp') && $r.find('.receipt-mrp').length) {
+                item.mrp = Number($r.attr('data-mrp'));
+                item.sellingPrice = Number($r.attr('data-selling-price'));
+                item.amount = Number($r.attr('data-line-total'));
+            }
+            out.push(item);
         });
         return out;
     }
@@ -397,12 +403,21 @@ PosnicPro.receiptLogo = function (paperWidth) {
         var digits = Number($root.find('[data-currency-digits]').first().attr('data-currency-digits'));
         if (!Number.isInteger(digits) || digits < 0 || digits > 4) digits = 2;
 
+        // Separate the rate from the monetary value before reading legacy label/value pairs.
+        var rateLabel = $root.find('[data-bill-rate]').first();
+        var rate = Number(rateLabel.attr('data-bill-rate'));
+        var percentageAmount = Math.abs(amountOf(rateLabel.closest('.row').find('.invoice-footer-value, .invoice-footer-valuew').eq(1)));
+        $root.find('[data-bill-rate]').remove();
         var pairs = footerPairs($root);
 
         // The well-known totals, in the order a receipt reads.
         var total = take(pairs, [/^total$/i, /grand total/i, /^net\b/i]);
         var subTotal = take(pairs, [/sub\s*total/i]);
-        var discount = take(pairs, [/discount/i]);
+        var discount = null;
+        var discountRow;
+        while ((discountRow = take(pairs, [/^(?:(?:extra|bill|item)[ -]?)?disc(?:ount)?$/i]))) {
+            discount = (discount || 0) + Math.abs(num(discountRow) || 0);
+        }
         var roundOff = take(pairs, [/round/i]);
         var change = take(pairs, [/change/i]);
 
@@ -465,9 +480,12 @@ PosnicPro.receiptLogo = function (paperWidth) {
          * laid its footer out over several lines gets those lines.
          */
         var footerLines = [];
+        var supplierInvoice = textOf($root.find('.purchase-supplier-invoice'));
+        if (supplierInvoice) footerLines.push(supplierInvoice);
         var notes = textOf($root.find('.print-sale-notes'));
         if (notes) footerLines.push(notes);
 
+        var comparison = $root.find('.receipt-savings').first();
         $root.find('.footer-content').each(function () {
             String($(this).text() || '').split(String.fromCharCode(10)).forEach(function (line) {
                 var t = clean(line);
@@ -495,6 +513,7 @@ PosnicPro.receiptLogo = function (paperWidth) {
                Read from the markup like everything else here. */
             footerImageCaption: textOf($root.find('.footer-image-caption')),
             currency: currencyOf([total, subTotal, change]),
+            numberLocale: $root.find('[data-number-locale]').first().attr('data-number-locale'),
             currencyDigits: digits,
             storeName: textOf($root.find('.print_store_name')),
             storeAddress: address.join('\n'),
@@ -512,7 +531,8 @@ PosnicPro.receiptLogo = function (paperWidth) {
 
             subTotal: num(subTotal),
             taxes: taxes.map(function (p) { return { label: p.label, amount: num(p) }; }),
-            discount: num(discount),
+            discount: discount,
+            ...(rate > 0 && rate <= 100 ? { discountPercent: Number(rate.toFixed(2)), percentageAmount: percentageAmount } : {}),
             roundOff: num(roundOff),
             total: num(total),
             change: num(change),
@@ -521,6 +541,7 @@ PosnicPro.receiptLogo = function (paperWidth) {
             // balance, item count, and any row this shop added itself.
             extras: pairs,
 
+            ...(comparison.length ? { savings: { highlight: textOf(comparison.find('.receipt-saved-total')) } } : {}),
             footer: footerLines.join('\n')
         };
     };

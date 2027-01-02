@@ -1,9 +1,13 @@
-const { loginLimiter, registerLimiter } = require('../middleware/auth-rate-limit');
+const {
+  loginLimiter,
+  registerLimiter,
+  passwordResetLimiter,
+} = require('../middleware/auth-rate-limit');
 const express = require('express');
 const { demoGuard } = require('../config/demo-mode');
 const router = express.Router();
 const userController = require('../controllers/users.controller');
-const { protect } = require('../middleware/auth');
+const { protect, protectLogout } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const { ObjectId } = require('mongodb');
 const {
@@ -64,11 +68,27 @@ router.post('/ssoToken/:key/:secret', bindController(userController.ssoToken));
 router.post('/planUpdate/:key/:secret', bindController(userController.planUpdate));
 
 // PHP: getUserKeyDetails() - Verify user key for password reset (public)
-router.get('/getUserKeyDetails', bindController(userController.getUserKeyDetails));
+router.post(
+  '/getUserKeyDetails',
+  passwordResetLimiter,
+  bindController(userController.getUserKeyDetails)
+);
 
 // PHP: updateNewPassword() - Update password using forgot password key (public)
 router.post(
   '/updateNewPassword',
+  passwordResetLimiter,
+  demoGuard,
+  validatePasswordUpdate,
+  handleValidationErrors,
+  bindController(userController.updateNewPassword)
+);
+
+// Compatibility for already-delivered reset pages, which submit PUT.
+// Token/expiry checks and atomic single-use consumption remain in the controller.
+router.put(
+  '/updateNewPassword',
+  passwordResetLimiter,
   demoGuard,
   validatePasswordUpdate,
   handleValidationErrors,
@@ -91,11 +111,41 @@ router.get('/verify-token', protect, (req, res) => {
   });
 });
 
+// Sign-out must still end this browser's registration after a branch reassignment.
+const authenticateLogout = (req, res, next) =>
+  protectLogout(req, res, next, bindController(userController.logOut));
+router.get('/logOut', authenticateLogout, bindController(userController.logOut));
+router.post('/logOut', authenticateLogout, bindController(userController.logOut));
+
 // Protected routes (require authentication)
 router.use(protect);
 
 // Legacy branch selection endpoints (require auth but not admin)
 router.get('/userBranchSelection', bindController(userController.userBranchSelection));
+async function requestOfflineBranch(req, res, next) {
+  try {
+    if (
+      !process.env.POSNIC_MANAGED_PROFILE ||
+      !req.is('application/json') ||
+      typeof req.body?.label !== 'string'
+    )
+      return res.status(403).json({ type: 'error', message: 'Offline requests are unavailable.' });
+    const db = require('../db/tenant-context').currentConnection(require('mongoose').connection).db;
+    const result = await require('../utils/managed-profile').branchRequest(
+      db,
+      req.user,
+      req.body.label
+    );
+    if (!result)
+      return res
+        .status(409)
+        .json({ type: 'error', message: 'Check the branch name and any pending request.' });
+    return res.status(200).json({ type: 'success', data: { status: result.status } });
+  } catch (error) {
+    return next(error);
+  }
+}
+router.post('/offline-branch-request', demoGuard, requestOfflineBranch);
 router.get('/userDefaultBranchSet', bindController(userController.userDefaultBranchSet));
 router.get('/getUserRegisterList', bindController(userController.getUserRegisterList));
 router
@@ -173,10 +223,6 @@ router.post(
   handleValidationErrors,
   bindController(userController.userProfile)
 );
-
-// PHP: logOut() - Logout user
-router.get('/logOut', protect, bindController(userController.logOut));
-router.post('/logOut', protect, bindController(userController.logOut));
 
 // PHP: changeBranch() - Change active branch
 router.post(

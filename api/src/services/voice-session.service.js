@@ -410,7 +410,14 @@ async function session(body, storefront, context) {
   /* The line is open: start its clock. The page sends this id back every
      half minute and once as it hangs up; voice-meter.js prices the seconds
      between, against the same monthly limit as every typed question. */
-  const session = await meter.open({ model: answered.data.model, feature: FEATURE }, context);
+  const session = await meter.open(
+    {
+      model: answered.data.model,
+      feature: FEATURE,
+      ...(answered.hold ? { hold: answered.hold } : {}),
+    },
+    context
+  );
   return {
     status: true,
     data: {

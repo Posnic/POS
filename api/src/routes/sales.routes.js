@@ -1,3 +1,4 @@
+const { requireActions: messagingPermission } = require('../utils/messaging-access');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const router = express.Router();
@@ -239,6 +240,12 @@ router.post(
   '/qrOrder',
   optionalProtect,
   protectOrKioskKey,
+  // The previous guard authenticates equipment. Staff also need permission to sell.
+  (req, res, next) => {
+    if (!req.user || require('../utils/mobile-pos-access').allowed(req.user, 'sales', 'write'))
+      return next();
+    return res.status(403).json({ type: 'error', message: 'Sales permission is required.' });
+  },
   bindController(salesController.qrOrder)
 );
 router.post(
@@ -264,6 +271,11 @@ router.post(
   '/kitchenScreenTickets',
   ensureKioskKey,
   bindController(salesController.kitchenScreenTickets)
+);
+router.post(
+  '/kitchenScreenWording',
+  ensureKioskKey,
+  bindController(salesController.kitchenScreenWording)
 );
 router.post(
   '/multiKitchenPrint',
@@ -306,6 +318,14 @@ router.post('/markBillPrinted', ensureKioskKey, bindController(salesController.m
  * `needs_attention` is where the queue parks a job whose till went quiet, and
  * before these there was no door to that status from anywhere.
  */
+router.post('/receiptCounterReply', ensurePrintDevice, async (req, res, next) => {
+  try {
+    const accepted = await require('../services/mobile-receipt-counters').reply(req);
+    return res.status(accepted ? 200 : 409).json({ accepted });
+  } catch (error) {
+    return next(error);
+  }
+});
 router.post('/claimPrintJobs', ensurePrintDevice, bindController(salesController.claimPrintJobs));
 router.post('/finishPrintJob', ensurePrintDevice, bindController(salesController.finishPrintJob));
 router.post(
@@ -434,8 +454,7 @@ router.get(
 // (PHP served getCustomerPrint publicly too). Registered before router.use(protect).
 router.get(
   '/getCustomerPrint',
-  optionalProtect,
-  protectOrKioskKey,
+  require('../middleware/customer-receipt-link'),
   bindController(salesController.getCustomerPrint)
 );
 
@@ -469,6 +488,11 @@ router.post(
 );
 
 router.use(protect);
+router.post('/credit-collection/:id', bindController(salesController.collectCredit));
+router.get('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
+router.post('/keyboard-preview', require('../controllers/keyboard-sale.controller'));
+router.post('/keyboard-return-review', require('../controllers/keyboard-sale.controller').review);
+router.post('/keyboard-return', require('../controllers/keyboard-sale.controller').record);
 
 // Payment corrections are a separate workflow: never collect money again.
 const paymentCorrection = require('../services/payment-correction');
@@ -509,7 +533,10 @@ router.post(
   bindController(salesController.businessDiscountDecision)
 );
 router.get(
-  '/business-decisions/operation/:operationId',
+  [
+    '/business-decisions/lookup/operation/:operationId',
+    '/business-decisions/operation/:operationId',
+  ],
   businessDecisionLimit,
   bindController(salesController.businessDiscountDecision)
 );
@@ -525,7 +552,7 @@ router.post(
 );
 
 router.post(
-  '/:id/kotPrint',
+  ['/records/:id/kotPrint', '/:id/kotPrint'],
   ensureValidSaleIdParam,
   handleValidationErrors,
   bindController(salesController.counterKotPrint)
@@ -563,7 +590,7 @@ router.get(
   bindController(salesController.commissionReport)
 );
 router.post(
-  '/:id/approval',
+  ['/records/:id/approval', '/:id/approval'],
   ensureValidSaleIdParam,
   handleValidationErrors,
   bindController(salesController.decideOnOrder)
@@ -608,7 +635,11 @@ router.get(
   preparePaginatedDateRangeQuery,
   bindController(salesController.itemSalesReportTable)
 );
+router.post('/offlineInvoice', bindController(salesController.offlineInvoice));
 // T3: the generic tax filing report - totals per rate class over a period.
+router.post('/gstPreparation', bindController(salesController.gstPreparation));
+router.get('/taxCompliance', bindController(salesController.taxCompliance));
+router.post('/taxCompliance', bindController(salesController.taxCompliance));
 router.get('/taxSummaryReportTable', bindController(salesController.taxSummaryReportTable));
 router.get(
   '/categorySalesReportTable',
@@ -705,19 +736,35 @@ router.get(
 );
 
 // PHP: salesReceipt() - Email sales receipt
-router.post('/salesReceipt', bindController(salesController.salesReceipt));
+router.post(
+  '/salesReceipt',
+  messagingPermission('send_email'),
+  bindController(salesController.salesReceipt)
+);
 
 // PHP: getCustomerPrint() - registered above router.use(protect) as a PUBLIC route
 // (customer receipt link needs no JWT). See "Public customer receipt link" section.
 
 // Frontend: sales_view.js expects this endpoint for PDF open
-router.get('/salesPdf', bindController(salesController.salesPdf));
+// Receipt access can change between requests on a shared till.
+function privateReceipt(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+}
+router.get('/salesPdf', privateReceipt, bindController(salesController.salesPdf));
 
 // Permanent S3 invoice link (cloud): the key is the secret.
-router.post('/:id/invoiceLink', bindController(salesController.createInvoiceLink));
+router.post(
+  ['/records/:id/invoiceLink', '/:id/invoiceLink'],
+  bindController(salesController.createInvoiceLink)
+);
 
 // PHP: salesMailPdf() - Generate and email PDF invoice
-router.get('/salesMailPdf', bindController(salesController.salesMailPdf));
+router.get(
+  '/salesMailPdf',
+  messagingPermission('send_email'),
+  bindController(salesController.salesMailPdf)
+);
 
 // PHP: returnSales() - Process sales return
 router.post('/returnSales', bindController(salesController.returnSales));
@@ -803,7 +850,11 @@ router.get(
 );
 
 // PHP: dailySalesMail() - Send daily sales email
-router.post('/dailySalesMail', bindController(salesController.dailySalesMail));
+router.post(
+  '/dailySalesMail',
+  messagingPermission('manage_reports', 'send_email'),
+  bindController(salesController.dailySalesMail)
+);
 
 // PHP: salesPaymentClose() - Close sales payment
 router.post('/salesPaymentClose', bindController(salesController.salesPaymentClose));
@@ -928,8 +979,13 @@ router.get(
 
 // Single sale routes
 // Legacy edit screens request /sales/:id/edit expecting same payload as /sales/:id
-router.get('/:id/edit', ensureValidSaleIdParam, bindController(salesController.getOne));
-router.get('/:id', ensureValidSaleIdParam, bindController(salesController.getOne));
+router.get(
+  ['/records/:id/edit', '/:id/edit'],
+  privateReceipt,
+  ensureValidSaleIdParam,
+  bindController(salesController.getOne)
+);
+router.get('/:id', privateReceipt, ensureValidSaleIdParam, bindController(salesController.getOne));
 router.put(
   '/:id',
   ensureValidSaleIdParam,

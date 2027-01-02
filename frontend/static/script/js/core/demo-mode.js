@@ -23,6 +23,12 @@
             try {
                 var info = JSON.parse(x.responseText || '{}');
                 if (!info.demo) { return; }
+                // The development sandbox omits the public banner. The runtime
+                // flag is authoritative for preview visibility on both sites.
+                if (!document.getElementById('login_form')) {
+                    document.documentElement.dataset.receiptDemo = 'true';
+                    document.querySelectorAll('.sale-done-send').forEach(function (group) { group.hidden = false; });
+                }
 
                 /*
                  * Where a signup from here came from.
@@ -44,6 +50,9 @@
                     return 'https://www.posnic.com/signup.html';
                 };
 
+                // Develop publishes a separate set of demo accounts in its
+                // nginx login card. Never submit the hourly demo's role aliases there.
+                var sandbox = window.location.hostname === 'develop.posnic.io';
                 var bar = document.createElement('div');
                 bar.id = 'posnic_demo_bar';
                 bar.setAttribute('style',
@@ -54,16 +63,41 @@
                     'Public demo. Everything resets on the hour. ' +
                     '<a href="' + signupHref('demo_bar') + '" style="color:#8ab4ff;font-weight:600;">Create your free shop</a>' +
                     '<span style="opacity:.65;"> · no credit card, and the offline desktop till is free forever</span>';
-                document.body.appendChild(bar);
-                document.body.style.paddingBottom = '34px';
+                if (!sandbox) {
+                    document.body.appendChild(bar);
+                    // At narrow widths the disclosure wraps. Reserve its real height
+                    // for the bottom of the page and the support dialogs.
+                    var sizeBar = function () {
+                        var height = (bar.offsetHeight || 34) + 'px';
+                        document.body.style.paddingBottom = height;
+                        if (document.body.style.setProperty) {
+                            document.body.style.setProperty('--posnic-demo-height', height);
+                        }
+                    };
+                    sizeBar();
+                    if (window.ResizeObserver) new window.ResizeObserver(sizeBar).observe(bar);
+                }
 
                 var user = document.getElementById('username');
                 var pass = document.getElementById('password');
                 if (user && pass) {
+                    var form = document.getElementById('login_form');
+                    var card = sandbox && form && form.previousElementSibling;
+                    var codes = card && card.querySelectorAll('code');
                     var wrap = document.createElement('div');
                     wrap.setAttribute('style', 'margin:12px 0 0;display:flex;gap:8px;flex-wrap:wrap;');
                     [['admin', 'Enter as admin'], ['manager', 'Enter as manager'], ['cashier', 'Enter as cashier']]
                         .forEach(function (role) {
+                            var login = role[0];
+                            var password = role[0];
+                            if (sandbox) {
+                                login += '@develop.posnic.io';
+                                if (!codes || !codes.length) { return; }
+                                password = codes[0].textContent.trim();
+                                if (!password || !Array.prototype.some.call(codes, function (code) {
+                                    return code.textContent.trim() === login;
+                                })) { return; }
+                            }
                             var b = document.createElement('button');
                             b.type = 'button';
                             b.textContent = role[1];
@@ -71,15 +105,15 @@
                                 'flex:1 1 0;padding:9px 6px;border:1px solid #cfd6dd;border-radius:6px;' +
                                 'background:#f6f8fb;cursor:pointer;font-size:13px;');
                             b.onclick = function () {
-                                user.value = role[0];
-                                pass.value = role[0];
+                                user.value = login;
+                                pass.value = password;
                                 var go = document.getElementById('login_button');
                                 if (go) { go.click(); }
                             };
                             wrap.appendChild(b);
                         });
                     var anchor = document.getElementById('login_button');
-                    if (anchor && anchor.parentElement) {
+                    if (wrap.children.length && anchor && anchor.parentElement) {
                         anchor.parentElement.appendChild(wrap);
                     }
                 }
@@ -101,9 +135,27 @@
                             /* however long they have explored, let the page
                                they just opened breathe before interrupting */
                             var delay = Math.max(180000 - waited, 30000);
-                            setTimeout(function () {
+                            // The hash router keeps this document alive through checkout.
+                            // Only invite on the dashboard, never over a working till.
+                            setTimeout(function inviteOnDashboard() {
                                 try {
                                     if (localStorage.getItem('posnic_demo_nudge_done')) { return; }
+                                    // Settings drawers remain mounted and retain aria-modal while closed.
+                                    var busy = function () {
+                                        if (document.querySelector(':focus:is(input,textarea,select,[contenteditable])')) return true;
+                                        var panels = document.querySelectorAll('.modal.show, .swal2-container, [role="dialog"][aria-modal="true"], .dropdown-menu.show');
+                                        return Array.prototype.some.call(panels, function (panel) {
+                                            if (panel.matches('.infobar-settings-sidebar:not(.sidebarview)')) return false;
+                                            var box = panel.getBoundingClientRect();
+                                            return box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 &&
+                                                box.left < window.innerWidth && box.top < window.innerHeight &&
+                                                window.getComputedStyle(panel).visibility !== 'hidden';
+                                        });
+                                    };
+                                    if (!/^#\/?dashboard\/?$/.test(window.location.hash) || document.hidden || busy()) {
+                                        setTimeout(inviteOnDashboard, 30000);
+                                        return;
+                                    }
                                     localStorage.setItem('posnic_demo_nudge_done', '1');
                                     var veil = document.createElement('div');
                                     veil.id = 'posnic_demo_nudge';
@@ -128,10 +180,12 @@
                                     var close = function () {
                                         if (veil.parentElement) { veil.parentElement.removeChild(veil); }
                                         document.removeEventListener('keydown', onKey);
+                                        window.removeEventListener('hashchange', close);
                                     };
                                     var onKey = function (ev) { if (ev.key === 'Escape') { close(); } };
                                     veil.onclick = function (ev) { if (ev.target === veil) { close(); } };
                                     document.addEventListener('keydown', onKey);
+                                    window.addEventListener('hashchange', close);
                                     document.body.appendChild(veil);
                                     card.querySelector('#posnic_demo_nudge_close').onclick = close;
                                 } catch (e) { /* no nudge over a broken page, ever */ }

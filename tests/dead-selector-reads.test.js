@@ -32,9 +32,6 @@ const { analyse } = require('./tools/dead-selectors');
  *                             the three fields it reads exist. The send tab was
  *                             never built. Unreachable.
  *   #smtp_php_mail            emailPhpStoreSettings() called from nowhere.
- *   #closingopening_float     cashregisterOpenForm() called from nowhere, and
- *                             #choose_register_model beside it is absent too.
- *                             The live open modal uses #register_open_float.
  *   #sales_new_given_amount   customerBalanceCheck() IS live, but the balance
  *                             it computes is written to #sales_new_balance_amount
  *                             which is equally absent - sub(undefined, total) is
@@ -47,7 +44,6 @@ const { analyse } = require('./tools/dead-selectors');
  *   #user_verify_password     a FALLBACK behind #verify_password, which exists
  *                             in delete_collection.html - the branch never runs.
  *   #user_access              read inside errorPlacement, a validator callback.
- *   #customer_sms_message     read in sendWhatsAppReceipt.
  *
  * Eight, not nine: a first pass counted #view_instantdetails_page_perpage_total
  * as a read because `.length` appeared on the line, but that is the length of
@@ -56,7 +52,7 @@ const { analyse } = require('./tools/dead-selectors');
  * `.text(x)` writes, and a matcher that cannot tell them apart would fill this
  * list with the noise it exists to keep out.
  *
- * A ninth appearing here means someone deleted markup and left a read behind.
+ * A new entry appearing here means someone deleted markup and left a read behind.
  * That is the quotes_search bug, which told anyone whose search found nothing
  * that they had never written a quote.
  */
@@ -78,12 +74,10 @@ const READS = [
 const KNOWN = new Set([
   'whatsapp_phone_number',
   'smtp_php_mail',
-  'closingopening_float',
   'sales_new_given_amount',
   'tender_amount',
   'user_verify_password',
   'user_access',
-  'customer_sms_message',
 ]);
 
 const readSites = () => {
@@ -125,7 +119,7 @@ test('no NEW dead selector is read anywhere', () => {
   );
 });
 
-test('the known eight are still only the known eight', () => {
+test('the known dead reads are still current', () => {
   /* The other direction: fixing one should shrink this list, and the entry
      above should go with it. A verdict for an id nobody reads any more is a
      comment that has stopped being true. */

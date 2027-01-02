@@ -12,6 +12,17 @@ const tenantScope = (req) =>
       }
     : {};
 
+const captions = require('../services/receipt-caption');
+const messaging = () => new (require('../services/messaging.service'))();
+function invalidCaption(body) {
+  return (
+    (body.receipt_default === true && body.template_type !== 'sales_receipt') ||
+    (body.template_type === 'sales_receipt' && !captions.valid(body.message))
+  );
+}
+const needsReceiptLink = (settings) =>
+  settings.whatsapp_mode === 'cloud' || settings.whatsapp_transport === 'connector';
+
 const activeBranchId = (req) =>
   req.tenantContext?.branchId ||
   req.body?.branch_id ||
@@ -141,6 +152,7 @@ class WhatsAppController extends BaseController {
    * Get QR code for scanning
    */
   async getQRCode(req, res) {
+    res.set?.('Cache-Control', 'no-store');
     try {
       const { device_id } = req.query;
 
@@ -168,7 +180,7 @@ class WhatsAppController extends BaseController {
         });
       }
 
-      const rawQrCode = whatsappService.getQRCode(device_id, branchId);
+      const rawQrCode = await whatsappService.getQRCode(device_id, branchId);
       const qrCode = rawQrCode
         ? rawQrCode.startsWith && rawQrCode.startsWith('data:')
           ? rawQrCode
@@ -199,18 +211,6 @@ class WhatsAppController extends BaseController {
   async getConnectionStatus(req, res) {
     try {
       const { device_id } = req.query;
-
-      // Debug session data
-      console.log('WhatsApp status check - Session data:', {
-        session: req.session,
-        user: req.user,
-        selectedBranchId: req.session?.selectedBranchId,
-        branch_id: req.session?.branch_id,
-        user_branch_id: req.user?.branch_id,
-        user_branch: req.user?.branch?._id,
-        default_branch_id: req.user?.default_branch_id,
-        branch_access: req.user?.branch_access,
-      });
 
       const resolvedBranchId = activeBranchId(req);
 
@@ -338,7 +338,7 @@ class WhatsAppController extends BaseController {
       console.log('[WHATSAPP SEND] ========== START ==========');
       console.log('[WHATSAPP SEND] Request body:', redact(req.body));
 
-      const { device_id, phone_number, message, template_id, sale_id } = req.body;
+      const { phone_number, message, template_id, sale_id } = req.body;
 
       // Get branch_id with multiple fallbacks
       const branchId = activeBranchId(req);
@@ -358,18 +358,6 @@ class WhatsAppController extends BaseController {
           type: 'error',
           message: 'Message or template is required',
         });
-      }
-
-      // If device_id not provided, get it from branch settings
-      let deviceId = device_id;
-      if (!deviceId) {
-        try {
-          const Branch = require('../models/branch.model');
-          const branch = await Branch.findOne(branchIdentity(req, branchId));
-          deviceId = branch?.whatsapp_device_id || 'default_device';
-        } catch (error) {
-          deviceId = 'default_device';
-        }
       }
 
       if (!branchId) {
@@ -400,9 +388,18 @@ class WhatsAppController extends BaseController {
             });
           }
 
-          const template = await Template.findOne({ _id: templateIdObj, ...tenantScope(req) });
+          const template = await Template.findOne({ _id: templateIdObj, ...templateScope(req) });
 
           if (template) {
+            if (
+              sale_id &&
+              (template.is_active === false || template.message.includes('{items_list}'))
+            ) {
+              return res.json({
+                type: 'error',
+                message: 'Choose an active invoice caption without an item list.',
+              });
+            }
             finalMessage = template.message;
 
             // Get sale data for variable replacement
@@ -583,19 +580,53 @@ class WhatsAppController extends BaseController {
         }
       }
 
-      const result = await whatsappService.sendMessage(
-        deviceId,
-        branchId,
-        phone_number,
-        finalMessage
-      );
-
-      // Add small delay before sending response to prevent frontend detached frame error
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      const MessagingService = require('../services/messaging.service');
+      const service = new MessagingService();
+      let document;
+      if (sale_id) {
+        if (template_id && /\{[a-z_]+\}/i.test(finalMessage)) {
+          return res.json({
+            type: 'error',
+            message: 'Could not fill in the invoice message. Choose another template.',
+          });
+        }
+        if (
+          typeof finalMessage !== 'string' ||
+          !finalMessage.trim() ||
+          finalMessage.length > 1024
+        ) {
+          return res.json({
+            type: 'error',
+            message: 'Use an invoice caption of 1 to 1024 characters.',
+          });
+        }
+        const publish = needsReceiptLink(await service.getSettings(branchId));
+        document = await require('../services/receipt-document.service').prepare(
+          sale_id,
+          branchId,
+          { publish }
+        );
+        if (publish && !document.url) {
+          return res.json({
+            type: 'error',
+            message: 'Invoice link unavailable. No message was sent.',
+          });
+        }
+        if (publish) finalMessage += '\n\n' + document.url;
+      }
+      const result = await service.sendWhatsapp(branchId, phone_number, finalMessage, {
+        purpose: sale_id ? 'Sales receipt' : 'Message',
+        ...(document ? { document } : {}),
+      });
 
       return res.json({
-        type: result.status ? 'success' : 'error',
-        message: result.message,
+        type: result.ok ? 'success' : 'error',
+        message: result.ok
+          ? result.queued
+            ? 'Message waiting to send'
+            : 'Message accepted by sender'
+          : result.error,
+        data: { queued: !!result.queued, messageId: result.messageId || null },
       });
     } catch (error) {
       console.error('[WHATSAPP SEND] ERROR:', error);
@@ -625,6 +656,13 @@ class WhatsAppController extends BaseController {
    */
   async updateTemplate(req, res) {
     try {
+      if (invalidCaption(req.body)) {
+        return res.json({
+          type: 'error',
+          message:
+            'Use a short invoice message with only the listed fields. The PDF or link is added automatically.',
+        });
+      }
       const { template_id, name, message, template_type } = req.body;
 
       if (!template_id) {
@@ -663,6 +701,9 @@ class WhatsAppController extends BaseController {
         return res.json({ type: 'error', message: 'Template not found' });
       }
 
+      if (typeof req.body.receipt_default === 'boolean') {
+        await messaging().setReceiptDefault(branchId, template._id, req.body.receipt_default);
+      }
       return res.json({
         type: 'success',
         message: 'Template updated successfully',
@@ -676,16 +717,14 @@ class WhatsAppController extends BaseController {
 
   async saveTemplate(req, res) {
     try {
+      if (invalidCaption(req.body)) {
+        return res.json({
+          type: 'error',
+          message:
+            'Use a short invoice message with only the listed fields. The PDF or link is added automatically.',
+        });
+      }
       const { name, message, template_type } = req.body;
-
-      console.log('saveTemplate - Request body:', { name, message, template_type });
-      console.log('saveTemplate - Session data:', {
-        session: req.session,
-        user: req.user,
-        selectedBranchId: req.session?.selectedBranchId,
-        branch_id: req.session?.branch_id,
-        user_branch_id: req.user?.branch_id,
-      });
 
       // Get branch_id from parameter first, then fallback to session
       const branchId = activeBranchId(req);
@@ -718,6 +757,9 @@ class WhatsAppController extends BaseController {
 
       await template.save();
 
+      if (typeof req.body.receipt_default === 'boolean') {
+        await messaging().setReceiptDefault(branchId, template._id, req.body.receipt_default);
+      }
       return res.json({
         type: 'success',
         message: 'Template saved successfully',
@@ -755,11 +797,15 @@ class WhatsAppController extends BaseController {
 
       const Template = require('../models/whatsapp-template.model');
       const templates = await Template.find(templateScope(req)).sort({ created_at: -1 });
-
+      const settings = await messaging().getSettings(branchId);
       return res.json({
         type: 'success',
         message: 'Templates retrieved successfully',
         data: templates,
+        receiptDefault: settings.whatsapp_receipt_template_id || '',
+        ...(req.query?.receipt === '1'
+          ? { receiptDelivery: needsReceiptLink(settings) ? 'link' : 'pdf' }
+          : {}),
       });
     } catch (error) {
       console.error('Error getting templates:', error);
@@ -785,7 +831,9 @@ class WhatsAppController extends BaseController {
       }
 
       const Template = require('../models/whatsapp-template.model');
-      await Template.deleteOne({ _id: template_id, ...tenantScope(req) });
+      const deleted = await Template.deleteOne({ _id: template_id, ...templateScope(req) });
+      if (deleted?.deletedCount)
+        await messaging().setReceiptDefault(activeBranchId(req), template_id, false);
 
       return res.json({
         type: 'success',
@@ -814,6 +862,36 @@ class WhatsAppController extends BaseController {
         });
       }
 
+      if (req.body.invoice_caption === true) {
+        if (
+          typeof template_id !== 'string' ||
+          typeof sale_id !== 'string' ||
+          !/^[a-f0-9]{24}$/i.test(template_id) ||
+          !/^[a-f0-9]{24}$/i.test(sale_id)
+        ) {
+          return res.json({ type: 'error', message: 'Receipt unavailable.' });
+        }
+        const branchId = activeBranchId(req);
+        const Template = require('../models/whatsapp-template.model');
+        const template = await Template.findOne({
+          _id: template_id,
+          ...templateScope(req),
+          is_active: { $ne: false },
+        });
+        const sales = require('../services/sale.service');
+        const sale = await sales.getSaleForPdf(sale_id);
+        const outlet = sale && (sale.branch_id || sale.branch || sale.branchId);
+        if (!template || !branchId || !sale || String(outlet?._id || outlet) !== String(branchId)) {
+          return res.json({ type: 'error', message: 'Receipt unavailable.' });
+        }
+        const text = captions.render(template.message, sale, await sales.getBranchById(branchId));
+        if (!text)
+          return res.json({
+            type: 'error',
+            message: 'Could not fill in the invoice message. Choose another template.',
+          });
+        return res.json({ type: 'success', data: { message: text } });
+      }
       // Get template
       const Template = require('../models/whatsapp-template.model');
       const template = await Template.findOne({ _id: template_id, ...tenantScope(req) });

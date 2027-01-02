@@ -329,7 +329,7 @@ test('sample data is selected by default and starts in the background on Next', 
     assert.match(settingsCode, /beginIntroDemoInstall: function/);
     assert.match(settingsCode, /if \(index === 0\) \{ PosnicPro\.features\.beginIntroDemoInstall\(\); \}/);
     assert.match(settingsCode, /inlineTarget: '#feature_intro_demo_bg_status'/);
-    assert.match(settingsCode, /syncDemoDataAfterSave\(true, \{/);
+    assert.match(settingsCode, /installIntroSamples\(\{/);
 });
 
 test('choosing a clean start arms the sample-data removal path', () => {
@@ -573,6 +573,13 @@ test('changed starter settings save before the first-run decision closes', () =>
         'the removed edit-and-redirect flag should not return');
 });
 
+test('first-run shift instructions have a working clock immediately after setup', () => {
+    const save = block(settingsCode, 'saveIntro: function', "$(document).on('click', '#feature_intro_skip'");
+    const stored = save.indexOf("PosnicPro.local.set('general_settings'");
+    const refresh = save.indexOf('PosnicPro.shiftWidget.applyEnabled()');
+    assert.ok(stored >= 0 && refresh > stored && refresh < save.indexOf('PosnicPro.features.startSelling()'));
+});
+
 test('a failed save goes nowhere', () => {
     /* Same rule the tour already follows: a shop that did not save must not be
        walked away from the screen that still holds its unsaved choices. */
@@ -636,4 +643,53 @@ test('the shop arrives even if no transition ever fires', () => {
        setHash calls push two history entries, so Back appears not to work. */
     assert.match(save, /if \(went\) \{ return; \}[\s\S]{0,20}went = true;/,
         'the navigation can run twice');
+});
+
+test('Fast sample-data completion cannot leave the progress dialog over the till', () => {
+    // Bootstrap ignores hide() while the opening transition is running.
+    const markup = settingsJs.match(/<div class="([^"]+)" id="demo_progress_modal"/);
+    assert.ok(markup);
+    assert.ok(!markup[1].split(/\s+/).includes('fade'));
+    assert.ok(settingsJs.includes("$('#demo_progress_modal').modal('hide')"));
+});
+
+test('late starter options never replace the registered shop currency without a choice', async t => {
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM(modalHtml, { runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    const w = dom.window;
+    w.eval(fs.readFileSync(path.join(root, 'frontend/static/script/js/jquery.min.js'), 'utf8'));
+    const $ = w.jQuery;
+    let choices;
+    const saves = [];
+    w.PosnicPro = {
+        local: { get: key => key === 'currency_setting' ? 'USD' : '' },
+        timeZone: () => 'America/New_York',
+        itemStockPreference: { load() {} },
+        get: (params, ok) => { if (params.url === 'setting/getJSONCurrency') choices = ok; },
+        put: params => saves.push(JSON.parse(params.data))
+    };
+    const start = settingsJs.lastIndexOf('_esc: function', settingsJs.indexOf('    chooseIntroSelectValue:'));
+    w.eval('PosnicPro.features = {' + settingsJs.slice(start, settingsJs.indexOf('    featureOn:', start)) + '};');
+    const features = w.PosnicPro.features;
+    features.initIntroLocaleEditor();
+    await new Promise(resolve => w.setTimeout(resolve, 5));
+    choices({ data: { currency: [
+        { value: 'Afghanistan Afghani / AFN', text: 'AFN', symbol: '؋' },
+        { value: 'United States / USD or $', text: 'USD', symbol: '$' },
+        { value: 'Canada / CAD or $', text: 'CAD', symbol: '$' }
+    ] } });
+    features.saveIntroLocaleFields(() => {}, assert.fail);
+    assert.equal(saves.length, 0, 'Skip must not save an asynchronously populated default');
+    assert.equal($('#feature_intro_currency option:selected').attr('data-currency-text'), 'USD');
+    $('#feature_intro_state').append('<option>New York</option>').trigger('change');
+    features.saveIntroLocaleFields(() => {}, assert.fail);
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].setting_state, 'New York');
+    assert(!Object.hasOwn(saves[0], 'currency_setting'));
+    assert(!Object.hasOwn(saves[0], 'currencyTextname'));
+    $('#feature_intro_currency').val('Canada / CAD or $').trigger('change');
+    features.saveIntroLocaleFields(() => {}, assert.fail);
+    assert.equal(saves[1].currencyTextname, 'CAD');
+    assert.equal(saves[1].currency_type, '$');
 });

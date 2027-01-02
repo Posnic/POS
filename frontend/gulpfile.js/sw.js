@@ -46,6 +46,9 @@ function buildServiceWorker(cb) {
         hash.update(fs.readFileSync(path.join(dir, publicDir, name)));
       }
     }
+    const template = fs.readFileSync(path.join(dir, 'sw-template.js'), 'utf8');
+    // A cache-policy update must also retire entries populated by the previous worker.
+    hash.update(template);
     const buildHash = hash.digest('hex').slice(0, 16);
 
     /* Warm the heavy pages' bundles by their fingerprinted names, and the
@@ -58,7 +61,6 @@ function buildServiceWorker(cb) {
       precache.push(renames.get(canonical) || canonical);
     }
 
-    const template = fs.readFileSync(path.join(dir, 'sw-template.js'), 'utf8');
     fs.writeFileSync(
       path.join(dir, publicDir, 'sw.js'),
       template

@@ -519,7 +519,7 @@ async function couponTerms(code, context = {}) {
 
     const CouponService = require('./coupon.service');
     const service = new CouponService();
-    const coupon = await service.getByCode(wanted);
+    const coupon = await service.getByCode(wanted, context.licenseId || null);
     if (!coupon || coupon.active !== true) return null;
 
     /* A coupon scoped to another branch is not this shop's to offer. One with

@@ -436,7 +436,7 @@ describe('CustomerCategoryService', () => {
 
       await service.createCustomerCategory(validPayload());
 
-      expect(repo.create).toHaveBeenCalledWith(validPayload());
+      expect(repo.create).toHaveBeenCalledWith(validPayload(), {});
     });
 
     test('returns {status:true, data:category} on success', async () => {

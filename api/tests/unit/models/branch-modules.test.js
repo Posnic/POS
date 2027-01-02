@@ -47,6 +47,51 @@ const TARGET = '64a000000000000000000bbb';
 const LICENSE = '64a00000000000000000ccc1';
 
 describe('updateBranchModules', () => {
+  test('session feature save includes restaurant, scale and AI switches without changing receipt defaults', async () => {
+    const rows = [
+      {
+        _id: '64a000000000000000000aaa',
+        license: LICENSE,
+        default_supplier: 'saved',
+        print_type: 'thermal',
+      },
+    ];
+    const model = makeModel(rows);
+    const result = await model.updateCommonSettings({
+      modules_only: true,
+      table_options: 'true',
+      hardware_weight_machine_enable: 'true',
+      ai_enabled: 'false',
+      ask_posnic_enabled: 'true',
+    });
+    expect(result.status).toBe(true);
+    expect(rows[0]).toMatchObject({
+      table_options: true,
+      hardware_weight_machine_enable: true,
+      ai_enabled: false,
+      ask_posnic_enabled: true,
+      default_supplier: 'saved',
+      print_type: 'thermal',
+    });
+    expect(rows[0].updated_date).toBeInstanceOf(Date);
+  });
+  test.each([false, 'false', 0, '0'])(
+    'preserves AI Assist off value %p across both settings writers',
+    async (value) => {
+      const rows = [{ _id: TARGET, license: LICENSE, module_ai_assist_enable: true }];
+      const model = makeModel(rows);
+      const change = { module_ai_assist_enable: value };
+      expect((await model.updateBranchModules(TARGET, change)).status).toBe(true);
+      expect(rows[0].module_ai_assist_enable).toBe(false);
+      rows.push({ _id: model.branchId, license: LICENSE, module_ai_assist_enable: true });
+      expect((await model.updateCommonSettings({ modules_only: true, ...change })).status).toBe(
+        true
+      );
+      expect(rows[1].module_ai_assist_enable).toBe(false);
+      expect(rows[0].module_ai_assist_enable).toBe(false);
+    }
+  );
+
   test('writes only the sent toggles, parsed by each key`s own rule', async () => {
     const rows = [{ _id: TARGET, license: LICENSE, module_tax_enable: true, sales_prefix: 'SAL' }];
     const model = makeModel(rows);
@@ -88,6 +133,18 @@ describe('updateBranchModules', () => {
 });
 
 describe('getBranchModules', () => {
+  test('AI Assist starts enabled per outlet and an unrelated save preserves an opt-out', async () => {
+    const model = makeModel([{ _id: TARGET, license: LICENSE }]);
+    const read = async () =>
+      (await model.getBranchModules(TARGET)).data.modules.module_ai_assist_enable;
+    expect(await read()).toBe(true);
+    await model.updateBranchModules(TARGET, { module_ai_assist_enable: 'false' });
+    await model.updateBranchModules(TARGET, { module_tax_enable: 'true' });
+    expect(await read()).toBe(false);
+    await model.updateBranchModules(TARGET, { module_ai_assist_enable: 'true' });
+    expect(await read()).toBe(true);
+  });
+
   test('parses stored values and fills absent keys with the app`s defaults', async () => {
     const rows = [
       { _id: TARGET, license: LICENSE, branch_name: 'Anna Nagar', module_tax_enable: 'false' },

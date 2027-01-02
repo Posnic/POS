@@ -275,9 +275,13 @@ test('rooms accept a typed number but wait for Next and preserve charge agreemen
  h.app.showDataTablePage();await flush();await h.click('rooms');
  const d=h.w.document.querySelector('dialog');d.querySelector('[name=unit]').value='35B';
  assert.equal(h.app.state.draft,null);
- d.querySelector('[name=acceptCharge]').checked=true;
+ assert.equal(d.querySelector('[name=venue]').type,'hidden');
+ assert.equal(h.w.document.activeElement.name,'unit');
+ assert.equal(d.querySelector('[name=acceptCharge]').checked,true);
+ d.querySelector('[data-guests="3"]').click();
+ assert.equal(h.app.state.draft,null);
  d.querySelector('[type=submit]').click();await flush();
- assert.equal(h.app.state.draft.unit,'35B');assert.equal(h.app.state.draft.roomChargeAccepted,true);
+ assert.equal(h.app.state.draft.unit,'35B');assert.equal(h.app.state.draft.roomChargeAccepted,true);assert.equal(h.app.state.draft.guests,3);
  h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});await h.click('send');
  const request=h.calls.find(c=>c.url==='sales/qrOrder');assert.equal(request.body.venue,'hotel');assert.equal(request.body.unit,'35B');assert.equal(request.body.room_charge_accepted,true);
  } finally {setup.roomVenues=null;h.close();}
@@ -339,7 +343,7 @@ test('required guests cannot be omitted in the dine-in picker and takeaway stays
 
 test('cancel item requires a reason and cancelling the last dish uses audited order cancellation',async()=>{
  const h=setup();try{h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('cancelLine');
- const d=h.w.document.querySelector('dialog'),form=d.querySelector('form');assert.equal(d.querySelector('[name=qty]').value,'0');assert.equal(d.querySelector('[name=reason]').required,true);
+ const d=h.w.document.querySelector('dialog'),form=d.querySelector('form');assert.equal(d.querySelector('[name=qty]').value,'0');assert.equal(d.querySelector('[name=reason]').required,true);assert.equal(d.querySelector('[name=note]'),null);assert.equal(d.querySelector('[data-template="No onion"]'),null);assert.equal(d.querySelectorAll('[data-template]').length,5);
  form.dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  d.querySelector('[name=reason]').value='Customer changed their mind';form.dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
  const sent=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(sent.body.status,'cancelled');assert.equal(sent.body.change_reason,'Customer changed their mind');assert.equal(sent.body.items[0].quantity,2);
@@ -351,3 +355,385 @@ test('cancelling one dish preserves the other dishes and sends the reason',async
  const sent=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(sent.body.status,undefined);assert.equal(sent.body.items.length,1);assert.equal(sent.body.items[0].product_id,'rice');assert.equal(sent.body.change_reason,'Wrong item');
  }finally{h.close();}
 });
+
+test('desktop room card uses room identity and venue on separate lines',async()=>{
+ const h=setup();try {
+ Object.assign(h.sale,{dine_type:'Room',table_number:'SA - 56',venue:{venue_name:'SA',unit:'56'}});
+ h.app.showDataTablePage();await flush();
+ const card=h.w.document.querySelector('.kv2-room');assert.ok(card);
+ assert.match(card.querySelector('strong').textContent,/Room 56SA/);
+ assert.equal(card.querySelector('strong small').textContent,'SA');
+ assert.equal(card.querySelector('strong').textContent.includes('Table'),false);
+ } finally {h.close();}
+});
+test('desktop room pax can stay empty and the charge can be removed',async()=>{
+ setup.roomVenues=[{code:'a',name:'SA',room_charge:{enabled:true,percent:5,name:'Service'}},{code:'b',name:'Other',room_charge:{enabled:false}}];
+ const h=setup();try {
+ h.app.showDataTablePage();await flush();await h.click('rooms');const d=h.w.document.querySelector('dialog');
+ const tiles=d.querySelectorAll('input[type=radio][name=venue]');
+ assert.equal(tiles.length,2);assert.ok(tiles[0].checked);tiles[1].closest('label').click();
+ assert.equal(new h.w.FormData(d.querySelector('form')).get('venue'),'b');
+ assert.equal(d.querySelector('[name=acceptCharge]').checked,false);
+ assert.equal(d.querySelector('[data-room-agreement]').hidden,true);
+ tiles[0].click();
+ assert.equal(d.querySelector('[name=acceptCharge]').checked,true);d.querySelector('[name=acceptCharge]').checked=false;
+ d.querySelector('[name=unit]').value='207';d.querySelector('[type=submit]').click();await flush();
+ assert.equal(h.app.state.draft.guests,0);assert.equal(h.app.state.draft.roomChargeAccepted,false);
+ }finally{setup.roomVenues=null;h.close();}
+});
+
+test('partial cancellation preserves the kitchen note without exposing cooking controls',async()=>{
+ const h=setup();try{
+ h.sale.restaurant_details.rounds[0].items[0].note='No onion';
+ h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('cancelLine');
+ const d=h.w.document.querySelector('dialog');assert.equal(d.querySelector('[name=note]'),null);
+ d.querySelector('[name=qty]').value='1';d.querySelector('[name=reason]').value='Guest reduced quantity';
+ d.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+ const sent=h.calls.find(c=>c.url==='sales/updateOrder');assert.equal(sent.body.items[0].quantity,1);assert.equal(sent.body.items[0].item_description,'No onion');
+ }finally{h.close();}
+});
+
+test('cancellation reason shortcut fills the reason without submitting the order',async()=>{
+ const h=setup();try{h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();await h.click('cancelLine');
+ const d=h.w.document.querySelector('dialog');d.querySelector('[data-template="Item unavailable"]').click();
+ assert.equal(d.querySelector('[name=reason]').value,'Item unavailable');assert.equal(h.calls.filter(c=>c.method==='post').length,0);
+ }finally{h.close();}
+});
+
+test('entering the restaurant route does not drop the initial table response',async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();
+  h.w.dispatchEvent(new h.w.HashChangeEvent('hashchange'));
+  await flush();
+  assert.equal(h.app.state.floor.length,2);
+ } finally { h.close(); }
+});
+
+for(const count of [4,5]) test('room venue selection and submission with '+count+' venues',async()=>{
+ setup.roomVenues=Array.from({length:count},(_,i)=>({code:'v'+i,name:'Hotel '+i,room_charge:{enabled:i===3,percent:5,name:'Service'}}));
+ const h=setup();try{
+  h.app.showDataTablePage();await flush();await h.click('rooms');
+  const d=h.w.document.querySelector('dialog'),select=d.querySelector('select[name=venue]');
+  assert.equal(!!select,count>4);
+  if(select){select.value='v3';select.dispatchEvent(new h.w.Event('change',{bubbles:true}));}
+  else d.querySelectorAll('.kv2-venues strong')[3].click();
+  assert.equal(d.querySelector('[data-room-agreement]').hidden,false);
+  d.querySelector('[name=unit]').value='302';d.querySelector('[type=submit]').click();await flush();
+  assert.equal(h.app.state.draft.venue,'v3');
+ }finally{setup.roomVenues=null;h.close();}
+});
+
+test('reconnecting refreshes the open item picker without changing a pending round',async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();h.app.state.selected=h.sale._id;await h.app.refresh();
+  h.app.state.catalogueLoaded=true;
+  h.app.state.catalogue=[{item_id:'tea',item_name:'Tea',selling_price:30}];
+  await h.click('add');
+  const root=h.w.document.getElementById('kot_v2');
+  Object.defineProperty(root,'offsetParent',{value:h.w.document.body});
+  Object.defineProperty(h.w.document,'hidden',{value:false});
+  const before=JSON.stringify(h.app.state.draft);
+  const requests=[];
+  h.w.PosnicPro.get=(opts,done)=>{requests.push(opts.url);done({suggestions:opts.url.startsWith('items/')?[{data:{item_id:'tea',item_name:'Tea',selling_price:65}}]:[]});};
+  h.w.dispatchEvent(new h.w.Event('online'));await flush();
+  assert.match(root.querySelector('.kv2-menu').textContent,/65/);
+  assert.equal(JSON.stringify(h.app.state.draft),before);
+  const tile=root.querySelector('.kv2-product');
+  h.w.dispatchEvent(new h.w.Event('online'));await flush();
+  assert.equal(root.querySelector('.kv2-product'),tile);
+  assert.equal(requests.filter(x=>x.startsWith('items/')).length,2);
+ } finally { h.close(); }
+});
+
+test('late branch settings resume only the same visible kitchen link once', async () => {
+    for(const change of ['same','disabled','branch','navigation','hidden']){
+        const h=setup();
+        try {
+            const get=h.w.PosnicPro.local.get;
+            let active=false;
+            h.w.PosnicPro.local.get=k=>k==='table_options'?(active?'enable':'disable'):
+                k==='branch_id_set' && active && change==='branch'?'other':get(k);
+            h.app.showDataTablePage();
+            assert.equal(h.calls.length,0);
+            active=change!=='disabled';
+            if(change==='navigation')h.w.location.hash='#/dashboard';
+            if(change==='hidden')h.w.document.querySelector('#kot_v2').style.display='none';
+            h.app.settingsLoaded();
+            h.app.settingsLoaded();
+            await flush();
+            assert.equal(h.calls.filter(c=>c.url==='captain/v1/tables').length,change==='same'?1:0);
+            assert.ok(h.calls.every(c=>c.method==='get'));
+        } finally { h.close(); }
+    }
+});
+
+for (const uncertain of [false,true,'overlap']) test('capacity rejection '+(uncertain==='overlap'?'with occupancy details keeps an uncertain request':uncertain?'after a lost response keeps the original request':'retains ten guests and dishes for a new table'),async()=>{
+ const h=setup();
+ try{
+  h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');
+  h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+  const d=h.app.state.draft;
+  Object.assign(d,{saleId:null,table:'6',tableId:'t6',guests:10,dineType:'Dine-in',customer:{name:'Guest',phone:'123'}});
+  d.items[0].item_description='No onion';
+  const original=JSON.stringify(d.items),key=d.key;
+  const get=h.w.PosnicPro.get;
+  h.w.PosnicPro.get=(opts,done,fail)=>get(opts,result=>{
+   if(opts.url==='captain/v1/tables')for(const table of result.data.tables)table.max_capacity=table.id==='t6'?5:10;
+   done(result);
+  },fail);
+  setup.failure=true;
+  if(uncertain){
+   setup.failureResponse={message:'Connection interrupted'};
+   await h.click('send');
+   assert.ok(d.intent);
+  }
+  setup.failureResponse={message:'Choose a table with enough seats.',data:{state:'table_capacity_exceeded',capacity:5,...(uncertain==='overlap'?{table_number:'6',open_orders:1}:{})}};
+  await h.click('send');
+  const change=h.w.document.querySelector('[data-action=changeDraftTable]');
+  if(uncertain){
+   assert.ok(d.intent);assert.equal(d.key,key);assert.equal(change,null);
+   const requests=h.calls.filter(c=>c.method==='post');
+   assert.equal(requests.length,2);assert.deepEqual(requests[0].body,requests[1].body);
+   return;
+  }
+  assert.equal(d.intent,undefined);assert.ok(change);
+  assert.match(h.w.document.querySelector('.kv2-table-conflict').textContent,/5/);
+  await h.click('changeDraftTable');
+  const modal=h.w.document.querySelector('dialog');
+  assert.equal(modal.querySelector('[name=guests]').value,'10');
+  assert.equal(h.w.document.activeElement,modal.querySelector('[value=t7]'));
+  modal.querySelector('[value=t7]').checked=true;
+  modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();
+  assert.equal(d.tableId,'t7');assert.equal(d.guests,10);assert.notEqual(d.key,key);
+  assert.equal(d.customer.name,'Guest');assert.equal(d.customer.phone,'123');
+  assert.equal(JSON.stringify(d.items),original);assert.equal(d.tableConflict,undefined);
+  assert.equal(h.calls.filter(c=>c.method==='post').length,1);
+  setup.failure=false;
+  await h.click('send');
+  const requests=h.calls.filter(c=>c.method==='post');
+  assert.equal(requests.length,2);
+  const sent=requests[1].body;
+  assert.equal(sent.kiosk_table_id,'t7');assert.equal(sent.person_count,10);
+  assert.equal(sent.customer_name,'Guest');assert.equal(sent.customerMobile,'123');
+  assert.deepEqual(sent.items,requests[0].body.items);
+  assert.equal(sent.items[0].item_description,'No onion');
+  assert.notEqual(sent.idempotencyKey,requests[0].body.idempotencyKey);
+ }finally{setup.failure=false;setup.failureResponse=null;h.close();}
+});
+
+test('capacity rejection is immediate for ten guests on a five-seat table and clears after correction',async()=>{
+ const h=setup();
+ try{
+  const get=h.w.PosnicPro.get;
+  h.w.PosnicPro.get=(opts,done,fail)=>get(opts,result=>{
+   if(opts.url==='captain/v1/tables')for(const table of result.data.tables)table.max_capacity=5;
+   done(result);
+  },fail);
+  h.app.showDataTablePage();await flush();await h.click('new');
+  const modal=h.w.document.querySelector('.kv2-seating-dialog');
+  const guests=modal.querySelector('[name=guests]');
+  modal.querySelector('[value=t7]').click();
+  guests.value='10';guests.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+  assert.equal(guests.checkValidity(),false);assert.match(guests.validationMessage,/Maximum seats · 5/);
+  assert.equal(guests.getAttribute('aria-invalid'),'true');
+  const warning=modal.querySelector('[role=alert]');
+  assert.equal(guests.getAttribute('aria-describedby'),warning.id);
+  assert.match(warning.textContent,/Maximum seats · 5/);
+  assert.match(modal.querySelector('.kv2-over-capacity small').textContent,/Maximum seats · 5/);
+  guests.value='5';guests.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+  assert.equal(guests.checkValidity(),true);assert.equal(guests.hasAttribute('aria-invalid'),false);
+  assert.equal(warning.textContent,'');
+  modal.querySelector('[data-guests="10"]').click();
+  assert.match(warning.textContent,/Maximum seats · 5/);
+  modal.querySelector('[data-guests="5"]').click();
+  assert.equal(warning.textContent,'');
+  assert.equal(h.calls.some(c=>c.method==='post'),false);
+ }finally{h.close();}
+});
+
+for (const typed of [true,false]) test('resolved capacity protects draft '+(typed?'for typed table':'after seats fall before Next'),async()=>{
+ const h=setup();
+ try {
+  h.app.showDataTablePage();await flush();await h.click('table');await h.click('add');
+  h.search()({item_id:'new',selling_price:10,item_name:'Naan'},1,()=>{});
+  const d=h.app.state.draft;
+  Object.assign(d,{saleId:null,table:'6',tableId:'t6',guests:10,dineType:'Dine-in',customer:{name:'Guest',phone:'123'}});
+  d.items[0].item_description='No onion';
+
+  setup.failure=true;
+  setup.failureResponse={message:'Table 6 already has an open order. Add to it, or settle it first.'};
+  await h.click('send');
+  setup.failure=false;
+  const snapshot=JSON.stringify(d);
+  let limit=typed?5:10;
+  const get=h.w.PosnicPro.get;
+  h.w.PosnicPro.get=(opts,done,fail)=>get(opts,result=>{
+   if(opts.url==='captain/v1/tables'){
+    const table=result.data.tables.find(t=>t.id==='t7');
+    table.tableorder_value='Patio 7';table.max_capacity=limit;
+    result.data.tables.push({id:'t8',tableorder_value:'Garden 2',status:'available',max_capacity:12});
+   }
+   done(result);
+  },fail);
+  await h.click('changeDraftTable');
+  const modal=h.w.document.querySelector('.kv2-seating-dialog');
+  const submit=async()=>{modal.querySelector('form').dispatchEvent(new h.w.Event('submit',{cancelable:true}));await flush();};
+  if(typed){
+   const custom=modal.querySelector('[name=custom]');
+   custom.value='  patio 7  ';custom.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+  }else modal.querySelector('[value=t7]').click();
+  limit=5;
+  await submit();
+  assert.equal(d.tableId,'t6');assert.equal(JSON.stringify(d),snapshot);
+  assert.match(modal.querySelector('[role=alert]').textContent+' '+modal.querySelector('[name=guests]').validationMessage,/5/);
+  modal.querySelector('[value=t8]').click();await submit();
+  assert.equal(d.tableId,'t8');assert.equal(d.guests,10);
+  assert.equal(d.customer.name,'Guest');assert.equal(d.items[0].item_description,'No onion');
+  assert.equal(h.calls.filter(c=>c.method==='post').length,1);
+ }finally{setup.failure=false;setup.failureResponse=null;h.close();}
+});
+
+async function modifierDraft(h) {
+    h.sale.dine_type = 'Take away';
+    h.sale.takeaway_number = 8;
+    h.sale.token_id = '8';
+    h.app.showDataTablePage();
+    await flush();
+    h.app.state.selected = h.sale._id;
+    await h.app.refresh();
+    await h.click('add');
+    h.w.$.fn.modal = function (action) { return this.toggle(action === 'show'); };
+    // Load the sales methods without installing the sale page's global handlers.
+    const sales = fs.readFileSync('frontend/static/script/js/modules/js/sales.js', 'utf8');
+    h.w.eval(sales.slice(0, sales.indexOf('\n};') + 3));
+    h.w.PosnicPro.sales._loadModifierDefs = cb => cb([{
+        id: 'milk', name: 'Milk', min: 1, max: 1,
+        options: [{ name: 'Almond', price_delta: 3 }, { name: 'Oat', price_delta: 2 }],
+    }]);
+    return { item_id: 'coffee', item_name: 'Cafe creme', selling_price: 10, modifier_group_ids: ['milk'] };
+}
+
+test('takeaway edits require an option and send the selected surcharge and kitchen note once', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        h.search()(product, 2, () => {});
+        const $ = h.w.$;
+        $('#mod_pick_confirm').click();
+        assert.equal(h.app.state.draft.items.length, 0);
+        $('.mod-pick').prop('checked', true);
+        $('#mod_pick_confirm').click();
+        assert.equal(h.app.state.draft.items.length, 0);
+        $('.mod-pick').last().prop('checked', false);
+        $('#mod_pick_confirm').click().click();
+        assert.equal(h.app.state.draft.items.length, 1);
+        assert.match($('.kv2-draft-name').text(), /26/);
+        await h.click('send');
+        const item = h.calls.find(c => c.url === 'sales/updateOrder').body.items.at(-1);
+        assert.equal(item.price, 13);
+        assert.equal(item.item_description, 'Almond');
+        assert.equal(item.modifiers[0].name, 'Almond');
+        assert.equal(item.modifiers[0].price_delta, 3);
+    } finally { h.close(); }
+});
+
+test('new takeaway variable price keeps the entered base separate from the modifier', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        const d = h.app.state.draft;
+        delete d.saleId;
+        d.dineType = 'Take away';
+        d.table = '';
+        h.search()({ ...product, open_price: true }, 1, () => {});
+        const form = h.w.document.querySelector('dialog form');
+        form.querySelector('[name=price]').value = '15';
+        form.dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+        await flush();
+        h.w.$('.mod-pick').last().prop('checked', true);
+        h.w.$('#mod_pick_confirm').click();
+        assert.match(h.w.$('.kv2-draft-name').text(), /17/);
+        await h.click('send');
+        const item = h.calls.find(c => c.url === 'sales/qrOrder').body.items[0];
+        assert.equal(item.item_price, 15);
+        assert.equal(item.modifiers[0].name, 'Oat');
+        assert.equal(item.item_description, 'Oat');
+    } finally { h.close(); }
+});
+
+test('missing options and late picks cannot silently add an unconfigured dish', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        h.search()({ ...product, modifier_group_ids: ['milk', 'missing'] }, 1, () => {});
+        assert.equal(h.app.state.draft.items.length, 0);
+        assert.equal(h.w.$('#sale_modifier_modal').length, 0);
+        h.search()(product, 1, () => {});
+        h.app.state.draft.key = 'another-order';
+        h.w.$('.mod-pick').first().prop('checked', true);
+        h.w.$('#mod_pick_confirm').click();
+        assert.equal(h.app.state.draft.items.length, 0);
+    } finally { h.close(); }
+});
+
+test('catalogue keeps kitchen instructions and distinct choices for the same dish', async () => {
+    const h = setup();
+    try {
+        const product = await modifierDraft(h);
+        h.app.state.catalogueLoaded = true;
+        h.app.state.catalogue = [product];
+        await h.app.refresh();
+        await h.click('pick');
+        const dialog = h.w.document.querySelector('.kv2-product-dialog');
+        dialog.querySelector('[name=note]').value = 'Less sugar';
+        dialog.querySelector('form').dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+        await flush();
+        const $ = h.w.$;
+        $('.mod-pick').first().prop('checked', true);
+        $('#mod_pick_confirm').click();
+        h.search()(product, 1, () => {});
+        $('.mod-pick').last().prop('checked', true);
+        $('#mod_pick_confirm').click();
+        const [first, second] = h.app.state.draft.items;
+        assert.notEqual(first.line_id, second.line_id);
+        assert.equal(first.item_description, 'Less sugar, Almond');
+        assert.equal(first.price, 13);
+        assert.equal(second.item_description, 'Oat');
+        assert.equal(second.price, 12);
+        assert.equal(h.calls.some(c => c.method === 'post'), false);
+    } finally { h.close(); }
+});
+
+for (const action of ['again', 'editLine']) {
+    test(action + ' repeats the entered price without charging an open-price extra twice', async () => {
+        const h = setup();
+        try {
+            const item = h.sale.items[0];
+            item.item_price = 18;
+            item.modifiers = [{ group: 'Milk', name: 'Almond', price_delta: 3 }];
+            item.pricing = { version: 1, selling_price: 18, source: 'variable', modifier_delta: 3 };
+            const kot = fs.readFileSync('frontend/static/script/js/modules/js/kot.js', 'utf8');
+            const bind = h.w.PosnicPro.kot.bindProductSearch;
+            h.w.eval(kot.slice(0, kot.indexOf('    showDataTablePage:')) + '};');
+            h.w.PosnicPro.kot.bindProductSearch = bind;
+            h.app.showDataTablePage();
+            await flush();
+            h.app.state.selected = h.sale._id;
+            await h.app.refresh();
+            await h.click(action);
+            const form = h.w.document.querySelector('dialog form');
+            form.querySelector('[name=qty]').value = action === 'again' ? '1' : '3';
+            form.dispatchEvent(new h.w.Event('submit', { cancelable: true }));
+            await flush();
+            assert.match(h.w.$('.kv2-draft-name').text(), /18/);
+            await h.click('send');
+            const lines = h.calls.find(c => c.url === 'sales/updateOrder').body.items;
+            assert.equal(lines[0].price, 18);
+            assert.equal(lines[1].price, 15);
+            assert.equal(lines[1].modifiers[0].name, 'Almond');
+            assert.equal(lines[1].draftExtras, undefined);
+        } finally { h.close(); }
+    });
+}

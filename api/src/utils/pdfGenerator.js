@@ -70,6 +70,8 @@ function addWatermark(doc, text, options = {}) {
  */
 function generateInvoicePDF(options) {
   const { data, branch, res, config = {} } = options;
+  const wording = (key, fallback) =>
+    require('../services/document-wording').label(options.wording, key, fallback);
 
   const {
     title = 'Sales Invoice.',
@@ -84,7 +86,32 @@ function generateInvoicePDF(options) {
   const hasDejavu = registerDejaVuSansCondensed(doc);
 
   // Get data
-  const currency = branch?.currency_type || '₹';
+  // Reprints must retain the sale's currency even after the outlet changes settings.
+  const Money = require('./currency');
+  const saved = Money.policy(data);
+  const outlet = Money.policy(branch || {});
+  const currency =
+    saved.currencyCode ||
+    branch?.currency_type ||
+    outlet.currencySymbol ||
+    outlet.currencyCode ||
+    '₹';
+  const digits =
+    saved.currencyCode || Number.isInteger(data.currencyDigits ?? data.currency_digits)
+      ? saved.currencyDigits
+      : outlet.currencyDigits;
+  // A return leaves the original invoice and tender snapshots intact.
+  // Match the remaining lines to the saved balance, never an inferred refund.
+  const afterReturn =
+    ['PartialReturn', 'FullReturn'].includes(data.sale_process) && data.items_total != null;
+  let remaining;
+  if (afterReturn) {
+    const amount = require('../helpers/reportable-sales').remainingSaleTotal(data);
+    const policy = { currencyDigits: digits };
+    remaining = Money.fromMinor(Money.toMinor(amount, policy), policy);
+    if (remaining < 0 || remaining !== Number(amount))
+      throw new Error('Invalid remaining sale total');
+  }
   const storeName = branch?.branch_name || 'Store';
   const storeAddress = branch?.store_address || '';
   const storeEmail = branch?.store_email || '';
@@ -109,17 +136,21 @@ function generateInvoicePDF(options) {
   let formattedDate = '';
   let filenameDatePart = '';
   if (saleDate) {
-    const date = new Date(saleDate);
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const year = date.getFullYear();
-    let hours = date.getHours();
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const ampm = hours >= 12 ? 'pm' : 'am';
-    hours = hours % 12 || 12;
-    const hoursStr = String(hours).padStart(2, '0');
-    formattedDate = `${month}/${day}/${year} ${hoursStr}:${minutes} ${ampm}`;
-    filenameDatePart = `${month}_${day}_${year}`;
+    // A WhatsApp attachment and a downloaded receipt must use the same
+    // business day as Sales History, regardless of the PDF worker's host.
+    const moment = require('moment-timezone');
+    const { branchTimezone, MONGO_FORMATS, DEFAULT_ORDER } = require('./date-preference');
+    const zone = branchTimezone(branch);
+    const date = moment(new Date(saleDate)).locale('en');
+    if (moment.tz.zone(zone)) date.tz(zone);
+    if (date.isValid()) {
+      const order = String(branch?.client_dateformat || '')
+        .trim()
+        .toLowerCase();
+      const pattern = Object.hasOwn(MONGO_FORMATS, order) ? order : DEFAULT_ORDER;
+      formattedDate = date.format(pattern.toUpperCase() + ' hh:mm a');
+      filenameDatePart = date.format('MM_DD_YYYY');
+    }
   }
 
   // Set response headers for PDF download
@@ -172,8 +203,9 @@ function generateInvoicePDF(options) {
     hasDejavu && fs.existsSync(dejavuBoldPath) ? 'DejaVuSansCondensed-Bold' : 'Helvetica-Bold';
   // Helvetica has no rupee glyph - without DejaVu a non-ASCII currency
   // renders as garbage, and "Rs." beats garbage on a customer's bill.
-  const cur = hasDejavu || /^[\x20-\x7E]*$/.test(currency) ? currency : 'Rs.';
-  const money = (n) => `${cur} ${(Number(n) || 0).toFixed(2)}`;
+  const cur =
+    hasDejavu || /^[\x20-\x7E]*$/.test(currency) ? currency : outlet.currencyCode || 'Rs.';
+  const money = (n) => `${cur} ${(Number(n) || 0).toFixed(digits)}`;
 
   const INK = '#1f2328';
   const MUTED = '#57606a';
@@ -233,8 +265,8 @@ function generateInvoicePDF(options) {
     config.title && config.title !== 'Sales Invoice.'
       ? config.title
       : storeGstinRaw
-        ? 'TAX INVOICE'
-        : 'SALES RECEIPT';
+        ? wording('lang_tax_invoice', 'TAX INVOICE')
+        : wording('lang_sales_receipt', 'SALES RECEIPT');
   let ry = 96;
   doc.font(FB).fontSize(14).fillColor(INK).text(docTitle, xL, ry, {
     width: W,
@@ -279,7 +311,11 @@ function generateInvoicePDF(options) {
   y += 14;
 
   // ---- BILL TO ----
-  doc.font(FB).fontSize(7.5).fillColor(MUTED).text('BILL TO', xL, y, { characterSpacing: 1.2 });
+  doc
+    .font(FB)
+    .fontSize(7.5)
+    .fillColor(MUTED)
+    .text(wording('lang_bill_to', 'BILL TO'), xL, y, { characterSpacing: 1.2 });
   y = doc.y + 3;
   doc.font(FB).fontSize(10.5).fillColor(INK).text(customerName, xL, y, { width: W });
   y = doc.y;
@@ -291,10 +327,14 @@ function generateInvoicePDF(options) {
   y += 12;
 
   // ---- items ----
+  const comparison = afterReturn
+    ? null
+    : require('../helpers/receipt-design').saleSavings(data, branch?.print_savings, digits);
   const col = {
     no: { x: xL, w: 22, align: 'left' },
-    item: { x: xL + 28, w: 244, align: 'left' },
-    qty: { x: 322, w: 53, align: 'right' },
+    item: { x: xL + 28, w: comparison ? 157 : 244, align: 'left' },
+    qty: { x: comparison ? 241 : 322, w: 53, align: 'right' },
+    mrp: { x: 300, w: 74, align: 'right' },
     price: { x: 380, w: 75, align: 'right' },
     amount: { x: 460, w: 85, align: 'right' },
   };
@@ -302,14 +342,27 @@ function generateInvoicePDF(options) {
   const drawItemsHead = (top) => {
     doc.font(FB).fontSize(7.5).fillColor(MUTED);
     doc.text('#', col.no.x, top, { width: col.no.w, characterSpacing: 0.8 });
-    doc.text('ITEM', col.item.x, top, { width: col.item.w, characterSpacing: 0.8 });
-    doc.text('QTY', col.qty.x, top, { width: col.qty.w, align: 'right', characterSpacing: 0.8 });
-    doc.text('PRICE', col.price.x, top, {
+    doc.text(wording('lang_item', 'ITEM'), col.item.x, top, {
+      width: col.item.w,
+      characterSpacing: 0.8,
+    });
+    doc.text(wording('lang_qty_title', 'QTY'), col.qty.x, top, {
+      width: col.qty.w,
+      align: 'right',
+      characterSpacing: 0.8,
+    });
+    if (comparison)
+      doc.text(wording('lang_mrp', 'MRP'), col.mrp.x, top, {
+        width: col.mrp.w,
+        align: 'right',
+        characterSpacing: 0.8,
+      });
+    doc.text(wording('lang_price_title', 'PRICE'), col.price.x, top, {
       width: col.price.w,
       align: 'right',
       characterSpacing: 0.8,
     });
-    doc.text('AMOUNT', col.amount.x, top, {
+    doc.text(wording('lang_amount', 'AMOUNT'), col.amount.x, top, {
       width: col.amount.w,
       align: 'right',
       characterSpacing: 0.8,
@@ -326,7 +379,8 @@ function generateInvoicePDF(options) {
     const itemName = item.item_name || item.name || 'Item';
     const quantity = parseFloat(item.item_quantity || 0);
     const unit = item.unit || item.item_unit || '';
-    const price = parseFloat(item.item_price || 0);
+    const line = comparison?.rows[index];
+    const price = line ? line.price : parseFloat(item.item_price || 0);
     const total = parseFloat(item.total_amount || 0);
 
     // discount / tax ride UNDER the name as a quiet meta line, instead of
@@ -337,7 +391,19 @@ function generateInvoicePDF(options) {
     if (item.tax > 0) meta.push(`Tax ${item.tax}%`);
 
     const nameH = doc.font(F).fontSize(9.5).heightOfString(itemName, { width: col.item.w });
-    const rowH = Math.max(16, nameH + (meta.length ? 11 : 0) + 6);
+    const qtyText = String(quantity) + (unit ? ' ' + unit : '');
+    const metaH = meta.length
+      ? doc.fontSize(8).heightOfString(meta.join('  ·  '), { width: col.item.w }) + 1
+      : 0;
+    const rowH =
+      Math.max(
+        10,
+        nameH + metaH,
+        doc.fontSize(9.5).heightOfString(qtyText, { width: col.qty.w }),
+        line ? doc.heightOfString(money(line.mrp), { width: col.mrp.w }) : 0,
+        doc.heightOfString(money(price), { width: col.price.w }),
+        doc.font(FB).heightOfString(money(total), { width: col.amount.w })
+      ) + 6;
 
     // room for the row, the totals to come, and the footer
     if (y + rowH > doc.page.height - 160) {
@@ -359,11 +425,15 @@ function generateInvoicePDF(options) {
         .text(meta.join('  ·  '), col.item.x, doc.y + 1, { width: col.item.w });
     }
     doc.font(F).fontSize(9.5).fillColor(INK);
-    doc.text(`${quantity}${unit ? ' ' + unit : ''}`, col.qty.x, y, {
+    doc.text(qtyText, col.qty.x, y, {
       width: col.qty.w,
       align: 'right',
     });
-    doc.text(money(price), col.price.x, y, { width: col.price.w, align: 'right' });
+    if (line)
+      doc
+        .fillColor(MUTED)
+        .text(money(line.mrp), col.mrp.x, y, { width: col.mrp.w, align: 'right' });
+    doc.fillColor(INK).text(money(price), col.price.x, y, { width: col.price.w, align: 'right' });
     doc.font(FB).text(money(total), col.amount.x, y, { width: col.amount.w, align: 'right' });
 
     y += rowH;
@@ -375,16 +445,57 @@ function generateInvoicePDF(options) {
   });
 
   // ---- totals, right column ----
-  const subtotal = parseFloat(data.items_subtotal || 0);
-  const grandTotal = parseFloat(data.items_total || data.grand_total || 0);
+  const subtotal = parseFloat(data.sales_sub_total ?? data.items_subtotal ?? 0);
+  const grandTotal =
+    remaining ?? parseFloat(data.sales_total ?? data.items_total ?? data.grand_total ?? 0);
   const totalQty = items.reduce((sum, item) => sum + parseFloat(item.item_quantity || 0), 0);
   const saleExtraDiscount = Math.abs(parseFloat(data.sale_extra_discount || 0));
+
+  // The sale stores the tax amount, while each line displays a rate.
+  // A partial return already updates tax to the amount on retained lines.
+  const savedTax = typeof data.tax === 'string' ? Number(data.tax) : data.tax;
+  const showTax =
+    data.sale_process !== 'FullReturn' &&
+    Number.isFinite(savedTax) &&
+    savedTax > 0 &&
+    Number(savedTax.toFixed(digits)) > 0;
+
+  // Legacy returns may still carry the original discount. Only show a
+  // retained discount when it reconciles the printed lines to the balance.
+  const retainedDiscount = () => {
+    if (
+      data.sale_process !== 'PartialReturn' ||
+      data.return_extra_discount == null ||
+      !items.length
+    )
+      return false;
+    const minor = (value) => Money.toMinor(value, { currencyDigits: digits });
+    try {
+      const lines = items.reduce((sum, item) => sum + minor(item.total_amount), 0);
+      return Number.isSafeInteger(lines) && lines - minor(saleExtraDiscount) === minor(remaining);
+    } catch {
+      return false;
+    }
+  };
 
   const labelX = 330;
   const labelW = 120;
   const valueX = 455;
   const valueW = 90;
 
+  // Keep the total, savings and payment breakdown together above the footer.
+  const payCount = Object.values(data.multi_payment || {}).filter((v) => parseFloat(v) > 0).length;
+  const reserve =
+    212 +
+    (comparison ? 38 : 0) +
+    (saleExtraDiscount ? 15 : 0) +
+    (showTax ? 15 : 0) +
+    (data.partial_check === true || data.partial_check === 'true' ? 30 : 0) +
+    Math.max(0, payCount - 1) * 12;
+  if (y > doc.page.height - reserve) {
+    doc.addPage();
+    y = 50;
+  }
   y += 6;
   const totalRow = (label, value, opts = {}) => {
     if (y > doc.page.height - 120) {
@@ -400,9 +511,17 @@ function generateInvoicePDF(options) {
     y += opts.bold ? 18 : 15;
   };
 
-  totalRow('Total qty', String(totalQty));
-  totalRow('Subtotal', money(subtotal));
-  if (saleExtraDiscount > 0) totalRow('Extra discount', `- ${money(saleExtraDiscount)}`);
+  totalRow(wording('lang_bill_print_total_qty', 'Total qty'), String(totalQty));
+  if (!afterReturn) totalRow(wording('lang_subtotal', 'Subtotal'), money(subtotal));
+  if (showTax) totalRow(wording('lang_module_tax', 'Tax'), money(savedTax));
+  if (saleExtraDiscount > 0 && (!afterReturn || retainedDiscount())) {
+    const rate = data.extra_discount_type === 'percent' ? Number(data.extra_discount) : 0;
+    const suffix = rate > 0 && rate <= 100 ? ' (' + Number(rate.toFixed(2)) + '%)' : '';
+    totalRow(
+      wording('lang_extra_discount', 'Extra discount') + suffix,
+      '- ' + money(saleExtraDiscount)
+    );
+  }
 
   // the heavy rule before TOTAL - the q-grand border
   doc
@@ -411,34 +530,58 @@ function generateInvoicePDF(options) {
     .lineWidth(1.2)
     .stroke(INK);
   y += 7;
-  totalRow('TOTAL', money(grandTotal), { bold: true });
+  totalRow(
+    afterReturn
+      ? wording('lang_total_after_returns', 'After returns')
+      : wording('lang_total', 'TOTAL'),
+    money(grandTotal),
+    { bold: true }
+  );
+
+  if (comparison) {
+    doc.roundedRect(labelX - 9, y + 1, xR - labelX + 16, 27, 4).fill('#e6f4ed');
+    y += 8;
+    totalRow(wording('lang_receipt_you_saved', 'You saved'), money(comparison.saved), {
+      bold: true,
+      color: '#135c3e',
+    });
+    y += 8;
+  }
 
   const partialBalance = parseFloat(data.partial_balance || 0);
   const paymentPending = parseFloat(data.payment_pending || 0);
   const isPartialPayment = data.partial_check === 'true' || data.partial_check === true;
-  if (isPartialPayment && partialBalance > 0) {
-    totalRow('Paid', money(partialBalance));
-    totalRow('Balance due', money(paymentPending), { color: '#c0392b' });
+  if (!afterReturn && isPartialPayment && partialBalance > 0) {
+    totalRow(wording('lang_paid', 'Paid'), money(partialBalance));
+    totalRow(wording('lang_balance_due_2', 'Balance due'), money(paymentPending), {
+      color: '#c0392b',
+    });
   }
 
-  // ---- payment, quiet block on the left ----
-  const multiPayment = data.multi_payment || {};
-  const paymentLines = Object.entries(multiPayment)
-    .filter(([, amount]) => parseFloat(amount) > 0)
-    .map(([method, amount]) => `${method}  ${money(amount)}`);
-  const payY = y + 6;
-  doc.font(FB).fontSize(7.5).fillColor(MUTED).text('PAYMENT', xL, payY, { characterSpacing: 1.2 });
-  doc
-    .font(F)
-    .fontSize(9)
-    .fillColor(INK)
-    .text(
-      paymentLines.length ? paymentLines.join('\n') : data.payment_mode || 'Cash',
-      xL,
-      doc.y + 3,
-      { width: 220 }
-    );
-  y = Math.max(y, doc.y) + 10;
+  if (!afterReturn) {
+    // ---- payment, quiet block on the left ----
+    const multiPayment = data.multi_payment || {};
+    const paymentLines = Object.entries(multiPayment)
+      .filter(([, amount]) => parseFloat(amount) > 0)
+      .map(([method, amount]) => `${method}  ${money(amount)}`);
+    const payY = y + 6;
+    doc
+      .font(FB)
+      .fontSize(7.5)
+      .fillColor(MUTED)
+      .text(wording('lang_payment', 'PAYMENT'), xL, payY, { characterSpacing: 1.2 });
+    doc
+      .font(F)
+      .fontSize(9)
+      .fillColor(INK)
+      .text(
+        paymentLines.length ? paymentLines.join('\n') : data.payment_mode || 'Cash',
+        xL,
+        doc.y + 3,
+        { width: 220 }
+      );
+    y = Math.max(y, doc.y) + 10;
+  }
 
   // ---- footer ----
   const pageHeight = doc.page.height;
@@ -458,7 +601,8 @@ function generateInvoicePDF(options) {
     defaultLogoPath;
 
   const footerTextY = footerY + 10;
-  const currentPage = doc.bufferedPageRange().count;
+  const range = doc.bufferedPageRange();
+  const currentPage = (range.start || 0) + range.count;
 
   try {
     doc.image(posnicLogoPath, xL, footerY + 8, { width: 35, height: 15 });
@@ -495,6 +639,8 @@ function generateInvoicePDF(options) {
  */
 function generateReceivingPDF(options) {
   const { data, branch, res, config = {} } = options;
+  const wording = (key, fallback) =>
+    require('../services/document-wording').label(options.wording, key, fallback);
   const {
     title = 'Purchase Invoice.',
     idField = 'receiving_id',
@@ -660,10 +806,16 @@ function generateReceivingPDF(options) {
     .text(`#${data[idField] || 'N/A'}`, 400, 105, { align: 'right' });
 
   // Date (right side, below invoice ID)
-  doc.fontSize(9).font('Helvetica').text(`Date: ${formattedDate}`, 400, 130, { align: 'right' });
+  doc
+    .fontSize(9)
+    .font('Helvetica')
+    .text(`${wording('lang_date_title', 'Date')}: ${formattedDate}`, 400, 130, { align: 'right' });
 
   // Supplier Details (left side)
-  doc.fontSize(11).font('Helvetica-Bold').text('Supplier Details:', 50, 130);
+  doc
+    .fontSize(11)
+    .font('Helvetica-Bold')
+    .text(wording('lang_supplydetails_title', 'Supplier Details') + ':', 50, 130);
   doc.fontSize(9).font('Helvetica');
   doc.fillColor('#8B0000'); // Dark red/maroon for supplier name
   doc.text(supplierName, 50, 148);
@@ -718,10 +870,21 @@ function generateReceivingPDF(options) {
   doc.fillColor('#000000');
   doc.fontSize(9).font('Helvetica-Bold');
   doc.text('S.No.', col1 + 5, tableTop + 5, { width: col1Width - 10 });
-  doc.text('Description', col2 + 5, tableTop + 5, { width: col2Width - 10 });
-  doc.text('Quantity', col3 + 5, tableTop + 5, { width: col3Width - 10, align: 'center' });
-  doc.text('Price', col4 + 5, tableTop + 5, { width: col4Width - 10, align: 'right' });
-  doc.text('Amount', col5 + 5, tableTop + 5, { width: col5Width - 10, align: 'right' });
+  doc.text(wording('lang_description', 'Description'), col2 + 5, tableTop + 5, {
+    width: col2Width - 10,
+  });
+  doc.text(wording('lang_quantity', 'Quantity'), col3 + 5, tableTop + 5, {
+    width: col3Width - 10,
+    align: 'center',
+  });
+  doc.text(wording('lang_price_title', 'Price'), col4 + 5, tableTop + 5, {
+    width: col4Width - 10,
+    align: 'right',
+  });
+  doc.text(wording('lang_amount', 'Amount'), col5 + 5, tableTop + 5, {
+    width: col5Width - 10,
+    align: 'right',
+  });
 
   // Table Rows
   let y = tableTop + 20;
@@ -831,7 +994,10 @@ function generateReceivingPDF(options) {
     .lineTo(col5, y + rowHeight)
     .stroke();
   doc.fontSize(9).font('Helvetica');
-  doc.text('Total Qty:', col4 + 5, y + 5, { width: col4Width - 10, align: 'right' });
+  doc.text(wording('lang_bill_print_total_qty', 'Total Qty') + ':', col4 + 5, y + 5, {
+    width: col4Width - 10,
+    align: 'right',
+  });
   doc.text(String(totalQty), col5 + 5, y + 5, { width: col5Width - 10, align: 'right' });
   y += rowHeight;
 
@@ -841,7 +1007,10 @@ function generateReceivingPDF(options) {
     .moveTo(col5, y)
     .lineTo(col5, y + rowHeight)
     .stroke();
-  doc.text('Subtotal:', col4 + 5, y + 5, { width: col4Width - 10, align: 'right' });
+  doc.text(wording('lang_subtotal', 'Subtotal') + ':', col4 + 5, y + 5, {
+    width: col4Width - 10,
+    align: 'right',
+  });
   doc.text(`${currency} ${subtotal.toFixed(2)}`, col5 + 5, y + 5, {
     width: col5Width - 10,
     align: 'right',
@@ -855,7 +1024,10 @@ function generateReceivingPDF(options) {
       .moveTo(col5, y)
       .lineTo(col5, y + rowHeight)
       .stroke();
-    doc.text('Tax:', col4 + 5, y + 5, { width: col4Width - 10, align: 'right' });
+    doc.text(wording('lang_module_tax', 'Tax') + ':', col4 + 5, y + 5, {
+      width: col4Width - 10,
+      align: 'right',
+    });
     doc.text(`${currency} ${tax.toFixed(2)}`, col5 + 5, y + 5, {
       width: col5Width - 10,
       align: 'right',
@@ -870,7 +1042,10 @@ function generateReceivingPDF(options) {
     .lineTo(col5, y + rowHeight)
     .stroke();
   doc.fontSize(10).font('Helvetica-Bold');
-  doc.text('TOTAL:', col4 + 5, y + 5, { width: col4Width - 10, align: 'right' });
+  doc.text(wording('lang_total', 'TOTAL') + ':', col4 + 5, y + 5, {
+    width: col4Width - 10,
+    align: 'right',
+  });
   doc.text(`${currency} ${grandTotal.toFixed(2)}`, col5 + 5, y + 5, {
     width: col5Width - 10,
     align: 'right',
@@ -886,7 +1061,10 @@ function generateReceivingPDF(options) {
     .lineTo(col5, y + rowHeight)
     .stroke();
   doc.fontSize(9).font('Helvetica');
-  doc.text('Payment:', col4 + 5, y + 5, { width: col4Width - 10, align: 'right' });
+  doc.text(wording('lang_payment', 'Payment') + ':', col4 + 5, y + 5, {
+    width: col4Width - 10,
+    align: 'right',
+  });
   doc.text(paymentMode, col5 + 5, y + 5, { width: col5Width - 10, align: 'right' });
   y += rowHeight;
 

@@ -1,3 +1,4 @@
+const { validateBirthDate } = require('../helpers/customer-birth-date');
 const { reportableSales, reportSaleTotal } = require('../helpers/reportable-sales');
 // src/repositories/customer.repository.js
 const BaseModel = require('../models/base.model');
@@ -28,6 +29,9 @@ class CustomerRepository extends BaseModel {
       is_deleted: { $ne: true },
       ...(await demoData.filterCurrent('customers')),
     };
+
+    if (typeof query._id === 'string' && ObjectId.isValid(query._id))
+      query._id = new ObjectId(query._id);
 
     const collection = await this.getCollection(this.collectionName);
 
@@ -159,6 +163,7 @@ class CustomerRepository extends BaseModel {
    */
   async create(customerData) {
     const collection = await this.getCollection(this.collectionName);
+    validateBirthDate(customerData.date_of_birth);
     const normalizedData = { ...customerData };
     if (typeof normalizedData.email !== 'string' || !normalizedData.email.trim()) {
       delete normalizedData.email;
@@ -201,8 +206,9 @@ class CustomerRepository extends BaseModel {
   /**
    * Update customer
    */
-  async update(id, updateData) {
+  async update(id, updateData, reviewedContact) {
     const collection = await this.getCollection(this.collectionName);
+    validateBirthDate(updateData.date_of_birth);
     const normalizedData = { ...updateData };
     const unsetEmail =
       Object.prototype.hasOwnProperty.call(normalizedData, 'email') &&
@@ -215,6 +221,7 @@ class CustomerRepository extends BaseModel {
 
     const result = await collection.findOneAndUpdate(
       {
+        ...(reviewedContact ? { $and: [reviewedContact] } : {}),
         _id: new ObjectId(id),
         license: BaseModel.license,
         is_deleted: { $ne: true },

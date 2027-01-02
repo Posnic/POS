@@ -16,6 +16,9 @@ const wrap = (fn) => async (req, res) => {
     if (!e.status) console.error('Mobile POS:', e);
     res.status(e.status || 500).json({
       error: {
+        ...(e.status === 409 && e.closedCashReview && e.closedCashReview === req.body?.review
+          ? { code: 'cash_review_closed', review: e.closedCashReview }
+          : {}),
         message: e.status ? e.message : 'The server could not complete this action. Please retry.',
       },
     });
@@ -125,8 +128,110 @@ router.post(
     return { token: signLegacyToken(user, req, code.branchId, handsetLifetimeSeconds()) };
   })
 );
+// A random handle refers to an installation-local record, never a login code.
+// A saved IP is only a hint. Prove possession before the phone reuses a token.
+router.get(
+  '/till-proof',
+  rateLimit({ windowMs: 60000, limit: 180, standardHeaders: true, legacyHeaders: false }),
+  wrap(async (req) => {
+    const { handle, nonce } = req.query;
+    if (
+      typeof handle !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(handle) ||
+      typeof nonce !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(nonce)
+    )
+      mobile.fail('Invalid request.', 400);
+    const row = await req.db.collection('mobile_pair_codes').findOne({
+      _id: 'travel:' + handle,
+      expires: { $gt: new Date() },
+    });
+    if (!row) mobile.fail('Unknown till.', 404);
+    const phone = await req.db.collection('handsets').findOne({
+      device_id: row.deviceId,
+      app: 'mobile-pos',
+      user_id: row.staffId,
+      branch_id: row.branchId,
+      revoked: { $ne: true },
+    });
+    const status = phone ? 'active' : 'denied';
+    return {
+      status,
+      proof: crypto
+        .createHmac('sha256', Buffer.from(row.secret, 'hex'))
+        .update(
+          ['posnic-till-v1', handle, nonce, row.shopId, row.branchId, row.staffId, status].join(':')
+        )
+        .digest('hex'),
+    };
+  })
+);
 router.use(protect);
+router.post(
+  '/till-trust',
+  limiter,
+  wrap(async (req) => {
+    const c = await mobile.context(req);
+    if (!req.handsetDevice || !mobile.canConnect(req.user, c.branch))
+      mobile.fail('This account cannot connect.', 403);
+    const deviceId = req.handsetDevice;
+    const branchId = String(c.branchId);
+    const staffId = String(c.userId);
+    const phone = await req.db.collection('handsets').findOne({
+      device_id: deviceId,
+      app: 'mobile-pos',
+      user_id: staffId,
+      branch_id: branchId,
+      revoked: { $ne: true },
+    });
+    if (!phone) mobile.fail('This account cannot connect.', 403);
+    const handle = crypto.randomBytes(16).toString('hex');
+    const secret = crypto.randomBytes(32).toString('hex');
+    const expires = new Date(Date.now() + 30 * 86400000);
+    const codes = req.db.collection('mobile_pair_codes');
+    await codes.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+    await codes.insertOne({
+      _id: 'travel:' + handle,
+      deviceId,
+      shopId: c.shopId,
+      branchId,
+      staffId,
+      secret,
+      expires,
+    });
+    return { handle, secret, expires, branchId, staffId, shopId: c.shopId };
+  })
+);
+router.get(
+  '/wording',
+  wrap(async (req) => {
+    const c = await mobile.context(req);
+    if (!mobile.canConnect(req.user, c.branch))
+      mobile.fail('This account cannot use Mobile POS.', 403);
+    const {
+      WordingProfiles,
+      resolveBundle,
+      supportedLocales,
+    } = require('../services/wording-profiles');
+    const locale = req.query.locale;
+    if (
+      Object.keys(req.query).some((key) => key !== 'locale') ||
+      typeof locale !== 'string' ||
+      !supportedLocales().includes(locale)
+    )
+      mobile.fail('Choose a supported language.', 400);
+    const service = new WordingProfiles(req.db.collection('settings'), c.license);
+    return {
+      ...resolveBundle(await service.read(), String(c.branchId), locale, service.labels),
+      shopId: c.shopId,
+      staffId: String(c.userId),
+    };
+  })
+);
 const inventory = require('../services/mobile-inventory');
+const quickStock = require('../services/quick-stock');
+router.get('/inventory/quick-stock', wrap(quickStock.lookup));
+router.post('/inventory/quick-stock', wrap(quickStock.save));
 router.get('/products/options', wrap(require('../services/mobile-products').options));
 router.get('/products/lookup', wrap(require('../services/mobile-products').lookup));
 router.post('/products', wrap(require('../services/mobile-products').create));
@@ -135,6 +240,7 @@ router.get('/inventory/policy', wrap(inventory.policy));
 router.post('/inventory/policy', wrap(inventory.policy));
 router.get('/inventory/catalogue', wrap(inventory.catalogue));
 router.post('/inventory/availability', wrap(require('../services/item-availability').change));
+router.post('/inventory/items/:id/details', wrap(inventory.editDetails));
 router.get('/inventory/items/:id/history', wrap(inventory.history));
 router.get('/inventory/requests/:id', wrap(inventory.requestStatus));
 router.post('/inventory/requests/:id/cancel', wrap(inventory.abandonRequest));
@@ -152,6 +258,28 @@ router.post(
 router.get('/bootstrap', wrap(mobile.bootstrap));
 router.get('/catalogue/:version/:page', wrap(mobile.cataloguePage));
 router.post('/sales', wrap(mobile.ingest));
+router.post(
+  '/upi',
+  wrap((req) => mobile.ingest(req, { collectUpi: true, cancel: req.body?.cancel === true }))
+);
+router.post('/returns/status', wrap(require('../services/mobile-cash-recovery').status));
+router.post('/returns/preview', wrap(require('../services/mobile-returns').preview));
+const managerLimit = rateLimit({
+  windowMs: 5 * 60000,
+  limit: 5,
+  skipSuccessfulRequests: true,
+  skip: (req) => !req.body?.managerPin,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.tenantContext?.licenseId) + ':' + String(req.user._id),
+});
+router.post(
+  '/approvals/price',
+  managerLimit,
+  wrap(require('../services/mobile-approvals').approvePrice)
+);
+router.post('/returns/confirm', managerLimit, wrap(require('../services/mobile-returns').confirm));
+router.post('/customers/search', wrap(mobile.searchCustomers));
 router.get('/receipts', wrap(mobile.receipts));
 router.post('/delivery-status', wrap(mobile.deliveryStatus));
 router.get(
@@ -160,6 +288,72 @@ router.get(
     if (!mobile.allowed(req.user, 'settings') && !mobile.allowed(req.user, 'plan', 'read'))
       mobile.fail('Settings access is required.', 403);
     const c = await mobile.context(req, false);
+    const after = req.query.attentionAfter;
+    const validId = /^[A-Za-z0-9_-]{1,128}$/;
+    if (after !== undefined && (typeof after !== 'string' || !validId.test(after)))
+      mobile.fail('Invalid receipt page.', 400);
+    const attention = await req.db
+      .collection('mobile_sales')
+      .find(
+        {
+          license: c.license,
+          branchId: c.branchId,
+          ...(after ? { _id: { $gt: after } } : {}),
+          $or: [
+            { state: 'pending' },
+            { policyReview: { $exists: true } },
+            { 'issues.0': { $exists: true } },
+          ],
+        },
+        {
+          projection: {
+            _id: 1,
+            state: 1,
+            issues: 1,
+            policyReview: 1,
+            'sale.receipt': 1,
+            bound: {
+              $or: [
+                { $ne: [{ $type: '$drawer' }, 'missing'] },
+                { $ne: [{ $type: '$cashDecision' }, 'missing'] },
+              ],
+            },
+          },
+        }
+      )
+      .sort({ _id: 1 })
+      .limit(101)
+      .toArray();
+    const more = attention.length > 100;
+    if (more) attention.pop();
+    const canRecover = c.config.enabled && mobile.allowed(req.user, 'settings');
+    const summary = {
+      attentionScope: mobile.hash([c.license, c.branchId, c.userId].join(':')),
+      attentionAfter: more ? attention[attention.length - 1]._id : null,
+      attention: attention.map(({ bound, ...row }) => {
+        if (Object.hasOwn(row, 'policyReview'))
+          return {
+            ...row,
+            policyReview: true,
+            state: 'pending',
+            issues: [
+              'Check this payment at the original till before retrying.',
+              ...(row.issues || []),
+            ],
+          };
+        return {
+          ...row,
+          canResume: Boolean(
+            canRecover &&
+            row.state === 'pending' &&
+            !bound &&
+            typeof row._id === 'string' &&
+            validId.test(row._id)
+          ),
+        };
+      }),
+    };
+    if (after || req.query.attentionOnly === '1') return summary;
     const { localAddresses, pairingTargets } = require('../utils/pairing');
     const addresses = await Promise.all(
       pairingTargets(
@@ -170,18 +364,7 @@ router.get(
         qr: await require('qrcode').toDataURL(a.url, { width: 180, margin: 1 }),
       }))
     );
-    const attention = await req.db
-      .collection('mobile_sales')
-      .find(
-        {
-          license: c.license,
-          branchId: c.branchId,
-          $or: [{ state: 'pending' }, { 'issues.0': { $exists: true } }],
-        },
-        { projection: { _id: 1, state: 1, issues: 1, 'sale.receipt': 1 } }
-      )
-      .limit(100)
-      .toArray();
+
     return {
       branch: c.branch.branch_name,
       pairingStaff: canProvisionOtherStaff(req.user)
@@ -210,7 +393,7 @@ router.get(
       currentStaffId: String(c.userId),
       ...c.config,
       addresses,
-      attention,
+      ...summary,
       devices: (await handsets.list(req.db)).filter(
         (d) => !d.branch_id || String(d.branch_id) === String(c.branchId)
       ),
@@ -222,10 +405,30 @@ router.post(
   wrap(async (req) => {
     if (!mobile.allowed(req.user, 'settings'))
       mobile.fail('Settings write permission is required.', 403);
-    const c = await mobile.context(req, false);
+    const c = await mobile.context(req);
+    const selected = req.body?.journals;
+    if (
+      selected !== undefined &&
+      (!Array.isArray(selected) ||
+        !selected.length ||
+        selected.length > 50 ||
+        selected.some(
+          (value) => typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)
+        ) ||
+        new Set(selected).size !== selected.length)
+    )
+      mobile.fail('Choose up to 50 interrupted sales.', 400);
     const pending = await req.db
       .collection('mobile_sales')
-      .find({ license: c.license, branchId: c.branchId, state: 'pending' })
+      .find({
+        license: c.license,
+        branchId: c.branchId,
+        state: 'pending',
+        policyReview: { $exists: false },
+        cashDecision: { $exists: false },
+        drawer: { $exists: false },
+        ...(selected ? { _id: { $in: selected } } : {}),
+      })
       .limit(50)
       .toArray();
     for (const intent of pending)
@@ -359,99 +562,59 @@ router.post(
     return { revoked: true };
   })
 );
-router.post(
-  '/print-jobs',
+const counters = require('../services/mobile-receipt-counters');
+async function counterContext(req) {
+  const c = await mobile.context(req);
+  if (
+    !req.handsetDevice ||
+    !mobile.allowed(req.user, 'sales') ||
+    !mobile.allowed(req.user, 'pos', 'reprint_receipt')
+  )
+    mobile.fail('Receipt printing is not permitted for this user.', 403);
+  return c;
+}
+router.get(
+  '/receipt-counters',
   wrap(async (req) => {
-    const c = await mobile.context(req);
-    if (!mobile.allowed(req.user, 'sales') || !req.handsetDevice)
-      mobile.fail('This device cannot print.', 403);
-    if (!mobile.allowed(req.user, 'pos', 'reprint_receipt'))
-      mobile.fail('Receipt printing is not permitted for this user.', 403);
-    const { id, saleId, document } = req.body || {};
-    if (typeof id !== 'string' || id.length > 120 || !['receipt', 'test'].includes(document))
-      mobile.fail('Invalid print request.');
-    let payload;
-    if (document === 'receipt') {
-      if (id !== 'receipt:' + saleId) mobile.fail('Invalid receipt identity.');
-      const key = mobile.hash(
-        [String(c.license), String(c.branchId), req.handsetDevice, saleId].join(':')
-      );
-      const intent = await req.db
-        .collection('mobile_sales')
-        .findOne({ _id: key, state: 'complete', userId: c.userId });
-      if (!intent) mobile.fail('Sync this sale before sending its receipt to the till.', 409);
-      const sale = await req.db
-        .collection('sales')
-        .findOne({ _id: intent.serverId, license: c.license, branch_id: c.branchId });
-      payload = require('../helpers/bill-payload').buildBillPayload(sale, c.branch);
-      payload.payments = [
-        {
-          label:
-            intent.sale.payment.method === 'upi'
-              ? 'UPI (staff confirmed)'
-              : sale.payment_mode || intent.sale.payment.method,
-          amount:
-            intent.sale.payment.method === 'cash'
-              ? intent.sale.payment.received / 100
-              : intent.sale.total / 100,
-        },
-      ];
-      if (intent.sale.payment.method === 'cash') payload.change = intent.sale.payment.change / 100;
-      payload.title = 'RECEIPT';
-      if (payload.receiptDocument)
-        Object.assign(payload.receiptDocument, {
-          receipt_settled: true,
-          payment_mode: sale.payment_mode || intent.sale.payment.method,
-          received_amount:
-            intent.sale.payment.method === 'cash'
-              ? intent.sale.payment.received / 100
-              : intent.sale.total / 100,
-          change_amount:
-            intent.sale.payment.method === 'cash' ? intent.sale.payment.change / 100 : 0,
-        });
-    } else
-      payload = {
-        storeName: c.branch.branch_name || 'Posnic',
-        billNo: 'TEST (NOT A SALE)',
-        items: [{ name: 'MOBILE POS TEST PRINT', qty: 1, rate: 0, amount: 0 }],
-        total: 0,
-      };
-    const jobId = new ObjectId(
-      mobile.hash(String(c.branchId) + ':' + req.handsetDevice + ':' + id).slice(0, 24)
-    );
-    const Model = require('../models/print-job.model');
-    await Model.updateOne(
-      { _id: jobId },
-      {
-        $setOnInsert: {
-          branch_id: c.branchId,
-          till_id: c.config.tillId || null,
-          kind: 'bill',
-          payload,
-          label: 'Mobile POS receipt',
-          status: 'queued',
-          created_at: new Date(),
-        },
-      },
-      { upsert: true }
-    );
+    const c = await counterContext(req);
+    return { branchId: String(c.branchId), counters: await counters.list(req.db, c) };
+  })
+);
+router.post(
+  '/receipt-counters/check',
+  wrap(async (req) => {
+    const c = await counterContext(req);
+    const id = await counters.begin(req.db, c, req.handsetDevice, req.body?.counter);
+    if (!id) mobile.fail('Counter unavailable or busy. Refresh the list and try again.', 409);
     require('../helpers/print-pace').announceJob(c.branchId);
     require('../helpers/bill-notify').notifyBillRequested({ branchId: c.branchId, count: 1 });
-    return { id: String(jobId), status: 'queued' };
+    return { id };
   })
 );
 router.get(
-  '/print-jobs/:saleId',
+  '/receipt-counters/:counter/:id',
   wrap(async (req) => {
-    const c = await mobile.context(req);
-    if (
-      !req.handsetDevice ||
-      !mobile.allowed(req.user, 'sales') ||
-      !mobile.allowed(req.user, 'pos', 'reprint_receipt')
-    )
-      mobile.fail('This device cannot inspect receipt jobs.', 403);
-    const saleId = req.params.saleId;
-    if (!/^[A-Za-z0-9_-]{6,80}$/.test(saleId)) mobile.fail('Invalid sale identity.');
+    const c = await counterContext(req);
+    return {
+      state: await counters.status(req.db, c, req.handsetDevice, req.params.counter, req.params.id),
+    };
+  })
+);
+const enqueueReceipt = wrap(async (req) => {
+  const c = await mobile.context(req);
+  if (!mobile.allowed(req.user, 'sales') || !req.handsetDevice)
+    mobile.fail('This device cannot print.', 403);
+  if (!mobile.allowed(req.user, 'pos', 'reprint_receipt'))
+    mobile.fail('Receipt printing is not permitted for this user.', 403);
+  const { id, saleId, document } = req.body || {};
+  const target = req.params.counter;
+  if (target && !counters.valid(target)) mobile.fail('Select a valid counter.', 400);
+  if (typeof id !== 'string' || id.length > 120 || !['receipt', 'test'].includes(document))
+    mobile.fail('Invalid print request.');
+  if (document === 'test' && id.startsWith('receipt:')) mobile.fail('Invalid test identity.', 400);
+  let payload;
+  if (document === 'receipt') {
+    if (id !== 'receipt:' + saleId) mobile.fail('Invalid receipt identity.');
     const key = mobile.hash(
       [String(c.license), String(c.branchId), req.handsetDevice, saleId].join(':')
     );
@@ -461,16 +624,208 @@ router.get(
       userId: c.userId,
       license: c.license,
       branchId: c.branchId,
+      policyReview: { $exists: false },
     });
-    if (!intent) mobile.fail('Receipt not available to this user.', 404);
-    const jobId = new ObjectId(
-      mobile.hash(String(c.branchId) + ':' + req.handsetDevice + ':receipt:' + saleId).slice(0, 24)
-    );
-    const job = await require('../models/print-job.model')
-      .findOne({ _id: jobId, branch_id: c.branchId })
-      .lean();
+    if (!intent) mobile.fail('Sync this sale before sending its receipt to the till.', 409);
+    const sale = await req.db
+      .collection('sales')
+      .findOne({ _id: intent.serverId, license: c.license, branch_id: c.branchId });
+    payload = require('../helpers/bill-payload').buildBillPayload(sale, c.branch);
+    payload.payments =
+      intent.sale.payment.method === 'split'
+        ? [
+            { label: 'Cash', amount: intent.sale.payment.cashAmount / 100 },
+            {
+              label:
+                intent.sale.payment.status === 'verified'
+                  ? 'UPI (Razorpay verified)'
+                  : 'UPI (staff confirmed)',
+              amount: intent.sale.payment.upiAmount / 100,
+            },
+          ]
+        : [
+            {
+              label:
+                intent.sale.payment.method === 'upi'
+                  ? intent.sale.payment.status === 'verified'
+                    ? 'UPI (Razorpay verified)'
+                    : 'UPI (staff confirmed)'
+                  : sale.payment_mode || intent.sale.payment.method,
+              amount:
+                intent.sale.payment.method === 'cash'
+                  ? intent.sale.payment.received / 100
+                  : intent.sale.total / 100,
+            },
+          ];
+    if (intent.sale.payment.method === 'multiple') {
+      payload.payments = intent.sale.payment.rows.map((r) => ({
+        label: r.label,
+        amount: r.applied / 100,
+      }));
+      payload.change = intent.sale.payment.rows.reduce((sum, r) => sum + r.change, 0) / 100;
+    }
+    if (intent.sale.payment.method === 'cash') payload.change = intent.sale.payment.change / 100;
+    payload.title = 'RECEIPT';
+    if (payload.receiptDocument)
+      Object.assign(payload.receiptDocument, {
+        receipt_settled: true,
+        payment_mode: sale.payment_mode || intent.sale.payment.method,
+        received_amount:
+          intent.sale.payment.method === 'cash'
+            ? intent.sale.payment.received / 100
+            : intent.sale.payment.method === 'multiple'
+              ? intent.sale.payment.rows.reduce((sum, r) => sum + r.received, 0) / 100
+              : intent.sale.total / 100,
+        change_amount: ['cash', 'multiple'].includes(intent.sale.payment.method)
+          ? payload.change
+          : 0,
+      });
+  } else
+    payload = {
+      storeName: c.branch.branch_name || 'Posnic',
+      billNo: 'TEST (NOT A SALE)',
+      items: [{ name: 'MOBILE POS TEST PRINT', qty: 1, rate: 0, amount: 0 }],
+      total: 0,
+    };
+  const jobId = new ObjectId(
+    mobile.hash(String(c.branchId) + ':' + req.handsetDevice + ':' + id).slice(0, 24)
+  );
+  const Model = require('../models/print-job.model');
+  const previous = await Model.findOne({ _id: jobId, branch_id: c.branchId }).lean();
+  if (previous) {
+    if ((previous.counter_id || null) !== (target || null))
+      mobile.fail('Already sent. Check the original counter.', 409);
+    return { id: String(jobId), status: previous.status };
+  }
+  if (target && !(await counters.verified(req.db, c, req.handsetDevice, target)))
+    mobile.fail('Check this counter is online and ready before printing.', 409);
+  await Model.updateOne(
+    { _id: jobId },
+    {
+      $setOnInsert: {
+        branch_id: c.branchId,
+        counter_id: target || null,
+        till_id: target ? 'counter:' + target : c.config.tillId || null,
+        kind: 'bill',
+        payload,
+        label: 'Mobile POS receipt',
+        status: 'queued',
+        created_at: new Date(),
+      },
+    },
+    { upsert: true }
+  );
+  const stored = await Model.findOne({ _id: jobId, branch_id: c.branchId }).lean();
+  if (!stored || (stored.counter_id || null) !== (target || null))
+    mobile.fail('Check the original counter.', 409);
+  require('../helpers/print-pace').announceJob(c.branchId);
+  require('../helpers/bill-notify').notifyBillRequested({ branchId: c.branchId, count: 1 });
+  return { id: String(jobId), status: 'queued' };
+});
+router.post('/print-jobs', enqueueReceipt);
+router.post('/receipt-counters/:counter/print-jobs', enqueueReceipt);
+async function receiptStatus(req) {
+  const c = await mobile.context(req);
+  if (
+    !req.handsetDevice ||
+    !mobile.allowed(req.user, 'sales') ||
+    !mobile.allowed(req.user, 'pos', 'reprint_receipt')
+  )
+    mobile.fail('This device cannot inspect receipt jobs.', 403);
+  const saleId = req.params.saleId;
+  if (!/^[A-Za-z0-9_-]{6,80}$/.test(saleId)) mobile.fail('Invalid sale identity.');
+  const key = mobile.hash(
+    [String(c.license), String(c.branchId), req.handsetDevice, saleId].join(':')
+  );
+  const intent = await req.db.collection('mobile_sales').findOne({
+    _id: key,
+    state: 'complete',
+    userId: c.userId,
+    license: c.license,
+    branchId: c.branchId,
+  });
+  if (!intent) mobile.fail('Receipt not available to this user.', 404);
+  const jobId = new ObjectId(
+    mobile.hash(String(c.branchId) + ':' + req.handsetDevice + ':receipt:' + saleId).slice(0, 24)
+  );
+  const Model = require('../models/print-job.model');
+  const original = await Model.findOne({ _id: jobId, branch_id: c.branchId }).lean();
+  const latest =
+    original?.counter_id &&
+    (await Model.findOne({
+      receipt_root: jobId,
+      branch_id: c.branchId,
+      counter_id: original.counter_id,
+    })
+      .sort({ receipt_copy: -1 })
+      .lean());
+  return { c, Model, jobId, saleId, job: latest || original };
+}
+router.get(
+  '/print-jobs/:saleId',
+  wrap(async (req) => {
+    const { job, saleId } = await receiptStatus(req);
     const states = ['queued', 'printing', 'needs_attention', 'done', 'failed'];
-    return { saleId, state: job && states.includes(job.status) ? job.status : 'not_found' };
+    return {
+      saleId,
+      state: job && states.includes(job.status) ? job.status : 'not_found',
+      ...(job?.counter_id && job.status === 'done'
+        ? { completedJob: String(job._id), counter: job.counter_id }
+        : {}),
+    };
+  })
+);
+// Only an explicit request against the last completed copy may create another.
+// Retries of the same confirmation share one ID even after the next copy finishes.
+router.post(
+  '/receipt-counters/:counter/reprint/:saleId',
+  wrap(async (req) => {
+    const { c, Model, jobId, job } = await receiptStatus(req);
+    const { counter } = req.params;
+    const { completedJob, confirm } = req.body || {};
+    if (
+      !counters.valid(counter) ||
+      confirm !== true ||
+      typeof completedJob !== 'string' ||
+      !/^[a-f0-9]{24}$/.test(completedJob)
+    )
+      mobile.fail('Confirm the printed receipt first.', 400);
+    if (!job || job.counter_id !== counter) mobile.fail('Check the original counter.', 409);
+    const id = new ObjectId(mobile.hash('copy:' + jobId + ':' + completedJob).slice(0, 24));
+    const existing = await Model.findOne({
+      _id: id,
+      branch_id: c.branchId,
+      receipt_root: jobId,
+      counter_id: counter,
+    }).lean();
+    if (existing) return { id: String(id), status: existing.status };
+    if (
+      String(job._id) !== completedJob ||
+      job.status !== 'done' ||
+      !(await counters.verified(req.db, c, req.handsetDevice, counter))
+    )
+      mobile.fail('Check the original counter and receipt status.', 409);
+    await Model.updateOne(
+      { _id: id },
+      {
+        $setOnInsert: {
+          branch_id: c.branchId,
+          counter_id: counter,
+          till_id: job.till_id,
+          kind: 'bill',
+          payload: job.payload,
+          label: 'Mobile POS receipt copy',
+          status: 'queued',
+          created_at: new Date(),
+          receipt_root: jobId,
+          receipt_copy: (job.receipt_copy || 0) + 1,
+        },
+      },
+      { upsert: true }
+    );
+    require('../helpers/print-pace').announceJob(c.branchId);
+    require('../helpers/bill-notify').notifyBillRequested({ branchId: c.branchId, count: 1 });
+    return { id: String(id), status: 'queued' };
   })
 );
 module.exports = router;

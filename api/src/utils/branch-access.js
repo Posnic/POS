@@ -1,14 +1,14 @@
 'use strict';
+const accountAuthority = require('./account-authority');
 const { ObjectId } = require('mongodb');
+class BranchAccessError extends Error {}
 const fail = (message, status = 422) => {
-  const e = new Error(message);
+  const e = new BranchAccessError(message);
   e.status = status;
   throw e;
 };
 const owner = (u) =>
-  ['owner', 'admin', 'super_admin', 'superadmin', 'manager', 'store_manager'].includes(
-    String(u.usertype || u.role).toLowerCase()
-  );
+  accountAuthority.legacyStoreManagerType(String(u.usertype || u.role).toLowerCase());
 const allowed = (u, module, action = 'write') => owner(u) || u.access?.[module]?.[action] === true;
 async function context(req) {
   const t = req.tenantContext;
@@ -19,4 +19,4 @@ async function context(req) {
   if (!branch) fail('Branch not found.', 403);
   return { branch, branchId, license };
 }
-module.exports = { allowed, fail, context };
+module.exports = { allowed, fail, context, BranchAccessError };
