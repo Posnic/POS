@@ -182,6 +182,9 @@ function payableFollowUp(text) {
     .replace(/[?.!]+$/, '')
     .replace(/ (?:please|pls)$/i, '');
   if (
+    /^(?:(?:what(?:['’]?s| is) )?(?:the )?final (?:amt|amount)|(?:tax|gst|vat) (?:incl\.?|included) how much)$/i.test(
+      amount
+    ) ||
     /^(?:the |a )?customer pays? how much$/i.test(amount) ||
     /^how much (?:do|should|will|would) (?:i|we) (?:collect|charge)(?: (?:from )?(?:the |a )?customer)?$/i.test(
       amount

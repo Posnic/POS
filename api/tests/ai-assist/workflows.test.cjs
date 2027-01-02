@@ -100049,13 +100049,13 @@ test('Pending counter item survives duplicate and final price questions until ex
  const chat=question=>post('ask',{question,conversation_id:sales.conversation_id});
  const draft=await chat('add coke to the items price 40rs plus tax');
  assert.match(draft.answer,/40 plus Default tax \(18%\)/);
- for(const question of ['is there a duplicate?','already have this item?','check for duplicates']){
+ for(const question of ['is there a duplicate?','already have this item?','check for duplicates','do i already sell coke','coke already there ah','is this product already in our shop','is there one already','already added ah']){
   const result=await chat(question);
   assert.equal(result.intent,'item_availability');
   assert.match(result.answer,/no exact match.*coke.*\n.*awaiting approval/i);
   assert.ok(!result.proposal);
  }
- for(const question of ["what's the final rate?","what's the rate incl tax?",'how much after adding tax?','how much should i collect?','how much do i charge the customer?','customer pays how much?']){
+ for(const question of ["what's the final rate?","what's the rate incl tax?","what is the final amt","tax included how much","gst incl how much pls",'how much after adding tax?','how much should i collect?','how much do i charge the customer?','customer pays how much?']){
   const reply=await chat(question);
   assert.equal(reply.intent,'price_estimate',question);
   assert.match(reply.answer,/coke.*47\.20.*7\.20 tax \(18%\).*\n.*awaiting approval/i);
@@ -100066,8 +100066,14 @@ test('Pending counter item survives duplicate and final price questions until ex
  assert.equal(await items.countDocuments(scope),1);
  const saved=await read();
  assert.deepEqual([saved.selling_price,saved.tax,saved.tax_type,String(saved.tax_id)],[40,18,'exclusive',String(standard)]);
+ for(const q of ['do i already sell coke','is this product already in our shop','coke already there ah']){
+   const found=await chat(q);
+   assert.match(found.answer,/Yes, coke.*already exists at/i,q+' '+found.answer);
+   assert.ok(!found.proposal&&!found.action);
+ }
+ assert.equal(await items.countDocuments(scope),1);
  const {payableFollowUp}=require('../../src/services/ai-assist-product-price-question');
- for(const question of ['how much should I collect from Arun?','how much did we collect yesterday?','charge the customer','how much should I charge for Tea?','customer pays how much for invoice 7?'])
+ for(const question of ['how much should I collect from Arun?','how much did we collect yesterday?','charge the customer','how much should I charge for Tea?','customer pays how much for invoice 7?','final amount for order 7','tax included how much yesterday','final amt for Tea'])
   assert.equal(payableFollowUp(question),false,question);
 });
 
@@ -100075,7 +100081,7 @@ test('Community duplicate checks remember only the current outlet manual item se
  cloud=false;subscriptionState='community';
  const start=await ask('add coke to the items price 40rs plus tax');
  const next=question=>post('ask',{conversation_id:start.conversation_id,question});
- for(const q of ['we have coke already ?','is there a duplicate?','check for duplicates']){
+ for(const q of ['we have coke already ?','is there a duplicate?','check for duplicates','do i already sell coke','is this product already in our shop','is there one already','already added ah','coke already there ah']){
   const answer=await next(q);
   assert.equal(answer.intent,'help');
   assert.match(answer.answer,/search for “coke”.*\n.*Posnic Cloud/i);

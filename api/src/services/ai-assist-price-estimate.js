@@ -322,7 +322,7 @@ function listingShorthand(text) {
   if (/\b(?:available|stock|on hand|left)\b/i.test(text)) return;
   return (
     /^already (.+?) irukk?a$/i.exec(text) ||
-    /^(.+?) already (?:irukk?a|ah)$/i.exec(text) ||
+    /^(.+?) already (?:irukk?a|(?:there )?ah)$/i.exec(text) ||
     /^(?:do )?(?:we|i|you) (?:hv|hav|have) (.+?) (?:alrdy|alredy|already)$/i.exec(text)
   );
 }
@@ -2309,7 +2309,7 @@ function productQuestion(text, question, missingAvailability = false) {
         input
       )) ||
     (/\?\s*$/.test(question) && /^(.+?) is (?:already )?there$/i.exec(input)) ||
-    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you) (?:already )?(?:sell|carry|stock) (.+?)(?: already| yet)?)$/i.exec(
+    /^(?:(?:do )?(?:we|you|i) (?:already have (.+)|have (.+?) already)|have (?:we|you|i) (?:already got (.+)|got (.+) already)|do (?:we|you|i) (?:already )?(?:sell|carry|stock) (.+?)(?: already| yet)?)$/i.exec(
       input
     ) ||
     /^(?:does (.+?) (?:already )?exist|is (.+?) (?:already )?(?:there(?: in (?:my|our|this|the) (?:shop|store|outlet))?|listed|registered|in (?:the |our |my )?(?:items|products|(?:item|product) list|catalog(?:ue)?)))$/i.exec(
@@ -2393,7 +2393,7 @@ function manualSearchName(req, last) {
 }
 
 async function catalogPresence(req, name, prefs, question, counted) {
-  const pronoun = /^(?:it|this|that|this item|that item)$/i.test(name);
+  const pronoun = /^(?:it|(?:this|that)(?: item| product)?)$/i.test(name);
   if (!req.assistAccess.cloud) {
     const offer = require('./ai-assist-workflows').cloudPrompt(
       req.assistAccess.state,
@@ -4373,7 +4373,9 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     if (
       readPrice &&
       req.body.conversation_id &&
-      /^(?:is (?:there|it|this|that) a duplicate|(?:any|check for) duplicates?)$/i.test(text)
+      /^(?:is (?:there|it|this|that) a duplicate|(?:any|check for) duplicates?|is there one already|already (?:added|listed|saved) ah)$/i.test(
+        text
+      )
     ) {
       const last = await platform.previousAnswer(req, req.body.conversation_id, {
         requireLastMessage: true,
