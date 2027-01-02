@@ -48576,9 +48576,18 @@ test('single missing catalog fields share language and outlet rules with combine
   await item('GONE',{company_price:null,selling_price:null,is_deleted:true});
   const results=[];
   for(const [field,intent,phrases] of [
-    ['COST','missing_purchase_costs',["What products don't have a purchase cost?",'which items have no cost ?','List items missing acquisition prices.']],
-    ['PRICE','missing_selling_prices',["Which products don't have a selling price?",'what items are missing their price ?','Show all products that lack retail prices']],
+    ['COST','missing_purchase_costs',[
+      'जिन प्रोडक्ट्स की अधिग्रहण लागत गायब है, उन्हें पहचानें।',
+      'பெறப்பட்ட விலை இல்லாத ப்ராடக்ட்ஸை அடையாளம் காணுங்கள்.',
+      "What products don't have a purchase cost?",'which items have no cost ?','List items missing acquisition prices.']],
+    ['PRICE','missing_selling_prices',[
+      'क्या आप उन प्रोडक्ट्स को ढूंढ सकते हैं जिनकी बिक्री कीमतें गायब हैं?',
+      'விற்பனை விலைகள் இல்லாத ப்ராடக்ட்ஸை கண்டுபிடிக்கவும்.',
+      "Which products don't have a selling price?",'what items are missing their price ?','Show all products that lack retail prices']],
     ['PHOTO','missing_product_images',[
+      'Hmm, can you find, uh, the products that are, um, missing their pictures? Yeah, those ones.',
+      'सिस्टम में जिन प्रोडक्ट्स की तस्वीरें गायब हैं, उन्हें बताएं।',
+      'சிஸ்டத்தில் பிக்சர்கள் இல்லாத ப்ராடக்ட்ஸை கண்டுபிடிக்கவும்.',
       'Which catalog items don’t have a product picture?',
       'What items in the catalogue still lack photos?',
       'Which products still need a photo in the system?',
@@ -48591,6 +48600,10 @@ test('single missing catalog fields share language and outlet rules with combine
     for(const question of phrases){
       const result=await ask(question);
       assert.equal(result.intent,intent,question+' / '+result.answer);
+      if(/[\p{Script=Tamil}\p{Script=Devanagari}]/u.test(question)){
+        assert.match(result.answer,/ · 1$/u,question);
+        assert.match(result.answer,/\p{Script=Tamil}/u.test(question)?/\p{Script=Tamil}/u:/\p{Script=Devanagari}/u,question);
+      }
       assert.deepEqual(result.presentation.rows.map(row=>row[1]),[field],question);
       assert.ok(!result.proposal&&!result.action);
       const payload={intent,report_branch:result.catalog_branch};
@@ -48606,7 +48619,10 @@ test('single missing catalog fields share language and outlet rules with combine
       results.push({question,intent,answer:result.answer,rows:exported.rows});
     }
   }
-  for(const question of ['Which catalog items still lack photos from last week?',
+  for(const question of [
+    'जिन आइटम्स की खरीद लागत और तस्वीर गायब हैं, उन्हें दिखाएं।',
+    'நேற்று கொள்முதல் விலை இல்லாத பொருட்களை காட்டு','Can you show items missing photos at North?',
+    'Which catalog items still lack photos from last week?',
     '¿Qué productos del catálogo están sin foto en otra tienda?',
     'Quais itens do catálogo estão sem foto na filial norte?',
     'Show products missing cost in Outlet 2','Which products have no photo for Coke?', 'Items missing a price below 40','Show items without cost or unknown field']){

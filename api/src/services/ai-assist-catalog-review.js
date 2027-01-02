@@ -383,6 +383,53 @@ const photoCopy = {
   hi: ['बिना फ़ोटो वाले उत्पाद', 'Inventory → Items में उत्पाद खोलकर उसकी फ़ोटो देखें।'],
   ta: ['படம் இல்லாத பொருட்கள்', 'Inventory → Items இல் பொருளைத் திறந்து படத்தைச் சரிபாருங்கள்.'],
 };
+const costCopy = {
+  hi: ['बिना खरीद लागत वाले उत्पाद', 'Inventory → Items में उत्पाद खोलकर उसकी खरीद लागत देखें।'],
+  ta: [
+    'கொள்முதல் விலை இல்லாத பொருட்கள்',
+    'Inventory → Items இல் பொருளைத் திறந்து கொள்முதல் விலையைச் சரிபாருங்கள்.',
+  ],
+};
+const priceCopy = {
+  hi: [
+    'बिना बिक्री मूल्य वाले उत्पाद',
+    'Inventory → Items में उत्पाद खोलकर उसका बिक्री मूल्य देखें।',
+  ],
+  ta: [
+    'விற்பனை விலை இல்லாத பொருட்கள்',
+    'Inventory → Items இல் பொருளைத் திறந்து விற்பனை விலையைச் சரிபாருங்கள்.',
+  ],
+};
+const catalogTerms = new Map([
+  [
+    'image',
+    /^(?:तस्वीरें|तस्वीर|फ़ोटो|फोटो|चित्र|பிக்சர்கள்|படம்|புகைப்படம்|படங்கள்|புகைப்படங்கள்)$/u,
+  ],
+  [
+    'cost',
+    /^(?:अधिग्रहण लागत|खरीद लागत|खरीद मूल्य|खरीद की कीमत|பெறப்பட்ட விலை|கொள்முதல் விலை|வாங்கிய விலை)$/u,
+  ],
+  [
+    'price',
+    /^(?:बिक्री मूल्य|बिक्री कीमतें|बेचने की कीमत|விற்பனை விலைகள்|விற்பனை விலை|விற்கும் விலை)$/u,
+  ],
+]);
+function localizedGap(text) {
+  const field =
+    /^क्या आप उन (?:प्रोडक्ट्स|उत्पादों|आइटम्स) को (?:ढूंढ|दिखा) सकते हैं जिनकी (.+?) (?:गायब|नहीं) (?:है|हैं)$/u.exec(
+      text
+    )?.[1] ||
+    /^(?:(?:सिस्टम|कैटलॉग) में )?जिन (?:प्रोडक्ट्स|उत्पादों|आइटम्स|सामान) (?:का|की|के) (.+?) (?:गायब|नहीं|दर्ज नहीं) (?:है|हैं),? (?:उन्हें |उनकी सूची )?(?:बताएं|बताएँ|दिखाएं|दिखाएँ|पहचानें|दिखाओ)$/u.exec(
+      text
+    )?.[1] ||
+    /^(?:(?:சிஸ்டத்தில்|பட்டியலில்) )?(.+?) இல்லாத (?:ப்ராடக்ட்ஸை|பொருட்களை|தயாரிப்புகளை|பொருட்களின் பட்டியலை) (?:கண்டுபிடிக்கவும்|அடையாளம் காணுங்கள்|காட்டுங்கள்|காட்டு|பட்டியலிடுங்கள்)$/u.exec(
+      text
+    )?.[1];
+  if (!field) return;
+  for (const [key, pattern] of catalogTerms)
+    if (pattern.test(field)) return { fields: [key], match: 'any' };
+}
+
 function parseGaps(question) {
   const text = question
     .normalize('NFC')
@@ -391,10 +438,18 @@ function parseGaps(question) {
     .replace(/\s+/g, ' ')
     .replace(/[?.! ]+$/, '')
     .replace(/^(?:hi|hello|oi|ei+), /u, '');
-  if (missingPhoto.some((pattern) => pattern.test(text))) return parseFieldList('photo');
+  const localized = localizedGap(text.replace(/।$/u, ''));
+  if (localized) return localized;
+  const spoken = text
+    .replace(/^(?:hmm|uh|um|hey),? /, '')
+    .replace(/^(?:can|could|would) you,? /, '')
+    .replace(/, (?:uh|um), /g, ' ')
+    .replace(/(?:[.?!],? )?(?:yeah, |yes, )?those ones$/, '')
+    .trim();
+  if (missingPhoto.some((pattern) => pattern.test(spoken))) return parseFieldList('photo');
   const request =
     /^(?:(?:please|show|me|list|find|which|what|are|there|the|all|any|identify) )*(?:catalog(?:ue)? )?(?:items?|products?|skus?) (?:in the catalog(?:ue)? )?(?:still )?(?:(?:are |is |with )?missing|without|with no|(?:that )?(?:don['’]t have|do not have|have no|lack|are missing|need)) (.+?)(?: in the (?:system|catalog(?:ue)?))?$/.exec(
-      text
+      spoken
     );
   if (!request) return;
   return parseFieldList(request[1].replace(/ (?:recorded|set)$/, ''));
@@ -605,6 +660,14 @@ async function fromChat(req, question, preferences, intent) {
     )
   )
     intent = 'catalog_name_review';
+  const localizedCopy =
+    intent === 'missing_product_images'
+      ? photoCopy[locale]
+      : intent === 'missing_purchase_costs'
+        ? costCopy[locale]
+        : intent === 'missing_selling_prices'
+          ? priceCopy[locale]
+          : undefined;
   if (!reportIntents.includes(intent)) return null;
   if (!req.assistAccess.cloud) {
     if (
@@ -638,10 +701,10 @@ async function fromChat(req, question, preferences, intent) {
     const manualField =
       locale === 'en' && (reportFields.has(intent) || intent === 'incomplete_catalog');
     if (
-      (manualField || intent === 'missing_product_images') &&
+      (manualField || localizedCopy || intent === 'missing_product_images') &&
       req.assistAccess.state === 'community'
     ) {
-      let [, step] = photoCopy[locale] || photoCopy.en;
+      let [, step] = localizedCopy || photoCopy.en;
       if (manualField && intent !== 'missing_product_images') {
         const labels = {
           name: 'name',
@@ -686,8 +749,8 @@ async function fromChat(req, question, preferences, intent) {
     quantity
   );
   if (quantity) response.quantity = quantity;
-  if (intent === 'missing_product_images' && locale !== 'en' && Object.hasOwn(photoCopy, locale)) {
-    const [title] = photoCopy[locale];
+  if (localizedCopy && locale !== 'en') {
+    const [title] = localizedCopy;
     response.presentation.title = title;
     response.answer = title + ' · ' + response.presentation.catalogCount;
   }
