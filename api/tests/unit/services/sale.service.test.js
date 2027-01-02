@@ -235,6 +235,11 @@ describe('SalesService', () => {
       })
     );
     expect(result.status).toBe(true);
+    expect(salesRepository.createSaleUnique.mock.calls[0][2].quotePolicy).toEqual({
+      source: 'custom',
+      order: 'sequential',
+      quotes: ['First', 'Second'],
+    });
     expect(salesRepository.create.mock.calls[0][0].receipt_quote).toMatchObject({
       source: 'custom',
       text: 'First',
