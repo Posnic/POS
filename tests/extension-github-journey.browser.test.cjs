@@ -39,6 +39,8 @@ test('scheduled reconnect waits for branch readiness and reports both installed 
   runJourney(t, 'scheduled'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
   runJourney(t, 'kit'));
+test('offline recovery keeps a damaged required extension stopped after two interrupted launches', (t) =>
+  runJourney(t, 'kit-recovery'));
 test('a withdrawn replacement leaves both installed versions running', (t) =>
   runJourney(t, 'repository-upgrade'));
 test('repository lock contains all verified packages and replays without a range lookup', (t) =>
@@ -1145,7 +1147,7 @@ async function runJourney(t, paired = false) {
     await db.collection('branches').insertOne({ _id: sibling, license });
     const base = 'https://example.test/v1/extension-releases/';
     const source = { publicKey, authorization: { url: base + 'catalogue', token: 'fixture' } };
-    const offline = paired === 'kit';
+    const offline = paired === 'kit' || paired === 'kit-recovery';
     const partial = paired === 'partial';
     const scheduled = paired === 'scheduled';
     const inventory = paired === 'paired-inventory';
@@ -1892,6 +1894,67 @@ async function runJourney(t, paired = false) {
           .countDocuments({ extensionId: suggestedId, state: 'recommended' }),
         1
       );
+      if (paired === 'kit-recovery') {
+        const { createStartupGuard } = require('../src/extension-startup');
+        const key = { license, branch_id: branchId, extensionId: id };
+        const namespaces = db.collection('extension_namespaces');
+        const installations = db.collection('extension_installations');
+        const before = await installations.findOne(key);
+        assert.equal(await policy.required(db, { license, branchId }, id), true);
+        await require('../api/src/services/extension-namespace').setEnabled(
+          db, { license, branchId }, runtime.get(id),
+          { userId: String(actor), permissions: ['manage'] }, true
+        );
+        const saved = await namespaces.updateOne(key, { $set: { 'data.savedOrder': 'kept' } });
+        assert.equal(saved.matchedCount, 1);
+        const worker = path.join(root, id, 'versions', version, 'worker.js');
+        const original = fs.readFileSync(worker);
+        await started.release();
+        started = undefined;
+        fs.appendFileSync(worker, '\n// interrupted installation');
+        // Simulate two launches ending before the desktop confirms readiness.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          assert.equal(createStartupGuard(root).begin(root), null);
+          const failed = await loader.initializeInstalledExtensions({ ...config, db, desktopPolicy: 'kit' });
+          try {
+            assert.deepEqual(failed.loaded, [otherId]);
+            assert.deepEqual(failed.failures, [{ id, code: 'extension_hash_invalid' }]);
+          } finally {
+            await failed.release();
+          }
+        }
+        const guard = createStartupGuard(root);
+        assert.equal(guard.begin(root), 'interrupted');
+        const safe = await loader.initializeInstalledExtensions({ ...config, db, safeMode: !!guard.reason });
+        assert.equal(safe.safeMode, true);
+        assert.deepEqual(runtime.list(), []);
+        app.locals.extensionSafeMode = guard.reason;
+        await open();
+        await button('Recovery').click();
+        const panel = page.getByRole('group', { name: 'Recovery for ' + id });
+        await panel.getByRole('button', { name: 'Disable and retain data' }).click();
+        await panel.getByText('Disabled · data retained').waitFor();
+        const stopped = await namespaces.findOne(key);
+        assert.equal(stopped.lifecycle.enabled, false);
+        assert.equal(stopped.data.savedOrder, 'kept');
+        assert.equal(queue.read(root), null);
+        assert.equal(createStartupGuard(root).begin(root), 'interrupted');
+        assert.equal(guard.exitSafeMode(), true);
+        app.locals.extensionSafeMode = false;
+        fs.writeFileSync(worker, original);
+        await boot([id, otherId]);
+        await refresh();
+        await boot([id, otherId]);
+        assert.deepEqual(await namespaces.findOne(key), stopped);
+        assert.deepEqual(await installations.findOne(key), before);
+        assert.equal(await policy.required(db, { license, branchId }, id), true);
+        const view = name => page.request.get(origin + '/extensions/v1/' + name + '/view');
+        assert.equal((await view(id)).status(), 403);
+        assert.equal((await view(otherId)).status(), 200);
+        assert.equal(queue.read(root), null);
+        assert.equal(outbound, 0);
+        return;
+      }
       if (offline) {
         const snapshot = async () => Promise.all(
           ['extension_device_assignments', 'extension_installations'].map((name) =>
