@@ -1175,6 +1175,12 @@ test('ordinary editor increases transferred portions and sends only the extra qu
   );
   expect(answer).toMatchObject({ status: true });
   const after = await db.collection('sales').findOne({ _id: id });
+  expect(after).toMatchObject({
+    balance: 157.5,
+    payment_pending: 157.5,
+    paid_amount: 0,
+    partial_balance: 0,
+  });
   expect(after.sales_total).toBe(157.5);
   expect(after.items[0].item_quantity).toBe(3);
   expect(snapshotFrom([after], { currencyCode: 'INR' }, after.table_number).totalMinor).toBe(15750);
