@@ -75,6 +75,9 @@ function applyMoney(sale, view, branch, side) {
     const parts = Object.fromEntries(line.components.map((row) => [row.key, row.minor]));
     const lineTotal = amount(line.amountMinor - (parts.adjustment || 0));
     item.item_discount = amount(-(parts.discount || 0));
+    if ('item_subtotal' in item) item.item_subtotal = amount(parts.base);
+    if ('totalSubminor' in item)
+      item.totalSubminor = (line.amountMinor - (parts.adjustment || 0)) * 1000000;
     item.item_total = lineTotal;
     item.total = lineTotal;
     item.total_amount = lineTotal;

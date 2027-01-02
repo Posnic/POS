@@ -624,6 +624,7 @@ function receiptDiscount(sale, branch) {
  *                        guest their bill over a cosmetic failure.
  */
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
+  sale = require('../utils/transfer-allocation').receipt(sale, branch);
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
   const items = itemLines(
     sale,
