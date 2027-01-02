@@ -2181,7 +2181,10 @@ const processSale = async (
               reseed: true,
             });
           },
-          { beforeInsert: checkout?.beginInsert }
+          {
+            beforeInsert: checkout?.beginInsert,
+            quotePolicy: context.branchSettings?.receipt_designs?.quoteFooter,
+          }
         );
       } catch (error) {
         // A failed reply may follow a durable reservation. Recovery owns these debits.

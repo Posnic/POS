@@ -116,6 +116,7 @@ async function confirmation() {
 }
 test.each([
   { paid_amount: 20 },
+  { paid_amount: '0', partial_balance: 20, partial_check: true, payment_pending: 85 },
   { partial_balance: 20, partial_check: true, payment_pending: 85 },
   { captain_payments: [{ id: 'recorded', amount: 20 }] },
   { payment_correction_pending: 'pending' },
@@ -128,16 +129,100 @@ test.each([
   expect(await db.collection('captain_payment_plans').countDocuments()).toBe(0);
 });
 
-test('a legacy default tender is still eligible while the full amount is due', async () => {
-  await db.collection('sales').updateOne(
-    { _id: sale._id },
-    {
-      $set: { partial_balance: 105, partial_check: false, payment_pending: 105 },
+test.each([undefined, 0, '0'])(
+  'legacy cash default with paid_amount %j is cleared on both halves',
+  async (value) => {
+    const { paidAmount } = require('../../../src/services/captain-sale-payment');
+    const defaults = {
+      payment_mode: 'Cash',
+      multi_payment: { Cash: 105 },
+      partial_balance: 105,
+      partial_check: false,
+      payment_pending: 105,
+    };
+    if (value !== undefined) defaults.paid_amount = value;
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: defaults });
+    const input = await confirmation();
+    await service.applySales(input);
+    const bills = () => db.collection('sales').find().sort({ _id: 1 }).toArray();
+    const written = await bills();
+    expect(written).toHaveLength(2);
+    for (const bill of written) {
+      expect(bill).toMatchObject({
+        sales_total: 52.5,
+        payment_pending: 52.5,
+        balance: 52.5,
+        payment_status: 'Unpaid',
+        paid_amount: 0,
+        partial_balance: 0,
+        partial_check: false,
+      });
+      expect(bill.multi_payment).toEqual({});
+      expect(paidAmount(bill)).toBe(0);
     }
-  );
+    const result = await service.complete(input);
+    const committed = await bills();
+    expect(await service.complete(input)).toEqual(result);
+    expect(await bills()).toEqual(committed);
+    for (const bill of committed) {
+      expect(bill.payment_pending).toBe(52.5);
+      expect(paidAmount(bill)).toBe(0);
+    }
+  }
+);
+
+test('each half of a default cash tender can be collected once after transfer replay', async () => {
+  const payments = require('../../../src/services/captain-payments');
+  await db
+    .collection('sales')
+    .updateOne(
+      { _id: sale._id },
+      {
+        $set: {
+          payment_mode: 'Cash',
+          multi_payment: { Cash: 105 },
+          partial_balance: 105,
+          partial_check: false,
+          payment_pending: 105,
+        },
+      }
+    );
   const input = await confirmation();
   const result = await service.complete(input);
-  expect(await service.complete(input)).toEqual(result);
+  const bills = await db.collection('sales').find().toArray();
+  expect(bills).toHaveLength(2);
+  for (const bill of bills) {
+    const request = {
+      ...req(),
+      captainPaymentDesktop: true,
+      user: { _id: new ObjectId(), role: 'manager' },
+      body: { branchId: String(branch), table_number: bill.table_number },
+    };
+    const plan = await payments.prepare(request);
+    expect(plan.dueMinor).toBe(5250);
+    Object.assign(request.body, {
+      planId: plan.id,
+      version: plan.version,
+      guest: null,
+      amountMinor: 5250,
+      receivedMinor: 5250,
+      method: 'Cash',
+      request_id: require('crypto').randomUUID(),
+      receiptDelivery: 'browser',
+    });
+    await payments.record(request);
+    await payments.record(request);
+    expect(await service.complete(input)).toEqual(result);
+    const saved = await db.collection('sales').findOne({ _id: bill._id });
+    expect(saved).toMatchObject({
+      payment_status: 'Paid',
+      payment_pending: 0,
+      balance: 0,
+      paid_amount: 52.5,
+      multi_payment: { Cash: 52.5 },
+    });
+    expect(saved.captain_payments).toHaveLength(1);
+  }
 });
 
 test('a payment between preview validation and reservation wins without an updated timestamp', async () => {

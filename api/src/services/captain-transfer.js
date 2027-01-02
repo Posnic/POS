@@ -6,7 +6,7 @@ const { project } = require('./captain-transfer-projection');
 const restructure = require('./captain-restructure-lock');
 const Money = require('../utils/currency');
 const seating = require('./seating-claims');
-const { paidAmount, transferPaymentFilter } = require('./captain-sale-payment');
+const { paidAmount, defaultTender, transferPaymentFilter } = require('./captain-sale-payment');
 const { createHash } = require('node:crypto');
 const { BSON } = require('mongodb');
 const { isDeepStrictEqual } = require('node:util');
@@ -48,6 +48,7 @@ function requireUnpaid(sale) {
     !sale ||
     sale.payment_status !== 'Unpaid' ||
     paidAmount(sale) !== 0 ||
+    (!defaultTender(sale) && Number(sale.partial_balance || 0) !== 0) ||
     sale.captain_payments?.length ||
     sale.payment_correction_pending
   )
@@ -149,29 +150,51 @@ async function reserve(req) {
       intent: journal.intent,
       sales: journal.sales,
     });
+  const source = journal.sales[0];
+  const projection = project(
+    source,
+    journal.intent.currency,
+    journal.intent.items,
+    journal.createdAt
+  );
+  // The full original tender is a desktop placeholder, not a payment.
+  // Replace it on both bills in the same writes as their new totals.
+  if (defaultTender(source)) {
+    for (const bill of [projection.source, projection.destination]) {
+      Object.assign(bill, {
+        paid_amount: 0,
+        partial_balance: 0,
+        partial_check: false,
+        payment_pending: bill.sales_total,
+        balance: bill.sales_total,
+        multi_payment: {},
+        payment_mode: '',
+      });
+    }
+  }
   if (journal.stage === 'reserved' || journal.stage === 'applying') {
-    const source = journal.sales[0];
     const owned = await req.db.collection('sales').findOne(
       {
         _id: source._id,
         branch_id: c.branchId,
         license: c.license,
         captain_payment_plan: journal._id,
-        ...transferPaymentFilter(source),
+        $or: [
+          {
+            ...transferPaymentFilter(source),
+            'captain_transfer_operations.id': { $ne: journal._id },
+          },
+          {
+            ...transferPaymentFilter({ ...source, ...projection.source }),
+            'captain_transfer_operations.id': journal._id,
+          },
+        ],
       },
       { projection: { _id: 1 } }
     );
     if (!owned) fail('Order changed. Refresh before transferring items.', 409);
   }
-  return {
-    journal,
-    projection: project(
-      journal.sales[0],
-      journal.intent.currency,
-      journal.intent.items,
-      journal.createdAt
-    ),
-  };
+  return { journal, projection };
 }
 async function prepareDestination(req) {
   const prepared = await reserve(req),
@@ -389,7 +412,7 @@ async function applySales(req, attempt = 0) {
       branch_id: c.branchId,
       license: c.license,
       captain_payment_plan: journal._id,
-      ...(side === 'source' ? transferPaymentFilter(original) : {}),
+      ...(side === 'source' ? transferPaymentFilter({ ...original, ...projection.source }) : {}),
       captain_transfer_operations: { $elemMatch: event(side) },
     });
     if (!saved || Object.entries(expected).some(([key, value]) => !same(saved[key], value)))
