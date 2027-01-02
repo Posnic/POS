@@ -3625,6 +3625,14 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
     assert.equal(lookups, 1);
     assert.equal(attempts, 1);
     assert.equal((await lookup()).pendingRefund.review, first.review);
+    // A provider acknowledgement alone cannot settle a changed source sale.
+    try {
+      await journal.updateOne({ _id: row._id }, { $set: { 'sale.payment.reference': 'pay_Changed' } });
+      assert.equal((await confirm(first.review)).status, 'pending');
+      assert.equal(attempts, 1);
+    } finally {
+      await journal.replaceOne({ _id: row._id }, source);
+    }
     const settled = await confirm(first.review);
     assert.equal(settled.status, 'processed');
     assert.equal(settled.reference, 'rfnd_Test1');
@@ -3709,6 +3717,9 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       assert.equal(duplicate.status, 'review');
       assert.deepEqual(pages, [[payment.id, 0, 100], [payment.id, 100, 100]]);
       assert.deepEqual(await reviews.findOne(key), pending);
+      const reused = await lookup(async () => ({ items: [{ ...posted, id: original.refundId }] }));
+      assert.equal(reused.status, 'pending');
+      assert.deepEqual(await reviews.findOne(key), pending);
       const handoff = { leaseId: crypto.randomUUID(), lease: new Date(Date.now() + 60000) };
       const delayed = await lookup(async () => {
         await reviews.updateOne(key, { $set: handoff });
@@ -3721,6 +3732,17 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       // that the provider received nothing. Both can only be looked up.
       const older = { ...pending };
       delete older.submittedAt;
+      const unkeyed = { ...older };
+      delete unkeyed.refundKey;
+      await reviews.replaceOne(key, unkeyed);
+      assert.equal((await settle(req, unkeyed)).status, 'review');
+      assert.deepEqual(await reviews.findOne(key), unkeyed);
+      const lookupOnlyLegacy = { fetchMultipleRefund: async () => ({ items: [posted] }) };
+      assert.equal(
+        (await settle(req, unkeyed, { razorpay: { payments: lookupOnlyLegacy } })).status,
+        'processed'
+      );
+      assert.equal(requests.length, 1);
       await reviews.replaceOne(key, older);
       assert.equal((await retry()).status, 'pending');
       assert.deepEqual(await reviews.findOne(key), older);
@@ -3746,18 +3768,17 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       assert.deepEqual(await retry(), recovered);
       assert.equal(requests.length, 1);
 
-      // Old unkeyed submissions may be missing from the list temporarily.
-      // They may only be reconciled by receipt, never sent a second time.
+      // A copied review lacks its own posted return even with a matching provider receipt.
       const legacy = { ...pending, _id: new ObjectId() };
       delete legacy.refundKey;
       await reviews.insertOne(legacy);
-      assert.equal((await settle(req, legacy)).status, 'review');
+      assert.equal((await settle(req, legacy)).status, 'pending');
       assert.equal(requests.length, 1);
       const prior = { ...accepted.get(pending.refundKey), receipt: 'mobile_' + legacy._id };
       const lookupOnly = { fetchMultipleRefund: async () => ({ items: [prior] }) };
       assert.equal(
         (await settle(req, legacy, { razorpay: { payments: lookupOnly } })).status,
-        'processed'
+        'pending'
       );
       await reviews.deleteOne({ _id: legacy._id });
     } finally {

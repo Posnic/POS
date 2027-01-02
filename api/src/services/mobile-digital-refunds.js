@@ -28,7 +28,7 @@ function refundable(payment) {
       /^pay_[a-zA-Z0-9]+$/.test(payment.reference))
   );
 }
-async function plan(req, entry, sale, minor, currentReview) {
+async function plan(req, entry, sale, minor, currentReview, ledger = sale, reference) {
   const p = entry.sale.payment;
   if (cashOnly(p)) return null;
   const c = await require('./mobile-pos').context(req);
@@ -49,9 +49,14 @@ async function plan(req, entry, sale, minor, currentReview) {
       state: { $in: ['complete', 'processing', 'settling', 'exchanging'] },
     })
     .toArray();
-  if (previous.some((review) => review.device !== req.handsetDevice))
+  if (
+    previous.some(
+      (review) =>
+        review.device !== req.handsetDevice || (reference && review.refundId === reference)
+    )
+  )
     fail('Reconcile the original receipt and previous refunds at the till.', 409);
-  const balances = reconcile(entry, sale, previous);
+  const balances = reconcile(entry, sale, previous, ledger);
   await verifyLinkedBills(req, entry, previous);
   return allocate(p, minor, balances);
 }
@@ -71,7 +76,7 @@ function allocate(p, minor, { paid, upi, cashPaid, remaining, cashLeft }) {
   };
 }
 
-function reconcile(entry, sale, previous) {
+function reconcile(entry, sale, previous, ledger) {
   const p = entry.sale.payment;
   const refuse = () =>
     fail('Reconcile the original receipt and previous refunds at the till.', 409);
@@ -143,7 +148,7 @@ function reconcile(entry, sale, previous) {
       transfer.gatewayId !== p.gatewayId ||
       o.amount !== asMinor(t.amount) ||
       !require('./mobile-cash-recovery').recordedRefund(
-        sale,
+        ledger,
         entry,
         o.review,
         o.amount,
@@ -190,6 +195,74 @@ async function verifyLinkedBills(req, entry, reviews) {
   }
 }
 
+// Rebuild the approved allocation from the original payment and the ledger
+// immediately before this return. Never accept a detached settlement row.
+async function matchesPosting(req, row, reference = row.refundId) {
+  const c = await require('./mobile-pos').context(req);
+  const returns = require('./mobile-returns');
+  const scope = { license: c.license, branchId: c.branchId, userId: c.userId };
+  if (
+    !returns.eligible(req.user, c.branch) ||
+    row.device !== req.handsetDevice ||
+    Object.keys(scope).some((key) => String(scope[key]) !== String(row[key])) ||
+    row.outcome?.review !== String(row._id) ||
+    row.outcome.digital !== row.transfer.digital ||
+    row.outcome.cash !== row.transfer.cash ||
+    row.outcome.amount !== row.transfer.digital + row.transfer.cash ||
+    row.amount !== row.outcome.amount / 100
+  )
+    return false;
+  const entry = await req.db.collection('mobile_sales').findOne({ ...scope, _id: row.journal });
+  if (!returns.ownsPayment(req, c, entry)) return false;
+  const { outcome } = row;
+  if (outcome.replacement) {
+    await require('./mobile-exchanges').verifyReplacement(
+      req,
+      row,
+      entry.sale.receipt,
+      entry.sale.currency
+    );
+  }
+  const bill = await req.db.collection('sales').findOne({
+    _id: entry.serverId,
+    license: c.license,
+    branch_id: c.branchId,
+    user_id: c.userId,
+    payment_status: 'Paid',
+    cashregister_id: { $exists: false },
+    payment_correction_pending: { $exists: false },
+    refund_reconciliation_pending: { $exists: false },
+    return_refund_lock: { $exists: false },
+  });
+  const tx = bill?.return_refund_transactions?.at(-1);
+  const detail = bill?.items_return?.at(-1)?.returnArray;
+  if (
+    !tx ||
+    !detail ||
+    !require('./mobile-cash-recovery').recordedRefund(
+      bill,
+      entry,
+      String(row._id),
+      row.outcome.amount,
+      null,
+      entry
+    ) ||
+    tx.mobile_review_id !== String(row._id) ||
+    tx.return_id !== row.outcome.returnId ||
+    detail.returnId !== tx.return_id ||
+    tx.amount !== row.amount ||
+    detail.itemsTotalAmount !== row.amount
+  )
+    return false;
+  const before = {
+    ...bill,
+    return_refund_transactions: bill.return_refund_transactions.slice(0, -1),
+    items_return: bill.items_return.slice(0, -1),
+  };
+  const expected = await plan(req, entry, before, row.outcome.amount, row._id, bill, reference);
+  return require('node:util').isDeepStrictEqual(expected, row.transfer);
+}
+
 // Reserve the first lookup in the same write that makes settling visible.
 // Otherwise a concurrent status check could consume that worker's turn.
 function settlementLease() {
@@ -234,9 +307,11 @@ async function settle(req, row, deps = {}, initial) {
   }
   try {
     const { mayDispatch } = require('./mobile-returns');
-    const authorized = async () => {
+    const authorized = async (reference) => {
       const current = await db.findOne(owned);
-      return current && mayDispatch(req, current);
+      return (
+        current && (await mayDispatch(req, current)) && matchesPosting(req, current, reference)
+      );
     };
     if (!(await authorized())) return pending;
     let refund;
@@ -284,7 +359,7 @@ async function settle(req, row, deps = {}, initial) {
       (row.refundId && refund.id !== row.refundId)
     )
       return pending;
-    if (!(await authorized())) return pending;
+    if (!(await authorized(refund.id))) return pending;
     const reference = refund.id;
     if (refund.status !== 'processed') {
       const saved = await db.updateOne(owned, { $set: { refundId: reference } });
