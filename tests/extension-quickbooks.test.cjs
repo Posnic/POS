@@ -901,6 +901,57 @@ test('accepted sale and refund timeouts survive delayed visibility and outbox re
   assert.equal(JSON.stringify(f.row).includes('synthetic-only'), false);
 });
 
+for (const posted of [false, true]) {
+  test('refund replay rejects a same-revision journal replacement during lookup, posted=' + posted, async () => {
+    const f = await delayedTransport();
+    const replay = event => f.open().replay(f.till, event.eventId);
+    assert.equal(await replay(source), 'uncertain');
+    assert.equal(await replay(source), 'posted');
+    assert.equal(await replay(credit), 'uncertain');
+    if (posted) assert.equal(await replay(credit), 'posted');
+    const original = structuredClone(f.row);
+    const local = await f.till.read();
+    f.onReceipt = async entity => {
+      if (entity !== 'RefundReceipt') return;
+      delete f.onReceipt;
+      f.row.jobs[1].receiptId = '999';
+    };
+    await assert.rejects(replay(credit), /Receipt conflict|journal changed/);
+    assert.equal(f.row.jobs[1].receiptId, '999');
+    assert.equal(f.row.jobs[1].posted, posted);
+    assert.deepEqual(await f.till.read(), local);
+    f.row = original;
+    assert.equal(await replay(credit), 'posted');
+    assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+    assert.deepEqual(f.acknowledgements, ['101', '102']);
+  });
+}
+
+test('a refund claim lost during the last lookup cannot turn replay into a new dispatch', async () => {
+  const f = await delayedTransport();
+  const replay = event => f.open().replay(f.till, event.eventId);
+  assert.equal(await replay(source), 'uncertain');
+  assert.equal(await replay(source), 'posted');
+  assert.equal(await replay(credit), 'uncertain');
+  const saved = structuredClone(f.row);
+  let reads = 0;
+  f.onReceipt = async entity => {
+    if (entity !== 'RefundReceipt' || ++reads !== 2) return;
+    f.row.jobs.pop();
+    f.receipts.delete(reversal.body.DocNumber);
+  };
+  const receipt = f.receipts.get(reversal.body.DocNumber);
+  await assert.rejects(replay(credit), /journal changed/);
+  assert.equal(reads, 2);
+  assert.equal(f.row.jobs.length, 1);
+  assert.deepEqual(f.acknowledgements, ['101']);
+  f.row = saved;
+  f.receipts.set(reversal.body.DocNumber, receipt);
+  assert.equal(await replay(credit), 'posted');
+  assert.deepEqual(f.writes, [request.requestId, reversal.requestId]);
+  assert.deepEqual(f.acknowledgements, ['101', '102']);
+});
+
 test('a changed earlier refund blocks the second till after a lost local acknowledgement', async () => {
   const f = await delayedTransport();
   const first = event => f.open().replay(f.till, event.eventId);

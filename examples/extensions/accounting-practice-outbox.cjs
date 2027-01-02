@@ -255,6 +255,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
     // Another till may advance the journal while this attempt is waiting.
     // A new connection is a different consent decision, even for the same mapping.
     let connectionRevision;
+    let claimSeen = false;
     for (let attempt = 0; attempt < 12; attempt++) {
       const current = await journal.findOne(scope);
       if (attempt === 0) connectionRevision = current?.connectionRevision;
@@ -270,8 +271,17 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         requireDemo(!missingClaims(state, claims).length, 'Receipt conflict');
       }
       const source = await readEvent(eventId);
-      const expected = { ...scope, revision: current.revision, connectionRevision, connected: true };
+      // A restore can replace receipt evidence without advancing the revision.
+      // Bind both reservation and acknowledgement to the snapshot we reviewed.
+      const expected = {
+        ...scope, revision: current.revision, connectionRevision, connected: true,
+        ...(sandbox && { item, account, jobs: current.jobs }),
+      };
       const prior = current.jobs.find((j) => j.jobId === jobId);
+      // Once a claim is known, a concurrent restore must not turn this
+      // reconciliation into a new send if provider visibility also drops.
+      if (sandbox && claimSeen && !prior) throw Error('Practice journal changed during replay');
+      if (prior) claimSeen = true;
       verifyLocal(state, prior || { jobId, document });
       if (prior) {
         requireDemo(same(prior.document, document), 'Event conflict');
@@ -372,6 +382,7 @@ function practiceOutbox(db, shop, company, readEvent, sandbox) {
         $inc: { revision: 1 },
       });
       if (!claim.modifiedCount) continue;
+      claimSeen = true;
       if (simulation.stopBeforeWrite) return 'uncertain';
       const releaseUnsent = () => updateJournal(
         { ...scope, jobs: { $elemMatch: reservation } },
