@@ -10529,15 +10529,10 @@ class SalesRepository {
       }
       try {
         const insert = (session) =>
-          this.insertSaleWithFreshNumber(
-            salesCollection,
-            saleDocument,
-            branchObjectId,
-            {
-              ...(session ? { session, attempts: 1 } : {}),
-              quotePolicy: branchDoc?.receipt_designs?.quoteFooter,
-            }
-          );
+          this.insertSaleWithFreshNumber(salesCollection, saleDocument, branchObjectId, {
+            ...(session ? { session, attempts: 1 } : {}),
+            quotePolicy: branchDoc?.receipt_designs?.quoteFooter,
+          });
         insertResult = couponUsed
           ? await coupons.commitOrder(db, saleDocument, couponUsed, foodTotal, insert)
           : await insert();
