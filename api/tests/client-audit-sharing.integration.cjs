@@ -206,3 +206,94 @@ test('instant lines stay in sale reports without becoming catalogue products', a
   assert.equal(report.itemsList[0].item_name, 'Fish');
   assert.equal(report.itemsList[0].total_amount, 320);
 });
+test('count and spoilage sheets expose categories, sort category then numeric SKU, and accept previous headings', async () => {
+  const fruit = new ObjectId(),
+    veg = new ObjectId(),
+    other = new ObjectId(),
+    deleted = new ObjectId(),
+    foreign = new ObjectId();
+  await db.collection('categories').insertMany([
+    {
+      _id: fruit,
+      license: source.license,
+      branch_id: source.branch_id,
+      name: 'Fruit',
+      sort_order: 10,
+    },
+    {
+      _id: veg,
+      license: source.license,
+      branch_id: source.branch_id,
+      name: 'Vegetables',
+      sort_order: 20,
+    },
+    {
+      _id: other,
+      license: source.license,
+      branch_id: targetBranch,
+      name: 'Other branch',
+      sort_order: 1,
+    },
+    {
+      _id: deleted,
+      license: source.license,
+      branch_id: source.branch_id,
+      name: 'Deleted',
+      sort_order: 1,
+      del_status: 1,
+    },
+    {
+      _id: foreign,
+      license: new ObjectId(),
+      branch_id: source.branch_id,
+      name: 'Foreign',
+      sort_order: 1,
+    },
+  ]);
+  await db.collection('items').deleteMany({});
+  await db.collection('items').insertMany([
+    { ...source, _id: new ObjectId(), name: 'Veg ten', itemid: '10', category_id: veg },
+    { ...source, _id: new ObjectId(), name: 'Veg two', itemid: '2', category_id: veg },
+    { ...source, _id: new ObjectId(), name: 'Fruit', itemid: '99', category_id: fruit },
+    ...[other, deleted, foreign].map((category_id, n) => ({
+      ...source,
+      _id: new ObjectId(),
+      name: 'No category ' + n,
+      itemid: String(n + 1),
+      category_id,
+    })),
+  ]);
+  for (const service of [sheets, require('../src/services/spoilage-sheet')]) {
+    const data = await service.download(req),
+      book = new ExcelJS.Workbook();
+    await book.xlsx.load(Buffer.from(data.base64, 'base64'));
+    const sheet = book.worksheets[0],
+      headings = sheet.getRow(1).values;
+    const categoryColumn = headings.indexOf('Category');
+    assert(categoryColumn > 0);
+    assert(!sheet.getColumn(categoryColumn).hidden);
+    assert.deepEqual(
+      [2, 3, 4].map((n) => sheet.getCell(n, 1).value),
+      ['Fruit', 'Veg two', 'Veg ten']
+    );
+    assert.deepEqual(
+      [2, 3, 4].map((n) => sheet.getCell(n, categoryColumn).value),
+      ['Fruit', 'Vegetables', 'Vegetables']
+    );
+    for (const n of [5, 6, 7]) assert.equal(sheet.getCell(n, categoryColumn).text, '');
+    for (const id of ['Item ID', 'Branch ID']) assert(sheet.getColumn(headings.indexOf(id)).hidden);
+    if (service === sheets) {
+      assert(sheet.getColumn(headings.indexOf('Revision')).hidden);
+      assert.equal(sheet.pageSetup.printArea, 'A1:G7');
+    }
+    sheet.spliceColumns(categoryColumn, 1);
+    sheet.getCell(2, 5).value = 1;
+    sheet.getCell(2, 6).value = service === sheets ? 'Counted again' : 'Spoilage';
+    const file = {
+      originalname: 'legacy.xlsx',
+      buffer: Buffer.from(await book.xlsx.writeBuffer()),
+    };
+    if (service === sheets) assert.equal((await service.parse(file, source.branch_id)).length, 1);
+    else assert.equal((await service.upload({ ...req, file })).lines.length, 1);
+  }
+});
