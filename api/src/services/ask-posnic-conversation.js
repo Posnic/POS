@@ -995,7 +995,10 @@ function resolve(question, previous, { community = false } = {}) {
     periodOnly.test(question.trim()) &&
     /\b(?:this|last|previous)\s+(?:week|month|year)\b/i.test(question)
   )
-    return { intent: previous.intent };
+    return {
+      intent: previous.intent,
+      ...(previous.scope?.priorPurchase ? { priorPurchase: true } : {}),
+    };
   if (
     visitWindow.test(question.trim()) &&
     ['lapsed_customers', 'returning_customers'].includes(previous?.intent)
@@ -1692,7 +1695,14 @@ function operationChoice(question) {
     const [period] = periods;
     return {
       answer: 'Do you mean customers who shopped again or customers who returned an item?',
-      suggestions: period ? ['List repeat buyers ' + period] : [],
+      suggestions: period
+        ? [
+            'List repeat buyers ' + period,
+            ...(/^(this|last) /.test(period) && visits.includes('returned before')
+              ? ['Show customers who bought ' + period + ' and before then']
+              : []),
+          ]
+        : [],
     };
   }
   const tamil =

@@ -5557,6 +5557,10 @@ class AskPosnicController {
           const steps = receivableReport.debtGuide(question, intent, preferences.response_language);
           if (steps) data.answer = steps;
         }
+        if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'returning_customers') {
+          const steps = visits.priorBuyerGuide(question, preferences.response_language);
+          if (steps) data.answer = steps;
+        }
         if ((data.cloud_offer === 'signup' || unverifiedCloud) && intent === 'customer_matches') {
           const steps = customerMatches.reviewText(question, preferences.response_language);
           if (steps) data.answer = steps;
@@ -6481,6 +6485,8 @@ class AskPosnicController {
                   scope: followup.repeatScope,
                   buyerScope: followup.buyerScope,
                   group: followup.repeatGroup,
+                  priorPurchase: followup.priorPurchase,
+                  preference: preferences.response_language,
                 });
         if (!preferences.store_conversations && result.scope?.repeatGroup)
           delete result.suggestions;

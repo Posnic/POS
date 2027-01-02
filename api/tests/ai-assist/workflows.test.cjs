@@ -50318,6 +50318,12 @@ test('customer visits and merchandise returns need different answers',async()=>{
     assert.match(answer.answer,/shopped again.*returned an item/i);
     assert.doesNotMatch(answer.answer,/choose Return|manager approval/i);
     assert.equal(answer.proposal,undefined);
+    if(q.includes('last week')){
+      assert.equal(answer.suggestions[1],'Show customers who bought last week and before then');
+      const prior=await ask(answer.suggestions[1]);
+      assert.equal(prior.intent,'returning_customers');
+      assert.equal(prior.scope.priorPurchase,true);
+    }
     if(q.includes('this month')) {
       assert.equal(answer.suggestions[0],'List repeat buyers this month');
       await call(assistant+'ask',{method:'POST',body:{question:answer.suggestions[0]},status:403});
@@ -62855,6 +62861,27 @@ test('customer payment methods identify separate and split bills without combini
   await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
   assert.deepEqual(await snapshot(),before);
 });
+test('prior buyers guidance checks two periods without claiming access to live sales',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [question,label] of [
+      ['Which customers bought last week and before then?',/last week/],
+      ['इस महीने रेपीट कस्टमर्स पहचानें जो पहले भी खरीदारी कर चुके हैं।',/पहले/],
+      ['இந்த மாதம் வாடிக்கையாளர்கள் காட்டுங்கள், அவர்கள் முன்பும் வாங்கியிருக்கிறார்கள்.',/முன்/]
+    ]){
+      const r=await ask(question);
+      assert.ok(!r.presentation&&!r.link&&!r.metrics&&!r.proposal);
+      if(state==='expired') assert.doesNotMatch(r.answer,/Sales History/);
+      else{
+        assert.match(r.answer,/Sales History/);
+        assert.match(r.answer,label);
+        assert.equal(r.answer.split('\n').length,2);
+      }
+    }
+  }
+});
+
 test('repeat buyers retain their calendar scope across languages and separate bills from shopping days',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
@@ -62870,6 +62897,30 @@ test('repeat buyers retain their calendar scope across languages and separate bi
     receipt(3,start),receipt(3,start),receipt(4,start),receipt(4,start),
     receipt(0,prior),receipt(0,prior),receipt(1,prior),receipt(1,start.clone().subtract(1,'ms')),receipt(2,prior)];
   await db.collection('sales').insertMany(records);
+  const visits=require('../../src/services/ai-assist-customer-visits');
+  for(const q of ['Which customers bought this month and before last month?', 'Which customers bought last week and before then in Delhi?', 'Message customers who bought this week and before then'])
+    assert.notEqual(visits.visitIntent(q),'returning_customers',q);
+  const newCustomer={...scope,name:'New shopper',_id:new ObjectId()};
+  await db.collection('customers').insertOne(newCustomer);
+  const history=[receipt(2,start,{customer_id:newCustomer._id}),receipt(2,prior,{customer_id:newCustomer._id,sale_process:'FullReturn'}),receipt(2,prior,{customer_id:newCustomer._id,branch_id:otherBranch})];
+  await db.collection('sales').insertMany(history);
+  for(const [question,label] of [
+    ['Which customers bought this month and also before this month?',/before/],
+    ['इस महीने रेपीट कस्टमर्स पहचानें जो पहले भी खरीदारी कर चुके हैं।',/पहले/],
+    ['இந்த மாதத்தில் ரெபீட் கஸ்டமர்ஸ் அடையாளம் காணுங்கள், அவர்கள் முன்பேவும் வாங்கியிருக்கிறார்கள்.',/முன்/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'returning_customers',r.answer);
+    assert.match(r.answer,label);
+    assert.deepEqual(r.presentation.rows,[['Same day',start.format('YYYY-MM-DD'),1,2],['One bill',start.format('YYYY-MM-DD'),1,1]]);
+    assert.equal(r.scope.priorPurchase,true);
+    assert.ok(!r.action&&!r.proposal);
+    await post('ask',{question},{bearer:staffToken,status:403});
+    const previous=await post('ask',{question:'last month',conversation_id:r.conversation_id});
+    assert.equal(previous.scope.priorPurchase,true);
+    assert.deepEqual(previous.presentation.rows,[]);
+  }
+  await db.collection('sales').deleteMany({_id:{$in:history.map(s=>s._id)}});
   const cases=[];
   for(const question of ['How many repeat customers have we had this month?',
     'So, uh, how many customers repeated this month—wait, I mean, how many are repeat customers?',
