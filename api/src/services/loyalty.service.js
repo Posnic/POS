@@ -481,7 +481,11 @@ class LoyaltyService {
    * Undo the loyalty of a returned or voided sale: put spent points back, take
    * earned points away, as fresh reversing rows. The wallet follows the ledger.
    */
-  async reverse(saleId, ctx = {}, { returnedShare = 1, returnId, session } = {}) {
+  async reverse(saleId, ctx = {}, options = {}) {
+    return this._reverseShare(saleId, ctx, options, 3);
+  }
+
+  async _reverseShare(saleId, ctx, { returnedShare = 1, returnId, session }, retries) {
     const db = await BaseModel.getDb();
     const options = session ? { session } : {};
     const scope = { sale_id: oid(saleId), license: BaseModel.license };
@@ -493,9 +497,13 @@ class LoyaltyService {
       .toArray();
     if (!originals.length)
       return { status: true, data: { reversed: 0 }, message: 'Nothing to reverse' };
+    // A second worker can finish and clear its pending instruction between
+    // the ledger read and our wallet write. Keep one durable token per wallet.
+    const versions = new Map();
     for (const customerId of new Set(originals.map((row) => String(row.customer_id)))) {
       const filter = { _id: oid(customerId), license: BaseModel.license };
       const customer = await customers.findOne(filter, options);
+      versions.set(customerId, customer?.loyalty?.lastReversalId ?? null);
       for (const [key, pending] of Object.entries(customer?.loyalty?.pendingReversals || {})) {
         if (String(pending.saleId) === String(saleId))
           await this._flushReversal(db, filter, key, pending, options);
@@ -560,7 +568,11 @@ class LoyaltyService {
         };
       }
       const customer = await customers.findOneAndUpdate(
-        { ...filter, [pendingPath]: { $exists: false } },
+        {
+          ...filter,
+          [pendingPath]: { $exists: false },
+          'loyalty.lastReversalId': versions.get(String(row.customer_id)),
+        },
         [
           {
             $set: {
@@ -572,6 +584,7 @@ class LoyaltyService {
                 ],
               },
               'loyalty.lastUpdated': '$$NOW',
+              'loyalty.lastReversalId': entry.entryId,
               [pendingPath]: { $literal: entry },
             },
           },
@@ -585,8 +598,20 @@ class LoyaltyService {
         ],
         { ...options, returnDocument: 'after', includeResultMetadata: false }
       );
-      const wallet = customer || (await customers.findOne(filter, options));
-      const pending = wallet?.loyalty?.pendingReversals?.[key];
+      if (!customer && !session && retries > 0) {
+        const refreshed = await this._reverseShare(
+          saleId,
+          ctx,
+          { returnedShare, returnId },
+          retries - 1
+        );
+        refreshed.data.reversed += reversed;
+        if (reversed) refreshed.message = 'Loyalty reversed';
+        return refreshed;
+      }
+      if (!customer) throw new Error('Cannot reconcile loyalty for this customer');
+      versions.set(String(row.customer_id), entry.entryId);
+      const pending = customer.loyalty?.pendingReversals?.[key];
       if (!pending) throw new Error('Cannot reconcile loyalty for this customer');
       await this._flushReversal(db, filter, key, pending, options);
       reversed += 1;
