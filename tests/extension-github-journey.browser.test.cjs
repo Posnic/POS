@@ -33,6 +33,8 @@ test('paired review waits for its full branch inventory before provisioning both
   runJourney(t, 'paired-inventory'));
 test('one-time provisioning serves each assigned branch as its local record arrives', (t) =>
   runJourney(t, 'staggered'));
+test('a late outlet retries only the interrupted required delivery at the first outlet', (t) =>
+  runJourney(t, 'staggered-retry'));
 test('scheduled reconnect waits for branch readiness and reports both installed packages once online', (t) =>
   runJourney(t, 'scheduled'));
 test('mixed offline kit installs two assignments separately without network access', (t) =>
@@ -1147,7 +1149,8 @@ async function runJourney(t, paired = false) {
     const partial = paired === 'partial';
     const scheduled = paired === 'scheduled';
     const inventory = paired === 'paired-inventory';
-    const managed = paired === 'replica' || paired === 'staggered' || inventory || scheduled;
+    const retryDelivery = paired === 'staggered-retry';
+    const managed = paired === 'replica' || paired === 'staggered' || retryDelivery || inventory || scheduled;
     const mixed = managed || offline || paired === 'mixed' || partial;
     const mode = mixed ? 'required' : paired;
     const otherId = 'example.deliveries';
@@ -1249,7 +1252,7 @@ async function runJourney(t, paired = false) {
     download.mock.mockImplementation(async (url) => {
       const target = mixed && url.includes('/' + otherId + '/') ? otherId : id;
       requests.push(target);
-      if (partial && requests.length === 1) throw Error('interrupted transfer');
+      if ((partial || retryDelivery) && requests.length === 1) throw Error('interrupted transfer');
       return target === otherId ? otherBytes : files.get(13);
     });
     publish(
@@ -1402,13 +1405,18 @@ async function runJourney(t, paired = false) {
           assert.equal(queue.read(root), null);
           return;
         }
-        if (paired === 'staggered') {
+        if (paired === 'staggered' || retryDelivery) {
           // Only one branch exists when the sync agent marks both ready.
           await db.collection('branches').deleteOne({ _id: sibling });
           await fixture.ready([branchId, sibling]);
           await tick();
           assert.deepEqual(requests, [id, otherId]);
           assert.deepEqual(reports.map(r => r.branchId), Array(3).fill(String(branchId)));
+          if (retryDelivery) {
+            assert.equal(reports[0].state, 'unavailable');
+            assert.equal(await policy.required(db, { license, branchId }, id), true);
+            assert.equal(queue.read(root), null);
+          }
           const before = gatewayCalls;
           assert.equal(typeof nextCheck, 'function', 'the late branch still needs a startup check');
           await tick();
@@ -1416,8 +1424,16 @@ async function runJourney(t, paired = false) {
           await db.collection('branches').insertOne({ _id: sibling, license });
           await tick();
           assert.equal(nextCheck, undefined);
-          assert.equal(gatewayCalls, before + 2, 'one assignment fetch and one new report');
-          assert.deepEqual(reports.map(r => r.branchId), [...Array(3).fill(String(branchId)), String(sibling)]);
+          assert.equal(gatewayCalls, before + (retryDelivery ? 3 : 2));
+          assert.deepEqual(reports.map(r => r.branchId), [
+            ...Array(retryDelivery ? 4 : 3).fill(String(branchId)), String(sibling),
+          ]);
+          if (retryDelivery) {
+            assert.equal(reports[3].extensionId, id);
+            assert.equal(reports[3].state, 'needs-approval');
+            assert.equal(requests.filter(name => name === otherId).length, 1);
+            assert.equal(await db.collection('extension_installations').countDocuments({ enabled: true }), 0);
+          }
           assert.equal(reports.at(-1).state, 'needs-approval');
           assert.equal(await policy.required(db, { license, branchId: sibling }, id), true);
           assert.equal(await policy.required(db, { license, branchId: sibling }, otherId), false);

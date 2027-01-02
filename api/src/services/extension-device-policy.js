@@ -808,6 +808,17 @@ async function sync(db, fetcher = fetch, observe, scope) {
   const paired = { ...source, checkPairing: pairingGuard(source) };
   return syncAssignments(db, paired, queue.configuration(), fetcher, observe, scope);
 }
+// Startup can revisit individual missing assignments when another outlet
+// arrives. Keep the retry list local to this device binding and readiness pass.
+class StartupBranches extends Set {
+  constructor(arrived, missing) {
+    super(arrived);
+    this.arrived = new Set(arrived);
+    this.missing = missing;
+    this.unavailable = new Map();
+    for (const branch of missing.values()) this.add(branch);
+  }
+}
 async function syncAssignments(db, source, config, fetcher, observe, scope) {
   // Keep a response bound to the till that requested it, even when its
   // replacement is authorized for exactly the same branch.
@@ -834,6 +845,8 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
     // Manual checks still require the exact shop and branch.
     if (scope instanceof Set) {
       if (!scope.has(row?.branchId)) continue;
+      if (scope instanceof StartupBranches &&
+          !scope.arrived.has(row.branchId) && !scope.missing.has(assignmentKey(row))) continue;
     } else if (scope &&
       (row?.license !== String(scope.license) || row?.branchId !== String(scope.branchId))) {
       continue;
@@ -845,6 +858,8 @@ async function syncAssignments(db, source, config, fetcher, observe, scope) {
     }
     try {
       const state = await reconcile(db, row, { ...source, fetcher }, config);
+      if (scope instanceof StartupBranches && row.mode === 'required' && state === 'unavailable')
+        scope.unavailable.set(assignmentKey(row), row.branchId);
       const connector = await connectorState(db, row, state, observe);
       checkDevice(await assertDeviceBranches(db, [row.branchId]));
       const report = await request('reports', {
@@ -979,21 +994,31 @@ function watch(
         // gateway. Retain the regular refresh deadline for ready branches.
         const binding = JSON.stringify([assignment?.deviceId, assignment?.revision, branches]);
         if (!waiting || waiting.binding !== binding || Date.now() >= waiting.refreshAt)
-          waiting = { binding, seen: new Set(), refreshAt: Infinity };
+          waiting = { binding, seen: new Set(), missing: new Map(), refreshAt: Infinity };
         const arrived = local.filter(id => !waiting.seen.has(id));
         waiting.seen = new Set(local);
         // A signed review covering several outlets can reject the entire
         // inventory before the last branch arrives. On the next arrival
         // include every outlet whose check could not run.
         const pending = arrived.length && waiting.retryAll ? local : arrived;
-        if (partial || pending.length < local.length) scope = new Set(pending);
+        if (partial || pending.length < local.length) {
+          if (!pending.length) {
+            scope = new Set();
+          } else {
+            const missing = new Map([...waiting.missing].filter(([, branch]) => waiting.seen.has(branch)));
+            scope = new StartupBranches(pending, missing);
+          }
+        }
       } while (busy);
       if (!partial) waiting = undefined;
       if (!scope || scope.size) {
         delay = 5000;
         try {
           await execute(scope);
-          if (waiting) waiting.retryAll = false;
+          if (waiting) {
+            waiting.retryAll = false;
+            waiting.missing = scope.unavailable;
+          }
         } catch (error) {
           if (waiting) waiting.retryAll = true;
           throw error;
