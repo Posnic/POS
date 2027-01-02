@@ -585,8 +585,15 @@ async function fromChat(req, question, preferences, kind, prior) {
   return data;
 }
 const intents = [...performance.intents, 'order_match', 'order_exceptions'];
-function guidance(question, community) {
+function guidance(question, community, unverified = false) {
   const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
+  if ((community || unverified) && performance.intent(question) === 'late_suppliers') {
+    if (/\p{Script=Devanagari}/u.test(question))
+      return 'Purchases में सप्लायर का ऑर्डर खोलें।\nतय तारीख की तुलना पूरी मात्रा मिलने की तारीख से करें।';
+    if (/\p{Script=Tamil}/u.test(question))
+      return 'Purchases இல் சப்ளையரின் ஆர்டரைத் திறக்கவும்.\nகுறித்த தேதியுடன் முழு அளவும் கிடைத்த தேதியை ஒப்பிடவும்.';
+    return 'Open the supplier’s order in Purchases.\nCompare the due date with the date the last ordered unit arrived.';
+  }
   if (!community && !how.test(question)) return null;
   const kind = intent(question.replace(how, ''));
   if (kind === 'order_match')
