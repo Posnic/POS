@@ -172,6 +172,45 @@ test('concurrent full cancellations restore one wallet once', async () => {
   expect(await ledger.countDocuments({ ...row, type: LEDGER_TYPE.REVERSE })).toBe(2);
 });
 
+test('only a cancelled sale with unfinished work can resume at the original outlet', async () => {
+  const sale = new ObjectId(),
+    customer = new ObjectId(),
+    branchId = new ObjectId();
+  const row = { license, customer_id: customer, sale_id: sale, branch_id: branchId };
+  const ledger = db.collection('loyalty_ledger');
+  await customers.insertOne({
+    _id: customer,
+    license,
+    loyalty: { points: 80, pointsEarned: 10, pointsRedeemed: 30 },
+  });
+  await ledger.insertMany([
+    { ...row, type: LEDGER_TYPE.EARN, points: 10 },
+    { ...row, type: LEDGER_TYPE.REDEEM, points: -30 },
+  ]);
+  const svc = new LoyaltyService();
+  const resume = (outlet = branchId) =>
+    new LoyaltyService().reverseCancellation(String(sale), { branchId: outlet }, { resume: true });
+  expect(await resume()).toBe(false);
+  jest.spyOn(svc, '_entry').mockRejectedValueOnce(new Error('ledger unavailable'));
+  await expect(svc.reverseCancellation(sale, { branchId })).rejects.toThrow('ledger unavailable');
+  const interrupted = await customers.findOne({ _id: customer });
+  expect(await resume(new ObjectId())).toBe(false);
+  await db.collection('sales').insertOne({ _id: sale, license, branch_id: branchId });
+  expect(await resume()).toBe(false);
+  await db.collection('sales').deleteOne({ _id: sale });
+  expect(await customers.findOne({ _id: customer })).toEqual(interrupted);
+  await Promise.all([resume(), resume(), resume()]);
+  expect(await resume()).toBe(false);
+  expect((await customers.findOne({ _id: customer })).loyalty).toMatchObject({
+    points: 100,
+    pointsEarned: 0,
+    pointsRedeemed: 0,
+    pendingReversals: {},
+  });
+  expect(await ledger.countDocuments({ ...row, type: LEDGER_TYPE.REVERSE })).toBe(2);
+  expect(await ledger.countDocuments({ ...row, cancellation_pending: { $exists: true } })).toBe(0);
+});
+
 test('loyalty lookups reject structured identifiers and preserve legacy string branches', async () => {
   const svc = new LoyaltyService();
   await expect(svc.getConfig({ branch: 'other' })).rejects.toThrow(TypeError);

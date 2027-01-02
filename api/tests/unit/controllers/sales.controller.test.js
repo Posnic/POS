@@ -2052,6 +2052,26 @@ describe('SalesController', () => {
 
   // ── cancel ────────────────────────────────────────────────────────────────────
   describe('cancel', () => {
+    test('a POST retry resumes loyalty alone when the sale is already gone', async () => {
+      const Loyalty = require('../../../src/services/loyalty.service');
+      const resume = jest.spyOn(Loyalty.prototype, 'reverseCancellation').mockResolvedValue(true);
+      try {
+        salesService.getSaleById.mockResolvedValue(null);
+        const retry = mockReq({ method: 'POST', params: { id: VALID_ID } });
+        const res = mockRes();
+        await ctrl.cancel(retry, res);
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(resume).toHaveBeenCalledWith(VALID_ID, expect.any(Object), { resume: true });
+        const legacy = mockRes();
+        await ctrl.cancel({ ...retry, method: 'GET' }, legacy);
+        expect(legacy.status).toHaveBeenCalledWith(404);
+        expect(resume).toHaveBeenCalledTimes(1);
+        expect(salesService.deleteSales).not.toHaveBeenCalled();
+      } finally {
+        resume.mockRestore();
+      }
+    });
+
     test('200 sale cancelled successfully', async () => {
       const res = mockRes();
       await ctrl.cancel(mockReq({ params: { id: VALID_ID } }), res);
