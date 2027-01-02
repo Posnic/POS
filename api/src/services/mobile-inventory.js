@@ -20,7 +20,11 @@ const revision = (row) =>
   mobile.hash(
     mobile.canonical({
       quantity: row.available_quantity ?? 0,
-      updated: row.updated_date ?? null,
+      // The shared canonicalizer enumerates objects. Compare actual Date values.
+      updated:
+        row.updated_date instanceof Date ? row.updated_date.getTime() : (row.updated_date ?? null),
+      stockRevision: row.inventory_revision ?? null,
+      lastReturn: String(row.last_return_stock_id ?? ''),
       effects: row.mobile_effects || {},
       inventory: row.inventory_effects || {},
     })
@@ -253,6 +257,8 @@ async function editDetails(req) {
         branch_access: row.branch_access ?? null,
         updated_date: row.updated_date ?? null,
         available_quantity: row.available_quantity ?? null,
+        inventory_revision: row.inventory_revision ?? null,
+        last_return_stock_id: row.last_return_stock_id ?? null,
         inventory_effects: row.inventory_effects ?? null,
         mobile_effects: row.mobile_effects ?? null,
         name: row.name ?? null,
@@ -700,12 +706,38 @@ async function confirm(req, deps = {}) {
       del_status: { $nin: [1, '1', true] },
       [marker]: { $exists: false },
     };
-    if (doc.mode === 'count')
+    if (doc.mode === 'count') {
+      // A return can restore the opening balance after a count was prepared.
+      // Check its revision and match the same movement markers at write time.
+      const current = await req.db.collection('items').findOne(
+        { _id: filter._id, ...wall(c) },
+        {
+          projection: {
+            available_quantity: 1,
+            updated_date: 1,
+            inventory_revision: 1,
+            last_return_stock_id: 1,
+            inventory_effects: 1,
+            mobile_effects: 1,
+          },
+        }
+      );
+      if (
+        !current ||
+        (!current.inventory_effects?.[doc._id] && revision(current) !== line.revision)
+      ) {
+        conflicts.push(line.itemId);
+        continue;
+      }
       Object.assign(filter, {
+        last_return_stock_id: current.last_return_stock_id ?? null,
+        mobile_effects: { $eq: current.mobile_effects ?? null },
+        inventory_effects: { $eq: current.inventory_effects ?? null },
         available_quantity: line.originalMissing ? { $exists: false } : line.original,
         updated_date: line.updated,
         inventory_revision: line.stockRevision,
       });
+    }
     if (quick) {
       filter.item_kind = { $ne: 'service' };
       filter['variants.0'] = { $exists: false };

@@ -730,3 +730,76 @@ test('inventory detail access: a pending edit cannot change an item converted to
   assert.deepEqual(await items.findOne({ _id: row._id }), before);
   assert.equal(await db.collection('stocklogs').countDocuments(), 0);
 });
+
+test('a returned desktop sale at the same balance still requires a fresh count', async () => {
+  const items = db.collection('items');
+  const initial = (await inventory.catalogue(req)).rows[0];
+  await items.updateOne({ _id: row._id }, { $inc: { available_quantity: -1 } });
+  await items.updateOne(
+    { _id: row._id },
+    {
+      $inc: { available_quantity: 1 },
+      $set: { updated_date: new Date(row.updated_date.getTime() + 1000) },
+    }
+  );
+  const current = (await inventory.catalogue(req)).rows[0];
+  assert.equal(current.quantity, initial.quantity);
+  assert.notEqual(current.revision, initial.revision);
+  await assert.rejects(prepare('count', 0), { status: 409 });
+  assert.equal(await db.collection('inventory_operations').countDocuments(), 0);
+});
+
+for (const [label, changes] of [
+  ['desktop return', { last_return_stock_id: new ObjectId() }],
+  ['handset sale', { mobile_effects: { sale: { opening: 11, closing: 10 } } }],
+  ['stock adjustment', { inventory_effects: { adjustment: { opening: 9, closing: 10 } } }],
+]) {
+  test(
+    'prepared count refuses a new ' + label + ' marker even with the same timestamp',
+    async () => {
+      await prepare('count', 0);
+      await db.collection('items').updateOne({ _id: row._id }, { $set: changes });
+      assert.equal((await inventory.confirm(req)).state, 'conflict');
+      assert.equal((await db.collection('items').findOne({ _id: row._id })).available_quantity, 10);
+      assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+    }
+  );
+}
+
+test('a count can retry after stock was written but its log was interrupted', async () => {
+  await prepare('count', 0);
+  await assert.rejects(
+    inventory.confirm(req, {
+      afterEffect() {
+        throw Error('lost response');
+      },
+    })
+  );
+  assert.equal((await inventory.confirm(req)).state, 'complete');
+  assert.equal(await db.collection('stocklogs').countDocuments(), 1);
+  assert.equal((await db.collection('items').findOne({ _id: row._id })).available_quantity, 0);
+});
+
+test('a stock marker arriving after the count recheck still blocks the write', async (t) => {
+  await prepare('count', 0);
+  const collection = Object.getPrototypeOf(db.collection('items'));
+  const update = collection.updateOne;
+  let raced = false;
+  t.mock.method(collection, 'updateOne', async function (filter, change, ...options) {
+    if (!raced && this.collectionName === 'items' && Array.isArray(change)) {
+      raced = true;
+      await update.call(
+        this,
+        { _id: row._id },
+        {
+          $set: { mobile_effects: { sale: { opening: 11, closing: 10 } } },
+        }
+      );
+    }
+    return update.call(this, filter, change, ...options);
+  });
+  assert.equal((await inventory.confirm(req)).state, 'conflict');
+  assert.equal(raced, true);
+  assert.equal((await db.collection('items').findOne({ _id: row._id })).available_quantity, 10);
+  assert.equal(await db.collection('stocklogs').countDocuments(), 0);
+});
