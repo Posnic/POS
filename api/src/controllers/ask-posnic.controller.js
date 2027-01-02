@@ -2504,8 +2504,9 @@ class AskPosnicController {
         if (reorderRequest && req.assistAccess.state === 'community' && !req.assistAccess.cloud) {
           data = {
             intent: 'help',
-            answer:
-              'Open Low Stock and select Restock beside each product.\nReview quantities and suppliers before saving a draft.',
+            answer: stockCap
+              ? await purchasing.manualRestock(req, stockCap.cap)
+              : 'Open Low Stock and select Restock beside each product.\nReview quantities and suppliers before saving a draft.',
             link: '#/lowstockitems',
           };
         } else if (!req.assistAccess.cloud) {

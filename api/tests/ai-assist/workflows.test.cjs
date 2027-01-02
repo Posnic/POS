@@ -51205,6 +51205,23 @@ test('stock report orders keep product identity, deduct outstanding units and sa
   assert.deepEqual(after,before);
 });
 
+test('stock report orders explain the combined cap in Community without reading products or making a plan',async()=>{
+  cloud=false;subscriptionState='community';
+  const first=await ask('Show low stock items');
+  const follow=question=>post('ask',{conversation_id:first.conversation_id,question});
+  for(const [q,amount] of [['Order those under ₹19.50','INR 19.49'],['Restock low stock items with a budget of ₹20','INR 20.00']]){
+    const r=await follow(q);
+    assert.equal(r.intent,'help');
+    assert.match(r.answer,/Low Stock.*Restock.*\nKeep the combined purchase cost/);
+    assert.ok(r.answer.includes(amount),r.answer);
+    assert.ok(!r.purchase_review&&!r.budget_review&&!r.action&&!r.presentation);
+  }
+  const wrong=await follow('Order those under USD 20');
+  assert.match(wrong.answer,/budget in INR/);
+  assert.ok(!wrong.action&&!wrong.purchase_review&&!wrong.budget_review);
+  assert.equal(await db.collection('purchase_orders').countDocuments(scope),0);
+});
+
 test('stock report orders keep the alert list and exact spending boundary through approval',async t=>{
   const {orders,follow,snapshot}=await reportOrderFixture(t);
   const initial=await orders.countDocuments(scope),before=await snapshot();

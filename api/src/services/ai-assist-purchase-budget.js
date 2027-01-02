@@ -749,6 +749,23 @@ function parse(text, currency, previous) {
 async function manualAmountWarning(req, question, change) {
   const amount = change ? change.amount : capReply(question)?.text;
   if (!amount) return;
+  return parse(amount, await budgetCurrency(req)).error;
+}
+
+async function manualRestock(req, cap) {
+  const currency = await budgetCurrency(req);
+  const { limit, error } = parse(cap, currency);
+  if (error) return error;
+  const maximum =
+    currency.currencyCode + ' ' + fromMinor(limit, currency).toFixed(currency.currencyDigits);
+  return (
+    'Open Low Stock and select Restock beside each item.\nKeep the combined purchase cost at or below ' +
+    maximum +
+    '.'
+  );
+}
+
+async function budgetCurrency(req) {
   const { branchId, licenseId } = req.tenantContext;
   const outlet = await req.db.collection('branches').findOne(
     { _id: branchId, license: licenseId },
@@ -762,8 +779,7 @@ async function manualAmountWarning(req, question, change) {
       },
     }
   );
-  const currency = policy(outlet || {});
-  return parse(amount, currency).error;
+  return policy(outlet || {});
 }
 
 function manualPlanGuide(question) {
@@ -1646,6 +1662,7 @@ module.exports = {
   revisionGuide,
   manualAmountWarning,
   manualPlanGuide,
+  manualRestock,
   quantityEdit,
   quantityChoice,
   explanationChoice,
