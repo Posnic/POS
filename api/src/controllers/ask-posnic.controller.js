@@ -3535,7 +3535,8 @@ class AskPosnicController {
                 question,
                 preferences.response_language,
                 req.body?.client,
-                lastStockTurn?.intent === 'help' ? lastStockTurn.stock_guide : undefined
+                lastStockTurn?.intent === 'help' ? lastStockTurn.stock_guide : undefined,
+                originalQuestion
               )
             : undefined;
         if (answer || guide) {
@@ -3543,7 +3544,7 @@ class AskPosnicController {
             req,
             req.body.conversation_id,
             'user',
-            { question }
+            { question: guide?.topic === 'health' ? originalQuestion : question }
           );
           const mobileReport =
             answer &&

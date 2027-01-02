@@ -10,6 +10,8 @@ const guides = {
     forecast: 'In Low Stock, subtract on-hand and incoming units from the target.',
     below: 'Low Stock · count quantities below the alert level.',
     exact: 'Low Stock · count quantities equal to the alert level.',
+    health:
+      'Open Low Stock for this branch to see items at or below their alert level.\nIn Items, check tracked quantities at zero or below.',
     negative: 'In Inventory → Items, count tracked items below 0.',
     depleted: 'In Inventory → Items, count tracked items at 0 or below.',
     low: 'Open Low Stock to compare quantities and alert levels.',
@@ -26,6 +28,8 @@ const guides = {
     forecast: 'Low Stock में लक्ष्य से मौजूदा और आने वाला स्टॉक घटाएँ।',
     below: 'Low Stock · अलर्ट स्तर से कम मात्रा वाले आइटम गिनें।',
     exact: 'Low Stock · अलर्ट स्तर के बराबर मात्रा वाले आइटम गिनें।',
+    health:
+      'इस शाखा का Low Stock खोलकर अलर्ट स्तर या उससे कम स्टॉक देखें।\nItems में शून्य या उससे कम स्टॉक जाँचें।',
     negative: 'Inventory → Items में 0 से कम स्टॉक वाले आइटम गिनें।',
     depleted: 'Inventory → Items में 0 या उससे कम स्टॉक वाले आइटम गिनें।',
     low: 'Low Stock में मात्रा और अलर्ट सीमा की तुलना करें।',
@@ -43,6 +47,8 @@ const guides = {
     forecast: 'Low Stock இல் இலக்கிலிருந்து கையிருப்பையும் வரவையும் கழிக்கவும்.',
     below: 'Low Stock · எச்சரிக்கை அளவுக்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     exact: 'Low Stock · எச்சரிக்கை அளவுக்குச் சமமானவற்றை எண்ணுங்கள்.',
+    health:
+      'இந்தக் கிளையில் எச்சரிக்கை அளவு அல்லது அதற்குக் கீழே இருப்பு உள்ள பொருட்களை Low Stock இல் பார்க்கவும்.\nItems இல் பூஜ்யம் அல்லது அதற்குக் குறைவான இருப்பைச் சரிபார்க்கவும்.',
     negative: 'Inventory → Items இல் இருப்பு 0க்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     depleted: 'Inventory → Items இல் இருப்பு 0 அல்லது அதற்குக் கீழே உள்ளவற்றை எண்ணுங்கள்.',
     low: 'Low Stock இல் இருப்பையும் எச்சரிக்கை அளவையும் ஒப்பிடுங்கள்.',
@@ -60,6 +66,8 @@ const guides = {
     forecast: 'En Low Stock, resta del objetivo las existencias y las entradas previstas.',
     below: 'Low Stock · cuenta los artículos por debajo del nivel de alerta.',
     exact: 'Low Stock · cuenta los artículos justo en el nivel de alerta.',
+    health:
+      'Abre Low Stock para ver los artículos de esta sucursal que alcanzaron el nivel de alerta o están por debajo.\nEn Items, revisa las cantidades iguales o inferiores a cero.',
     negative: 'En Inventory → Items, cuenta los artículos con stock menor que 0.',
     depleted: 'En Inventory → Items, cuenta los artículos con stock de 0 o menos.',
     low: 'Compara las cantidades y los límites en Low Stock.',
@@ -77,6 +85,8 @@ const guides = {
     forecast: 'Em Low Stock, desconte da meta o estoque atual e as entradas previstas.',
     below: 'Low Stock · conte os itens abaixo do nível de alerta.',
     exact: 'Low Stock · conte os itens no nível exato do alerta.',
+    health:
+      'Abra Low Stock para ver os itens desta filial no nível de alerta ou abaixo dele.\nEm Items, confira as quantidades iguais ou inferiores a zero.',
     negative: 'Em Inventory → Items, conte os itens com estoque abaixo de 0.',
     depleted: 'Em Inventory → Items, conte os itens com estoque igual ou inferior a 0.',
     low: 'Compare quantidades e limites em Low Stock.',
@@ -93,12 +103,20 @@ const levels = ['low', 'below', 'exact', 'positive'];
 function levelTopic(level) {
   return level.positive ? 'positive' : level.exact ? 'exact' : level.below ? 'below' : 'low';
 }
-async function inventoryGuide(question, preference, client, previousTopic) {
+async function inventoryGuide(
+  question,
+  preference,
+  client,
+  previousTopic,
+  originalQuestion = question
+) {
   const stock = require('./ai-assist-stock-snapshot');
   const request = stock.refinement(question);
   const level = stock.snapshot(question);
   let topic = balanceTopics[stock.quantityReport(question)];
-  if (level) topic = levelTopic(level);
+  if (/^(?:show )?(?:my )?(?:inventory|stock) health(?: today)?[?.!]*$/i.test(question))
+    topic = 'health';
+  else if (level) topic = levelTopic(level);
   else if (stock.comparisonChoice(question)) topic = 'low';
   if (!topic) topic = require('./ai-assist-branch-stock').intentFrom(question);
   if (
@@ -126,7 +144,11 @@ async function inventoryGuide(question, preference, client, previousTopic) {
     if (!value || value.category || value.unsupported) return;
     topic = value.basis;
   }
-  const locale = require('./ai-assist-valuation-language').language(question, preference, client);
+  const locale = require('./ai-assist-valuation-language').language(
+    topic === 'health' ? originalQuestion : question,
+    preference,
+    client
+  );
   const guide = guides[locale] || guides.en;
   if (Object.hasOwn(guide, topic)) return { topic, answer: guide[topic] + '\n' + guide.limit };
 }

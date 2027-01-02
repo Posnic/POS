@@ -99484,6 +99484,28 @@ test('cash tender and quantity in one question replace a prior quote without tak
  assert.equal((await db.collection('items').findOne({_id:id})).available_quantity,10);
 });
 
+test('Manual inventory health shows branch checks without disclosing balances',async()=>{
+ cloud=false;
+ await item('PRIVATE',{name:'Hidden Juice',available_quantity:-71});
+ for(const state of ['community','unknown']){
+  subscriptionState=state;
+  for(const [q,word] of [
+   ['Give me an overall health assessment of our current inventory.',/alert level/],
+   ['Show inventory health today',/alert level/],
+   ['हमारे मौजूदा इन्वेंटरी की एक सामान्य स्वास्थ्य मूल्यांकन दें।',/स्टॉक/],
+   ['நமது தற்போதைய இன்வென்டரியின் ஒரு ஒட்டுமொட்டு ஆரோக்கிய மதிப்பீட்டை கொடுங்கள்.',/இருப்பு/]
+  ]){
+   const r=await ask(q);
+   assert.match(r.answer,/Low Stock/,q+' '+r.answer);
+   assert.match(r.answer,word);
+   assert.doesNotMatch(r.answer,/Hidden Juice|PRIVATE|71/);
+   assert.ok(r.answer.split('\n').length<=3);
+   assert.ok(!r.presentations&&!r.proposal&&!r.action);
+   if(state==='unknown')assert.ok(!r.cloud_offer);
+  }
+ }
+});
+
 test('Community counter questions explain stock, tax and change without reading balances',async()=>{
  cloud=false;subscriptionState='community';
  await item('PRIVATE',{name:'Mango Juice',available_quantity:-71,selling_price:55});
