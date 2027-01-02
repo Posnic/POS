@@ -1445,7 +1445,7 @@ PosnicPro.sales = {
             cb(PosnicPro.sales._modifierDefs);
         }, function () { cb([]); });
     },
-    openModifierPicker: function (params) {
+    openModifierPicker: function (params, selection) {
         var esc = function (s) {
             return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
                 return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
@@ -1453,7 +1453,14 @@ PosnicPro.sales = {
         };
         var wanted = (params.modifier_group_ids || []).map(String);
         PosnicPro.sales._loadModifierDefs(function (defs) {
+            if (selection && !selection.current()) return;
             var groups = defs.filter(function (g) { return wanted.indexOf(String(g.id)) >= 0; });
+            if (selection && (!groups.length || wanted.some(function (id) {
+                return !groups.some(function (g) { return String(g.id) === id; });
+            }))) {
+                PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_load_this_item_try_again', 'Could not load this item. Try again.'));
+                return;
+            }
             if (!groups.length) {
                 params._modifiersResolved = true;
                 PosnicPro.sales.addSalesLineItems(params);
@@ -1491,6 +1498,10 @@ PosnicPro.sales = {
             $('#sale_modifier_modal').modal('show');
             var proceed = function (picked) {
                 $('#sale_modifier_modal').modal('hide');
+                if (selection) {
+                    if (selection.current()) selection.add(picked);
+                    return;
+                }
                 var sum = picked.reduce(function (a, m) { return a + (Number(m.price_delta) || 0); }, 0);
                 var p2 = JSON.parse(JSON.stringify(params));
                 p2._modifiersResolved = true;
@@ -11640,7 +11651,10 @@ PosnicPro.sales.addByBarcode = function (barcode) {
             $('#sales_new_item_name').focus();
             swal({ title: PosnicPro.i18n.t('lang_not_found', 'Not found!'), text: 'Barcode item not found. Please check item page.', icon: 'warning', button: 'Ok' });
         }
-    }, function () { PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_look_up_the_barcode_please_try_a', 'Could not look up the barcode. Please try again.')); });
+    }, function () {
+        if (PosnicPro.branchSwitchPending === true || revision !== PosnicPro.saleBranchRevision) return;
+        PosnicPro.alert('error', PosnicPro.i18n.t('lang_could_not_look_up_the_barcode_please_try_a', 'Could not look up the barcode. Please try again.'));
+    });
 };
 // Filter visibility only after native selection. A comma selector containing
 // :visible makes jQuery inspect layout across the entire dashboard on each Enter.

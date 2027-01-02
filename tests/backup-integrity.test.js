@@ -248,6 +248,17 @@ for (const change of ['omit empty collection', 'duplicate', 'wrong total', 'reor
   });
 }
 
+test('restore flags only queued changes from copies with sync history', () => {
+  const count = (documents, history) => BackupManager._queuedForReview([
+    { name: 'sync_outbox', documents }, { name: '_posnic_sync', documents: history }
+  ]);
+  assert.equal(count(2, 61), 2);
+  assert.equal(count(0, 1), 0);
+  assert.equal(count(2, 0), 0);
+  assert.equal(count('2', 1), 0);
+  assert.equal(BackupManager._queuedForReview([]), 0);
+});
+
 test('restore retains the chosen copy on failure and disables duplicate requests while busy', async t => {
   const { JSDOM } = require('jsdom');
   const html = fs.readFileSync(path.resolve(__dirname, '../src/backup-manager.html'), 'utf8');
@@ -265,7 +276,16 @@ test('restore retains the chosen copy on failure and disables duplicate requests
   };
   window.eval(window.document.querySelector('script:not([src])').textContent);
   const el = id => window.document.getElementById(id);
+  window.openRestoreModal('pending', new Date().toISOString(), 2);
+  assert.equal(el('restoreQueue').hidden, false);
+  assert.match(el('restoreQueue').textContent, /2 records were queued/);
+  const row = window._buildHistoryRow({ status: 'restored', queuedForReview: 1 });
+  assert.match(row, /1 record was queued/);
+  assert.doesNotMatch(window._buildHistoryRow({ status: 'restored' }), /queued/);
+  el('restoreCancelBtn').click();
   window.openRestoreModal('copy-a', new Date().toISOString());
+  assert.equal(el('restoreQueue').hidden, true);
+  assert.equal(el('restoreQueue').textContent, '');
   assert.equal(window.document.activeElement, el('restoreKeepExisting'));
   assert.equal(el('restoreConfirmBtn').disabled, true);
   el('restoreConfirmBtn').click();

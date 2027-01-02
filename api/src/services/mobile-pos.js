@@ -522,6 +522,17 @@ async function ingest(req, dependencies = {}) {
   if (intent && intent.digest !== digest)
     fail('This sale identity was already used for different data.', 409);
   if (intent && Object.hasOwn(intent, 'policyReview')) fail('Check this payment at the till.', 409);
+  // A newer handset can reconnect to a server without cash approval support.
+  // Only an exact completed replay may reuse a saved decision here.
+  if (
+    Object.hasOwn(req.body, 'drawer') ||
+    (Object.hasOwn(req.body, 'cashDecision') &&
+      (intent?.state !== 'complete' ||
+        typeof req.body.cashDecision !== 'string' ||
+        !req.body.cashDecision ||
+        intent.cashDecision?._id !== req.body.cashDecision))
+  )
+    fail('Check this payment at the till.', 409);
   if (intent?.state === 'complete') return intent.ack;
   if (!intent) {
     if (
@@ -543,6 +554,13 @@ async function ingest(req, dependencies = {}) {
     });
     if (!grant)
       fail('The sale has no valid catalogue permission. Sign in and refresh the catalogue.', 409);
+    // An offline upload may arrive after a rollback. A newer grant must
+    // never turn into an ordinary cash sale just because approval is absent.
+    if (
+      sale.payment?.method === 'cash' &&
+      Object.hasOwn(grant.shop?.capabilities ?? {}, 'cashAuthorization')
+    )
+      fail('Check this payment at the till.', 409);
     const versions = Array.isArray(sale.cart?.lines)
       ? [
           ...new Set(
@@ -629,7 +647,10 @@ async function finish(db, intent, c, deps = {}) {
     branchId: c.branchId,
     license: c.license,
     serverId: intent.serverId,
+    // Match settings recovery at both the initial read and the completion write.
     policyReview: { $exists: false },
+    cashDecision: { $exists: false },
+    drawer: { $exists: false },
   };
   const current = await journal.findOne(identity, { projection: { state: 1 } });
   if (current?.state === 'complete') return;
@@ -744,6 +765,13 @@ async function finish(db, intent, c, deps = {}) {
       customer_id: customerId,
       customer_name: customer?.name || 'Walk-in',
       customer_phone: customer?.phone || '',
+      // Keep the sale-time currency from the validated catalogue grant.
+      // An offline receipt may arrive after the branch settings changed.
+      currencyCode: sale.currency,
+      currencyDigits: 2,
+      ...(sale.payment.method === 'cash'
+        ? { cash_received: sale.payment.received / 100, change_due: sale.payment.change / 100 }
+        : {}),
       sales_total: amount,
       items_total: amount,
       sales_sub_total: amount - tax + discount,
@@ -920,7 +948,16 @@ async function searchCustomers(req) {
 // Older handsets can leave a cash return in progress after an interrupted reply.
 // Surface the existing check-at-till warning without granting return authority,
 // changing the review, or treating a merchandise return as proof of a payout.
+function completedCashReview(row, claim) {
+  return (
+    claim.state === 'complete' &&
+    claim.outcome?.review === id(claim._id) &&
+    (claim.payloadType === 'missing' || claim.payload?.sales_id === id(row.serverId))
+  );
+}
 async function pendingCashReviews(req, c, page) {
+  // A restore can remove the bill posting while leaving a completed review.
+  const missingPosting = (row, claim) => !row.hasRefund && completedCashReview(row, claim);
   const result = new Map();
   if (req.query?.digital !== '1' || !allowed(req.user, 'pos', 'refund')) return result;
   const owned = page.filter(
@@ -929,7 +966,60 @@ async function pendingCashReviews(req, c, page) {
       row.serverId &&
       row._id === hash([id(c.license), id(c.branchId), req.handsetDevice, row.sale.id].join(':'))
   );
-  if (!owned.length) return result;
+  // A replacement phone can see the cashier's receipt, but cannot verify
+  // another device's handover. Keep the warning alongside verified history.
+  const historyOnly = [];
+  if (req.query.cashRecovery === '1') {
+    const other = page.filter(
+      (row) => row.sale.payment.method === 'cash' && row.serverId && !owned.includes(row)
+    );
+    const unposted = new Map();
+    for (const row of other) {
+      if (row.hasRefund) {
+        row.refundReviewRequired = true;
+        historyOnly.push(row);
+      } else unposted.set(row._id, row);
+    }
+    if (unposted.size) {
+      const interrupted = await req.db
+        .collection('mobile_return_reviews')
+        .find(
+          {
+            license: c.license,
+            branchId: c.branchId,
+            userId: c.userId,
+            journal: { $in: [...unposted.keys()] },
+            state: { $in: ['processing', 'complete'] },
+            transfer: null,
+            replacement: null,
+          },
+          {
+            projection: {
+              journal: 1,
+              device: 1,
+              state: 1,
+              'payload.sales_id': 1,
+              payloadType: { $type: '$payload' },
+              'outcome.review': 1,
+            },
+          }
+        )
+        .toArray();
+      for (const claim of interrupted) {
+        const row = unposted.get(claim.journal);
+        if (
+          row &&
+          typeof claim.device === 'string' &&
+          claim.device &&
+          ((claim.state === 'processing' && claim.payload?.sales_id === id(row.serverId)) ||
+            missingPosting(row, claim)) &&
+          row._id === hash([id(c.license), id(c.branchId), claim.device, row.sale.id].join(':'))
+        )
+          row.refundReviewRequired = true;
+      }
+    }
+  }
+  if (!owned.length && !historyOnly.length) return result;
   const claims = await req.db
     .collection('mobile_return_reviews')
     .find(
@@ -937,15 +1027,22 @@ async function pendingCashReviews(req, c, page) {
         license: c.license,
         branchId: c.branchId,
         userId: c.userId,
-        device: req.handsetDevice,
-        journal: { $in: owned.map((row) => row._id) },
-        state: req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
+        $or: [
+          {
+            device: req.handsetDevice,
+            journal: { $in: owned.map((row) => row._id) },
+            state:
+              req.query.cashRecovery === '1' ? { $in: ['processing', 'complete'] } : 'processing',
+          },
+          { journal: { $in: historyOnly.map((row) => row._id) }, state: 'complete' },
+        ],
         transfer: null,
         replacement: null,
       },
       {
         projection: {
           journal: 1,
+          device: 1,
           amount: 1,
           state: 1,
           outcome: 1,
@@ -967,11 +1064,25 @@ async function pendingCashReviews(req, c, page) {
       }
     )
     .toArray();
+  for (const row of historyOnly) {
+    row.cashHistory = claims.filter(
+      (claim) =>
+        claim.journal === row._id &&
+        claim.state === 'complete' &&
+        typeof claim.device === 'string' &&
+        claim.device &&
+        row._id === hash([id(c.license), id(c.branchId), claim.device, row.sale.id].join(':'))
+    );
+  }
   for (const row of owned) {
     const matches = claims.filter((claim) => claim.journal === row._id);
     const { cashPlanMatches } = require('./mobile-cash-recovery');
     // Keep conflicts for the receipt check. Dropping them here hides a posted refund.
     row.cashHistory = matches.filter((claim) => claim.state === 'complete');
+    if (row.cashHistory.some((claim) => missingPosting(row, claim))) {
+      row.refundReviewRequired = true;
+      continue;
+    }
     const active = matches.filter((claim) => claim.state === 'processing');
     if (!active.length) continue;
     const [claim] = active;
@@ -1056,12 +1167,23 @@ async function receipts(req) {
               user_id: c.userId,
             },
           },
-          { $project: { _id: 0, sales_id: 1 } },
+          {
+            $project: {
+              _id: 0,
+              sales_id: 1,
+              hasRefund: { $ne: [{ $ifNull: ['$return_refund_transactions', []] }, []] },
+            },
+          },
         ],
         as: 'bill',
       },
     },
-    { $set: { billNumber: { $arrayElemAt: ['$bill.sales_id', 0] } } },
+    {
+      $set: {
+        billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
+        hasRefund: { $arrayElemAt: ['$bill.hasRefund', 0] },
+      },
+    },
   ];
   if (query.trim()) {
     const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1085,6 +1207,7 @@ async function receipts(req) {
       lines: 1,
       created: 1,
       billNumber: 1,
+      hasRefund: 1,
       serverId: 1,
       state: 1,
       policyReview: 1,
@@ -1099,6 +1222,12 @@ async function receipts(req) {
     (pending.size || page.some((row) => row.cashHistory?.length))
   ) {
     await require('./mobile-cash-recovery').offerRecovery(req, c, page, pending);
+    // A locked or corrected bill can still have transactions, even when
+    // none can currently prove a cash handover. Only surface the warning.
+    for (const row of page) {
+      if (!row.recordedCash?.length && row.cashHistory?.some((r) => completedCashReview(row, r)))
+        row.refundReviewRequired = true;
+    }
   }
   return {
     shopId: c.shopId,

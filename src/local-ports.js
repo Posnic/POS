@@ -191,8 +191,17 @@ async function resolveLocalPorts({ appName, userDataPath, isolated = false, owns
 }
 
 async function resolveSyncStatusPort({ mongoPort, apiPort }) {
-  const port = await firstFreeFrom(51000 + (mongoPort % 1000), [mongoPort, apiPort]);
+  const offset = mongoPort % 1000;
+  const taken = [mongoPort, apiPort];
+  const port = await firstFreeFrom(51000 + offset, taken);
   if (port) return port;
+
+  // Windows can reserve hundreds of consecutive ports. Keep the normal
+  // preference, then sample the rest of the sync range at bounded cost.
+  for (let step = 2; step < 40; step++) {
+    const candidate = 51000 + ((offset + step * 25) % 1000);
+    if (!taken.includes(candidate) && await portIsFree(candidate)) return candidate;
+  }
   const error = new Error('Could not allocate the local sync status port.');
   error.code = 'NO_FREE_PORT';
   throw error;

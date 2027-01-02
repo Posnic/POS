@@ -72,6 +72,7 @@ router.post(
 router.use(protect);
 router.use(require('../utils/assigned-branches').requireAssignedTargets);
 router.post('/receiptDesignQr', bindController(settingController.previewReceiptQr));
+router.post('/receiptQuotePreview', bindController(settingController.previewReceiptQuote));
 
 router.get('/getDefaultCustomer', bindController(settingController.getDefaultCustomer));
 

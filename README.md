@@ -253,7 +253,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 
 [![Tests](https://img.shields.io/badge/tests-9%2C000%2B%20passing-brightgreen)](docs/DEVELOPMENT.md#running-the-tests)
 [![Coverage](https://img.shields.io/badge/coverage-66%25%20statements-yellow)](docs/DEVELOPMENT.md#running-the-tests)
-[![API](https://img.shields.io/badge/REST%20API-1032%20endpoints-blue)](docs/API.md)
+[![API](https://img.shields.io/badge/REST%20API-1033%20endpoints-blue)](docs/API.md)
 
 | | |
 |---|---|
@@ -262,10 +262,12 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 | [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) | Local setup, test commands, issue map, PR flow and safety rules |
 | [Developer guide](docs/DEVELOPMENT.md) | Setup, tests, conventions, good first issues |
 | [Architecture](docs/ARCHITECTURE.md) | How it fits together, and the parts that bite |
-| [REST API](docs/API.md) | 1032 endpoints, generated from the routes |
+| [REST API](docs/API.md) | 1033 endpoints, generated from the routes |
 | [Hardware](docs/HARDWARE_MATRIX.md) | Printers, scanners, drawers, scales — and how far each claim is checked |
-| [India e-invoicing](docs/INDIA_EINVOICING_DESIGN.md) | Research, readiness inventory and design for GST e-invoicing as an optional feature; no live IRP submission is built |
-| [India GST return gaps](docs/INDIA_GST_RETURNS_GAPS.md) | What the GST reports compute today, measured against GSTR-1, 3B and 9 |
+| [Tax registers](docs/TAX_REGISTER_WORKFLOW.md) | Choose dates and outlets, check source coverage and reconcile PDF and workbook totals |
+| [India GST working papers](docs/GST_WORKING_PAPERS.md) | Compare a monthly GSTR-2B file with purchases and review exceptions before filing separately |
+| [India offline B2B e-invoice](docs/INDIA_OFFLINE_INVOICE_FIELDS.md) | Review a bill and download draft JSON. Registration and submission are separate steps |
+| [India e-invoice design](docs/INDIA_EINVOICING_DESIGN.md) and [earlier GST report gaps](docs/INDIA_GST_RETURNS_GAPS.md) | Background for contributors |
 | [India government integration](docs/INDIA_GOVERNMENT_INTEGRATION.md) | How software is registered with the GST system, what each route requires, and when to apply |
 | [Backups](docs/BACKUP_POLICY.md) | What is backed up, when, and what it does not protect you from |
 | [Disaster recovery](docs/DISASTER_RECOVERY.md) | Getting back to working, with RPO and RTO as numbers |

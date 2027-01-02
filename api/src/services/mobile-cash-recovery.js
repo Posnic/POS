@@ -32,13 +32,18 @@ function receiptScope(c, entry) {
     refund_reconciliation_pending: { $exists: false },
   };
 }
-function handsetOwns(req, c, entry) {
+function cashReceipt(entry) {
   return (
     entry?.state === 'complete' &&
     !Object.hasOwn(entry, 'policyReview') &&
     !Object.hasOwn(entry, 'drawer') &&
     entry.sale?.payment?.method === 'cash' &&
-    !!entry.serverId &&
+    !!entry.serverId
+  );
+}
+function handsetOwns(req, c, entry) {
+  return (
+    cashReceipt(entry) &&
     entry._id === mobile.hash([c.license, c.branchId, req.handsetDevice, entry.sale.id].join(':'))
   );
 }
@@ -54,6 +59,13 @@ function cashPaymentMatches(entry, bill) {
     payment.change === payment.received - total &&
     bill?.paid_amount === total / 100 &&
     bill.sales_total === total / 100 &&
+    // Older phone invoices omitted both pairs. When present, verify
+    // the original tender even if a different pair nets to the same total.
+    ((!Object.hasOwn(bill, 'currencyCode') && !Object.hasOwn(bill, 'currencyDigits')) ||
+      (bill.currencyCode === entry.sale.currency && bill.currencyDigits === 2)) &&
+    ((!Object.hasOwn(bill, 'cash_received') && !Object.hasOwn(bill, 'change_due')) ||
+      (bill.cash_received === payment.received / 100 &&
+        bill.change_due === payment.change / 100)) &&
     (bill.multi_payment == null ||
       (Array.isArray(bill.multi_payment) && bill.multi_payment.length === 0))
   );
@@ -173,7 +185,7 @@ async function reconcile(req, c, review, expected) {
     !cashPlanMatches(row) ||
     row.transfer ||
     row.replacement ||
-    !['processing', 'complete'].includes(row.state)
+    !['processing', 'complete', 'rejected'].includes(row.state)
   )
     blocked();
   // Checking an existing posting never grants the right to create another.
@@ -199,7 +211,33 @@ async function reconcile(req, c, review, expected) {
   const scope = receiptScope(c, entry);
   // A lost reply must never run the refund again. Only reconcile against the exact posting.
   const bill = await sales.findOne({ ...scope, return_refund_lock: { $exists: false } });
-  if (!cashPaymentMatches(entry, bill) || !returnsFit(entry.sale.total, bill)) blocked();
+  if (!cashPaymentMatches(entry, bill)) blocked();
+  if (row.state === 'rejected') {
+    // A closed review is not an acknowledgement. A stale receipt, a pending
+    // ledger entry or a different handset must retain the ordinary warning.
+    const transactions = bill.return_refund_transactions ?? [];
+    if (
+      expected ||
+      row.cashReview !== 1 ||
+      !entry.digest ||
+      entry.digest !== row.digest ||
+      ['transfer', 'replacement', 'recovery', 'outcome'].some((k) => Object.hasOwn(row, k)) ||
+      row.version !== require('../utils/refund-version').version(bill) ||
+      row.payload?.expected_return_count !== transactions.length ||
+      !returnsFit(entry.sale.total, {
+        ...bill,
+        return_refund_transactions: transactions,
+        items_return: bill.items_return ?? [],
+      }) ||
+      transactions.some((tx) => String(tx.mobile_review_id) === review)
+    )
+      blocked();
+    throw Object.assign(new Error('This review is closed. Check refund history at the till.'), {
+      status: 409,
+      closedCashReview: review,
+    });
+  }
+  if (!returnsFit(entry.sale.total, bill)) blocked();
   const outcome = recordedRefund(bill, c, review, amount, archived ? null : row.payload, entry);
   if (
     !outcome ||
@@ -278,7 +316,29 @@ function sameSelection(expected, posted) {
 // Count catalogue units across the original journal, remaining items and all
 // returns. The handset records weighed quantities in thousandths.
 function quantitiesMatch(entry, bill, posted, archived) {
-  const lines = entry?.lines ?? entry?.sale?.cart?.lines;
+  const basket = entry?.sale?.cart?.lines;
+  const lines = entry?.lines ?? basket;
+  // Pricing maps each submitted line once, in order. Enriched names and tax
+  // facts may differ, but the original units and identities must still agree.
+  if (
+    entry?.lines != null &&
+    (!Array.isArray(basket) ||
+      !Array.isArray(lines) ||
+      lines.length !== basket.length ||
+      lines.some((line, i) => {
+        const source = basket[i];
+        return (
+          !line ||
+          !source ||
+          line.id !== source.id ||
+          line.itemId !== source.itemId ||
+          line.quantity !== source.quantity ||
+          line.price !== source.price ||
+          (line.quantityScale ?? 1) !== (source.quantityScale ?? 1)
+        );
+      }))
+  )
+    return false;
   if (!Array.isArray(lines) || !Array.isArray(bill.items)) return false;
   const balances = new Map();
   for (const line of lines) {
@@ -369,7 +429,9 @@ function recordedRefund(bill, c, review, amount, payload, entry) {
 async function offerRecovery(req, c, page, pending) {
   if (!eligible(req, c)) return;
   const candidates = page.filter(
-    (row) => (pending.has(row._id) || row.cashHistory?.length) && handsetOwns(req, c, row)
+    (row) =>
+      (pending.has(row._id) && handsetOwns(req, c, row)) ||
+      (!pending.has(row._id) && row.cashHistory?.length && cashReceipt(row))
   );
   if (!candidates.length) return;
   const bills = await req.db
@@ -388,6 +450,10 @@ async function offerRecovery(req, c, page, pending) {
           billing_transaction_id: 1,
           paid_amount: 1,
           sales_total: 1,
+          currencyCode: 1,
+          currencyDigits: 1,
+          cash_received: 1,
+          change_due: 1,
           multi_payment: 1,
         },
       }
@@ -417,8 +483,16 @@ async function offerRecovery(req, c, page, pending) {
       // Completed recoveries are history only. Do not grant a new return action.
       const history = [];
       for (const saved of row.cashHistory) {
-        // Only flag reviews independently linked by this receipt's ledger.
-        if (!posted.has(String(saved._id))) continue;
+        // A partial restore may keep one posting but lose a later one.
+        // A completed review tied to itself warrants a warning, never an amount.
+        if (!posted.has(String(saved._id))) {
+          if (
+            saved.outcome?.review === String(saved._id) &&
+            (saved.payloadType === 'missing' || saved.payload?.sales_id === String(row.serverId))
+          )
+            row.refundReviewRequired = true;
+          continue;
+        }
         const amount = Number.isFinite(saved.amount) ? Math.round(saved.amount * 100) : NaN;
         const outcome = saved.outcome;
         if (
