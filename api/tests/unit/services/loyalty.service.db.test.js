@@ -33,6 +33,7 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$eq' in qv) return String(dv) === String(qv.$eq);
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
       if ('$gt' in qv) return Number(dv) > Number(qv.$gt);
     }

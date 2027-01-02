@@ -10,6 +10,16 @@ const {
 } = require('../constants/loyalty.constants');
 
 const oid = (v) => (v && ObjectId.isValid(String(v)) ? new ObjectId(String(v)) : v);
+// Stored identifiers include legacy string keys and BSON IDs from multiple drivers.
+// Never forward a request object or a damaged wallet record as a query condition.
+function identity(value) {
+  if (typeof value === 'string' && value.length) return value;
+  if (value?._bsontype === 'ObjectId' && typeof value.toHexString === 'function') {
+    return new ObjectId(value.toHexString());
+  }
+  throw new TypeError('Invalid loyalty identifier');
+}
+
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /*
@@ -114,8 +124,8 @@ class LoyaltyService {
 
   async getConfig(branchId, options = {}) {
     const db = await BaseModel.getDb();
-    const q = { license: BaseModel.license };
-    if (branchId) q.branch_id = oid(branchId);
+    const q = { license: { $eq: identity(BaseModel.license) } };
+    if (branchId) q.branch_id = { $eq: oid(identity(branchId)) };
     const row = await db.collection('loyalty_config').findOne(q, options);
     return {
       ...DEFAULT_CONFIG,
@@ -470,7 +480,10 @@ class LoyaltyService {
   async _reverseShare(saleId, ctx, { returnedShare = 1, returnId, session }, retries) {
     const db = await BaseModel.getDb();
     const options = session ? { session } : {};
-    const scope = { sale_id: oid(saleId), license: BaseModel.license };
+    const scope = {
+      sale_id: { $eq: oid(identity(saleId)) },
+      license: { $eq: identity(BaseModel.license) },
+    };
     const ledger = db.collection('loyalty_ledger');
     const customers = db.collection('customers');
     // Resume interrupted standalone writes before calculating the next share.
@@ -482,10 +495,11 @@ class LoyaltyService {
     // A second worker can finish and clear its pending instruction between
     // the ledger read and our wallet write. Keep one durable token per wallet.
     const versions = new Map();
-    for (const customerId of new Set(originals.map((row) => String(row.customer_id)))) {
-      const filter = { _id: oid(customerId), license: BaseModel.license };
+    for (const customerId of new Set(originals.map((row) => String(identity(row.customer_id))))) {
+      const filter = { _id: { $eq: oid(customerId) }, license: scope.license };
       const customer = await customers.findOne(filter, options);
-      versions.set(customerId, customer?.loyalty?.lastReversalId ?? null);
+      const version = customer?.loyalty?.lastReversalId;
+      versions.set(customerId, version == null ? null : identity(version));
       for (const [key, pending] of Object.entries(customer?.loyalty?.pendingReversals || {})) {
         if (String(pending.saleId) === String(saleId))
           await this._flushReversal(db, filter, key, pending, options);
@@ -507,7 +521,7 @@ class LoyaltyService {
       const alreadyReversed = prior.reduce((sum, entry) => sum + Math.abs(entry.points), 0);
       if (target <= alreadyReversed) continue;
       const delta = -Math.sign(row.points) * (target - alreadyReversed);
-      const filter = { _id: row.customer_id, license: BaseModel.license };
+      const filter = { _id: { $eq: identity(row.customer_id) }, license: scope.license };
       const counter =
         row.type === LEDGER_TYPE.EARN ? 'loyalty.pointsEarned' : 'loyalty.pointsRedeemed';
       const priorValue = prior.reduce((sum, entry) => sum + Number(entry.value || 0), 0);
@@ -553,7 +567,7 @@ class LoyaltyService {
         {
           ...filter,
           [pendingPath]: { $exists: false },
-          'loyalty.lastReversalId': versions.get(String(row.customer_id)),
+          'loyalty.lastReversalId': { $eq: versions.get(String(row.customer_id)) },
         },
         [
           {
@@ -604,12 +618,12 @@ class LoyaltyService {
 
   async _flushReversal(db, filter, key, pending, options) {
     const ledger = db.collection('loyalty_ledger');
-    const identity = { _id: pending.entryId, license: filter.license };
-    if (!(await ledger.findOne(identity, options))) {
+    const entry = { _id: { $eq: identity(pending.entryId) }, license: filter.license };
+    if (!(await ledger.findOne(entry, options))) {
       try {
         await this._entry(db, pending, options);
       } catch (error) {
-        if (options.session || !(await ledger.findOne(identity, options))) throw error;
+        if (options.session || !(await ledger.findOne(entry, options))) throw error;
       }
     }
     await db

@@ -171,3 +171,35 @@ test('concurrent full cancellations restore one wallet once', async () => {
   });
   expect(await ledger.countDocuments({ ...row, type: LEDGER_TYPE.REVERSE })).toBe(2);
 });
+
+test('loyalty lookups reject structured identifiers and preserve legacy string branches', async () => {
+  const svc = new LoyaltyService();
+  await expect(svc.getConfig({ branch: 'other' })).rejects.toThrow(TypeError);
+  await expect(svc.reverse([new ObjectId()])).rejects.toThrow(TypeError);
+  await db.collection('loyalty_config').insertOne({ license, branch_id: 'legacy', earn_points: 7 });
+  expect((await svc.getConfig('legacy')).earn_points).toBe(7);
+});
+
+test('invalid pending ledger identity cannot acknowledge a customer reversal', async () => {
+  const sale = new ObjectId();
+  const customer = new ObjectId();
+  const pending = { saleId: sale, entryId: { invalid: true } };
+  await customers.insertOne({
+    _id: customer,
+    license,
+    loyalty: { points: 10, pendingReversals: { saved: pending } },
+  });
+  const ledger = db.collection('loyalty_ledger');
+  await ledger.insertOne({
+    license,
+    customer_id: customer,
+    sale_id: sale,
+    type: LEDGER_TYPE.EARN,
+    points: 10,
+  });
+  await expect(new LoyaltyService().reverse(sale)).rejects.toThrow(TypeError);
+  expect((await customers.findOne({ _id: customer })).loyalty.pendingReversals.saved).toEqual(
+    pending
+  );
+  expect(await ledger.countDocuments({ sale_id: sale })).toBe(1);
+});
