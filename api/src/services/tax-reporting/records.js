@@ -146,8 +146,7 @@ function prepare({ scope, period, sources, records }) {
       const currency = row.currencyCode || row.tax_currency || row.currency;
       const registration = row.registrationId || row.branch_gstin_number;
       if (
-        (currency && currency !== scope.currency) ||
-        (row.tax_currency && row.tax_currency !== scope.currency) ||
+        foreignCurrency(row) ||
         (row.tax_timezone && row.tax_timezone !== period.timezone) ||
         (registration && registration !== scope.registrationId)
       ) {
@@ -234,7 +233,7 @@ function prepare({ scope, period, sources, records }) {
             if (
               (note.branch_id && String(note.branch_id) !== branchId) ||
               (note.license && String(note.license) !== scope.tenantId) ||
-              (note.currencyCode && note.currencyCode !== scope.currency) ||
+              foreignCurrency(note) ||
               (note.registrationId && note.registrationId !== scope.registrationId)
             )
               throw new Error();
