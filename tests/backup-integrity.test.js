@@ -548,3 +548,46 @@ test('comparison worker exports only a verified queued receipt and never alters 
   assert.equal(await read(), null);
   assert.equal(manager.isRunning, false);
 });
+
+test('restart after an interrupted export keeps the last verified copy and allows retry', async t => {
+  const { manager, root } = setup(t);
+  const pathToCopy = path.join(root, 'posnic-backup-training');
+  fs.mkdirSync(pathToCopy);
+  fs.writeFileSync(path.join(pathToCopy, 'manifest.pending'), '{"collections":[]}');
+  manager._saveConfig({
+    status: 'running', lastBackup: '2026-01-01T00:00:00.000Z', lastBackupHash: 'previous'
+  });
+  const restarted = new BackupManager({ userDataPath: root });
+  const config = restarted.loadConfig();
+  assert.equal(config.status, 'failed');
+  assert.match(config.lastError, /interrupted/i);
+  assert.equal(config.lastBackupHash, 'previous');
+  assert.equal(config.lastBackup, '2026-01-01T00:00:00.000Z');
+  assert.deepEqual(restarted.listBackups(), []);
+  assert.ok(fs.existsSync(path.join(pathToCopy, 'manifest.pending')));
+  restarted._dumpDatabase = async () => {
+    assert.equal(restarted.loadConfig().status, 'running');
+    assert.equal((await restarted.runBackup()).success, false);
+    return { collections: [], totalDocs: 0, totalSize: 0, dataHash: 'new' };
+  };
+  assert.equal((await restarted.runBackup({ force: true })).success, true);
+  assert.equal(restarted.loadConfig().status, 'success');
+  assert.equal(restarted.loadConfig().lastError, null);
+  assert.equal(restarted.listBackups().length, 1);
+});
+
+test('a failed initial status write releases the backup lock', async t => {
+  const { manager } = setup(t);
+  const save = manager._saveConfig.bind(manager);
+  manager._saveConfig = () => { throw new Error('Training drive unavailable'); };
+  manager._dumpDatabase = async () => {
+    throw new Error('Unexpected export');
+  };
+  const result = await manager.runBackup();
+  assert.equal(result.success, false);
+  assert.match(result.error, /Training drive unavailable/);
+  assert.equal(manager.isRunning, false);
+  manager._saveConfig = save;
+  manager._dumpDatabase = async () => ({ collections: [], totalDocs: 0, totalSize: 0, dataHash: 'retry' });
+  assert.equal((await manager.runBackup()).success, true);
+});
