@@ -173,20 +173,18 @@ test.each([undefined, 0, '0'])(
 
 test('each half of a default cash tender can be collected once after transfer replay', async () => {
   const payments = require('../../../src/services/captain-payments');
-  await db
-    .collection('sales')
-    .updateOne(
-      { _id: sale._id },
-      {
-        $set: {
-          payment_mode: 'Cash',
-          multi_payment: { Cash: 105 },
-          partial_balance: 105,
-          partial_check: false,
-          payment_pending: 105,
-        },
-      }
-    );
+  await db.collection('sales').updateOne(
+    { _id: sale._id },
+    {
+      $set: {
+        payment_mode: 'Cash',
+        multi_payment: { Cash: 105 },
+        partial_balance: 105,
+        partial_check: false,
+        payment_pending: 105,
+      },
+    }
+  );
   const input = await confirmation();
   const result = await service.complete(input);
   const bills = await db.collection('sales').find().toArray();
@@ -224,6 +222,68 @@ test('each half of a default cash tender can be collected once after transfer re
     expect(saved.captain_payments).toHaveLength(1);
   }
 });
+
+test.each([true, false])(
+  'two transfers recalculate all three outstanding balances (legacy default %s)',
+  async (legacy) => {
+    sale.items[0].item_quantity = 3;
+    sale.items[0].item_tax = 7.5;
+    sale.changes[0].items[0].item_quantity = 3;
+    await db.collection('sales').updateOne(
+      { _id: sale._id },
+      {
+        $set: {
+          items: sale.items,
+          changes: sale.changes,
+          sales_sub_total: 150,
+          tax: 7.5,
+          sales_total: 157.5,
+          ...(legacy
+            ? {
+                payment_mode: 'Cash',
+                multi_payment: { Cash: 157.5 },
+                partial_balance: 157.5,
+                partial_check: false,
+                payment_pending: 157.5,
+                balance: 157.5,
+              }
+            : {}),
+        },
+      }
+    );
+    const first = await confirmation();
+    const firstResult = await service.complete(first);
+    const sales = db.collection('sales');
+    expect(await sales.findOne({ _id: sale._id })).toMatchObject({
+      sales_total: 105,
+      payment_pending: 105,
+      balance: 105,
+      paid_amount: 0,
+    });
+    const second = await confirmation();
+    second.user = first.user;
+    second.body.requestId = 'transfer-confirmation-0002';
+    await service.applySales(second);
+    const secondResult = await service.complete(second);
+    const bills = () => sales.find().sort({ _id: 1 }).toArray();
+    const before = await bills();
+    expect(before).toHaveLength(3);
+    for (const bill of before) {
+      expect(bill).toMatchObject({
+        sales_total: 52.5,
+        payment_pending: 52.5,
+        balance: 52.5,
+        paid_amount: 0,
+        partial_balance: 0,
+        payment_status: 'Unpaid',
+      });
+      expect(require('../../../src/services/captain-sale-payment').paidAmount(bill)).toBe(0);
+    }
+    expect(await service.complete(first)).toEqual(firstResult);
+    expect(await service.complete(second)).toEqual(secondResult);
+    expect(await bills()).toEqual(before);
+  }
+);
 
 test('a payment between preview validation and reservation wins without an updated timestamp', async () => {
   const input = await confirmation();

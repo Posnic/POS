@@ -157,20 +157,18 @@ async function reserve(req) {
     journal.intent.items,
     journal.createdAt
   );
-  // The full original tender is a desktop placeholder, not a payment.
-  // Replace it on both bills in the same writes as their new totals.
-  if (defaultTender(source)) {
-    for (const bill of [projection.source, projection.destination]) {
-      Object.assign(bill, {
-        paid_amount: 0,
-        partial_balance: 0,
-        partial_check: false,
-        payment_pending: bill.sales_total,
-        balance: bill.sales_total,
-        multi_payment: {},
-        payment_mode: '',
-      });
-    }
+  // Both bills are unpaid. Derive their balances on every split, including
+  // later transfers after the original desktop cash placeholder is gone.
+  for (const bill of [projection.source, projection.destination]) {
+    Object.assign(bill, {
+      paid_amount: 0,
+      partial_balance: 0,
+      partial_check: false,
+      payment_pending: bill.sales_total,
+      balance: bill.sales_total,
+      multi_payment: {},
+      payment_mode: '',
+    });
   }
   if (journal.stage === 'reserved' || journal.stage === 'applying') {
     const owned = await req.db.collection('sales').findOne(
