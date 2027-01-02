@@ -598,11 +598,8 @@ class LoyaltyService {
       await this._flushReversal(db, filter, key, pending, options);
       reversed += 1;
     }
-    return {
-      status: true,
-      data: { reversed },
-      message: reversed ? 'Loyalty reversed' : 'Nothing to reverse',
-    };
+    if (!reversed) return { status: true, data: { reversed }, message: 'Nothing to reverse' };
+    return { status: true, data: { reversed }, message: 'Loyalty reversed' };
   }
 
   async _flushReversal(db, filter, key, pending, options) {
