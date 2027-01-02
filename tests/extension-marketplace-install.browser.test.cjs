@@ -29,30 +29,39 @@ test(
     const { AssetUpdater } = local('src/asset-updater');
     const folder = 'examples/extensions/accounting-fixture/';
     const { id, version } = local(folder + 'extension.json');
-    const manifest = { kind: 'extension:' + id, version, files: [] };
-    const zip = require('archiver')('zip'),
-      chunks = [];
-    zip.on('data', (c) => chunks.push(c));
-    const done = require('node:events').once(zip, 'end');
-    for (const name of [
-      'extension.json',
-      'state.json',
-      'worker.cjs',
-      'index.html',
-      'review.css',
-      'review.js',
-    ]) {
-      const bytes = fs.readFileSync(folder + name);
-      manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
-      zip.append(bytes, { name });
+    async function packageZip(version, variant) {
+      const manifest = { kind: 'extension:' + id, version, files: [] };
+      const zip = require('archiver')('zip'),
+        chunks = [];
+      zip.on('data', (c) => chunks.push(c));
+      const done = require('node:events').once(zip, 'end');
+      for (const name of [
+        'extension.json',
+        'state.json',
+        'worker.cjs',
+        'index.html',
+        'review.css',
+        'review.js',
+      ]) {
+        let bytes = fs.readFileSync(folder + name);
+        if (variant && name === 'extension.json')
+          bytes = Buffer.from(JSON.stringify({ ...JSON.parse(bytes), version }));
+        manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
+        if (variant === 'modified' && name === 'worker.cjs')
+          bytes = Buffer.concat([bytes, Buffer.from('\n// changed after signing')]);
+        zip.append(bytes, { name });
+      }
+      const key = variant === 'wrong-key' ? crypto.generateKeyPairSync('ed25519').privateKey : privateKey;
+      if (variant !== 'unsigned')
+        manifest.signature = crypto
+          .sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), key)
+          .toString('base64');
+      zip.append(JSON.stringify(manifest), { name: 'manifest.json' });
+      await zip.finalize();
+      await done;
+      return { manifest, bytes: Buffer.concat(chunks) };
     }
-    manifest.signature = crypto
-      .sign(null, Buffer.from(AssetUpdater.signedPayload(manifest)), privateKey)
-      .toString('base64');
-    zip.append(JSON.stringify(manifest), { name: 'manifest.json' });
-    await zip.finalize();
-    await done;
-    const bytes = Buffer.concat(chunks);
+    const { manifest, bytes } = await packageZip(version);
     const approval = { id, version, packageDigest: AssetUpdater.hash(Buffer.from(JSON.stringify(manifest))),
       sha256: AssetUpdater.hash(bytes), execution: 'trusted-node-v1', status: 'approved' };
     let reviews = null;
@@ -361,6 +370,50 @@ test(
       'state.read',
       'state.write',
     ]);
+    // A rejected update must explain the refusal without changing the working release.
+    const beforeUpdates = await installations.find({}).toArray();
+    const namespaces = db.collection('extension_namespaces');
+    const beforeData = await namespaces.find({}).toArray();
+    for (const [variant, code, warning] of [
+      ['unsigned', 'extension_unsigned', /package is unsigned/i],
+      ['wrong-key', 'extension_bad-signature', /signature is not trusted/i],
+      ['modified', 'extension_hash_invalid', /package files have changed/i],
+      ['withdrawn', 'extension_release_withdrawn', /release was withdrawn/i],
+    ]) {
+      const next = await packageZip('2.9.1', variant);
+      reviews = [approval, {
+        ...approval,
+        version: next.manifest.version,
+        packageDigest: AssetUpdater.hash(Buffer.from(JSON.stringify(next.manifest))),
+        sha256: AssetUpdater.hash(next.bytes),
+        status: 'blocked',
+      }];
+      await tab('marketplace');
+      await button('Upload ZIP').click();
+      await file.setInputFiles({
+        name: variant + '.zip', mimeType: 'application/zip', buffer: next.bytes,
+      });
+      const response = p.waitForResponse(r => r.url().endsWith('/installation/stage'));
+      await button('Verify package').click();
+      const reply = await response;
+      assert.equal(reply.status(), variant === 'withdrawn' ? 409 : 422);
+      assert.equal((await reply.json()).error.code, code);
+      await p.getByText(warning).waitFor({ timeout: 3000 });
+      assert.ok(await file.evaluate(node => node === document.activeElement));
+      assert.equal(await button('Apply on next restart').count(), 0);
+      assert.equal(queue.read(root), null);
+      const started = await loader.initializeInstalledExtensions({ root, publicKey, db });
+      try {
+        assert.deepEqual(started.loaded, [id]);
+        assert.deepEqual(started.failures, []);
+      } finally {
+        await started.release();
+      }
+      assert.equal(fs.readFileSync(path.join(root, id, 'current'), 'utf8').trim(), version);
+      assert.deepEqual(await installations.find({}).toArray(), beforeUpdates);
+      assert.deepEqual(await namespaces.find({}).toArray(), beforeData);
+    }
+    reviews = [approval];
     await tab('recovery');
     await button('Disable and retain data').click();
     await p.getByText('Disabled · data retained', { exact: true }).waitFor();

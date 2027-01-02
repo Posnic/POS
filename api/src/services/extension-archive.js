@@ -190,6 +190,32 @@ async function readConnectorArchive(input, manifest, budget = MAX_BYTES) {
   return files;
 }
 
+// Package verification errors have no HTTP status. Only expose known, actionable
+// failures here. Never send signing details or raw verifier exceptions to a shop.
+const verificationMessages = new Map([
+  ['extension_unsigned', 'This package is unsigned. Choose a signed release approved by Posnic.'],
+  [
+    'extension_bad-signature',
+    'This signature is not trusted. Download an approved ZIP from Posnic.',
+  ],
+  [
+    'extension_signature-error',
+    'The signature could not be verified. Check the signing key with your administrator.',
+  ],
+  [
+    'extension_hash_invalid',
+    'Package files have changed. Download a fresh copy of the approved ZIP.',
+  ],
+  [
+    'extension_manifest_missing',
+    'The ZIP has no package manifest. Choose a complete extension ZIP.',
+  ],
+  [
+    'extension_manifest_invalid',
+    'The package manifest is invalid. Choose a complete extension ZIP.',
+  ],
+]);
+
 async function readArchive(input, options, verifyPackage) {
   const files = await readMembers(input);
   try {
@@ -219,6 +245,8 @@ async function readArchive(input, options, verifyPackage) {
       packageDigest: crypto.createHash('sha256').update(bytes).digest('hex'),
     };
   } catch (error) {
+    const message = verificationMessages.get(error.code);
+    if (message) throw Object.assign(failure(error.code), { message });
     throw error.code?.startsWith('extension_') ? error : failure('extension_archive_invalid');
   }
 }

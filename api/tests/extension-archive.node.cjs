@@ -221,6 +221,21 @@ test('compressed expansion and input limits are enforced before staging', async 
 test('truncated, unsigned, tampered and incompatible packages never pass the archive boundary', async () => {
   const good = signedEntries();
   await assert.rejects(readExtensionArchive(zip(good).subarray(0, -8), options));
+  const files = good.filter((entry) => entry.name !== 'manifest.json');
+  await assert.rejects(readExtensionArchive(zip(files), options), {
+    code: 'extension_manifest_missing',
+    status: 422,
+    message: /no package manifest/,
+  });
+  await assert.rejects(
+    readExtensionArchive(zip([...files, { name: 'manifest.json', body: Buffer.from('{}') }]), options),
+    { code: 'extension_manifest_invalid', status: 422, message: /manifest is invalid/ }
+  );
+  await assert.rejects(readExtensionArchive(zip(good), { ...options, publicKey: 'invalid' }), {
+    code: 'extension_signature-error',
+    status: 422,
+    message: /could not be verified/,
+  });
   await assert.rejects(readExtensionArchive(zip(good), { ...options, capabilities: [] }), {
     code: 'extension_incompatible',
   });
