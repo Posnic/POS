@@ -47,6 +47,7 @@ class BackupManager {
     
     this.scheduleTimer = null;
     this.isRunning = false;
+    this.backupActive = false;
     
     // Default config
     this.defaultConfig = {
@@ -84,6 +85,11 @@ class BackupManager {
     try {
       if (fs.existsSync(this.configPath)) {
         const data = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
+        // Restore and comparison also use isRunning. Neither resumes an export.
+        if (data.status === 'running' && !this.backupActive) {
+          data.status = 'failed';
+          data.lastError = 'Backup interrupted. Run a new backup and verify the copy.';
+        }
         return { ...this.defaultConfig, ...data };
       }
     } catch (err) {
@@ -248,13 +254,11 @@ class BackupManager {
     }
     
     this.isRunning = true;
-    this._saveConfig({ status: 'running', lastError: null });
-    
+    this.backupActive = true;
     const startTime = Date.now();
-    const timestamp = this._formatTimestamp(new Date());
-    const config = this.loadConfig();
-    
     try {
+      const config = this._saveConfig({ status: 'running', lastError: null });
+      const timestamp = this._formatTimestamp(new Date());
       // Ensure backup root path exists
       if (!fs.existsSync(config.path)) {
         fs.mkdirSync(config.path, { recursive: true });
@@ -374,10 +378,11 @@ class BackupManager {
     } catch (err) {
       console.error('[BackupManager] ❌ Backup failed:', err.message);
       
-      this._saveConfig({
-        status: 'failed',
-        lastError: err.message
-      });
+      try {
+        this._saveConfig({ status: 'failed', lastError: err.message });
+      } catch (writeError) {
+        console.error('[BackupManager] Could not record backup failure:', writeError.message);
+      }
       
       this.appendHistory({
         timestamp: new Date().toISOString(),
@@ -388,6 +393,7 @@ class BackupManager {
       
       return { success: false, error: err.message };
     } finally {
+      this.backupActive = false;
       this.isRunning = false;
     }
   }
