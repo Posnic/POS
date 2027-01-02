@@ -1062,8 +1062,7 @@ class RegisterRepository {
       const opposite = side === 'in' ? 'out' : 'in';
       if (
         entries.some(
-          (entry) =>
-            entry?.reversal_of === index && (!mixed || entry.reversal_type !== opposite)
+          (entry) => entry?.reversal_of === index && (!mixed || entry.reversal_type !== opposite)
         )
       )
         return conflict;
