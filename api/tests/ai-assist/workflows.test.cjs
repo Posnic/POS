@@ -55803,6 +55803,27 @@ test('best sellers rank distinct receipt products by base units even when names 
     assert.deepEqual(ranked.presentation.rows,result.presentation.rows);
     assert.match(ranked.answer,/quantity|units/i);
   }
+  for(const [question,period] of [
+    ['इस हफ़्ते सबसे ज़्यादा यूनिट्स बिके आइटम्स कौन से थे?', 'week'],
+    ['इस महीने कौन से उत्पाद सबसे अधिक यूनिट बिके?', 'month'],
+    ['इस साल सबसे ज्यादा यूनिट में बिके आइटम कौन से हैं?', 'year']
+  ]){
+    const ranked=await ask(question);
+    assert.equal(ranked.intent,'top_items',ranked.answer);
+    assert.equal(ranked.period,period,ranked.answer);
+    assert.deepEqual(ranked.presentation.rows,result.presentation.rows);
+    assert.match(ranked.answer,/मात्रा/);
+  }
+  const hindi=await ask('इस सप्ताह कौन से आइटम सबसे ज्यादा यूनिट बिके?');
+  const prior=await post('ask',{question:'पिछले महीने?',conversation_id:hindi.conversation_id});
+  assert.equal(prior.period,'last_month',prior.answer);
+  assert.match(prior.answer,/पिछले महीने/);
+  assert.doesNotMatch(prior.answer,/Tea|Soap/);
+  const {quantityLeaderScope}=require('../../src/services/ai-assist-report-language');
+  assert.equal(quantityLeaderScope('पिछले सप्ताह सबसे अधिक यूनिट बिके उत्पाद कौन से थे?')?.period,'last_week');
+  for(const extra of ['आज','सिर्फ चाय','नहीं','और पिछले महीने','नकद']){
+    assert.equal(quantityLeaderScope('इस महीने सबसे अधिक यूनिट बिके उत्पाद '+extra),undefined,extra);
+  }
   if(process.env.BEST_SELLERS_PROOF)fs.writeFileSync(process.env.BEST_SELLERS_PROOF,JSON.stringify(result.presentation,null,2));
 });
 

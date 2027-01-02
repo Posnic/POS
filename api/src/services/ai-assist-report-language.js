@@ -1307,6 +1307,8 @@ function quantityLeaderScope(question) {
     .toLowerCase()
     .replace(/\s+/gu, ' ')
     .replace(/[?!.]+$/u, '');
+  if (/^(?:इस|पिछले|पिछली) /u.test(text))
+    return require('./ai-assist-daily-measure').hindiRanking(text);
   const tamil =
     /^(இன்று|நேற்று|இந்த வாரம்|கடந்த வாரம்|இந்த மாதம்|கடந்த மாதம்) (?:மிக )?அதிகம் (?:விற்கப்பட்ட|விற்ற|விற்பனையான) (?:பொருட்கள்|பொருள்கள்|தயாரிப்புகள்|ஐட்டங்கள்) (?:என்ன|எவை|யாவை)$/u.exec(
       text

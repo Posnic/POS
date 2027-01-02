@@ -166,14 +166,14 @@ const products = {
       'ei|qual|quais|foi|o|os|que|tá|hein|no final das contas|estão|mas|ainda|lista|liste|pode',
   },
   hi: {
-    product: 'आइटम|सामान|चीज|चीजों|चीज़ों|उत्पाद|वस्तु',
+    product: 'आइटम|आइटम्स|सामान|चीज|चीजों|चीज़ों|उत्पाद|वस्तु',
     leader: 'सबसे अधिक|सबसे ज्यादा|सबसे ज़्यादा',
-    sold: 'बिका|बिकी|बिकने वाला|बिकने वाली',
-    units: 'इकाइयों की संख्या के आधार पर|यूनिट में|यूनिट|इकाइयों में',
+    sold: 'बिका|बिकी|बिके|बिकने वाला|बिकने वाली',
+    units: 'इकाइयों की संख्या के आधार पर|यूनिट में|यूनिट|यूनिट्स|इकाइयाँ|इकाइयों में',
     none: 'कोई बिक्री न होने वाले|बिके ही नहीं|एक भी बिक्री नहीं हुई|एक भी बिकी नहीं हुई|नहीं बिके',
     stock: 'स्टॉक में मौजूद|स्टॉक में',
     filler:
-      'कौन सा|कौन-सा|कौन सी|कौन से|है|हैं|थी|था|ऐसे|जो|जिन|की|सूची दिखाओ|अभी तक|उनकी लिस्ट बनाओ',
+      'कौन सा|कौन-सा|कौन सी|कौन से|है|हैं|थी|था|थे|ऐसे|जो|जिन|की|सूची दिखाओ|अभी तक|उनकी लिस्ट बनाओ',
   },
   ta: {
     product: 'பொருள்|பொருளை|ஐட்டம்|ஐட்டங்க|பொருட்கள்|பொருள்கள்',
@@ -236,6 +236,36 @@ const lexicons = languages
     };
   });
 
+function measureRoles(tokens, words, width) {
+  const roles = new Set();
+  let i = 0;
+  while (i < tokens.length) {
+    let end = Math.min(tokens.length, i + width);
+    let role;
+    while (end > i && !(role = words.get(tokens.slice(i, end).join(' ')))) end--;
+    if (!role || roles.has(role)) break;
+    if (role !== 'filler') roles.add(role);
+    i = end;
+  }
+  return i === tokens.length ? roles : null;
+}
+
+const hindiProducts = lexicons.find((entry) => entry.product && entry.locale === 'hi');
+function hindiRanking(text) {
+  if (text.length > 240) return;
+  const period = /^(इस|पिछले|पिछली) (हफ़्ते|हफ्ते|सप्ताह|महीने|माह|साल|वर्ष) (.+)$/u.exec(text);
+  if (!period) return;
+  const tokens = period[3].replace(/।$/u, '').split(' ');
+  const roles = measureRoles(tokens, hindiProducts.words, hindiProducts.width);
+  if (!roles || roles.has('day') || productMeasure(roles, 'hi')?.intent !== 'top_items') return;
+  const unit = /^(?:साल|वर्ष)$/u.test(period[2])
+    ? 'year'
+    : /^(?:महीने|माह)$/u.test(period[2])
+      ? 'month'
+      : 'week';
+  return { period: (period[1] === 'इस' ? '' : 'last_') + unit, rankingLocale: 'hi' };
+}
+
 function parseMeasure(question) {
   if (typeof question !== 'string' || !question || question.length > 240) return null;
   const text = question
@@ -280,17 +310,8 @@ function parseMeasure(question) {
   ).split(/\s+/);
   for (const { words, width, starts, locale, breakdown, product } of lexicons) {
     if (!tokens.some((token) => starts.has(token))) continue;
-    const roles = new Set();
-    let i = 0;
-    while (i < tokens.length) {
-      let end = Math.min(tokens.length, i + width);
-      let role;
-      while (end > i && !(role = words.get(tokens.slice(i, end).join(' ')))) end--;
-      if (!role || roles.has(role)) break;
-      if (role !== 'filler') roles.add(role);
-      i = end;
-    }
-    if (i !== tokens.length || !roles.delete('day')) continue;
+    const roles = measureRoles(tokens, words, width);
+    if (!roles?.delete('day')) continue;
     if (product) {
       const parsed = productMeasure(roles, locale);
       if (parsed) return parsed;
@@ -620,7 +641,8 @@ function responseLocale(question, intent, preference, periodFollowup = false) {
     // A period-only reply inherits its metric from the branch-scoped conversation.
     const locale =
       ranking?.rankingLocale ||
-      (periodFollowup && /\p{Script=Tamil}/u.test(question) ? 'ta' : null);
+      (periodFollowup && /\p{Script=Tamil}/u.test(question) ? 'ta' : null) ||
+      (periodFollowup && /\p{Script=Devanagari}/u.test(question) ? 'hi' : null);
     // Spoken daily questions are rewritten as English rankings. Keep their original detailed answer.
     if (locale && !(locale === 'en' && ['today', 'yesterday'].includes(ranking.period)))
       return !preference || preference === 'auto'
@@ -941,6 +963,7 @@ function cashierBreakdown(previous, branch) {
 }
 
 module.exports = {
+  hindiRanking,
   counterReport,
   cashierBreakdown,
   summarizeProducts,
