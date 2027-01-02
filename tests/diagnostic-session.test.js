@@ -27,6 +27,37 @@ test('offline sessions redact secrets, bound history and export without networki
   } finally { session.stop(); fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
+test('extension sign-in fields stay out of saved and exported diagnostics', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'extension-report-'));
+  const auth = { device_code: 'device-marker', user_code: 'DEMO-TEST', access_token: 'grant-marker' };
+  const session = new DiagnosticSession({ directory, providers: {
+    connector: () => ({ status: 'expired', ...auth, apiKey: 'api-marker' }),
+    failed: () => { throw Error(JSON.stringify(auth)); },
+  } });
+  try {
+    session.start();
+    session.record('renderer', { stage: 'extension-login', message: 'deviceCode=device-marker userCode=DEMO-TEST apiKey=Bearer api-marker' });
+    await session.snapshot();
+    session.stop();
+    const file = path.join(directory, 'report.json.gz');
+    const saved = JSON.parse(fs.readFileSync(path.join(directory, 'last-report.json'), 'utf8'));
+    const legacy = session.previous();
+    legacy.snapshots[0].parts.connector.data.deviceCode = auth.device_code;
+    legacy.events.push({ message: 'user_code=DEMO-TEST' });
+    fs.writeFileSync(path.join(directory, 'last-report.json'), JSON.stringify(legacy));
+    new DiagnosticSession({ directory }).export(file);
+    for (const report of [session.report(), saved, session.previous(), JSON.parse(zlib.gunzipSync(fs.readFileSync(file)))]) {
+      assert.equal(report.snapshots[0].parts.connector.data.status, 'expired');
+      assert.ok(report.events.some(event => event.stage === 'extension-login'));
+      const text = JSON.stringify(report);
+      for (const marker of [...Object.values(auth), 'api-marker']) assert.equal(text.includes(marker), false);
+    }
+  } finally {
+    session.stop();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('snapshot sharing, timeout and old-session completion cannot corrupt replacement', async () => {
   let resolve, reads = 0;
   const session = new DiagnosticSession({ snapshotTimeout: 30, providers: { delayed: () => { reads++; return new Promise(r => { resolve = r; }); } } });

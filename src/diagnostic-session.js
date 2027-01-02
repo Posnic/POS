@@ -5,11 +5,15 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const EVENTS = new Set(['session', 'ipc', 'renderer', 'print.request', 'print.document', 'print.rendered', 'print.submit', 'print.result', 'raw.request', 'raw.result', 'snapshot', 'remote']);
 const FIELDS = new Set(['trace', 'channel', 'stage', 'status', 'code', 'message', 'durationMs', 'bytes', 'rows', 'width', 'items', 'format', 'copies', 'printer', 'jobId', 'submitted', 'retryable', 'success', 'diagnosticOnly', 'hash']);
+const signInField = /^(?:device|user|pairing)[_-]?code$|^api[_-]?key$/i;
+function redactSignIn(value) {
+  return value.replace(/((?:device[_-]?code|user[_-]?code|pairing[_-]?code|api[_-]?key)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, '$1[removed]');
+}
 function redact(value) {
-  return String(value ?? '').slice(0, 2000)
+  return redactSignIn(String(value ?? '').slice(0, 2000)
     .replace(/(?:https?|mongodb(?:\+srv)?):\/\/[^\s"'<>]+/gi, '[address removed]')
-    .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[credential removed]')
-    .replace(/((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|pairingCode)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[credential removed]'))
+    .replace(/((?:password|passwd|token|secret|authorization|cookie)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, '$1[removed]')
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email removed]')
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[token removed]')
     .replace(/(?:[A-Z]:\\|\/Users\/|\/home\/)[^\r\n"<>]*/gi, '[local path removed]')
@@ -25,6 +29,7 @@ function sanitize(value, depth = 0) {
   if (typeof value !== 'object') return undefined;
   const out = {};
   for (const [key, item] of Object.entries(value).slice(0, 100)) {
+    if (signInField.test(key)) continue;
     if (/password|token|secret|cookie|authorization|credential|connectionstring|uri|html|customer|sale_data|payload|audiodata|receiptcontent|pairingcode/i.test(key)) continue;
     if (['__proto__', 'constructor', 'prototype'].includes(key)) continue;
     out[key] = sanitize(item, depth + 1);
@@ -135,7 +140,11 @@ class DiagnosticSession {
     try {
       const file = path.join(this.directory, 'last-report.json');
       if (fs.statSync(file).size > 2 * 1024 * 1024) return null;
-      return JSON.parse(fs.readFileSync(file, 'utf8'));
+      // Older sessions may predate sign-in filtering. Preserve their full event history.
+      return JSON.parse(fs.readFileSync(file, 'utf8'), (key, value) => {
+        if (signInField.test(key)) return undefined;
+        return typeof value === 'string' ? redactSignIn(value) : value;
+      });
     } catch (_) { return null; }
   }
   async call(route, body, token) {
