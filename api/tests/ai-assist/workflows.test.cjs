@@ -52181,6 +52181,9 @@ test('spoken purchase requests retain quantity and supplier without saving befor
   const {supplierOrder}=require('../../src/services/ai-assist-inventory-chat');
   for(const prefix of ['We do not need to','Do I need to','How do we','If we need to'])
     assert.ok(!supplierOrder(prefix+' create a purchase order for eight Green Tea from Hill Farm.'));
+  assert.deepEqual(supplierOrder('हिल फ़ार्म से 8 ग्रीन टी का एक क्रय आदेश बनाना होगा।'),{name:'हिल फ़ार्म',lines:'8 ग्रीन टी'});
+  assert.deepEqual(supplierOrder('ஹில் பார்ம் மூலம் 8 Green Tea வாங்கும் ஆர்டர் தயாரிக்க வேண்டும்.'),{name:'ஹில் பார்ம்',lines:'8 Green Tea'});
+  for(const q of ['क्या Hill Farm से 8 Green Tea का एक क्रय आदेश बनाना होगा?', 'Hill Farm மூலம் 8 Green Tea வாங்கும் ஆர்டர் தயாரிக்க வேண்டாம்.','So, do not draft a purchase order to Hill Farm for eight Green Tea, please.'])assert.ok(!supplierOrder(q),q);
   const prefs=db.collection('ask_posnic_preferences'),key={license:String(license)};
   const previous=await prefs.findOneAndUpdate(key,{$addToSet:{allowed_actions:'purchase_order'}},{upsert:true});
   t.after(()=>previous?prefs.replaceOne(key,previous):prefs.deleteOne(key));
@@ -52193,6 +52196,9 @@ test('spoken purchase requests retain quantity and supplier without saving befor
   const before=await state();
   let review;
   for(const q of ['We need to create a purchase order for eight Green Tea from Hill Farm.',
+    'So, draft a purchase order to Hill Farm for eight Green Tea, please.',
+    'Hill Farm से ८ Green Tea का एक क्रय आदेश बनाना होगा।',
+    'Hill Farm மூலம் ௮ Green Tea வாங்கும் ஆர்டர் தயாரிக்க வேண்டும்.',
     'I want to draft a PO with Hill Farm for 8 Green Tea']){
     const r=await ask(q);
     assert.match(r.answer,/unit cost for 8 × Green Tea from Hill Farm/i,r.answer);
