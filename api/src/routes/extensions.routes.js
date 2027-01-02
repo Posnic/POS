@@ -1459,6 +1459,10 @@ function respondError(res, error) {
       'This release is quarantined for this branch. Choose a different release.',
     extension_state_version_incompatible:
       'No compatible verified copy is available. Leave the extension disabled and install a signed repair.',
+    extension_page_contribution_invalid:
+      'This package has invalid page settings. Ask the publisher for a corrected release.',
+    extension_print_profiles_invalid:
+      'This package has invalid print settings. Ask the publisher for a corrected release.',
     extension_incompatible:
       'This package is incompatible with the current Posnic version or capabilities. Choose a compatible release.',
     extension_connector_not_provisioned:

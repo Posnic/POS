@@ -2,6 +2,10 @@
 
 // Presentation only. Signed contributions never grant data access or register
 // arbitrary host routes, URLs, selectors or executable handlers.
+function invalidSettings(code) {
+  throw Object.assign(new Error(code), { code, status: 422 });
+}
+
 function uiContributions(contributes = {}, hasView = false, extensionId) {
   const menu = ['sales', 'inventory', 'manage'].includes(contributes?.menu)
     ? contributes.menu
@@ -27,7 +31,7 @@ function uiContributions(contributes = {}, hasView = false, extensionId) {
       !['host', 'extension'].includes(page.header) ||
       !hasView
     )
-      throw new Error('extension_page_contribution_invalid');
+      invalidSettings('extension_page_contribution_invalid');
   }
   return {
     ...(contributes?.printProfiles !== undefined
@@ -41,7 +45,7 @@ function uiContributions(contributes = {}, hasView = false, extensionId) {
 function printProfiles(value, hasView) {
   if (value === undefined) return [];
   if (!hasView || !Array.isArray(value) || value.length > 12)
-    throw new Error('extension_print_profiles_invalid');
+    invalidSettings('extension_print_profiles_invalid');
   const seen = new Set();
   return value.map((v) => {
     if (
@@ -56,7 +60,7 @@ function printProfiles(value, hasView) {
       !v.methods.length ||
       v.methods.some((m) => !['html', 'pdf', 'save-pdf', 'exact'].includes(m))
     )
-      throw new Error('extension_print_profiles_invalid');
+      invalidSettings('extension_print_profiles_invalid');
     seen.add(v.id);
     return Object.freeze({
       id: v.id,

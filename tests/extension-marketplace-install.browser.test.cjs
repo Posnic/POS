@@ -44,8 +44,12 @@ test(
         'review.js',
       ]) {
         let bytes = fs.readFileSync(folder + name);
-        if (variant && name === 'extension.json')
-          bytes = Buffer.from(JSON.stringify({ ...JSON.parse(bytes), version }));
+        if (variant && name === 'extension.json') {
+          const metadata = { ...JSON.parse(bytes), version };
+          if (variant === 'wrong-page') metadata.contributes = { page: 'other' };
+          if (variant === 'wrong-print') metadata.contributes = { printProfiles: false };
+          bytes = Buffer.from(JSON.stringify(metadata));
+        }
         manifest.files.push({ path: name, sha256: AssetUpdater.hash(bytes) });
         if (variant === 'modified' && name === 'worker.cjs')
           bytes = Buffer.concat([bytes, Buffer.from('\n// changed after signing')]);
@@ -409,6 +413,8 @@ test(
       ['unsigned', 'extension_unsigned', /package is unsigned/i],
       ['wrong-key', 'extension_bad-signature', /signature is not trusted/i],
       ['modified', 'extension_hash_invalid', /package files have changed/i],
+      ['wrong-page', 'extension_page_contribution_invalid', /invalid page settings/i],
+      ['wrong-print', 'extension_print_profiles_invalid', /invalid print settings/i],
       ['withdrawn', 'extension_release_withdrawn', /release was withdrawn/i],
     ]) {
       const next = await packageZip('2.9.1', variant);
