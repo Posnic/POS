@@ -1540,10 +1540,17 @@ async function propose(
       { offer: bundle?.offer }
     );
   } catch (error) {
+    // Validate every failed lookup before using any of its outlet data.
+    await verifyChoices();
+    // Saving conversation history is asynchronous. Recheck before sending
+    // stock guidance and product choices, including the walk-in fallback.
+    const checkedReply = async (data) => {
+      await verifyChoices();
+      return data;
+    };
     // Only a new chat request can fall back to directions. Confirmation,
     // edits and retries must still stop if the reviewed customer is gone.
     if (!bundle && error instanceof drafts.InsufficientStockError) {
-      await verifyChoices();
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
         question,
       });
@@ -1552,7 +1559,7 @@ async function propose(
         answer: error.message + '\nReduce the quantity or check stock in Items. No sale was saved.',
       };
       await platform.saveMessage(req, conversation_id, 'assistant', guide);
-      return { ...guide, conversation_id };
+      return checkedReply({ ...guide, conversation_id });
     }
     if (error instanceof WalkInUnavailable) {
       const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -1568,11 +1575,9 @@ async function propose(
         answer: 'No walk-in customer. No sale saved.\n' + next,
       };
       await platform.saveMessage(req, conversation_id, 'assistant', guide);
-      return { ...guide, conversation_id };
+      return checkedReply({ ...guide, conversation_id });
     }
     if (error.picker) {
-      // Every picker must recheck current access, regardless of how it is displayed.
-      await verifyChoices();
       error.picker.quoted = quoted ? quoted[1] : null;
       if (priced) {
         if (tender) error.picker.tender = tender;
@@ -1592,8 +1597,8 @@ async function propose(
             ' each before checkout.',
         };
         await platform.saveMessage(req, conversation_id, 'assistant', data);
-        await verifyChoices();
-        return { ...data, item_picker: error.picker };
+
+        return checkedReply({ ...data, item_picker: error.picker });
       }
       const selection =
         conversationalPicker &&
@@ -1631,8 +1636,8 @@ async function propose(
             until: Date.now() + 300000,
           },
         });
-        await verifyChoices();
-        return { ...data, item_picker: { ...error.picker, choices } };
+
+        return checkedReply({ ...data, item_picker: { ...error.picker, choices } });
       }
       error.picker.discountPercent = discountPercent;
       if (tender) error.picker.tender = tender;
@@ -3057,7 +3062,6 @@ async function reviseFromChat(req, question) {
     try {
       selected = await drafts.resolveItems(await dashboard.ensureContext(req), extra, 'pos', true);
     } catch (error) {
-      await verifyChoices();
       if (error.picker) {
         const picker = { ...error.picker, quoted: change.quote, cart_review: id + ':' + revision };
         return {
@@ -3075,6 +3079,9 @@ async function reviseFromChat(req, question) {
         };
       }
       throw Object.assign(error, { statusCode: 400 });
+    } finally {
+      // Both a resolved SKU and an ambiguous choice list carry outlet data.
+      await verifyChoices();
     }
     if (selected.length !== 1) fail('Give the unit price for one item at a time.');
     quotedItem = String(selected[0].item._id);

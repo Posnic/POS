@@ -83858,6 +83858,45 @@ test('sales order invoicing reconciles recorded tax without rebooking cash or in
   if(process.env.ORDER_PROOF)require('node:fs').writeFileSync(process.env.ORDER_PROOF,JSON.stringify({question,lines:order.items,answer:review.answer,before,after:afterOrder,proof},null,2));
 });
 
+test('checkout rechecks access after resolving a quoted addition and saving shortage guidance',async t=>{
+  const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
+  await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
+  await item('OATS',{selling_price:80,available_quantity:2,track_inventory:true});
+  await item('COLA',{name:'Diet Coke',selling_price:70});
+  const users=db.collection('users');
+  const read=value=>users.updateOne({_id:owner},{$set:{'access.item.read':value}});
+  await read(true);
+  const first=await ask('Sell one OATS for cash');
+  assert.ok(first.cash_review);
+  const drafts=require('../../src/services/ask-posnic-sale-draft.service');
+  const platform=require('../../src/services/ask-posnic-platform.service');
+  const resolve=drafts.resolveItems,save=platform.saveMessage;
+  t.after(()=>{drafts.resolveItems=resolve;platform.saveMessage=save;});
+  let resolved=false,shortage=false;
+  drafts.resolveItems=async function(...args){
+    const result=await resolve.apply(this,args);
+    resolved=true;
+    await read(false);
+    return result;
+  };
+  const denied=await post('ask',{question:'Could you add two Diet Coke to my cart for 70 rupees?',
+    conversation_id:first.conversation_id,cart_review:first.cash_review+':0'},{status:403,envelope:true});
+  assert.ok(resolved&&!denied.data?.item_picker&&!denied.data?.cash_review);
+  drafts.resolveItems=resolve;
+  await read(true);
+  platform.saveMessage=async function(...args){
+    const result=await save.apply(this,args);
+    if(args[2]==='assistant'&&args[3]?.answer?.includes('Reduce the quantity')){
+      shortage=true;
+      await read(false);
+    }
+    return result;
+  };
+  const deniedStock=await post('ask',{question:'Sell 9 OATS for cash'},{status:403,envelope:true});
+  assert.ok(shortage&&!deniedStock.data?.answer);
+  assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('priced additions retain a live cart, validate the chosen SKU and settle the reviewed total once',async()=>{
   const customer=(await db.collection('customers').insertOne({...scope,name:'Walk-in'})).insertedId;
   await db.collection('branches').updateOne({_id:branch},{$set:{default_customer:customer,currency:'INR',roundOff:false,cash_register_enable:false}});
