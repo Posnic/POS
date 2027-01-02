@@ -218,6 +218,27 @@ class BackupManager {
   }
 
   loadHistory() {
+    const rows = this._storedHistory();
+    // Keep recovery warnings independent of the rotating history file.
+    try {
+      for (const name of fs.readdirSync(this.userDataPath)) {
+        if (!/^restore-[a-f0-9]{64}\.pending$/.test(name)) continue;
+        const marker = path.join(this.userDataPath, name);
+        if (marker === this.activeRestore) continue;
+        const stat = fs.lstatSync(marker);
+        if (stat.isFile()) rows.unshift({
+          timestamp: stat.mtime.toISOString(),
+          status: 'failed',
+          error: 'Restore interrupted or incomplete. Keep the shop closed and review the original backup before retrying.'
+        });
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('[BackupManager] Cannot check interrupted restores');
+    }
+    return rows;
+  }
+
+  _storedHistory() {
     try {
       if (fs.existsSync(this.historyPath)) {
         return JSON.parse(fs.readFileSync(this.historyPath, 'utf8'));
@@ -230,7 +251,7 @@ class BackupManager {
 
   appendHistory(entry) {
     try {
-      const history = this.loadHistory();
+      const history = this._storedHistory();
       history.unshift(entry);
       // Keep only last 200 history entries
       const trimmed = history.slice(0, 200);
@@ -690,7 +711,7 @@ class BackupManager {
     }
   }
 
-  async _writeRestore(db, collections, readDocuments, replace) {
+  async _writeRestore(db, collections, readDocuments, replace, beforePublish = () => {}) {
     const staged = [];
     const restored = [];
     let current;
@@ -732,6 +753,7 @@ class BackupManager {
           }
         }
         for (let i = 0; i < docs.length; i += 500) {
+          if (!replace) beforePublish();
           await collection.insertMany(docs.slice(i, i + 500), { ordered: false });
         }
         if (!replace) restored.push({ name: current, documents: docs.length });
@@ -746,6 +768,7 @@ class BackupManager {
       if (replace) await this._checkPendingWork(db);
       for (const stage of staged) {
         current = stage.target;
+        beforePublish();
         await stage.collection.rename(current, { dropTarget: true });
         stage.published = true;
         restored.push({ name: current, documents: stage.documents });
@@ -834,7 +857,8 @@ class BackupManager {
         throw new Error('Invalid backup: manifest.json not found');
       }
       
-      const manifest = JSON.parse(this._readBackupFile(backupFolder, 'manifest.json').toString('utf8'));
+      const manifestBytes = this._readBackupFile(backupFolder, 'manifest.json');
+      const manifest = JSON.parse(manifestBytes.toString('utf8'));
       if (!Array.isArray(manifest.collections) || manifest.collections.some(c =>
         !c || typeof c.name !== 'string' || !c.name || restoreStage.test(c.name) || c.name.startsWith('system.') || /[\\/\0]/.test(c.name) || c.name === '..')) {
         throw new Error('Invalid backup collection manifest');
@@ -936,11 +960,33 @@ class BackupManager {
           }
         }
 
-        const restored = await this._writeRestore(db, manifest.collections, readDocuments, options.dropExisting);
+        // An interrupted restore can leave a mixture of old and new records.
+        // A later backup of that mixture must never expire the recovery source.
+        const digest = crypto.createHash('sha256').update(manifestBytes).digest('hex');
+        const marker = path.join(this.userDataPath, 'restore-' + digest + '.pending');
+        const beforePublish = () => {
+          if (this.activeRestore) return;
+          try {
+            fs.writeFileSync(marker, '', { flag: 'wx', mode: 0o600, flush: true });
+          } catch (error) {
+            if (error.code !== 'EEXIST' || !fs.lstatSync(marker).isFile()) throw error;
+          }
+          this.activeRestore = marker;
+        };
+        const restored = await this._writeRestore(
+          db, manifest.collections, readDocuments, options.dropExisting, beforePublish
+        );
         const durationMs = Date.now() - startTime;
         const totalDocuments = restored.reduce((sum, r) => sum + (r.documents || 0), 0);
         const failures = restored.filter(r => r.error);
         const completed = restored.length - failures.length;
+        if (!failures.length && this.activeRestore) {
+          try {
+            fs.unlinkSync(marker);
+          } catch {
+            console.warn('[BackupManager] Recovery copy remains protected from automatic expiry');
+          }
+        }
         let recovery;
         if (failures.length) {
           if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
@@ -983,6 +1029,7 @@ class BackupManager {
       console.error('[BackupManager] Restore failed:', err.message);
       return { success: false, error: err.message };
     } finally {
+      this.activeRestore = null;
       this.isRunning = false;
     }
   }
@@ -1156,7 +1203,9 @@ class BackupManager {
       return false;
     }
     const bytes = this._readBackupFile(folder, 'manifest.json', root);
-    if (recorded.toString('utf8') !== crypto.createHash('sha256').update(bytes).digest('hex')) return false;
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (recorded.toString('utf8') !== digest) return false;
+    if (fs.lstatSync(path.join(this.userDataPath, 'restore-' + digest + '.pending'), { throwIfNoEntry: false })) return false;
     const files = new Set(['manifest.json']);
     for (const row of JSON.parse(bytes.toString('utf8')).collections) files.add(row.name + '.json.gz');
     const entries = fs.readdirSync(folder, { withFileTypes: true });
