@@ -51205,6 +51205,66 @@ test('stock report orders keep product identity, deduct outstanding units and sa
   assert.deepEqual(after,before);
 });
 
+test('stock report orders keep the alert list and exact spending boundary through approval',async t=>{
+  const {orders,follow,snapshot}=await reportOrderFixture(t);
+  const initial=await orders.countDocuments(scope),before=await snapshot();
+  const list=()=>ask('Show low stock items');
+  const buy=async q=>follow(q,await list());
+  const strict=await buy('Order those under ₹19.50');
+  const inclusive=await buy('Spend up to ₹19.50 on these');
+  const check=(reply,limit,units)=>{
+    assert.equal(reply.intent,'purchase_budget',reply.answer);
+    assert.equal(reply.scope.stockCost,'all');
+    assert.equal(reply.scope.budget.limit,limit);
+    assert.ok(reply.budget_review&&!reply.action&&!reply.purchase_review,reply.answer);
+    assert.equal(reply.presentation.rows.reduce((n,r)=>n+r[2],0),units);
+  };
+  check(strict,1949,5);
+  check(inclusive,1950,6);
+  check(await buy('Reorder everything on that list within INR 19.50'),1950,6);
+  check(await ask('Restock low stock items with a budget of ₹19.50'),1950,6);
+  check(await ask('Prepare purchase orders for low stock under ₹19.50'),1949,5);
+  const prepare=(r,status=201,quantities=r.presentation.rows.map(row=>row[2]))=>post('actions/draft',{
+    type:'purchase_order',payload:{source:'demand',budget:{...r.scope.budget,version:1,snapshot:r.budget_review.snapshot,quantities}}
+  },{status});
+  await prepare(strict,400,inclusive.presentation.rows.map(row=>row[2]));
+  const draft=await prepare(inclusive);
+  assert.equal(await orders.countDocuments(scope),initial);
+  await post('actions/confirm',{token:draft.token});
+  const saved=await orders.find({...scope,status:'draft'}).toArray();
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].grand_total,19.5);
+  assert.equal(saved[0].items.reduce((n,i)=>n+i.qty_ordered,0),6);
+  assert.deepEqual(await snapshot(),before);
+});
+
+test('stock report orders never expand an ambiguous or changed list to an outlet budget',async t=>{
+  const {orders,follow,debt}=await reportOrderFixture(t);
+  const initial=await orders.countDocuments(scope);
+  const check=r=>assert.ok(!r.action&&!r.purchase_review&&!r.budget_review&&!r.proposal,r.answer);
+  const question='Order them under ₹20';
+  check(await ask(question));
+  check(await follow(question,await ask('How to find low stock?')));
+  const list=()=>ask('Show low stock items');
+  for (const q of ['Order those under ₹20 each','Order those under ₹20 except Tea','Order them under USD 20','Order the first two under ₹20','Order those under ₹20 and send it']){
+    check(await follow(q,await list()));
+  }
+  const prior=await list();
+  await db.collection('items').updateOne({_id:debt},{$inc:{available_quantity:1}});
+  const changed=await follow(question,prior);
+  check(changed);
+  assert.match(changed.answer,/full current Low Stock list/i);
+  const first=await follow(question,await list());
+  const revised=await follow('Make it ₹25',first);
+  assert.equal(revised.scope.budget.limit,2500);
+  assert.ok(revised.budget_review);
+  const old=await list();
+  await item('NEW-GAP',{name:'New product',track_inventory:true,available_quantity:1,reorder_point:2,company_price:1,supplier_id:new ObjectId(),supplier_name:'Other'});
+  check(await follow(question,old));
+  check(await follow('Make it ₹30',revised));
+  assert.equal(await orders.countDocuments(scope),initial);
+});
+
 test('stock report orders distinguish whole outlet top-ups, qualified requests and directions',async t=>{
   const {orders}=await reportOrderFixture(t);
   const initial=await orders.countDocuments({});
@@ -51213,7 +51273,7 @@ test('stock report orders distinguish whole outlet top-ups, qualified requests a
     assert.equal(result.action?.type,'purchase_order',q+' '+result.answer);
     assert.ok(!result.purchase_review);
   }
-  for(const q of ['Prepare POs for low stock except Tea','Prepare purchase orders for low stock under ₹200','Prepare POs for low stock tomorrow']){
+  for(const q of ['Prepare POs for low stock except Tea','Prepare purchase orders for low stock under ₹200 per supplier','Prepare POs for low stock tomorrow']){
     const result=await ask(q);
     assert.ok(!result.action&&!result.purchase_review&&!result.proposal,q);
     assert.match(result.answer,/specify/i);

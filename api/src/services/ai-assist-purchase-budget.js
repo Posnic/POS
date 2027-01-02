@@ -458,6 +458,69 @@ function shortfallRequest(text) {
 }
 const stockList =
   /^(?:show|list)(?: me)? (?:them|those|these|the list|(?:those|these|the) (?:items|products|skus))(?: please)?[?!.]*$/i;
+function stockCap(text) {
+  const request = require('./ai-assist-request-prefix')
+    .conversationalBody(text)
+    .replace(/^(?:can|could|would) you (?:please )?/, '');
+  const order =
+    /^(?:(?:order|reorder|restock|replenish|buy)|(?:prepare|draft|make|create|raise) (?:a |the )?(?:purchase orders?|pos?|orders?) for) (.+?) ((?:under|below|less than|within|up to|no more than|with) .+)$/.exec(
+      request
+    );
+  const spend = /^spend (up to .+?) on (.+)$/.exec(request);
+  if (!order && !spend) return;
+  const subject = order ? order[1] : spend[2];
+  const cap = (order ? order[2] : spend[1]).replace(/^with (?:a )?budget of /, 'within ');
+  if (!followAmount(cap) || !moneyMention(cap)) return;
+  if (/^(?:all )?(?:the )?low[ -]stock(?: items| products| skus)?$/.test(subject)) return { cap };
+  if (
+    /^(?:all (?:of )?)?(?:these|those|them)(?: items| products| skus)?$|^(?:everything|all|all items|all products) (?:on|in|from) (?:that|this|the) list$/.test(
+      subject
+    )
+  )
+    return { cap, listed: true };
+}
+
+// A budget must not silently include products absent from the displayed report.
+function currentStockList(report, rows, branch) {
+  const ids = report?.stock_item_ids;
+  const table = report?.presentation;
+  if (
+    report?.intent !== 'low_stock' ||
+    !report.scope?.restock_all ||
+    report.scope.branch_id !== String(branch) ||
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length !== table?.stats?.[0]?.[1] ||
+    ids.length !== table?.rows?.length ||
+    new Set(ids).size !== ids.length
+  )
+    return false;
+  const displayed = new Map(ids.map((id, i) => [id, table.rows[i]]));
+  return rows.every((row) => {
+    const saved = displayed.get(String(row.item_id));
+    return (
+      saved &&
+      saved[0] === row.item_name &&
+      saved[1] === row.current_quantity &&
+      saved[2] === row.reorder_point
+    );
+  });
+}
+
+// Keep a list-based budget tied to the same stock gaps when only the cap
+// changes. An outlet-wide budget, by contrast, can use the latest inventory.
+function stockBasis(rows) {
+  const gaps = rows.map((r) => [
+    String(r.item_id),
+    r.item_name,
+    r.current_quantity,
+    r.reorder_point,
+    r.incoming,
+  ]);
+  gaps.sort(([a], [b]) => a.localeCompare(b));
+  return require('node:crypto').createHash('sha256').update(JSON.stringify(gaps)).digest('hex');
+}
+
 function spendingReply(text) {
   const value = sentence(text);
   const prefix = spending.exec(value);
@@ -1278,6 +1341,14 @@ async function plan(req, model, settings, question, prior, saved) {
     );
   const alertFilter = prior?.stockCost;
   const rows = alertFilter ? alertGaps(result.rows, alertFilter) : result.rows;
+  const listedBasis = prior?.listedStock || prior?.listedBasis ? stockBasis(rows) : undefined;
+  if (
+    (prior?.listedStock && !currentStockList(saved, rows, branchId)) ||
+    (prior?.listedBasis && prior.listedBasis !== listedBasis)
+  )
+    return clarify(
+      'Show the full current Low Stock list for this outlet first, then repeat the budget. No order was created.'
+    );
   if (alertFilter && !rows.length)
     return clarify(
       result.excluded
@@ -1402,6 +1473,7 @@ async function plan(req, model, settings, question, prior, saved) {
     scope: {
       ...result.plan,
       ...(alertFilter ? { stockCost: alertFilter } : {}),
+      ...(listedBasis ? { listedBasis } : {}),
       ...(gaps ? { shortfalls: true } : {}),
       ...(edited ? { edited: true } : {}),
       branch_id: String(branchId),
@@ -1567,6 +1639,7 @@ async function plan(req, model, settings, question, prior, saved) {
 module.exports = {
   select,
   stockList,
+  stockCap,
   spendingReply,
   capReply,
   revision,

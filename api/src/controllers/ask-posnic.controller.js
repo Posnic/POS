@@ -2310,8 +2310,10 @@ class AskPosnicController {
       if (revisedItem) return res.json({ type: 'success', data: revisedItem });
       const inventoryChat = require('../services/ai-assist-inventory-chat');
       const drafts = require('../services/ask-posnic-inventory-drafts.service');
-      const reorderRequest = drafts.reference(question);
       const purchasing = require('../services/ai-assist-purchase-budget');
+      const stockCap =
+        !req.body.checkout_draft && !req.body.cart_review && purchasing.stockCap(question);
+      const reorderRequest = stockCap ? { stockReportOnly: true } : drafts.reference(question);
       const budgetRequest = purchasing.matches(question);
       const budgetMeasure = purchasing.budgetMeasure(question);
       const budgetRevision = purchasing.revision(question);
@@ -2564,6 +2566,23 @@ class AskPosnicController {
             (await platform.previousAnswer(req, req.body.conversation_id, {
               requireLastMessage: true,
             }));
+          if (stockCap) {
+            const id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
+              question,
+            });
+            const plan = await purchasePlanReply(
+              req,
+              preferences,
+              model,
+              reorder.options(),
+              stockCap.cap,
+              { branch_id: String(model.branchId), stockCost: 'all', listedStock: stockCap.listed },
+              id,
+              undefined,
+              previous
+            );
+            return res.json({ type: 'success', data: plan });
+          }
           if (
             reorderRequest &&
             !reorderRequest.qualified &&
