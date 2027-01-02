@@ -905,6 +905,7 @@ async function readReport(
           cost,
           images,
           financials: dashboard.canSeeFinancials(req.user),
+          locale,
           timeZone: model.timeZone,
         },
         exportPage
@@ -1029,7 +1030,7 @@ async function reviewFields(
   items,
   match,
   intent,
-  { gaps, combined, cost, images, financials, timeZone },
+  { gaps, combined, cost, images, financials, timeZone, locale },
   exportPage
 ) {
   const blank = (field) => ({ $or: [{ [field]: null }, { [field]: /^\s*$/ }] });
@@ -1130,22 +1131,45 @@ async function reviewFields(
           label +
           '.';
   const checkedAt = new Date();
-  const checkedDate = checkedAt.toLocaleDateString('en-GB', {
+  const localized = !combined && !gaps && (locale === 'hi' || locale === 'ta');
+  const checkedDate = checkedAt.toLocaleDateString(localized ? locale : 'en-GB', {
     timeZone: timeZone || 'UTC',
     dateStyle: 'medium',
   });
   const labels = checks.map((check) => check.label);
-  const note = gaps
-    ? labels.length === 1
-      ? 'Missing ' + labels[0].toLowerCase() + '.'
-      : 'Missing ' + (gaps.match === 'all' ? 'all of' : 'any of') + ': ' + labels.join(', ') + '.'
-    : combined
-      ? 'Fields checked: ' + checks.map((check) => check.label).join(', ') + '.'
-      : images
-        ? 'Checked the cover photo and gallery at this outlet.'
-        : cost
-          ? 'Item catalog checked on ' + checkedDate + '. Zero is a recorded cost.'
-          : 'Zero is a recorded price. Open-price items are excluded.';
+  const notes = localized
+    ? {
+        hi: {
+          limit: 'पहले 50 उत्पाद दिखाए गए हैं। ',
+          image: 'इस शाखा में मुख्य फ़ोटो और गैलरी दोनों जाँची गई हैं।',
+          cost: checkedDate + ' को जाँच की गई। शून्य भी दर्ज लागत है।',
+          price: 'शून्य भी दर्ज मूल्य है। बिक्री के समय कीमत तय होने वाले उत्पाद शामिल नहीं हैं।',
+        },
+        ta: {
+          limit: 'முதல் 50 பொருட்கள் காட்டப்பட்டுள்ளன. ',
+          image: 'இந்தக் கிளையில் முதன்மைப் படமும் படத் தொகுப்பும் சரிபார்க்கப்பட்டன.',
+          cost:
+            checkedDate +
+            ' அன்று சரிபார்க்கப்பட்டது. பூஜ்ஜியம் எனப் பதிவிட்ட கொள்முதல் விலையும் கணக்கில் சேரும்.',
+          price:
+            'பூஜ்ஜியம் எனப் பதிவிட்ட விலையும் கணக்கில் சேரும். விற்பனையின்போது விலை நிர்ணயிக்கும் பொருட்கள் சேர்க்கப்படவில்லை.',
+        },
+      }[locale]
+    : undefined;
+  const limit = notes?.limit || 'Showing the first 50 products. ';
+  const note = notes
+    ? notes[images ? 'image' : cost ? 'cost' : 'price']
+    : gaps
+      ? labels.length === 1
+        ? 'Missing ' + labels[0].toLowerCase() + '.'
+        : 'Missing ' + (gaps.match === 'all' ? 'all of' : 'any of') + ': ' + labels.join(', ') + '.'
+      : combined
+        ? 'Fields checked: ' + checks.map((check) => check.label).join(', ') + '.'
+        : images
+          ? 'Checked the cover photo and gallery at this outlet.'
+          : cost
+            ? 'Item catalog checked on ' + checkedDate + '. Zero is a recorded cost.'
+            : 'Zero is a recorded price. Open-price items are excluded.';
   const suggestions =
     gaps && labels.length > 1 && !exportPage
       ? [
@@ -1178,7 +1202,7 @@ async function reviewFields(
             : 'Missing selling prices',
       ...table,
       catalogCount: count,
-      note: (count > 50 ? 'Showing the first 50 products. ' : '') + note,
+      note: (count > 50 ? limit : '') + note,
     },
   };
 }

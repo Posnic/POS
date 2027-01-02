@@ -48602,7 +48602,10 @@ test('single missing catalog fields share language and outlet rules with combine
       assert.equal(result.intent,intent,question+' / '+result.answer);
       if(/[\p{Script=Tamil}\p{Script=Devanagari}]/u.test(question)){
         assert.match(result.answer,/ · 1$/u,question);
-        assert.match(result.answer,/\p{Script=Tamil}/u.test(question)?/\p{Script=Tamil}/u:/\p{Script=Devanagari}/u,question);
+        const language=/\p{Script=Tamil}/u.test(question)?/\p{Script=Tamil}/u:/\p{Script=Devanagari}/u;
+        assert.match(result.presentation.note,language,question);
+        if(field!=='PHOTO')assert.match(result.presentation.note,/शून्य|பூஜ்ஜியம்/u,question);
+        assert.match(result.answer,language,question);
       }
       assert.deepEqual(result.presentation.rows.map(row=>row[1]),[field],question);
       assert.ok(!result.proposal&&!result.action);
