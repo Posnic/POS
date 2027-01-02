@@ -21,6 +21,7 @@
  */
 
 const mongoose = require('mongoose');
+const BaseModel = require('../../../src/models/base.model');
 
 const repo = require('../../../src/repositories/sale.repository');
 
@@ -66,8 +67,16 @@ const BRANCH = { license: LICENSE };
 
 /** Ask the till what a set of picks costs on this dish. */
 function priceFor(chosen, dish = DISH, docs = GROUPS) {
-  repo.getCollection = jest.fn().mockResolvedValue({
-    find: jest.fn().mockReturnValue({ toArray: jest.fn().mockResolvedValue(docs) }),
+  jest.spyOn(BaseModel, 'getDb').mockResolvedValue({
+    collection(name) {
+      expect(name).toBe('modifier_groups');
+      return {
+        find(query) {
+          expect(query.license).toEqual(LICENSE);
+          return { toArray: async () => docs };
+        },
+      };
+    },
   });
   return repo._priceModifiers(chosen, dish, BRANCH);
 }
