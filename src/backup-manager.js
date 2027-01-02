@@ -43,6 +43,7 @@ class BackupManager {
     this.dbName = options.dbName || 'PosnicPro';
     
     this.configPath = path.join(this.userDataPath, 'backup-config.json');
+    this.restorePlan = path.join(this.userDataPath, 'restore-publication.json');
     this.historyPath = path.join(this.userDataPath, 'backup-history.json');
     
     this.scheduleTimer = null;
@@ -270,6 +271,9 @@ class BackupManager {
    * @returns {Promise<{success, path, size, skipped, error}>}
    */
   async runBackup(options = {}) {
+    if (fs.existsSync(this.restorePlan)) {
+      return { success: false, error: 'Restore interrupted. Restart to recover before continuing.' };
+    }
     if (this.isRunning) {
       return { success: false, error: 'A backup is already in progress' };
     }
@@ -710,8 +714,148 @@ class BackupManager {
     }
   }
 
+  // A standalone database can rename only one collection at a time. Keep
+  // the verified stages until the whole publication can be accounted for.
+  async _identity(db, name) {
+    const info = await db.listCollections({ name }).next();
+    if (!info) return null;
+    const id = info.info?.uuid?.toString('hex');
+    if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Cannot identify restore collection');
+    return id;
+  }
+
+  async _stageHash(collection, documents) {
+    const hash = crypto.createHash('sha256');
+    let count = 0;
+    for await (const bytes of collection.find({}, { raw: true, sort: { _id: 1 } })) {
+      hash.update(bytes);
+      count++;
+    }
+    if (count !== documents) throw new Error('Incomplete restore stage');
+    return hash.digest('hex');
+  }
+
+  async _recordPublication(db, staged, replace, digest) {
+    const entries = [];
+    for (const stage of staged) {
+      const name = stage.collection.collectionName;
+      const id = await this._identity(db, name);
+      if (!id || !restoreStage.test(name)) throw new Error('Missing restore stage');
+      entries.push({ name, id, target: stage.target, documents: stage.documents,
+        hash: await this._stageHash(stage.collection, stage.documents),
+        prior: await this._identity(db, stage.target) });
+    }
+    await this._checkPendingWork(db);
+    const plan = { version: 1, database: this.dbName, digest, replace, entries };
+    const temporary = this.restorePlan + '.' + crypto.randomBytes(12).toString('hex');
+    fs.writeFileSync(temporary, JSON.stringify(plan), { flag: 'wx', mode: 0o600, flush: true });
+    // Publish a complete plan exclusively before the first live write.
+    try {
+      fs.linkSync(temporary, this.restorePlan);
+    } finally {
+      try { fs.unlinkSync(temporary); } catch { /* Unlinked from recovery. */ }
+    }
+  }
+
+  async _appendStage(db, stage, retry) {
+    const target = db.collection(stage.target);
+    const { BSON } = require('mongodb');
+    let batch = [];
+    const insert = async () => {
+      if (batch.length) await target.insertMany(batch, { ordered: true, writeConcern: { j: true } });
+      batch = [];
+    };
+    // Preserve exact BSON types and the IDs generated during staging.
+    for await (const row of stage.collection.find({}, { promoteValues: false })) {
+      if (retry) {
+        const saved = await target.findOne({ _id: { $eq: row._id } }, { promoteValues: false });
+        if (saved) {
+          if (!BSON.serialize(saved).equals(BSON.serialize(row))) throw new Error('Restore record changed');
+          continue;
+        }
+      }
+      batch.push(row);
+      if (batch.length === 500) await insert();
+    }
+    await insert();
+  }
+
+  async _publishStage(db, stage, replace, retry = false) {
+    if (replace) {
+      await stage.collection.rename(stage.target, { dropTarget: true, writeConcern: { j: true } });
+      stage.published = true;
+    } else {
+      await this._appendStage(db, stage, retry);
+    }
+  }
+
+  async recoverPublication(clearSession) {
+    const stat = fs.lstatSync(this.restorePlan, { throwIfNoEntry: false });
+    if (!stat) return;
+    if (!stat.isFile() || this.isRunning || fs.existsSync(path.join(this.userDataPath, 'posnic-cloud.json')))
+      throw new Error('Cannot recover a local restore on this device.');
+    this.isRunning = true;
+    let client;
+    try {
+      client = new (require('mongodb').MongoClient)(this.getMongoUri());
+      const readPlan = () => this._readBackupFile(this.userDataPath, path.basename(this.restorePlan));
+      const bytes = readPlan();
+      const plan = JSON.parse(bytes.toString('utf8'));
+      if (plan.version !== 1 || plan.database !== this.dbName || typeof plan.replace !== 'boolean' ||
+          !/^[a-f0-9]{64}$/.test(plan.digest) || !Array.isArray(plan.entries) || !plan.entries.length)
+        throw new Error('Invalid restore plan');
+      const marker = path.join(this.userDataPath, 'restore-' + plan.digest + '.pending');
+      if (!fs.lstatSync(marker).isFile()) throw new Error('Missing restore marker');
+      await client.connect();
+      const db = client.db(this.dbName);
+      const pending = [];
+      const seen = new Set();
+      for (const entry of plan.entries) {
+        const { name, target, id, prior, documents } = entry;
+        if (typeof target !== 'string' || !target || !this._includedCollection({ name: target, type: 'collection' }) ||
+            !restoreStage.test(name) || !/^[a-f0-9]{32}$/.test(id) || seen.has(name) || seen.has(target) ||
+            !Number.isSafeInteger(documents) || documents < 0) throw new Error('Invalid restore stage');
+        seen.add(name);
+        seen.add(target);
+        const current = await this._identity(db, target);
+        const published = plan.replace && current === id;
+        if (published) {
+          if (await this._stageHash(db.collection(target), documents) !== entry.hash)
+            throw new Error('Published records changed');
+          continue;
+        }
+        if ((current !== prior && (plan.replace || prior !== null)) || await this._identity(db, name) !== id)
+          throw new Error('Restore destination changed');
+        const collection = db.collection(name);
+        if (await this._stageHash(collection, documents) !== entry.hash) throw new Error('Restore stage changed');
+        pending.push({ collection, target, documents });
+      }
+      if (pending.length) await this._checkPendingWork(db);
+      for (const stage of pending) await this._publishStage(db, stage, plan.replace, true);
+      const needsWizard = !(await db.collection('users').findOne({}, { projection: { _id: 1 } }));
+      if (!readPlan().equals(bytes)) throw new Error('Restore plan changed');
+      if (clearSession) await clearSession();
+      fs.unlinkSync(this.restorePlan);
+      if (!plan.replace) for (const stage of pending) await stage.collection.drop().catch(() => {});
+      try { fs.unlinkSync(marker); } catch {
+        console.warn('[BackupManager] Recovery copy remains protected from automatic expiry');
+      }
+      const rows = plan.entries.map(e => ({ name: e.target, documents: e.documents }));
+      this.appendHistory({ status: 'restored', timestamp: new Date().toISOString(),
+        collections: rows.length, totalDocuments: rows.reduce((n, row) => n + row.documents, 0),
+        queuedForReview: BackupManager._queuedForReview(rows), dropExisting: plan.replace });
+      return { needsWizard };
+    } catch {
+      throw new Error('Restore incomplete. Keep the shop closed. Preserve the device and original backup for recovery.');
+    } finally {
+      this.isRunning = false;
+      await client?.close();
+    }
+  }
+
   async _writeRestore(db, collections, readDocuments, replace, beforePublish = () => {}) {
     const staged = [];
+    let keepStages = false;
     const restored = [];
     let current;
     try {
@@ -724,38 +868,34 @@ class BackupManager {
         if (localAccess.has(info.name)) continue;
         current = info.name;
         const docs = readDocuments(info);
-        let collection = db.collection(current);
-        if (replace) {
-          const previous = await db.listCollections({ name: current }).next();
-          if (previous && (previous.type !== 'collection' || previous.options?.capped ||
-              previous.options?.timeseries || previous.options?.clusteredIndex)) {
-            throw new Error('Cannot replace a special collection');
-          }
-          const indexes = previous ? await collection.listIndexes().toArray() : [];
-          const name = '_posnic_restore_' + crypto.randomBytes(16).toString('hex');
-          collection = await db.createCollection(name, previous?.options || {});
-          staged.push({ collection, target: current, documents: docs.length });
-          for (const spec of indexes) {
-            if (spec.name === '_id_') continue;
-            const { key, v, ns, ...settings } = spec;
-            // MongoDB returns a text index using internal keys. Restore its
-            // declared fields in the same position within any compound key.
-            const fields = [];
-            for (const [field, direction] of Object.entries(key)) {
-              if (field === '_fts' && direction === 'text' && settings.weights) {
-                for (const term of Object.keys(settings.weights)) fields.push([term, 'text']);
-              } else if (field !== '_ftsx' || key._fts !== 'text') {
-                fields.push([field, direction]);
-              }
+        const target = db.collection(current);
+        const previous = await db.listCollections({ name: current }).next();
+        if (previous && (previous.type !== 'collection' || previous.options?.capped ||
+            previous.options?.timeseries || previous.options?.clusteredIndex)) {
+          throw new Error('Cannot replace a special collection');
+        }
+        const indexes = replace && previous ? await target.listIndexes().toArray() : [];
+        const name = '_posnic_restore_' + crypto.randomBytes(16).toString('hex');
+        const collection = await db.createCollection(name, replace ? previous?.options || {} : {});
+        staged.push({ collection, target: current, documents: docs.length });
+        for (const spec of indexes) {
+          if (spec.name === '_id_') continue;
+          const { key, v, ns, ...settings } = spec;
+          // MongoDB returns a text index using internal keys. Restore its
+          // declared fields in the same position within any compound key.
+          const fields = [];
+          for (const [field, direction] of Object.entries(key)) {
+            if (field === '_fts' && direction === 'text' && settings.weights) {
+              for (const term of Object.keys(settings.weights)) fields.push([term, 'text']);
+            } else if (field !== '_ftsx' || key._fts !== 'text') {
+              fields.push([field, direction]);
             }
-            await collection.createIndex(fields, settings);
           }
+          await collection.createIndex(fields, settings);
         }
         for (let i = 0; i < docs.length; i += 500) {
-          if (!replace) beforePublish();
-          await collection.insertMany(docs.slice(i, i + 500), { ordered: false });
+          await collection.insertMany(docs.slice(i, i + 500), { ordered: false, writeConcern: { j: true } });
         }
-        if (!replace) restored.push({ name: current, documents: docs.length });
       }
 
       // A standalone server cannot switch several namespaces atomically.
@@ -764,20 +904,24 @@ class BackupManager {
       // before retrying. Never bypass the pending-work check.
       // The copy can take minutes. A new offline sale or counter reply
       // during staging must prevent the switch.
-      if (replace) await this._checkPendingWork(db);
+      await this._checkPendingWork(db);
+      if (staged.length) {
+        await beforePublish(staged);
+        keepStages = true;
+      }
       for (const stage of staged) {
         current = stage.target;
-        beforePublish();
-        await stage.collection.rename(current, { dropTarget: true });
-        stage.published = true;
+        await this._publishStage(db, stage, replace);
         restored.push({ name: current, documents: stage.documents });
       }
+      if (this.activeRestore) fs.unlinkSync(this.restorePlan);
+      keepStages = false;
     } catch (error) {
       console.error('[BackupManager] Restore failed for', current, error.message);
       restored.push({ name: current, error: error.message });
     } finally {
       for (const stage of staged) {
-        if (stage.published) continue;
+        if (keepStages || stage.published) continue;
         try {
           await stage.collection.drop();
         } catch (error) {
@@ -824,11 +968,16 @@ class BackupManager {
    * @returns {Promise<{success, restored, error}>}
    */
   async restoreBackup(backupFolder, options = {}) {
+    if (fs.existsSync(this.restorePlan)) {
+      return { success: false, error: 'Restore interrupted. Restart to recover before continuing.' };
+    }
+    if (this.activeRequests) return { success: false, error: 'Wait for active requests to finish before restoring.' };
     if (this.isRunning) {
       return { success: false, error: 'A backup operation is in progress' };
     }
     
     this.isRunning = true;
+    this.restoring = true;
     const startTime = Date.now();
     
     try {
@@ -963,7 +1112,7 @@ class BackupManager {
         // A later backup of that mixture must never expire the recovery source.
         const digest = crypto.createHash('sha256').update(manifestBytes).digest('hex');
         const marker = path.join(this.userDataPath, 'restore-' + digest + '.pending');
-        const beforePublish = () => {
+        const beforePublish = async staged => {
           if (this.activeRestore) return;
           try {
             fs.writeFileSync(marker, '', { flag: 'wx', mode: 0o600, flush: true });
@@ -971,6 +1120,7 @@ class BackupManager {
             if (error.code !== 'EEXIST' || !fs.lstatSync(marker).isFile()) throw error;
           }
           this.activeRestore = marker;
+          await this._recordPublication(db, staged, !!options.dropExisting, digest);
         };
         const restored = await this._writeRestore(
           db, manifest.collections, readDocuments, options.dropExisting, beforePublish
@@ -988,7 +1138,9 @@ class BackupManager {
         }
         let recovery;
         if (failures.length) {
-          if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
+          if (fs.existsSync(this.restorePlan)) {
+            recovery = 'Restore incomplete. Keep this shop closed. Restart to recover the staged records before selling.';
+          } else if (failures.some(r => r.name === '_posnic_sync' || r.name === 'sync_outbox')) {
             recovery = 'Restore incomplete. Keep this shop closed. Preserve both the backup and this device. Reconcile pending sync work before retrying or restore to an empty installation.';
           } else if (options.dropExisting && completed === 0) {
             recovery = 'Restore incomplete. The replacement could not be confirmed. Check the backup, available space and pending sync work before retrying.';
@@ -1028,6 +1180,7 @@ class BackupManager {
       console.error('[BackupManager] Restore failed:', err.message);
       return { success: false, error: err.message };
     } finally {
+      this.restoring = fs.existsSync(this.restorePlan);
       this.activeRestore = null;
       this.isRunning = false;
     }
