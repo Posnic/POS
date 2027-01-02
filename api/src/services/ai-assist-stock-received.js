@@ -18,6 +18,12 @@ function hindiReceiptDay(text) {
   const source =
     /^(?:(आज|कल) )?(?:सप्लायर(?:्स|ों)?|आपूर्तिकर्ता(?:ओं)?) से (?:(आज|कल) )?(.+)$/u.exec(text);
   if (!source || Boolean(source[1]) === Boolean(source[2])) return;
+  if (
+    /^प्राप्त (?:हुए|हुआ|हुई) (?:आइटम्स|आइटम|माल|उत्पाद|सामान) (?:क्या|कौन से) (?:हैं|है|थे|था)$/u.test(
+      source[3]
+    )
+  )
+    return source[1] || source[2];
   const goods =
     /^(?:कौन(?:[ -]कौन)? (?:सा|सी|से)|क्या) (?:चीज़?ें|सामान|माल|उत्पाद|आइटम|वस्तुएँ) (.+)$/u.exec(
       source[3]
@@ -44,6 +50,7 @@ function receivedPeriod(question) {
     /^what (?:items |goods |stock |products )?(?:arrived|came in|showed up|was delivered) from (?:our |the )?suppliers (?:earlier )?(today|yesterday)$/,
     /^(?:(?:ah|fala aí|me diga|me diz), )?quais (?:itens|produtos|mercadorias) (?:(?:chegaram|vieram|foram recebid(?:os|as)) dos|foram entregues pelos) fornecedores (hoje|ontem)(?: mesmo)?$/u,
     /^¿?qué (?:productos|artículos) (?:llegaron|vinieron) (hoy|ayer) de (?:los )?proveedores$/u,
+    /^(இன்றைக்கு|இன்று|நேற்று) (?:சப்ளையரிடமிருந்து|சப்ளையர்களிடமிருந்து) (?:பெற்ற|பெறப்பட்ட) (?:பொருட்கள்|உருப்புகள்|சரக்கு) (?:என்ன|எவை)$/u,
     /^(இன்றைக்கு|இன்று|நேற்று) (?:(?:சப்ளையர்ல|சப்ளையர்(?:ஸ்)?கிட்ட|சப்ளையர்ஸிடம) இருந்து|சப்ளையரிடமிருந்து|சப்ளையர்களிடமிருந்து) (?:எந்த|எந்தப்|என்ன|என்னென்ன) (?:ஐட்டம்|ஐட்டங்க(?:ள்)?|பொருட்கள்|சரக்கு) (?:வந்துச்சு|வந்திருக்கு|வந்தன|வந்தது|பெறப்பட்டன|பெறப்பட்டுள்ளன)$/u,
   ];
   for (const pattern of dates) {
