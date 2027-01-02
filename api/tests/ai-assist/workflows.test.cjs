@@ -48805,6 +48805,29 @@ test('catalog name and pricing reports use assigned products without offering sh
   assert.deepEqual(await read(),before);
 });
 
+test('spoken missing price filters separate purchase costs, retail prices and unsupported scopes',async()=>{
+  await setMode('read');
+  await item('PRICE',{selling_price:null,company_price:12});
+  await item('COST',{company_price:null,selling_price:17});
+  await item('ZERO',{company_price:0,selling_price:0});
+  await item('OTHER',{company_price:null,selling_price:null,branch_id:otherBranch});
+  for(const [q,intent,sku] of [
+    ['Locate items where the buying cost is missing.','missing_purchase_costs','COST'],
+    ['Okay, so, list the items where, um, the purchase costs are missing, got it.','missing_purchase_costs','COST'],
+    ['Could you locate products that are missing retail prices?','missing_selling_prices','PRICE'],
+    ['Uh, I need to find, let me see, the items where selling prices are missing, right?','missing_selling_prices','PRICE'],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,intent,q);
+    assert.deepEqual(result.presentation.rows.map(row=>row[1]),[sku],q);
+    assert.ok(!result.proposal&&!result.action);
+  }
+  for(const q of ['Locate products where the price is missing at North','Find items where costs are not missing','Locate items where retail prices are missing or higher than cost']){
+    const result=await ask(q);
+    assert.ok(!['incomplete_catalog','missing_purchase_costs','missing_selling_prices'].includes(result.intent),q);
+  }
+});
+
 test('single missing catalog fields share language and outlet rules with combined reports',async()=>{
   await setMode('read');
   await item('PRICE',{selling_price:null,image:'a.jpg'});
