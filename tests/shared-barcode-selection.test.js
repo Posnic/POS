@@ -156,3 +156,25 @@ test('switch invalidates outstanding item detail and shared barcode selection', 
     assert.deepEqual(added, []);
     assert.equal(pos.sales.itemCache._map.A, undefined);
 });
+
+test('barcode retry alerts belong to the branch that started the lookup', () => {
+    const {pos, added, errors} = setup([]);
+    const failures = [];
+    pos.get = (_, done, fail) => failures.push(fail);
+    pos.saleBranchRevision = 1;
+    pos.sales.addByBarcode('123');
+    pos.sales.addByBarcode('456');
+    pos.branchSwitchPending = true;
+    failures.shift()();
+    assert.deepEqual(errors, []);
+
+    pos.branchSwitchPending = false;
+    pos.saleBranchRevision = 3;
+    failures.shift()();
+    assert.deepEqual(errors, []);
+
+    pos.sales.addByBarcode('789');
+    failures.shift()();
+    assert.deepEqual(errors, ['Could not look up the barcode. Please try again.']);
+    assert.deepEqual(added, []);
+});
