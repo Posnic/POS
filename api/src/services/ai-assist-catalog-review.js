@@ -846,11 +846,12 @@ async function fromChat(req, question, preferences, intent) {
             : 'In Inventory → Items, compare the selling price before tax with the unit purchase cost.\nUse Posnic Cloud to run live shop reports in chat.';
       return saveReply(req, question, { intent: 'help', cloud_offer: 'signup', answer });
     }
+    const { cloudPrompt } = require('./ai-assist-workflows');
     const manualField =
       locale === 'en' && (reportFields.has(intent) || intent === 'incomplete_catalog');
     if (
       (manualField || localizedCopy || intent === 'missing_product_images') &&
-      req.assistAccess.state === 'community'
+      ['community', 'unknown'].includes(req.assistAccess.state)
     ) {
       let [, step] = localizedCopy || photoCopy.en;
       if (manualField && intent !== 'missing_product_images') {
@@ -866,6 +867,17 @@ async function fromChat(req, question, preferences, intent) {
         const list = new Intl.ListFormat('en').format(keys.map((key) => labels[key]));
         step = 'In Inventory → Items, open a product and check its ' + list + '.';
       }
+      if (req.assistAccess.state === 'unknown') {
+        const retry = {
+          hi: 'Cloud की पुष्टि नहीं हो सकी। कनेक्शन जाँचकर फिर कोशिश करें।',
+          ta: 'Cloud அணுகலை உறுதிப்படுத்த முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.',
+          es: 'No se pudo verificar el acceso a Cloud. Revisa la conexión e inténtalo de nuevo.',
+          pt: 'Não foi possível verificar o acesso ao Cloud. Confira a conexão e tente novamente.',
+        };
+        const notice =
+          retry[locale] || cloudPrompt('unknown', 'run live shop reports in chat').answer;
+        return saveReply(req, question, { intent: 'help', answer: step + '\n' + notice });
+      }
       return saveReply(req, question, {
         intent: 'help',
         cloud_offer: 'signup',
@@ -877,7 +889,6 @@ async function fromChat(req, question, preferences, intent) {
             : require('./ai-assist-inventory-guide').reportLimit(locale)),
       });
     }
-    const { cloudPrompt } = require('./ai-assist-workflows');
     return saveReply(req, question, {
       intent: 'help',
       ...cloudPrompt(req.assistAccess.state, 'run live shop reports in chat'),
