@@ -4,10 +4,35 @@ const moment = require('moment-timezone');
 const CouponService = require('./coupon.service');
 const platform = require('./ask-posnic-platform.service');
 
+// Keep the entire product phrase so a qualifier cannot silently widen an offer.
+function spokenOffer(input) {
+  if (input.length > 260) return input;
+  const request = input.replace(/^(?:can|could) we /i, '');
+  const reverse = /^give ([a-z]+|\d+) free for every ([a-z]+|\d+) (.+)$/i.exec(request);
+  const first = /^make (.{1,160}) (buy (?:[a-z]+|\d+) get (?:[a-z]+|\d+) free)$/i.exec(request);
+  const deal =
+    /^do (?:a )?(buy (?:[a-z]+|\d+) get (?:[a-z]+|\d+) free(?: offer| deal| promotion)?) (?:for|on) (.+)$/i.exec(
+      request
+    );
+  const product = reverse?.[3] || first?.[1] || deal?.[2];
+  if (
+    !product ||
+    /^(?:it|that|this|them|the (?:deal|offer|coupon|promotion))$/i.test(product) ||
+    /\b(?:and|or|not|cancel|disable|without|unless|if|except|exclude|for|on|after|before|limit|per|all|any)\b|[,&;]/i.test(
+      product
+    )
+  )
+    return input;
+  const rule = reverse
+    ? 'buy ' + reverse[2] + ' get ' + reverse[1] + ' free'
+    : first?.[2] || deal[1];
+  return rule + ' on ' + product;
+}
+
 // Split the rule from the product without normalizing numbers inside a name.
 // Both the price break and the free unit must use the same selling unit.
 function quantityTerms(command) {
-  const input = command.trim().replace(/\s+/g, ' ');
+  const input = spokenOffer(command.trim().replace(/\s+/g, ' '));
   const prefix =
     /^(?:create|launch|set up|add|make|issue|generate|run|start) (?:a )?(?:(?:coupon|promotion|offer|promo code) (?:called |named )?(?!(?:buy|for|with|giving) )([a-z0-9_-]{2,32}) (?:(?:for|with|giving) )?)?(?:quantity discount )?/i.exec(
       input
@@ -58,6 +83,94 @@ function quantityTerms(command) {
   };
 }
 
+// Interpret written calendar dates without the host's locale or current year.
+// Keep date-only strings until review resolves the outlet time zone.
+function seasonalDates(input) {
+  const text = input.replace(/(\d), (?=\d{4}\b)/g, '$1 ');
+  const date = (value, formats) => moment.utc(value, formats, 'en', true);
+  const month = date(text, ['MMMM YYYY', 'MMM YYYY']);
+  const iso = 'YYYY-MM-DD';
+  if (month.isValid()) return { start: month.format(iso), end: month.endOf('month').format(iso) };
+  const parts = text.split(/ (?:through|to|until) /i);
+  if (parts.length !== 2) return;
+  let [start, end] = parts;
+  const year = / (\d{4})$/.exec(end)?.[1];
+  if (year && /^[a-z]+ \d{1,2}$/i.test(start)) {
+    if (/^\d{1,2} \d{4}$/.test(end)) end = start.split(' ')[0] + ' ' + end;
+    start += ' ' + year;
+  }
+  if (year && /^\d{1,2} [a-z]+$/i.test(start)) start += ' ' + year;
+  const formats = [
+    iso,
+    'D MMMM YYYY',
+    'D MMM YYYY',
+    'MMMM D YYYY',
+    'MMM D YYYY',
+    'DD MMMM YYYY',
+    'DD MMM YYYY',
+    'MMMM DD YYYY',
+    'MMM DD YYYY',
+  ];
+  const first = date(start, formats),
+    last = date(end, formats);
+  if (first.isValid() && last.isValid() && !first.isAfter(last))
+    return { start: first.format(iso), end: last.format(iso) };
+}
+
+async function followSeasonal(req, question) {
+  if (
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    question.length > 230
+  )
+    return;
+  const input = question.trim().replace(/\s+/g, ' ').replace(/[.!]$/, '');
+  const details =
+    /^(?:(?:coupon |promo )?code[:]? )?([a-z0-9_-]{2,32}),? (?:(?:for|at|with) )?(\d{1,3}(?:\.\d{1,2})?) *(?:%|percent)(?: off| discount)?,? (?:from |for |in )?(.+)$/i.exec(
+      input
+    );
+  if (
+    !details ||
+    /^(?:not|no|cancel|stop|remove|delete|except|only|apply|give|discount|off|use|add|make|set|change|create|offer|code|coupon|tax|gst)$/i.test(
+      details[1]
+    )
+  )
+    return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const branch = String(req.tenantContext.branchId);
+  if (!req.assistAccess.cloud) {
+    if (
+      req.assistAccess.state === 'community' &&
+      last?.intent === 'help' &&
+      last.seasonalGuide === branch
+    )
+      return { kind: 'seasonal_coupon', manualOnly: true };
+    return;
+  }
+  if (
+    last?.intent !== 'catalog_setup' ||
+    last.catalog_kind !== 'seasonal_coupon' ||
+    last.catalog_branch !== branch
+  )
+    return;
+  return seasonalOffer(details[1], details[2], details[3]);
+}
+
+function seasonalOffer(code, rate, calendar) {
+  const dates = seasonalDates(calendar);
+  if (!dates) return { kind: 'seasonal_coupon', setup: true, unmatchedTerms: true };
+  return {
+    kind: 'seasonal_coupon',
+    code: code.toUpperCase(),
+    rate: Number(rate),
+    customer: null,
+    ...dates,
+  };
+}
+
 function quantityEdit(input) {
   const code = /^(?:change|set) (?:the )?(?:coupon |checkout )?code to ([a-z0-9_-]{2,32})$/i.exec(
     input
@@ -89,6 +202,64 @@ function quantityEdit(input) {
     return { rule: offer.rule, rate: offer.rate };
 }
 
+// Only an immediate setup reply can omit the creation verb. Keep the product
+// text intact, including sizes, and let the regular coupon validator decide.
+async function setupQuantity(req, question) {
+  if (
+    !req.body.conversation_id ||
+    req.body.cart_review ||
+    req.body.checkout_draft ||
+    question.length > 300
+  )
+    return;
+  const input = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^please /i, '')
+    .replace(/[.?!]+$/, '')
+    .trim();
+  const buy =
+    /^buy (\d+|[a-z]+)(?: or more)?(?: (.+?))?,? (?:and )?get (\d+(?:\.\d{1,2})?) *(?:%|percent) off((?: (?:this|next) weekend)?)$/i.exec(
+      input
+    );
+  const rate =
+    /^(\d+(?:\.\d{1,2})?) *(?:%|percent) off (?:for )?(?:when buying )?(\d+|[a-z]+)(?:\+| or more)(?= |$)(.*)$/i.exec(
+      input
+    );
+  let command;
+  if (buy) {
+    const product = buy[2] && !/^(?:units?|items?)$/i.test(buy[2]) ? buy[2] : '';
+    command = buy[3] + '% off ' + buy[1] + ' or more' + (product ? ' on ' + product : '') + buy[4];
+  } else if (rate) command = rate[1] + '% off ' + rate[2] + ' or more' + rate[3];
+  else if (/^buy .+ get \w+ free(?: |$)/i.test(input)) command = input;
+  else if (!/^buy .+ get \d+(?:\.\d+)? *(?:%|percent) off\b/i.test(input)) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  const branch = String(req.tenantContext.branchId);
+  if (!req.assistAccess.cloud) {
+    if (
+      req.assistAccess.state === 'community' &&
+      last?.intent === 'help' &&
+      last.quantityGuide === branch
+    )
+      return { kind: 'quantity_coupon', manualOnly: true };
+    return;
+  }
+  if (
+    last?.intent !== 'catalog_setup' ||
+    last.catalog_kind !== 'quantity_coupon' ||
+    last.catalog_branch !== branch
+  )
+    return;
+  const offer =
+    command &&
+    !/\b(?:customers?|members?|except|unless|excluding|only|limited to)\b/i.test(input) &&
+    parse('Create ' + command);
+  if (offer?.kind === 'quantity_coupon') return offer;
+  return { kind: 'quantity_coupon', setup: true, unmatchedTerms: true };
+}
+
 async function followQuantity(req, text) {
   if (!req.body.conversation_id) return;
   const input = text
@@ -110,10 +281,81 @@ async function followQuantity(req, text) {
     return { kind: 'quantity_coupon', revision: last.proposal, edit };
 }
 
+// Activation refers to an existing offer. Never turn it into a new coupon.
+// Dictated restatements can reach review only when both complete rules agree.
+function spokenQuantity(input) {
+  if (input.length > 260) return;
+  const text = input
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[०-९௦-௯]/gu, (d) => String(d.charCodeAt(0) - (d >= '௦' ? 0x0be6 : 0x0966)))
+    .replace(/^(?:uh|um|hey)[, ]+/, '')
+    .replace(/\s+/g, ' ');
+  const read = (phrase) => {
+    const match =
+      /^['“"]?(?:buy|बाय) ([a-z]+|\d+) (?:get|गेट) ([a-z]+|\d+) (?:free|फ्री)['”"]?(?: (?:deal|offer|promotion|coupon|प्रोमोशन|ऑफर|ப்ரமோஷனை|சலுகையை))?$/u.exec(
+        phrase
+      );
+    if (!match) return;
+    const { count } = require('./ai-assist-quantity-schedule');
+    const buy = count(match[1]),
+      free = count(match[2]);
+    if (/^[1-9]\d{0,2}$/.test(buy) && /^[1-9]\d{0,2}$/.test(free)) return { buy, free };
+  };
+  const create = /^(?:i want to |can you )?(?:create|set up|launch) (?:a |the )?(.+)$/.exec(text);
+  if (create) {
+    const parts = create[1].split(/, actually (?:the )?/);
+    if (parts.length !== 2) return;
+    const first = read(parts[0]),
+      last = read(parts[1]);
+    if (!first || !last) return;
+    if (first.buy !== last.buy || first.free !== last.free)
+      return { kind: 'quantity_coupon', setup: true, unmatchedTerms: true };
+    return { command: 'create buy ' + last.buy + ' get ' + last.free + ' free' };
+  }
+  const activate =
+    /^(?:(?:can|could) (?:we|i|you) )?(?:activate|enable|turn on) (?:the )?(.+)$/.exec(text);
+  const en =
+    /^(?:how (?:do|can) (?:we|i)|how to|can (?:we|i)) (?:set up|create) (?:a |the )?(.+)$/.exec(
+      text
+    );
+  const hi = /^(?:हम |मैं )?(.+) कैसे (?:सेट अप करें|सेट करें|बनाएं)$/u.exec(text);
+  const ta = /^(?:நாங்கள் |நான் )?(.+) (?:செட் அப் செய்ய முடியுமா|எப்படி அமைப்பது)$/u.exec(text);
+  const rule = read((activate || en || hi || ta)?.[1] || '');
+  if (!rule) return;
+  const { buy, free } = rule;
+  const quantityHelp = activate
+    ? 'Open Marketing → Coupons and find the existing Buy ' +
+      buy +
+      ' Get ' +
+      free +
+      ' Free offer.\nCheck its code, dates and products before enabling it. Nothing changed in chat.'
+    : hi
+      ? 'Marketing → Coupons में New coupon चुनें।\n' +
+        buy +
+        ' खरीदने पर ' +
+        free +
+        ' मुफ़्त रखें। सेव करने से पहले आइटम और तारीखें जाँचें।'
+      : ta
+        ? 'Marketing → Coupons இல் New coupon தேர்ந்தெடுக்கவும்.\n' +
+          buy +
+          ' வாங்கினால் ' +
+          free +
+          ' இலவசம் என அமைக்கவும். சேமிக்கும் முன் பொருட்களையும் தேதிகளையும் சரிபார்க்கவும்.'
+        : 'In Marketing → Coupons, choose New coupon and set Buy ' +
+          buy +
+          ' Get ' +
+          free +
+          ' Free.\nCheck the products and dates before saving.';
+  return { kind: 'quantity_coupon', setup: true, quantityHelp };
+}
+
 function parse(text) {
   const input = text
     .replace(/^(?:(?:please|can you|could you|would you)\s+)+/i, '')
     .replace(/[.!?]$/, '');
+  const spoken = spokenQuantity(input);
+  if (spoken) return spoken.command ? parse(spoken.command) : spoken;
   const budget = require('./ai-assist-budget-coupon').parse(input);
   if (budget) return budget;
   const clearance = require('./ai-assist-clearance').parse(input);
@@ -149,11 +391,23 @@ function parse(text) {
   const expired =
     /^(?:disable|deactivate|turn off|retire|switch off)\s+(?:(?:all|the|our)\s+)*expired\s+(?:coupon codes?|coupons?|promotions?|promo codes?|offers?)(?:\s+(?:at|for|in) this (?:outlet|branch|shop))?$/i;
   if (expired.test(input)) return { kind: 'coupon_retire' };
+  const named =
+    /^(?:create|set up|add|launch|make) (?:a )?(\d{1,3}(?:\.\d{1,2})?) *(?:%|percent)(?: off)? (?:seasonal )?(?:coupon|promotion|offer) (?:for|from|in) (.{1,85}) (?:called|named|with code) ([a-z0-9_-]{2,32})$/i.exec(
+      input
+    );
+  if (named) return seasonalOffer(named[3], named[1], named[2]);
   const request =
     /^(?:create|set up|add|launch|make)\s+(?:a\s+)?(?:seasonal\s+)?(?:coupon|promo code|promotion|offer)\s+(?:named\s+|called\s+)?([a-z0-9_-]{2,32})\s+(?:(?:at|for|with|giving)\s+)?(\d+(?:\.\d{1,2})?)\s*%(?:\s+(?:off|discount))?(?:\s+for customer (.+?))?(?:\s+from (\d{4}-\d{2}-\d{2}) (?:to|through|until) (\d{4}-\d{2}-\d{2}))?$/i.exec(
       input
     );
-  if (!request || (!request[3] && !request[4])) return null;
+  if (!request) {
+    const written =
+      /^(?:create|set up|add|launch|make) (?:a )?(?:seasonal )?(?:coupon|promo code|promotion|offer) (?:named |called )?([a-z0-9_-]{2,32}) (?:(?:for|at|with) )?(\d{1,3}(?:\.\d{1,2})?) *(?:%|percent)(?: off| discount)? (?:for|from|in) (.{1,85})$/i.exec(
+        input
+      );
+    return written ? seasonalOffer(written[1], written[2], written[3]) : null;
+  }
+  if (!request[3] && !request[4]) return null;
   if (request[3] && /\b(?:from|until|except|only|above|after|before|if)\b/i.test(request[3]))
     return null;
   return {
@@ -667,4 +921,14 @@ function modelCommand(kind, fields, question) {
     return base + ' for customer ' + fields.customer;
   return null;
 }
-module.exports = { followQuantity, selection, parse, review, preview, confirm, modelCommand };
+module.exports = {
+  followSeasonal,
+  setupQuantity,
+  followQuantity,
+  selection,
+  parse,
+  review,
+  preview,
+  confirm,
+  modelCommand,
+};

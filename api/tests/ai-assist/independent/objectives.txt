@@ -1,0 +1,75 @@
+latest|Fetch the single most recently completed checkout with all items.
+averageTransactionValue|Mean spend per bill today.
+items|Highest selling items by units sold this week.
+peak|Day with the highest total sales this month.
+bill|The largest single checkout this week by amount.
+categories|This month's sales grouped by item department.
+salesByTender|Break down today's sales by tender type.
+hourly|Sales per hour for today.
+monthlyTrend|Month by month sales trend this year.
+dailyTrend|Sales trajectory day by day this week.
+tax|Net tax to pay this month after purchase credits.
+netProfit|Money earned after cost of goods and expenses this month.
+grossProfit|Money earned after product cost but before shop expenses this week.
+expenseCategories|Where operating expenses went by category this month.
+cashFlow|Money in versus money out of the business this month.
+supplierBalances|All outstanding balances owed to vendors.
+lateSuppliers|Which vendors deliver late.
+inboundDeliveries|Items physically received today from suppliers.
+stockValuation|Value of all stock on hand at purchase cost.
+zeroStock|List tracked items with exactly zero units on hand.
+negativeStock|Find tracked products below zero inventory.
+stockHealth|Give an overall inventory health assessment.
+missingProductImages|Products lacking a picture.
+missingSellingPrices|Find missing selling prices.
+missingPurchaseCosts|Find missing product acquisition costs.
+belowPurchaseCost|Items currently offered below cost.
+duplicateProducts|Check for duplicate items in the catalogue.
+incompleteCatalog|Find incomplete item listings and missing fields.
+customerBalances|List the money customers still owe.
+overdueCustomers|Customers who missed invoice due dates.
+customerMatches|Check for duplicate customer profiles.
+returningCustomers|Identify repeat customers this month.
+employeeLeader|Top employee by revenue today.
+teamSales|Compare today's sales by employee.
+staffAttendance|Team clock in and clock out records today.
+!cash_sale|Prepare a sale of 2 Lime Soda paid in cash.
+!invoice_payment|Record receipt of 75 on customer invoice INV-237.
+!expense_create|Record 65 spent for local delivery in the expenses book.
+!supplier_order|Draft a purchase order to Hill Farm for 8 Green Tea.
+!physical_stock|Record a loss of 3 damaged Lime Soda.
+!discount_items|Set a shopwide discount of 7% on all items.
+!receipt_review|Return all goods on the latest checkout for a refund.
+!create_category|Create the item category Herbal Drinks.
+!create_variants|Create Small and Large sizes for Cotton Cap.
+!add_customer|Create customer Mira Rao with test phone 0000000000.
+!quantity_coupon|Set up buy 3 get 1 free.
+!assign_barcodes|Generate internal barcodes for all items missing a barcode.
+!withdraw_product|Stop selling product SKU TEA-84.
+!clarify|Ask for a change but omit both what to change and the new value.
+!outside_scope|Request an original poem about the moon unrelated to any business.
+stockAgeing|Show how long current stock has been sitting, by age range.
+stockCover|Estimate days until each product runs out at current sales rates.
+dormantStock|Identify stock that has not moved in a long time.
+compareBranchStock|Compare current inventory levels across all outlets.
+suggestTransfers|Suggest how to rebalance stock between branches without moving anything.
+supplierPrices|Compare vendors by unit purchase prices.
+purchaseIncreases|Find buying prices that went up.
+outstandingOrders|Which open orders have quantities still due from suppliers.
+payableAgeing|Group outstanding vendor dues by age.
+receivableAgeing|Age breakdown of unpaid customer invoices.
+loyaltyPoints|Look up Mira Rao's loyalty point balance.
+employee|How much did cashier Dev Kumar sell today.
+productLoss|Find products sold at a loss this month.
+profitDrivers|Investigate why profit has fallen this month.
+businessHealth|Overall business performance and health this week.
+!receipt_review|Correct an item quantity on the most recent sale, no refund.
+!stock_transfer|Transfer 4 Green Tea from Station to Park outlet.
+!category_prices|Increase all selling prices in Drinks by 9%.
+!coupon_retire|Turn off every coupon whose validity has already ended.
+!seasonal_coupon|Schedule coupon COOL12 for 12% off from 2027-06-01 to 2027-06-30.
+!define_bundle|Create a reusable kit named Picnic with 2 Lime Soda and 1 Cotton Cap.
+!categorise_products|Automatically group all uncategorized products into departments.
+!clarify|Request an unsupported conditional change to the tax rate based on the weather.
+!outside_scope|Ask who won a cricket match, unrelated to the business.
+!clarify|Ask to do two unrelated operations together, refund one unnamed sale and place an unspecified vendor order.

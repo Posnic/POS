@@ -142,6 +142,12 @@ function outletForecast(question) {
     .replace(/\s+/g, ' ')
     .replace(/^(?:please |(?:can|could) you )/, '')
     .replace(/^(?:recommend|suggest|estimate|calculate|work out|tell me) /, '');
+  if (
+    /^(?:(?:what|which (?:items|products)|what (?:items|products)) (?:should (?:i|we)|do (?:i|we) (?:have|need) to) (?:order|buy|purchase|reorder)(?: for (?:my|our|the|this) (?:shop|store|outlet))?|what needs (?:ordering|buying)|(?:items|products) to (?:order|buy)|how much (?:stock|inventory) (?:should (?:i|we)|do (?:i|we) need to) (?:order|buy|purchase|reorder))(?: today| now| for (?:the )?next week)?$/.test(
+      text
+    )
+  )
+    return true;
   const request =
     /^how (?:many(?: units| items)?|much(?: stock| inventory)?) (?:to|should (?:i|we)) (?:buy|order|reorder|restock|purchase) (?:based on|depending on|using|given|according to) (.+)$/.exec(
       text
@@ -187,6 +193,8 @@ function coverProduct(question) {
 
 function productRequest(question) {
   if (outletForecast(question)) return;
+  if (/^how much (?:money )?do (?:i|we) need to spend to restock[?.!]*$/i.test(question.trim()))
+    return;
   const text = question
     .trim()
     .replace(/[?.!]+$/, '')
@@ -198,10 +206,13 @@ function productRequest(question) {
       ''
     );
   const match =
-    /^how (?:many(?: units)?|much)(?: stock)? should (?:we|i) (?:order|reorder|restock|buy|purchase) (?:of |for )?(.+)$/i.exec(
+    /^(.+?) (?:is |is running |running )low[, ]+how (?:many|much)(?: (?:should (?:i|we)|do (?:i|we) need to|to)) (?:order|reorder|restock|buy|purchase)$/i.exec(
       text
     ) ||
-    /^how (?:many|much) (?:units? of |of )?(.+?) should (?:we|i) (?:order|reorder|restock|buy|purchase)$/i.exec(
+    /^how (?:many(?: units)?|much)(?: stock)? (?:should (?:we|i)|do (?:we|i) need to) (?:order|reorder|restock|buy|purchase) (?:of |for )?(.+)$/i.exec(
+      text
+    ) ||
+    /^how (?:many|much) (?:units? of |of )?(.+?) (?:should (?:we|i)|do (?:we|i) need to|to) (?:order|reorder|restock|buy|purchase)$/i.exec(
       text
     ) ||
     /^(?:should (?:we|i) (?:reorder|restock)|(?:what(?:'s| is)|recommend|suggest|show(?: me)?|estimate) (?:the )?(?:reorder|replenishment|purchase|restocking) quantit(?:y|ies) (?:of|for)) (.+)$/i.exec(
@@ -724,6 +735,109 @@ function clearance(result) {
   };
 }
 
+function coverSummary({ rows, count, plan, excluded }, heading) {
+  const history = plan.lookback_days + ' complete days';
+  if (!count) {
+    if (excluded) return 'No matching estimates. Check the excluded stock records.';
+    return plan.within_horizon
+      ? heading + ' · No matches with recorded sales.'
+      : 'No tracked products to estimate.';
+  }
+  const noSales = rows.every((row) => row.days === null);
+  const examples = [];
+  for (const row of rows.slice(0, 3)) {
+    const duration =
+      row.current_quantity <= 0
+        ? 'out of stock'
+        : noSales
+          ? row.current_quantity + ' on hand'
+          : row.days === null
+            ? 'no sales'
+            : row.days < 0.001
+              ? 'under 0.001 day'
+              : 'about ' + row.days + (row.days === 1 ? ' day' : ' days');
+    const sku =
+      row.barcode_id && row.barcode_id !== row.item_name ? ' (SKU ' + row.barcode_id + ')' : '';
+    const example = row.item_name + sku + ' · ' + duration;
+    if (examples.length && [...examples, example].join(' | ').length > 110) break;
+    examples.push(example);
+  }
+  const more = count > examples.length ? ' · +' + (count - examples.length) + ' more' : '';
+  const basis = plan.within_horizon
+    ? heading
+    : noSales
+      ? 'No sales in the last ' + history + '. No reliable estimate.'
+      : 'Sales history · ' + history + '.';
+  return examples.join(' | ') + more + '\n' + basis;
+}
+
+function inventorySummary({ rows, count, plan, excluded }, intent, heading, label) {
+  const period = plan.lookback_days + ' complete days';
+  const quantity = (row, value) => {
+    const unit = row.unit.trim();
+    return value + ' ' + (!unit || /^qty$/i.test(unit) ? (value === 1 ? 'unit' : 'units') : unit);
+  };
+  if (!count) {
+    const none = {
+      stock_excess: 'No products above the ' + plan.coverage_days + '-day target.',
+      dormant_stock: 'No stocked products met the no-sales criteria for the last ' + period + '.',
+      stock_velocity: 'No recorded product sales to compare over the last ' + period + '.',
+    };
+    return none[intent] + (excluded ? '\nSome products lacked complete data or history.' : '');
+  }
+  if (intent === 'stock_velocity') {
+    // Use the ranks computed over the full unit group, never the last visible row.
+    const fast = rows.find((row) => row.pace === 'Fastest');
+    if (fast) {
+      const rank = (pace) => {
+        const tied = rows.filter((row) => row.unit === fast.unit && row.pace === pace);
+        if (!tied.length) return '';
+        const names =
+          tied.slice(0, 2).map(label).join(', ') +
+          (tied.length > 2 ? ' +' + (tied.length - 2) + ' more' : '');
+        return (
+          pace +
+          ' · ' +
+          names +
+          ' · ' +
+          quantity(tied[0], tied[0].sold) +
+          (tied.length > 1 ? ' each' : '')
+        );
+      };
+      return (
+        [rank('Fastest'), rank('Slowest')].filter(Boolean).join(' | ') +
+        '\nSold over ' +
+        period +
+        '. Compare within each unit.'
+      );
+    }
+    const row = rows[0];
+    return (
+      label(row) +
+      ' · ' +
+      quantity(row, row.sold) +
+      ' sold over ' +
+      period +
+      (count === 1
+        ? '.\nOnly one product had recorded sales.'
+        : '.\nNo distinct fastest or slowest in the displayed groups.')
+    );
+  }
+  const excess = intent === 'stock_excess';
+  const examples = [];
+  for (const row of rows.slice(0, 3)) {
+    const example = label(row) + ' · ' + quantity(row, excess ? row.excess : row.current_quantity);
+    if (examples.length && [...examples, example].join(' | ').length > 110) break;
+    examples.push(example);
+  }
+  return (
+    (excess ? heading : 'On hand with no sales in the last ' + period) +
+    '\n' +
+    examples.join(' | ') +
+    (count > examples.length ? ' · +' + (count - examples.length) + ' more' : '')
+  );
+}
+
 function stockAnswer(result, intent) {
   if (intent === 'clearance_review') return clearance(result);
   const { rows, count, plan, excluded } = result;
@@ -777,7 +891,8 @@ function stockAnswer(result, intent) {
     (excluded
       ? ' Excluded ' +
         excluded +
-        ' records with incomplete data' +
+        (excluded === 1 ? ' record' : ' records') +
+        ' with incomplete data' +
         (intent === 'dormant_stock' ? ' or insufficient history' : '') +
         '.'
       : '');
@@ -785,14 +900,9 @@ function stockAnswer(result, intent) {
     ? 'Stock running out within ' + horizon + (horizon === 1 ? ' day' : ' days')
     : view.title;
   const answer =
-    heading +
-    ' · ' +
-    count +
-    ' matching product' +
-    (count === 1 ? '' : 's') +
-    ' over the last ' +
-    history +
-    ' complete days.';
+    intent === 'stock_cover'
+      ? coverSummary(result, heading)
+      : inventorySummary(result, intent, heading, label);
   return {
     answer,
     summary: answer,
@@ -814,14 +924,57 @@ function stockAnswer(result, intent) {
   };
 }
 
+function reorderSummary({ count, rows, plan, excluded }) {
+  const period = plan.coverage_days + (plan.coverage_days === 1 ? ' day' : ' days');
+  if (!count)
+    return excluded
+      ? 'No recommendations from the available data.\nCheck the excluded stock quantities.'
+      : 'No items were recommended for the next ' + period + '.';
+  const quantity = (row) => {
+    const unit = row.unit?.trim();
+    if (!unit || /^qty$/i.test(unit))
+      return row.qty_ordered + (row.qty_ordered === 1 ? ' unit' : ' units');
+    return row.qty_ordered + ' ' + unit;
+  };
+  if (count === 1 && rows.length === 1) {
+    const row = rows[0];
+    return (
+      row.item_name +
+      ' · Order ' +
+      quantity(row) +
+      ' for the next ' +
+      period +
+      '.\nTarget ' +
+      row.target +
+      ' · ' +
+      row.current_quantity +
+      ' on hand · ' +
+      row.incoming +
+      ' incoming.'
+    );
+  }
+  const preview = [];
+  for (const row of rows.slice(0, 3)) {
+    const label = row.item_name + ' × ' + quantity(row);
+    if (preview.length && [...preview, label].join(' · ').length > 100) break;
+    preview.push(label);
+  }
+  return (
+    count +
+    ' items need stock for the next ' +
+    period +
+    '.\n' +
+    preview.join(' · ') +
+    (count > preview.length ? ' · +' + (count - preview.length) + ' more' : '')
+  );
+}
+
 function answer(result, intent = 'reorder_suggestions') {
   if (intent !== 'reorder_suggestions') return stockAnswer(result, intent);
   const plan = result.plan,
     visible = result.rows;
   return {
-    answer: result.count
-      ? `${result.count} ${result.count === 1 ? 'item needs' : 'items need'} stock for the next ${plan.coverage_days} days.\nQuantities account for stock on hand and incoming orders.`
-      : `No items were recommended for the next ${plan.coverage_days} days.`,
+    answer: reorderSummary(result),
     metrics: visible.slice(0, 10).map((row) => ({
       label: [row.item_name, row.barcode_id].filter(Boolean).join(' · '),
       value: `Suggest ${row.qty_ordered} ${row.unit} · ${row.current_quantity} in stock · ${row.incoming} incoming · ${row.daily_rate}/day${row.supplier_name ? '' : ' · supplier needed'}`,

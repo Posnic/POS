@@ -49,6 +49,32 @@ function roundSaleTotal(value, enabled, decimals = 2) {
   return { total, roundOff: round2(total - amount, decimals) };
 }
 
+// For amounts in whole minor units, round the payable half up once.
+// Checkout and cumulative returns must assign the same half-unit to the customer.
+function percentageSplit(gross, rate, digits) {
+  const factor = 10 ** digits;
+  const units = Math.round(gross * factor);
+  if (
+    !Number.isSafeInteger(units) ||
+    units < 0 ||
+    !Number.isFinite(rate) ||
+    rate < 0 ||
+    rate > 100 ||
+    Math.abs(gross - units / factor) > Number.EPSILON * Math.max(1, gross) * 4
+  )
+    return null;
+  // Keep the full decimal rate for repeating discount targets. Round once
+  // and assign the remainder to the discount on both checkout and return.
+  const [decimal, exponent = '0'] = String(rate).split('e');
+  const [whole, fraction = ''] = decimal.split('.');
+  const denominator = 100n * 10n ** BigInt(fraction.length - Number(exponent));
+  const numerator = BigInt(whole + fraction);
+  const payable = Number(
+    (BigInt(units) * (denominator - numerator) + denominator / 2n) / denominator
+  );
+  return { payable: payable / factor, discount: (units - payable) / factor };
+}
+
 /** Canonical sale header calculation. Coupons and loyalty must already be validated by the controller. */
 function calculateSaleHeader(data, sale_tot_amount, context) {
   const { currencyDigits } = require('../utils/currency').policy(context.branchSettings);
@@ -75,28 +101,10 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
   let salesExtraDiscount = extraDiscount;
 
   if (data.extra_discount_type === 'percent') {
-    // Keep the full decimal rate, including repeating discount targets. Round
-    // the payable half up once, then take the difference for the receipt.
-    // Independently rounding both sides can create or lose a minor unit.
-    const factor = 10 ** currencyDigits;
-    const units = Math.round(sale_tot_amount * factor);
-
-    if (
-      Number.isSafeInteger(units) &&
-      units >= 0 &&
-      Math.abs(sale_tot_amount - units / factor) <=
-        Number.EPSILON * Math.max(1, sale_tot_amount) * 4
-    ) {
-      const [decimal, exponent = '0'] = String(extraDiscount).split('e');
-      const [whole, fraction = ''] = decimal.split('.');
-      // The validated percentage is in [0, 100], so the exponent cannot be positive.
-      const denominator = 100n * 10n ** BigInt(fraction.length - Number(exponent));
-      const numerator = BigInt(whole + fraction);
-      const payable = Number(
-        (BigInt(units) * (denominator - numerator) + denominator / 2n) / denominator
-      );
-      itemsTotAmount = payable / factor;
-      salesExtraDiscount = (units - payable) / factor;
+    const split = percentageSplit(sale_tot_amount, extraDiscount, currencyDigits);
+    if (split) {
+      itemsTotAmount = split.payable;
+      salesExtraDiscount = split.discount;
     } else {
       // Preserve extra precision from weighed items until the payable is rounded.
       itemsTotAmount = money(sale_tot_amount - sale_tot_amount * (extraDiscount / 100));
@@ -175,4 +183,4 @@ function calculateSaleHeader(data, sale_tot_amount, context) {
     itemsTotalForDoc,
   };
 }
-module.exports = { calculateSaleHeader, round2, roundSaleTotal, sumSaleLines };
+module.exports = { calculateSaleHeader, round2, roundSaleTotal, sumSaleLines, percentageSplit };

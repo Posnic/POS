@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Kwotazzjoni {number} – ’Il fuq",
   "lang_rd_move_quote_number_down": "Kwotazzjoni {number} – ’L isfel",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Daħħal kwotazzjoni f'kull ringiela, jew neħħi ringieli vojta. Kull kwotazzjoni jista' jkollha sa 600 karattru.",
-  "lang_rd_count_200_quotes": "Kwotazzjonijiet ({count} / 200)"
+  "lang_rd_count_200_quotes": "Kwotazzjonijiet ({count} / 200)",
+  "lang_assist_manual_invoice_items": "F’Inventarju → Oġġetti, iċċekkja kull SKU fuq il-fattura u żid l-oġġetti nieqsa.\nIrreġistra l-wasla tal-istokk separatament. Biex timporta minn ritratt teħtieġ Cloud."
 }

@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "引言 {number} – 上移",
   "lang_rd_move_quote_number_down": "引言 {number} – 下移",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "在每行中輸入引言，或刪除空白行。每個引言最多可包含 600 個字元。",
-  "lang_rd_count_200_quotes": "引言 ({count} / 200)"
+  "lang_rd_count_200_quotes": "引言 ({count} / 200)",
+  "lang_assist_manual_invoice_items": "在庫存 → 商品中核對發票上的每個 SKU，並新增缺少的商品。\n請另行登記入庫。從相片匯入需要 Cloud。"
 }

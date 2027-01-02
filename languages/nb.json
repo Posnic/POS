@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Sitat {number} – Opp",
   "lang_rd_move_quote_number_down": "Sitat {number} – Ned",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Skriv inn et sitat i hver rad, eller fjern tomme rader. Hvert sitat kan ha opptil 600 tegn.",
-  "lang_rd_count_200_quotes": "Sitater ({count} / 200)"
+  "lang_rd_count_200_quotes": "Sitater ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Under Lager → Varer sjekker du hvert SKU-nummer på fakturaen og legger til manglende varer.\nRegistrer varemottaket separat. Import fra bilde krever Cloud."
 }

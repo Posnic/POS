@@ -204,6 +204,9 @@ function query(question) {
   if (/^(?:cheapest|lowest[- ](?:priced?|cost)) (?:suppliers?|vendors?)$/.test(text))
     return { intent: 'cheapest_supplier', period };
   if (
+    /^(?:did (?:any |my |our )?(?:suppliers?|vendors?) (?:raise (?:their )?prices?|charge (?:me |us )?more)|did (?:my |our )?(?:purchase|buying) (?:prices?|costs?) go up)$/.test(
+      text
+    ) ||
     /^(?:products? whose |items? whose )?(?:purchase|supplier|buying) (?:prices?|costs?) (?:increases?|(?:have |has )?(?:increased|gone up|risen))$/.test(
       text
     )
@@ -228,12 +231,26 @@ function parseComparison(question) {
   const text = label(question)
     .replace(/[?!.]+$/, '')
     .replace(/^who['’]s /, 'who is ');
+  // A period-only reply belongs to the preceding report, even without
+  // a lead-in. Check before interpreting "only" or "how about" as an item.
+  const time = text
+    .replace(
+      /^(?:what about|how about|and|same for|same report for|show me|show|only|just|for) /,
+      ''
+    )
+    .replace(/ instead$/, '');
+  const dateOnly = (' ' + time).match(pricePeriod);
+  if (dateOnly?.index === 0)
+    return {
+      changePeriod: true,
+      period: dateOnly[1].endsWith('months') ? 'last six months' : dateOnly[1],
+    };
   const direct = query(text);
   const suffix = text.match(pricePeriod);
   const stem = suffix ? text.slice(0, suffix.index) : text;
   const period = suffix ? (suffix[1].endsWith('months') ? 'last six months' : suffix[1]) : null;
   const contextualCheapest =
-    /^(?:who is|which (?:one|supplier|vendor) is) (?:the )?cheapest(?: (?:one|supplier|vendor))?$/.test(
+    /^(?:who|which (?:one|supplier|vendor)) (?:is|was) (?:the )?cheapest(?: (?:one|supplier|vendor))?$/.test(
       stem
     );
   if (direct && !contextualCheapest) return { direct };
@@ -247,18 +264,64 @@ function guidance(question, community) {
   const how = /^(?:how (?:do i|can i|to)|where (?:do i|can i)) /i;
   if (!community && !how.test(question.trim())) return;
   const { direct } = parseComparison(question.trim().replace(how, ''));
-  if (!direct || !['cheapest_supplier', 'supplier_prices'].includes(direct.intent)) return;
+  return priceInstructions(direct);
+}
+
+function priceInstructions(direct) {
+  if (!direct) return;
+  const { intent, period } = direct;
+  const answer = priceSteps(direct);
+  if (answer) return { answer, intent, period };
+}
+
+function priceSteps(direct) {
+  if (direct.intent === 'purchase_increases') {
+    const period = direct.period ? ' from ' + direct.period : '';
+    return (
+      'Open Purchases and find deliveries' +
+      period +
+      '.\nCompare Unit cost with the previous delivery for the same supplier, item and unit.'
+    );
+  }
+  if (!['cheapest_supplier', 'supplier_prices'].includes(direct.intent)) return;
+  if (direct.period)
+    return (
+      'In Purchases, compare Unit cost on each supplier’s orders from ' +
+      direct.period +
+      ' for the same item.\nCheck that units, currency and tax match before choosing the lowest price.'
+    );
   return 'In Purchases, open each supplier’s order and check Unit cost for the same item.\nCompare matching units, currency and tax treatment.';
 }
 
+function costFollowup(text) {
+  if (/^(?:which supplier is|who is) (?:the )?next cheapest$/.test(text)) return { next: true };
+  const match =
+    /^(?:how much for|how much (?:would|will)|what(?:'s| is) (?:the )?total for|what if (?:i|we) buy|how much (?:would|will|could) (?:i|we) save on) ([1-9]\d{0,4})(?: units?| pieces?)?(?: cost)?(?: from (?:them|that supplier|the cheapest supplier))?$/.exec(
+      text
+    );
+  if (match) return { qty: Number(match[1]), saving: text.includes(' save on ') };
+}
+
 async function chatQuery(req, question) {
-  const { stem, period, direct, contextualCheapest, suffix } = parseComparison(question);
-  if (!stem) return direct;
+  const {
+    stem = '',
+    period,
+    direct,
+    contextualCheapest,
+    suffix,
+    changePeriod,
+  } = parseComparison(question);
+  if (!stem && !changePeriod) return direct;
   if (!req.body.conversation_id) return direct;
   const sku = /^(?:sku[: ]+)(.{1,150})$/.exec(stem);
   const other = /^(?:what about|how about|just|only) (.{1,150})$/.exec(stem);
-  const changePeriod = suffix && /^(?:what about|how about|and)$/.test(stem);
-  if (!contextualCheapest && !other && !changePeriod && !sku) return;
+  const cost =
+    !changePeriod &&
+    !suffix &&
+    !req.body.cart_review &&
+    !req.body.checkout_draft &&
+    costFollowup(stem);
+  if (!contextualCheapest && !other && !changePeriod && !sku && !cost) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -275,6 +338,27 @@ async function chatQuery(req, question) {
   )
     return direct;
   const prior = previous.scope.product;
+  if (cost) {
+    if (
+      !['cheapest_supplier', 'supplier_prices'].includes(previous.intent) ||
+      !prior ||
+      !previous.scope.product_id
+    )
+      return;
+    const runnerUp = previous.scope.nextSupplier && !stem.endsWith('from the cheapest supplier');
+    const intent = cost.next || runnerUp ? 'supplier_prices' : 'cheapest_supplier';
+    return {
+      intent,
+      period: previous.period || null,
+      product: prior,
+      expectedId: previous.scope.product_id,
+      cost: {
+        ...cost,
+        runnerUp,
+        signature: intent === previous.intent ? previous.scope.signature : undefined,
+      },
+    };
+  }
   if (
     other &&
     /\b(?:sales|stock|customers?|payments?|profit|returns?|outlets?|invoices?)\b/.test(other[1])
@@ -404,6 +488,21 @@ async function datedReceipts(db, scope, purchases, date) {
   return events.sort((a, b) => b.date - a.date || String(b._id).localeCompare(String(a._id)));
 }
 
+// Normalize only measured price trends. Order drafts and supplier offers
+// must keep the unit and cost recorded on the actual receipt.
+function trendPrice(unit, price) {
+  const measure = require('./ask-posnic-sale-draft.service').sellingUnit(unit)?.[0];
+  if (measure === 'kg' || measure === 'l') return { unit: measure === 'kg' ? 'kg' : 'L', price };
+  if (measure !== 'g' && measure !== 'ml') return { unit, price };
+  // Shift the decimal point before comparing. Multiplication can round a
+  // matching rate upward and trigger a false increase on the next receipt.
+  const [digits, exponent = '0'] = String(price).split('e');
+  return {
+    unit: measure === 'g' ? 'kg' : 'L',
+    price: Number(digits + 'e' + (Number(exponent) + 3)),
+  };
+}
+
 async function read(req, prefs, intent, period, watch, product, expectedId) {
   if (!canRead(req, prefs, intent))
     throw Object.assign(new Error('Receiving and financial access are required.'), {
@@ -433,7 +532,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
           end_date: now,
         }
       : period
-        ? reportWindow(period, period, timezone, branch)
+        ? reportWindow(period, require('./ask-posnic.service').periodFrom(period), timezone, branch)
         : { end_date: now };
   const date = { $lte: new Date(Math.min(+range.end_date, +now)) };
   if (range.start_date) date.$gte = range.start_date;
@@ -447,8 +546,10 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
   );
   const selected = product && resolveProduct(cursor, product, expectedId);
   const offers = [];
+  let comparison;
   if (selected?.unresolved) return selected;
   const groups = new Map();
+  const historyCounts = { comparable: 0, missingPrevious: 0 };
   // A new receipt can invalidate a comparison even if the conflicting group
   // stays excluded. Bind exports to the source set as well as the output.
   const sources = watch ? null : crypto.createHash('sha256');
@@ -471,9 +572,14 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         if (relevant) excluded++;
         continue;
       }
-      const unit = String(line.item_unit || 'qty')
+      const recordedUnit = String(line.item_unit || 'qty')
         .trim()
         .toLowerCase();
+      const recordedPrice = number(line.item_price);
+      const { unit, price } =
+        intent === 'purchase_increases'
+          ? trendPrice(recordedUnit, recordedPrice)
+          : { unit: recordedUnit, price: recordedPrice };
       const basis = String(line.tax_type || 'unspecified').toLowerCase();
       const currency = String(doc.currencyCode || 'Outlet default').trim();
       const key = JSON.stringify([String(line.item_id), unit, basis, currency]);
@@ -485,7 +591,7 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         id = String(doc.supplier_id);
       if (!vendors.has(id)) vendors.set(id, []);
       const history = vendors.get(id);
-      const price = number(line.item_price);
+
       const last = history.at(-1);
       // IDs break cursor ties but do not establish purchase chronology.
       // Collapse agreeing quotes and keep a conflict as an invalid baseline,
@@ -570,6 +676,17 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
       .filter(([latest]) => valid(latest) && (!suppliers || suppliers.has(latest.supplierId)))
       .sort(([a], [b]) => a.price - b.price);
     excluded += vendors.size - candidates.length;
+    if (selected && groups.size === 1 && candidates.length) {
+      const [best, second, third] = candidates.slice(0, 3).map((history) => history[0]);
+      const policy = require('../utils/currency').policy(branch);
+      comparison = {
+        best,
+        second,
+        third,
+        digits: policy.currencyDigits,
+        currency: policy.currencyCode,
+      };
+    }
     if (intent === terms) {
       const count = compareTerms(rows, candidates, suppliers, tradeoffs);
       excluded += candidates.length - count;
@@ -619,8 +736,14 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
       }
       if (intent === 'cheapest_supplier' && latest.price !== candidates[0][0].price) break;
       if (selected && intent === 'cheapest_supplier') offers.push(latest);
-      if (intent === 'purchase_increases' && !(valid(previous) && latest.price > previous.price))
-        continue;
+      if (intent === 'purchase_increases') {
+        if (!valid(previous)) {
+          historyCounts.missingPrevious++;
+          continue;
+        }
+        historyCounts.comparable++;
+        if (latest.price <= previous.price) continue;
+      }
       const change = valid(previous)
         ? (((latest.price - previous.price) * 100) / previous.price).toFixed(2) + '%'
         : '—';
@@ -658,6 +781,11 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
         monthly,
         excluded,
         sources?.digest('hex'),
+        // A supplier can be renamed or share a name with another account.
+        // Bind ranked choices to the receipt identities as well as visible prices.
+        ...(intent === 'supplier_prices' && comparison
+          ? [comparison.best.supplierId, comparison.second?.supplierId]
+          : []),
         ...(selected ? [product, selected.id, offers.map((x) => x.supplierId)] : []),
       ])
     )
@@ -668,9 +796,11 @@ async function read(req, prefs, intent, period, watch, product, expectedId) {
     excluded,
     timezone,
     unopposed,
+    historyCounts,
     monthly,
     tradeoffs,
     productId: selected?.id,
+    comparison,
     offer: offers.length === 1 ? offers[0] : undefined,
   };
 }
@@ -688,7 +818,8 @@ function orderQuantity(question) {
 async function guideFollowup(req, question) {
   if (!req.body.conversation_id) return;
   const qty = orderQuantity(question);
-  if (!qty && !parseComparison(question).contextualCheapest) return;
+  const follow = parseComparison(question);
+  if (!qty && !follow.contextualCheapest && !follow.changePeriod) return;
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
@@ -697,11 +828,21 @@ async function guideFollowup(req, question) {
     previous.price_guide_branch !== String(req.tenantContext.branchId)
   )
     return;
-  return qty
+  if (!qty && (follow.changePeriod || follow.period || previous.price_guide?.period))
+    return priceInstructions({
+      intent: follow.contextualCheapest ? 'cheapest_supplier' : previous.price_guide?.intent,
+      period: follow.period || previous.price_guide?.period,
+    });
+  const answer = qty
     ? 'In Purchases, choose Create purchase order and select the supplier and item.\nEnter ' +
-        qty +
-        ' units, verify the unit cost and choose Save as draft.'
+      qty +
+      ' units, verify the unit cost and choose Save as draft.'
     : 'In Purchases, compare Unit cost on each supplier’s latest order for this item.\nCheck that units, currency and tax match before choosing the lowest price.';
+  return { answer, intent: qty ? undefined : 'cheapest_supplier' };
+}
+
+function explicitPriceOrder(question) {
+  return /\bfrom\s+the\s+cheapest\s+supplier\b/i.test(question) && !!orderQuantity(question);
 }
 
 async function orderRequest(req, question) {
@@ -711,11 +852,21 @@ async function orderRequest(req, question) {
   const previous = await platform.previousAnswer(req, req.body.conversation_id, {
     requireLastMessage: true,
   });
-  if (previous?.intent !== 'cheapest_supplier') return;
+  const cheapest = explicitPriceOrder(question);
+  const ranked =
+    previous?.intent === 'supplier_prices' && (previous.scope?.nextSupplier || cheapest);
+  if (!ranked && previous?.intent !== 'cheapest_supplier') return;
   const { branch_id, signature, product, product_id } = previous.scope || {};
   return {
     qty,
-    source: { branch_id, signature, product, product_id, period: previous.period },
+    source: {
+      branch_id,
+      signature,
+      product,
+      product_id,
+      period: previous.period,
+      ...(ranked && { rank: cheapest ? 1 : 2 }),
+    },
   };
 }
 
@@ -733,7 +884,7 @@ async function checkedOffer(req, prefs, source, currency) {
   const current = await read(
     req,
     prefs,
-    'cheapest_supplier',
+    source.rank ? 'supplier_prices' : 'cheapest_supplier',
     period,
     undefined,
     product,
@@ -741,7 +892,14 @@ async function checkedOffer(req, prefs, source, currency) {
   );
   if (current.signature !== signature)
     throw Error('The supplier comparison changed. Check the latest prices before ordering.');
-  const offer = current.offer;
+  let offer = current.offer;
+  if (source.rank) {
+    const { best, second, third } = current.comparison || {};
+    if (best && best.price !== second?.price) {
+      if (source.rank === 1) offer = best;
+      if (source.rank === 2 && second && second.price !== third?.price) offer = second;
+    }
+  }
   if (!offer) throw Error('Choose one supplier and unit cost before ordering.');
   if (
     !currency ||
@@ -805,8 +963,117 @@ async function recheckOrder(req, prefs, payload) {
     throw Error('The order no longer matches the comparison. Review supplier prices again.');
 }
 
-async function fromChat(req, question, prefs, { intent, period, product, expectedId }) {
+// Use one price per supplier from the same product, unit, tax basis and
+// currency group. Compare in minor units and never assume tax or freight.
+function purchaseEstimate(comparison, cost) {
+  if (!comparison)
+    return 'Choose one product with matching units, currency and tax treatment before comparing costs.';
+  const { best, second, third, digits, currency } = comparison;
+  if (best.price === second?.price)
+    return 'Several suppliers share the lowest price. Choose one before estimating an order.';
+  if (!currency || currency !== best.currency || !/^qty · (?:exclusive|inclusive)$/.test(best.unit))
+    return 'Check the purchase unit, tax and outlet currency before estimating this cost.';
+  const { units } = require('./ai-assist-daily-ledger');
+  const amount = units(best.price, digits);
+  const other = second && units(second.price, digits);
+  const format = (value) =>
+    currency + ' ' + require('./ai-assist-stock-value').format(value, digits);
+  const tax = best.unit.endsWith('exclusive') ? 'before tax' : 'including tax';
+  if (amount === null || other === null)
+    return 'Check the recorded unit price precision before comparing costs.';
+  if (cost.next || cost.runnerUp) {
+    if (!second) return 'There is no second comparable supplier for this item.';
+    if (third?.price === second.price)
+      return 'Several suppliers share the next lowest price. Check the comparison below.';
+    if (cost.runnerUp && !cost.next) {
+      const qty = BigInt(cost.qty);
+      return (
+        second.vendor +
+        ' · ' +
+        cost.qty +
+        ' × ' +
+        format(other) +
+        ' = ' +
+        format(qty * other) +
+        ' ' +
+        tax +
+        '.\n' +
+        format((other - amount) * qty) +
+        ' more than ' +
+        best.vendor +
+        '. Extra charges excluded.'
+      );
+    }
+    return (
+      second.vendor +
+      ' · ' +
+      format(other) +
+      ' per unit ' +
+      tax +
+      '.\nLast received ' +
+      second.day +
+      '.'
+    );
+  }
+  const qty = BigInt(cost.qty);
+  const summary =
+    best.vendor +
+    ' · ' +
+    cost.qty +
+    ' × ' +
+    format(amount) +
+    ' = ' +
+    format(qty * amount) +
+    ' ' +
+    tax +
+    '.';
+  if (cost.saving && !second) return summary + '\nNo second supplier to compare.';
+  return (
+    summary +
+    '\n' +
+    (second ? 'Save ' + format((other - amount) * qty) + ' vs ' + second.vendor + '. ' : '') +
+    'Based on receipts. Extra charges excluded.'
+  );
+}
+
+function increaseSummary(rows, { comparable, missingPrevious }, period) {
+  const lines = [];
+  const count = rows.length;
+  if (count === 1) {
+    const [product, supplier, basis, currency, latest, previous, change] = rows[0];
+    const unit = basis.split(' · ')[0];
+    const per = ['kg', 'L'].includes(unit) ? ' per ' + unit : '';
+    lines.push(`${product} · ${supplier} · ${currency} ${previous} → ${latest}${per} (+${change})`);
+  }
+  if (comparable) {
+    const increases =
+      count === 1 ? '1 purchase price increase' : (count || 'No') + ' purchase price increases';
+    lines.push(
+      increases +
+        ' in ' +
+        comparable +
+        (comparable === 1 ? ' comparison' : ' comparisons') +
+        (period ? ' · ' + period : '') +
+        '.'
+    );
+  }
+  if (missingPrevious) {
+    lines.push(
+      'No comparable previous price for ' +
+        missingPrevious +
+        (missingPrevious === 1 ? ' entry' : ' entries') +
+        (period && !comparable ? ' · ' + period : '') +
+        '.'
+    );
+  }
+  return lines.join('\n');
+}
+
+async function fromChat(req, question, prefs, { intent, period, product, expectedId, cost }) {
   const result = await read(req, prefs, intent, period, undefined, product, expectedId);
+  if (cost?.signature && result.signature !== cost.signature)
+    result.unresolved =
+      'The supplier comparison changed. Compare prices again before estimating an order.';
   if (result.unresolved) {
     const conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
       question,
@@ -819,15 +1086,17 @@ async function fromChat(req, question, prefs, { intent, period, product, expecte
     return response;
   }
   const { rows, signature, excluded, timezone, unopposed, monthly, tradeoffs, productId } = result;
-  const summary = rows.length
-    ? rows.length +
-      (rows.length === 1 ? ' result' : ' results') +
-      ' · ' +
-      (period || 'all recorded dates') +
-      '.'
-    : intent === alternatives
-      ? 'No comparable alternative supplier found for this outlet and period.'
-      : 'No matching purchase prices for this outlet and period.';
+  const summary =
+    (intent === 'purchase_increases' && increaseSummary(rows, result.historyCounts, period)) ||
+    (rows.length
+      ? rows.length +
+        (rows.length === 1 ? ' result' : ' results') +
+        ' · ' +
+        (period || 'all recorded dates') +
+        '.'
+      : intent === alternatives
+        ? 'No comparable alternative supplier found for this outlet and period.'
+        : 'No matching purchase prices for this outlet and period.');
   const note = [
     intent === terms
       ? 'Current supplier terms alongside the latest received unit prices. Compare only the same product, unit, tax basis and currency. Longest credit uses known terms only. Freight and other charges are excluded. Confirm quotes and invoice due dates with the supplier.'
@@ -841,8 +1110,9 @@ async function fromChat(req, question, prefs, { intent, period, product, expecte
   ]
     .filter(Boolean)
     .join(' ');
-  const overview =
-    productId && intent === 'cheapest_supplier' && rows.length === 1
+  const overview = cost
+    ? purchaseEstimate(result.comparison, cost)
+    : productId && intent === 'cheapest_supplier' && rows.length === 1
       ? rows[0][0] +
         ' · ' +
         rows[0][1] +
@@ -871,6 +1141,7 @@ async function fromChat(req, question, prefs, { intent, period, product, expecte
       timezone,
       signature,
       ...(productId && { product, product_id: productId }),
+      ...((cost?.next || cost?.runnerUp) && { nextSupplier: true }),
     },
     answer: overview,
     summary: overview,
@@ -968,7 +1239,7 @@ async function priceAlerts(req, prefs, range) {
             title: 'Received unit prices',
             columns: ['Product / basis', 'Supplier', 'Currency', 'Previous', 'New', 'Received'],
             rows,
-            note: 'Prices use the first recorded stock arrival per item, or the purchase date if no movement was logged. Each price is compared with the previous receipt from the same supplier for the same product, unit, tax basis and currency.',
+            note: 'Prices use the first recorded stock arrival per item, or the purchase date if no movement was logged. Gram and millilitre rates are shown per kg and L. Each price is compared with the previous receipt from the same supplier for the same product, unit, tax basis and currency.',
           },
         ]
       : [],
@@ -980,6 +1251,7 @@ module.exports = {
   canRead,
   query,
   chatQuery,
+  explicitPriceOrder,
   orderRequest,
   guideFollowup,
   prepareOrder,

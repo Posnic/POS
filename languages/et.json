@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Tsitaat {number} – Üles",
   "lang_rd_move_quote_number_down": "Tsitaat {number} – Alla",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Sisestage igale reale tsitaat või eemaldage tühjad read. Iga tsitaat võib sisaldada kuni 600 tähemärki.",
-  "lang_rd_count_200_quotes": "Tsitaadid ({count} / 200)"
+  "lang_rd_count_200_quotes": "Tsitaadid ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Kontrollige jaotises Ladu → Kaubad iga arvel olevat SKU-d ja lisage puuduvad kaubad.\nRegistreerige kauba vastuvõtt eraldi. Fotolt importimiseks on vaja Cloudi."
 }

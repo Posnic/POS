@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "અવતરણ {number} – ઉપર",
   "lang_rd_move_quote_number_down": "અવતરણ {number} – નીચે",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "દરેક પંક્તિમાં ક્વોટ દાખલ કરો અથવા ખાલી પંક્તિઓ દૂર કરો. દરેક અવતરણમાં 600 અક્ષરો હોઈ શકે છે.",
-  "lang_rd_count_200_quotes": "અવતરણો ({count} / 200)"
+  "lang_rd_count_200_quotes": "અવતરણો ({count} / 200)",
+  "lang_assist_manual_invoice_items": "ઇન્વેન્ટરી → વસ્તુઓમાં ઇન્વૉઇસનો દરેક SKU તપાસો અને ખૂટતી વસ્તુઓ ઉમેરો.\nસ્ટૉકની પ્રાપ્તિ અલગથી નોંધો. ફોટામાંથી આયાત કરવા Cloud જરૂરી છે."
 }

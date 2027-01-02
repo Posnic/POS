@@ -5,6 +5,12 @@ const platform = require('./ask-posnic-platform.service');
 
 function parse(text) {
   const input = text.replace(/^(?:(?:please|can you|could you)\s+)+/i, '').replace(/[.!?]$/, '');
+  const wholesale =
+    /^(?:set up|create|add|set|configure|make) wholesale (?:pricing|price list|discount)(?: at| with| to)? (\d{1,3}(?:\.\d{1,2})?) *(?:%|percent)(?: off| discount)?$/i.exec(
+      input
+    );
+  if (wholesale)
+    return { kind: 'group_pricing', target: 'Wholesale', percent: Number(wholesale[1]) };
   const setup =
     /^(?:set up|create|add|set|configure|make|apply)\s+(?:an?\s+)?(?:(?:individual|personalised|personalized|custom)\s+)?(?:customer|client|member)(?:[- ]specific)?\s+(?:pricing|price list|discount)(?:\s+for\s+(.+))?$/i.exec(
       input
@@ -41,7 +47,7 @@ function parse(text) {
       input
     );
   const apply =
-    /^(?:apply|set|add|create|offer)\s+(?:a\s+)?(\d+(?:\.\d{1,2})?)\s*%\s*(?:discount|off)\s+(?:for|to)\s+(.+?)\s+(?:customers|members|clients)$/i.exec(
+    /^(?:apply|set|add|create|offer|give)\s+(?:a\s+)?(\d+(?:\.\d{1,2})?)\s*%\s*(?:discount|off)\s+(?:for|to)\s+(.+?)\s+(?:customers|members|clients)$/i.exec(
       input
     );
   const list =
@@ -56,6 +62,57 @@ function parse(text) {
   )
     return null;
   return { kind: 'group_pricing', target: target.trim(), percent: Number(rate) };
+}
+
+// A percentage alone belongs to Wholesale only immediately after its setup.
+// Leave one-off, item-specific and date-limited offers to other workflows.
+async function followWholesale(req, question) {
+  if (
+    !req.body.conversation_id ||
+    (!req.assistAccess.cloud && req.assistAccess.state !== 'community') ||
+    req.body.checkout_draft ||
+    req.body.cart_review ||
+    question.length > 180
+  )
+    return;
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!]+$/, '')
+    .replace(/ (?:please|pls)$/i, '');
+  const groupFirst =
+    /^(?:(?:give them|make it|set it to|apply|use) |(?:for )?([\p{L}\p{M}\d .'-]{1,100}?)(?: customers| members| group)?[,]? )?(\d{1,3}(?:\.\d{1,2})?) *(?:%|percent)(?: off| discount)?$/iu.exec(
+      text
+    );
+  const rateFirst =
+    /^(\d{1,3}(?:\.\d{1,2})?) *(?:%|percent)(?: off| discount)? for ([\p{L}\p{M}\d .'-]{1,100}?)(?: customers| members| group)?$/iu.exec(
+      text
+    );
+  if (!groupFirst && !rateFirst) return;
+  const target = (groupFirst?.[1] || rateFirst?.[2] || 'Wholesale').trim();
+  if (
+    !/\p{L}/u.test(target) ||
+    /\b(?:only|except|today|now|until|week|month|year|tomorrow|if|when|over|above|below|not|no|never|cancel|don't|remove|and|or|on|all|each|customer|member|sale|invoice|bill|tax|gst|vat|item|product|coupon|cart|add|change|set|discount|off)\b/i.test(
+      target
+    )
+  )
+    return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    if (last?.intent === 'help' && last.wholesaleGuide === String(req.tenantContext.branchId))
+      return { kind: 'group_pricing', manualOnly: true };
+    return;
+  }
+  if (
+    last?.intent !== 'catalog_setup' ||
+    last.catalog_kind !== 'group_pricing' ||
+    last.wholesaleSetup !== true ||
+    last.catalog_branch !== String(req.tenantContext.branchId)
+  )
+    return;
+  return { kind: 'group_pricing', target, percent: Number(groupFirst?.[2] || rateFirst[1]) };
 }
 
 async function matchCustomers(db, scope, target) {
@@ -284,4 +341,4 @@ async function confirm(req, db, filter, row) {
   await platform.saveMessage(req, row.conversation_id, 'assistant', data);
   return data;
 }
-module.exports = { parse, review, preview, confirm, matchCustomers };
+module.exports = { parse, followWholesale, review, preview, confirm, matchCustomers };

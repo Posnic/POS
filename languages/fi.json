@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Lainaus {number} – Ylös",
   "lang_rd_move_quote_number_down": "Lainaus {number} – Alas",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Kirjoita lainaus jokaiselle riville tai poista tyhjät rivit. Jokaisessa lainauksessa voi olla enintään 600 merkkiä.",
-  "lang_rd_count_200_quotes": "Lainaukset ({count} / 200)"
+  "lang_rd_count_200_quotes": "Lainaukset ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Tarkista laskun jokainen SKU kohdassa Varasto → Tuotteet ja lisää puuttuvat tuotteet.\nKirjaa vastaanotto erikseen. Tuonti valokuvasta vaatii Cloudin."
 }

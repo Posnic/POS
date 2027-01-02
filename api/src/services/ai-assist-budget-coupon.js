@@ -2,10 +2,6 @@
 
 const platform = require('./ask-posnic-platform.service');
 const money = String.raw`(?:(INR|USD|GBP|EUR|Rs\.?|₹|\$|£|€)\s*)?(\d{1,9}(?:\.\d{1,2})?)`;
-const amount = new RegExp(
-  '^' + money + '(?: off)?(?: (?:per|each|on each) (?:bill|sale|receipt|checkout|transaction))?$',
-  'i'
-);
 const campaign = new RegExp(
   '^(?:create|make|set up|run|launch|start|prepare) (?:a )?(?:promotion|offer|campaign|coupon)(?: (?:called |named )?([a-z0-9_-]{2,32}))? (?:with(?:in)?|on|for) (?:a |an )?(?:specified )?(?:total )?(?:discount )?budget(?: of)?(?: ' +
     money +
@@ -23,7 +19,25 @@ function cents(value) {
 
 function parse(text) {
   const match = campaign.exec(text.replace(/\s+/g, ' '));
-  if (!match) return;
+  if (!match) {
+    const request =
+      /^(?:create|make|set up|run|launch|start|prepare) (?:a )?(?:promotion|offer|campaign|coupon)(?: (?:called|named) ([a-z0-9_-]{2,32}))? (?:with|on|within) (?:a )?(.+)$/i.exec(
+        text
+      );
+    if (!request || !/\bbudget\b/i.test(request[2])) return;
+    const entries = replyAmounts(request[2]);
+    if (!entries?.some((entry) => entry.field === 'budget')) return;
+    return applyAmounts(
+      {
+        kind: 'budget_coupon',
+        code: request[1]?.toUpperCase() || null,
+        budget: null,
+        each: null,
+        currencies: [],
+      },
+      entries
+    );
+  }
   return {
     kind: 'budget_coupon',
     code: match[1]?.toUpperCase() || null,
@@ -33,20 +47,83 @@ function parse(text) {
   };
 }
 
-async function follow(req, text) {
-  if (!req.body.conversation_id) return;
-  const m = amount.exec(text.trim().replace(/[!?]$/, ''));
-  if (!m) return;
-  const last = await platform.previousAnswer(req, req.body.conversation_id);
-  const pending = last?.pendingBudgetCoupon;
-  if (pending && last.catalog_branch === String(req.tenantContext.branchId)) {
-    const field = pending.budget == null ? 'budget' : 'each';
-    return {
-      ...pending,
-      [field]: cents(m[2]),
-      currencies: [...pending.currencies, m[1]].filter(Boolean),
-    };
+// Bind explicit labels before filling the next unanswered amount. A comma
+// inside a grouped number is never a separator between budget and discount.
+function replyAmount(input) {
+  const total = /^(?:(?:total )?(?:discount )?budget|total)(?: of| is|:)? /i;
+  const per =
+    /^(?:give |giving |take |(?:discount )?per (?:bill|sale|receipt|checkout|transaction)(?: is|:)? )/i;
+  const totalEnd = / (?:total(?: budget)?|budget|in total)$/i;
+  const perEnd =
+    / (?:off(?: (?:per|each|on each) (?:bill|sale|receipt|checkout|transaction))?|(?:per|each|on each) (?:bill|sale|receipt|checkout|transaction))$/i;
+  const budget = total.test(input) || totalEnd.test(input);
+  const each = per.test(input) || perEnd.test(input);
+  if (budget && each) return;
+  const raw = input.replace(total, '').replace(per, '').replace(totalEnd, '').replace(perEnd, '');
+  const parts =
+    /^(?:(INR|USD|GBP|EUR|Rs\.?|₹|\$|£|€) *)?(\d{1,9}(?:\.\d{1,2})?)(?: *(INR|USD|GBP|EUR|Rs\.?))?$/i.exec(
+      raw
+    );
+  if (!parts || (parts[1] && parts[3])) return;
+  return {
+    field: budget ? 'budget' : each ? 'each' : null,
+    value: cents(parts[2]),
+    currency: parts[1] || parts[3],
+  };
+}
+
+function replyAmounts(text) {
+  if (text.length > 180) return;
+  const input = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[!?]$/, '')
+    .replace(/^(?:please |pls )/i, '')
+    .replace(/\b(?:\d{1,3}(?:,\d{3}){1,2}|\d{1,2}(?:,\d{2}){1,2},\d{3})\b/g, (m) =>
+      m.replace(/,/g, '')
+    );
+  const parts = input.split(/, | and /i);
+  if (parts.length > 2) return;
+  const entries = parts.map(replyAmount);
+  if (entries.some((v) => !v)) return;
+  if (entries.length === 2) {
+    const [a, b] = entries;
+    if (a.field === b.field) return;
+    if (!a.field) a.field = b.field === 'each' ? 'budget' : 'each';
+    if (!b.field) b.field = a.field === 'each' ? 'budget' : 'each';
   }
+  return entries;
+}
+
+async function follow(req, text) {
+  if (!req.body.conversation_id || req.body.cart_review || req.body.checkout_draft) return;
+  const entries = replyAmounts(text);
+  if (!entries) return;
+  const last = await platform.previousAnswer(req, req.body.conversation_id, {
+    requireLastMessage: true,
+  });
+  if (!req.assistAccess.cloud) {
+    if (
+      req.assistAccess.state === 'community' &&
+      last?.intent === 'help' &&
+      last.budgetGuide === String(req.tenantContext.branchId)
+    )
+      return { kind: 'budget_coupon', manualOnly: true };
+    return;
+  }
+  const pending = last?.pendingBudgetCoupon;
+  if (!pending || last.catalog_branch !== String(req.tenantContext.branchId)) return;
+  return applyAmounts(pending, entries);
+}
+
+function applyAmounts(pending, entries) {
+  const next = { ...pending, currencies: [...pending.currencies] };
+  for (const entry of entries) {
+    const field = entry.field || (pending.budget == null ? 'budget' : 'each');
+    next[field] = entry.value;
+    if (entry.currency) next.currencies.push(entry.currency);
+  }
+  return next;
 }
 
 async function review(req, db, op, branch, scope) {
@@ -63,10 +140,21 @@ async function review(req, db, op, branch, scope) {
     })
   )
     fail('Enter both amounts in ' + currency + ' for this outlet.', 400);
+  if (
+    [op.budget, op.each].some(
+      (value) => value !== null && (!Number.isSafeInteger(value) || value <= 0)
+    )
+  )
+    fail('Use positive amounts for the promotion budget and discount per bill.', 400);
   if (op.budget === null || op.each === null) {
     const reason =
       op.budget === null
-        ? 'What is the total discount budget in ' + currency + '?'
+        ? 'What is the total discount budget in ' +
+          currency +
+          '?' +
+          (op.each === null
+            ? ''
+            : ' Each bill gets ' + currency + ' ' + (op.each / 100).toFixed(2) + ' off.')
         : 'How much should each bill get off in ' +
           currency +
           '? The total budget is ' +
@@ -76,7 +164,7 @@ async function review(req, db, op, branch, scope) {
           '.';
     return { changes: [], reason, pendingBudgetCoupon: op, currency };
   }
-  if (![op.budget, op.each].every((n) => Number.isSafeInteger(n) && n > 0) || op.each > op.budget)
+  if (op.each > op.budget)
     fail('Use positive amounts with the discount per bill at or below the total budget.', 400);
   const limit = Math.floor(op.budget / op.each);
   if (limit > 1000000) fail('Choose a larger discount per bill for up to one million uses.', 400);

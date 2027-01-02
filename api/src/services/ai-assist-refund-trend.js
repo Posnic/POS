@@ -12,6 +12,11 @@ const { format } = require('./ai-assist-stock-value');
 const intent = 'daily_refunds';
 
 function matches(text) {
+  // A dated total reads posted return events. An actual refund request,
+  // a specific bill or a filtered subtotal must stay on its own route.
+  const total =
+    /^(?:how much (?:did (?:we|i) refund|(?:was|has been) refunded|have (?:we|i) refunded)|(?:what (?:is|was|were)|show(?: me)?) (?:the |our )?(?:total refunds?|refund totals?|amount refunded)|how many refunds? (?:did (?:we|i) (?:issue|process)|were (?:issued|processed))) (?:for )?(?:today|yesterday|(?:this|last|previous) (?:week|month|year))[?!.]*$/i;
+  if (total.test(text.trim().replace(/\s+/g, ' '))) return true;
   return (
     /\b(?:refunds?|returns?|refunded)\b/i.test(text) &&
     /\b(?:daily|trends?|chart|graph|by date|by day|each day|per day|day.by.day|over time)\b/i.test(

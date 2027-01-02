@@ -269,10 +269,13 @@
   "Ask a shop owner to manage saved reports.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "Ask an owner with purchase order access to check saved limits.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Ask for receipts again in the current outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
-  "Ask for the product or payment filter separately.": [
+  "Ask for the item report again in this outlet.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Ask your shop admin for access to purchase reports.": [
@@ -583,6 +586,9 @@
   "Check inventory and Sales History before retrying this checkout.": [
     "src/services/ai-assist-cash-sales.js"
   ],
+  "Check inventory and report access.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Check inventory tracking and AI Assist purchase order access.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -679,6 +685,9 @@
   "Check the supplier and purchase cost for ": [
     "src/services/ai-assist-purchase-budget.js"
   ],
+  "Check unpaid balances separately from payment methods.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Check your account permissions at the original outlet.": [
     "src/services/ai-assist-open-accounts.js"
   ],
@@ -750,6 +759,9 @@
     "src/repositories/sale.repository.js"
   ],
   "Choose a valid action filter.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "Choose a valid earnings period ending today or earlier.": [
     "src/controllers/ask-posnic.controller.js"
   ],
   "Choose a valid number format.": [
@@ -1590,6 +1602,9 @@
   "I couldn’t apply all those filters. Count low-stock products in the current outlet instead?": [
     "src/services/ai-assist-catalog-review.js"
   ],
+  "I couldn’t find that item at this outlet. Check the name or item code.": [
+    "src/services/ai-assist-product-comparison.js"
+  ],
   "I couldn’t match that item at this outlet. Check the exact name or SKU.": [
     "src/services/ai-assist-stock-received.js"
   ],
@@ -2017,6 +2032,9 @@
   "More than 5,000 products match. No partial CSV was saved.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "More than one item matches. Ask again with its unique item code.": [
+    "src/services/ai-assist-product-comparison.js"
+  ],
   "More than one item matches. Give the exact SKU to check the reorder quantity.": [
     "src/services/ask-posnic-reorder.service.js"
   ],
@@ -2398,6 +2416,12 @@
   ],
   "Only super admins can change the sale hard-delete setting": [
     "src/models/setting.model.js"
+  ],
+  "Open Inventory → Items and check both selling prices and tax types.\\nCompare the same quantity and unit including tax.": [
+    "src/services/ai-assist-price-estimate.js"
+  ],
+  "Open Inventory → Items and check the available quantities for each variant.\\nCompare totals including tax and count shared stock only once.": [
+    "src/services/ai-assist-price-estimate.js"
   ],
   "Open Inventory → Items and search by name or SKU.\\nCheck the quantity for this branch. Untracked items have no stock count.": [
     "src/services/ai-assist-price-estimate.js"
@@ -2994,6 +3018,9 @@
   "Review the coupon against the current bill.": [
     "src/repositories/sale.repository.js"
   ],
+  "Review the current outlet.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "Review the customer group before setting prices.": [
     "src/controllers/ask-posnic.controller.js"
   ],
@@ -3056,6 +3083,9 @@
   ],
   "Run the customer report again before downloading.": [
     "src/services/ai-assist-customer-purchases.js"
+  ],
+  "Run the report again for this outlet and time zone.": [
+    "src/controllers/ask-posnic.controller.js"
   ],
   "Run the report again in the original outlet.": [
     "src/controllers/ask-posnic.controller.js"
@@ -3653,6 +3683,12 @@
   "The outlet or operator changed. Request a new schedule preview.": [
     "src/controllers/ask-posnic.controller.js"
   ],
+  "The outlet timezone changed. Ask for the item report again.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
+  "The outlet timezone changed. Start a new comparison.": [
+    "src/controllers/ask-posnic.controller.js"
+  ],
   "The outlet total differs from the displayed bill. Review prices and charges before saving.": [
     "src/services/sale.service.js"
   ],
@@ -3710,6 +3746,9 @@
   "The selected purchase is no longer available in this outlet.": [
     "src/services/ai-assist-purchase-return.js"
   ],
+  "The selected receipts have changed. Refresh the customer’s bills before checking their items.": [
+    "src/services/ai-assist-largest-bill.js"
+  ],
   "The server could not complete this action. Please retry.": [
     "src/routes/mobile-pos.routes.js"
   ],
@@ -3755,6 +3794,9 @@
   ],
   "There are no purchase receipts in this outlet.": [
     "src/services/ai-assist-purchase-return.js"
+  ],
+  "There are no receipts in that selection.": [
+    "src/services/ai-assist-largest-bill.js"
   ],
   "There was not deleted": [
     "src/controllers/settings.controller.js"

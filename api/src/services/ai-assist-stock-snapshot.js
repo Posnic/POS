@@ -223,6 +223,16 @@ function quantityPattern(subject, { zeroStock, negativeStock, depletedStock }, t
 const tamilPresence = ' (?:உள்ள|இருக்கிற|இருக்கும்|இருக்குற|இருக்கற)';
 const quantityPatterns = [
   quantityPattern(
+    '(?:ठीक )?(?:शून्य|जीरो|ज़ीरो|0) ',
+    { zeroStock: '(?:यूनिट|इकाई|स्टॉक) वाले ट्रैक किए गए' },
+    ' (?:आइटम्स|आइटम|उत्पाद) (?:की सूची (?:दिखाएं|दिखाएँ|दें)|दिखाओ)'
+  ),
+  quantityPattern(
+    '(?:சரியாக )?(?:சுழி|பூஜ்யம்|பூஜ்ஜியம்|0) ',
+    { zeroStock: '(?:யூனிட்|அலகுகள்|ஸ்டாக்)' + tamilPresence },
+    ' (?:ட்ராக் செய்யப்பட்ட|கண்காணிக்கப்படும்) (?:பொருட்களின் பட்டியல்|பொருட்களை) (?:காட்டுங்கள்|காட்டு)'
+  ),
+  quantityPattern(
     '(?:what|which) (?:items|products|skus) (?:have|with) ',
     { zeroStock: '(?:exactly )?(?:zero|0) (?:stock|units)(?: left| on hand)?' },
     '(?: right now| now| today)?'
@@ -302,21 +312,32 @@ function productCount(text) {
   if (typeof text !== 'string') return;
   const request = /^(?:how many|count(?: the)?|number of) (.+)$/.exec(text);
   if (!request) return;
+  if (/^have (?:hit|reached) /.test(request[1]) && reachedAlert(request[1]))
+    return { below: false };
   return productCondition(request[1], true);
 }
 // Lists and counts must consume the same complete stock predicate.
+function reachedAlert(condition) {
+  return /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking|refilling)|running out|going to finish|about to run out|(?:almost|nearly) (?:out(?: of stock)?|sold out|finished)|(?:have )?(?:hit|reached) (?:their |the )?(?:reorder|restock|alert) (?:points?|levels?|thresholds?))$/.test(
+    condition
+  );
+}
+
 function productCondition(input, count = false) {
   let body = input
     .replace(/ (?:right now|now|currently|today)$/, '')
     .replace(/ (?:here|(?:at|in) this (?:outlet|branch|store))$/, '');
   if (count) body = body.replace(/ (?:do we have|are there)$/, '');
+  const available = positiveWatchlist(body);
+  if (available) return available;
   const match = /^(?:items|products|skus|goods) (.+)$/.exec(body);
   const condition = match
     ? match[1].replace(/^(?:(?:that|which) )?(?:are|have|with) (?:currently )?/, '')
     : body.replace(/ (?:items|products|skus|goods)$/, '');
   if (!match && condition === body) return;
+  if (match && reachedAlert(condition)) return { below: false };
   if (
-    /^(?:low[ -](?:stock|inventory)|running low(?: on stock)?|running out of stock)$/.test(
+    /^(?:low[ -](?:stock|inventory)|low on stock|running low(?: on stock)?|running out of stock)$/.test(
       condition
     )
   )
@@ -352,24 +373,58 @@ function refinement(question) {
   )
     return { directions: true };
   if (/^(?:yes|yes please|yes, please|sure|ok|okay)$/.test(text)) return { offer: true };
+  // Courtesy words may surround a request to display the last report. Only
+  // strip them for a complete list request, never for edits or extra filters.
+  const list = text
+    .replace(/^(?:ok(?:ay)?|yes|sure),? /, '')
+    .replace(/^(?:can|could|would) you /, '')
+    .replace(/^please /, '')
+    .replace(/,? please$/, '')
+    .replace(/ (?:here(?: now)?|(?:right )?now)$/, '');
   if (
-    /^(?:(?:which|what) ones(?: are they)?|show (?:me )?(?:them|those|the list)|list them|how many(?: are there)?)$/.test(
-      text
-    )
-  )
-    return { repeat: true, explicitList: /^(?:show|list) /.test(text) };
-  if (
-    /^(?:show me|show (?:me )?(?:the )?(?:items|products|list)|let me see(?: them)?|list them all)(?: please)?$/.test(
-      text
+    /^(?:(?:which|what) (?:ones(?: are they)?|are they)|how many(?: are there)?)$/.test(list) ||
+    /^(?:show me|show (?:me )?(?:them|those|these|(?:the |those |these )?(?:items|products|list))|list (?:them(?: all)?|those)|let me see(?: them)?)$/.test(
+      list
     )
   )
     return { repeat: true, explicitList: true };
+  if (/^(?:which|what) ones are (?:running )?low(?: (?:now|right now))?$/.test(text))
+    return { repeat: true, explicitList: true, lowOnly: true };
   if (
     /^(?:show (?:me )?)?(?:only |just )(?:the )?(?:(?:ones|items|products) (?:that |which )?(?:are )?)?(?:ran out|have run out|sold out|out of stock)$/.test(
       text
     )
   )
     return { count: { report: 'depletedStock' }, subset: true };
+  // Only refine the complete watchlist. A relative filter must never
+  // silently expand an already filtered list into the whole catalog.
+  const subset = text
+    .replace(/^(?:only|just) (?=(?:those|ones|products|items) )/, '')
+    .replace(/^any (?:that|which) are /, 'which ones are ')
+    .replace(/^(?:only|just) (show|list)(?: me)? /, '$1 only ')
+    .replace(/^(?:show|list)(?: me)? (?:only|just) (?:the )?/, '')
+    .replace(
+      /^(?:(?:how many|which)(?: of (?:them|those|these)| ones)? are |(?:those|ones|products|items)(?: that are| with)? )/,
+      ''
+    )
+    .replace(/^(?:still|currently) /, '');
+  if (/^how many are (?:out of stock|sold out)$/.test(text))
+    return { count: { report: 'depletedStock' } };
+  if (
+    /^(?:hide|exclude|omit) (?:the )?(?:out[ -]of[ -]stock|sold[ -]out|zero and negative stock)(?: items| products)?$/.test(
+      text
+    ) ||
+    (subset !== text && /^(?:in stock|stock left|positive stock|above zero)$/.test(subset))
+  )
+    return { count: { positive: true }, subset: true };
+  if (subset !== text) {
+    if (/^(?:out of stock|completely out|sold out)$/.test(subset))
+      return { count: { report: 'depletedStock' }, subset: true };
+    if (/^(?:below (?:zero|0)|negative)$/.test(subset))
+      return { count: { report: 'negativeStock' }, subset: true };
+    if (/^(?:exactly )?at (?:their|the) reorder points?$/.test(subset))
+      return { count: { exact: true }, subset: true };
+  }
   const condition = text.replace(/^(?:how many|which ones|what about) /, '');
   if (condition === text && !/^(?:below|under|(?:exactly )?at|negative|zero|out of) /.test(text))
     return;
@@ -416,12 +471,15 @@ function resolveRefinement(request, previous, branch) {
     ['zeroStock', 'negativeStock', 'depletedStock'].some(
       (key) => reportCapabilities[key].intent === previous.intent
     );
+  if (request.lowOnly && !watchlist) return;
   if (request.directions) return;
   if (request.subset && !guide && !(watchlist && previous.link === '#/lowstockitems')) return;
   if (!guide && !watchlist && !balance) return;
   if (request.repeat) {
     if (balance) return { intent: previous.intent };
     const link = previous.link;
+    if (link === '#/lowstockitems/filter/positive')
+      return { intent: low, stockComparison: { positive: true } };
     if (
       !['#/lowstockitems', '#/lowstockitems/filter/at', '#/lowstockitems/filter/below'].includes(
         link
@@ -459,24 +517,41 @@ function catalogBalance(input) {
     .replace(listRequest, '')
     .replace(/ (?:please|pls)$/, '')
     .replace(/ (?:right now|now|currently)$/, '')
-    .replace(/ (?:in|at) (?:my|this) (?:outlet|store|branch)$/, '');
+    .replace(/ (?:in|at) (?:my|this) (?:outlet|store|branch|shop)$/, '');
   const body = text.replace(/^(?:do we have |are there |is there )?(?:any |all |the )?/, '');
+  if (
+    /^(?:what (?:has run out|has finished|is completely finished)|what's (?:completely )?finished|(?:which|what) (?:items|products|goods) (?:are (?:completely )?finished|got finished|have run out))$/.test(
+      body
+    )
+  )
+    return { report: 'depletedStock' };
+  if (
+    /^(?:what all is running out|(?:what(?:'s|s| is)|wats) (?:running )?low|what(?:'s| is) getting over|(?:what|which) (?:items|products) are getting over)$/.test(
+      body
+    )
+  )
+    return { below: false };
   const bare = body.replace(/^(?:(?:what|which) |what's )?/, '');
   const stock =
     /^(?:stock|inventory) (?:is )?(?:below|less than|under) (?:zero|0)$|^(?:stock|inventory) in (?:minus|negative)$/.test(
       bare
     );
   if (stock) return { report: 'negativeStock' };
+  if (/^(?:everything|anything) (?:that (?:is|has) )?(?:sold out|out of stock)$/.test(body))
+    return { report: 'depletedStock' };
   if (/^(?:what have we|what (?:items|products|skus) have we) run out of$/.test(body))
     return { report: 'depletedStock' };
-  if (/^(?:stock low|low stock) list$/.test(body)) return { below: false };
+  if (
+    /^(?:(?:stock low|low stock) list|(?:which|what) (?:items|products|skus) are low)$/.test(body)
+  )
+    return { below: false };
   const match =
     /^(?:what(?:'s| is)|anything|(?:what |which )?(?:products|items|goods|skus)) (?:(?:that |which )?(?:are|have|with|showing) )?(.+)$/.exec(
       body
     );
   if (!match && body === text) return;
   const condition = (match ? match[1] : body).replace(/^currently /, '');
-  if (/^(?:getting low|running (?:low|out))(?: on stock)?$/.test(condition))
+  if (/^(?:getting low|running (?:low|short|out))(?: on stock)?$/.test(condition))
     return { below: false };
   if (/^(?:below|under) (?:the |their )?minimum stock(?: level)?$/.test(condition))
     return { below: true };
@@ -502,9 +577,18 @@ function quantityReport(question) {
   const text = conversationalBody(question);
   const balance = catalogBalance(text);
   if (balance?.report) return balance.report;
-  const list = text.replace(listRequest, '');
-  if (list !== text) {
-    const subject = list.replace(/^(?:only |just |all )?(?:the )?/, '');
+  const spoken = text.replace(/^(show|list|give|get)( me)?(?:\.{3}|…) /, '$1$2 ');
+  const list = spoken.replace(listRequest, '');
+  if (list !== spoken) {
+    // The stock balance reports already exclude untracked products. Only
+    // consume a tracking qualifier attached to a generic product noun.
+    const subject = list
+      .replace(/^(?:only |just |all )?(?:the )?/, '')
+      .replace(/^tracked (?=(?:items|products|skus|goods) )/, '')
+      .replace(
+        /^((?:items|products|skus|goods) .+?),? tracked (?:items|products|skus|goods) only$/,
+        '$1'
+      );
     const result = productCondition(subject);
     if (result?.report) return result.report;
   }
@@ -575,28 +659,44 @@ function comparisonChoice(question) {
 // Page lookup and live reporting share the same stock vocabulary. Only
 // match whole conditions so a product, outlet or exception stays in scope.
 function stockCondition(subject) {
+  // Without a time horizon, show current reorder alerts. Never treat a
+  // dated stock forecast or a completed stockout as the same question.
+  if (
+    /^(?:which|what) (?:items|products|skus|goods) are (?:about|going) to run out(?: of stock)?$/.test(
+      subject
+    ) ||
+    /^what (?:are we|am i) (?:about|going) to run out of$/.test(subject) ||
+    /^(?:what|(?:what|which) (?:items|products)) (?:do (?:i|we) need to|should (?:i|we)) (?:top up|refill)$/.test(
+      subject
+    ) ||
+    /^do (?:i|we) need to (?:order|buy) more stock$/.test(subject)
+  )
+    return { below: false };
+  const available = positiveWatchlist(subject);
+  if (available) return available;
   const phrase = subject.replace(
     /^(?:which |what |the )?(?:items|products|goods|skus) (?:on the list )?(?:that )?(?:are )?(?:currently )?/,
     ''
   );
+  if (
+    /^(?:what(?:'s|s| is) (?:low (?:in|on) stock|running out)|(?:are we|am i) (?:running )?low on anything|what (?:are we|am i) (?:short of|(?:nearly|almost) out of)|what needs (?:topping up|refilling)|low sto(?:k|ck) (?:items|products|list))$/.test(
+      subject
+    )
+  )
+    return { below: false };
   if (phrase !== subject) {
     const comparison =
-      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum stock(?: levels?)?|(?:reorder|restock) (?:points?|levels?|thresholds?)|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
+      /^(below|under|at or below|at or under|(?:exactly )?at) (?:(?:their|the) )?(?:minimum(?: stock(?: levels?)?)?|(?:reorder|restock) (?:points?|levels?|thresholds?)|(?:stock )?alert (?:levels?|thresholds?))$/.exec(
         phrase
       );
     if (comparison) {
       if (comparison[1].endsWith('at')) return { below: false, exact: true };
       return { below: !comparison[1].startsWith('at or ') };
     }
-    if (
-      /^(?:running low(?: in stock)?|low on stock|need (?:reordering|restocking)|about to run out|(?:almost|nearly) (?:out of stock|sold out))$/.test(
-        phrase
-      )
-    )
-      return { below: false };
+    if (reachedAlert(phrase)) return { below: false };
   }
   if (
-    /^(?:low inventory|stock (?:is )?running low|what (?:is |s )?(?:nearly|almost) (?:finished|sold out|out of stock)|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
+    /^(?:low inventory|stock (?:is )?running low|what(?: is|'s|s| s)? (?:nearly|almost) (?:finished|sold out|out(?: of stock)?)|(?:reorder|restock) list|what needs (?:reordering|restocking))$/.test(
       subject
     )
   )
@@ -651,6 +751,9 @@ function snapshot(question) {
     if (resolved) return resolved;
   }
   if (
+    /^what(?:'s| is) (?:running )?low in (?:my|our|this|the) (?:shop|store|outlet)$/.test(
+      subject
+    ) ||
     /^(?:what|which) (?:products|items|goods|skus) are (?:running low|running out of stock)$/.test(
       subject
     )
@@ -700,3 +803,12 @@ module.exports = {
   snapshot: resolve,
   unresolvedThreshold,
 };
+
+function positiveWatchlist(body) {
+  if (
+    /^low[ -]stock (?:items|products|skus|goods) (?:(?:that )?are (?:still )?in stock|with (?:stock|units) left|with positive stock|(?:excluding|except) (?:sold out|out of stock)(?: items| products)?)$/.test(
+      body
+    )
+  )
+    return { positive: true };
+}

@@ -1301,13 +1301,25 @@ test.each([
   expect(result.tool?.intent).toBe(allowed ? 'clearance_review' : undefined);
 });
 
+test.each(['ten percent', '10%', 'ten per cent'])(
+  'daily sales alerts preserve the exact requested decline for %s',
+  (condition) => {
+    const { setupFromQuestion } = require('../../../src/services/ask-posnic-schedule.service');
+    const setup = setupFromQuestion('Alert me if daily sales drop by ' + condition);
+    expect(setup).toMatchObject({ report: 'sales_drop', frequency: 'daily', decline_percent: 10 });
+    expect(setup.clarification).toBeUndefined();
+  }
+);
+
 test.each([
   '0%',
   '101%',
   '1.5%',
   '-5%',
   'more than 10%',
-  'ten percent',
+  'more than ten percent',
+  'ten or fifteen percent',
+  'ten point five percent',
   '5% vs last year',
   '10% for cash sales',
 ])('sales alerts do not silently replace the requested condition %s', (condition) => {
@@ -2028,3 +2040,23 @@ test('receipt references narrow candidates without authorizing a partial match',
   ).toBe('refund');
   expect(language.operation('முந்தைய பில்லை காட்டுங்க')).toBe('view');
 });
+
+test.each([
+  ['Tea   2   and   Cocoa 12', '2 x Tea\n12 x Cocoa'],
+  ['Tea\t2 AND Cocoa\t3', '2 x Tea\n3 x Cocoa'],
+  ['Tea 2 and Cocoa', '1 x Tea 2\n1 x Cocoa'],
+  ['Tea 2 and Cocoa 99', '1 x Tea 2\n99 x Cocoa', { 'Tea 2': { _id: 'numbered' } }],
+  ['Milk 500 - ml and Tea', '1 x milk\n1 x Tea', { 'Milk 500 - ml': { _id: 'milk' } }],
+  ['Salt and Pepper', '1 x Salt and Pepper', { 'Salt and Pepper': { _id: 'mix' } }],
+])(
+  'keeps counter quantities distinct from item names in %s',
+  async (line, expected, catalog = {}) => {
+    const { chatLines } = require('../../../src/services/ai-assist-order-lines');
+    const result = await chatLines({}, line, {
+      forSale: true,
+      channel: 'pos',
+      lookupItem: async (name) => catalog[name],
+    });
+    expect(result).toBe(expected);
+  }
+);

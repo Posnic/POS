@@ -51,7 +51,35 @@ for (const [area, keys] of Object.entries(reports)) {
   }
 }
 
-function request(question) {
+// Resolve exact topic names from registered metadata, never from user-entered
+// product names or report descriptions. This map carries no role grants.
+function topicIndex(registry, actions) {
+  const names = new Map();
+  for (const entry of [...Object.values(registry), ...actions]) {
+    for (const name of [entry.category, ...(entry.topics || [])]) {
+      if (typeof name === 'string' && name.trim()) names.set(name.toLowerCase(), name);
+    }
+  }
+  return names;
+}
+
+let registered;
+function registeredTopics() {
+  return (registered ??= topicIndex(
+    require('./ai-assist-report-capabilities').reportCapabilities,
+    require('./ai-assist-action-registry').manifest()
+  ));
+}
+
+function resolveArea(topic, topics) {
+  if (!topic) return;
+  return (
+    Object.keys(areas).find((key) => areas[key].includes(topic)) ||
+    (topics || registeredTopics()).get(topic)
+  );
+}
+
+function request(question, topics) {
   const q = question
     .toLowerCase()
     .trim()
@@ -66,9 +94,28 @@ function request(question) {
     );
   if ((!help && !list) || (list?.[1] && list[3])) return;
   const topic = help?.[1] || list?.[1] || list?.[3];
-  const area = Object.keys(areas).find((key) => areas[key].includes(topic));
+  const area = resolveArea(topic, topics);
   if (topic && !area) return;
   return { area, kind: list?.[2] || 'tasks' };
+}
+
+// Only accept short changes to the directory. Full report requests and
+// dates must continue through the normal business workflow.
+function refinement(question) {
+  const text = question
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  const kind =
+    /^(?:(?:only|just) (?:the )?(reports|actions|tasks)|(reports|actions|tasks) (?:only|instead))$/.exec(
+      text
+    );
+  if (kind) return { kind: kind[1] || kind[2] };
+  const topic = /^(?:(?:what|how) about |and |same for )(.+)$/.exec(text)?.[1];
+  const area = resolveArea(topic);
+  if (area) return { area };
 }
 
 function filter(catalog, query, registry) {
@@ -89,7 +136,10 @@ function filter(catalog, query, registry) {
               ),
         }
       : {}),
-    actions: kind === 'reports' ? [] : catalog.actions.filter((a) => !area || a.category === area),
+    actions:
+      kind === 'reports'
+        ? []
+        : catalog.actions.filter((a) => !area || a.category === area || a.topics?.includes(area)),
     reports:
       kind === 'actions'
         ? []
@@ -128,4 +178,17 @@ function summary(catalog, query) {
   );
 }
 
-module.exports = { request, filter, summary };
+// Page directions only. No role-specific list or cached financial data
+// when this session cannot discover live reports.
+function reportGuide(query) {
+  if (query?.kind !== 'reports') return;
+  const page = {
+    Tax: 'Tax Payable',
+    Receivables: 'Pending Payments → Customer Details',
+    Payables: 'Pending Payments → Pending Supplier Details',
+  }[query.area];
+  if (page)
+    return 'Open Reports → ' + page + '.\nIf the report is hidden, ask your manager for access.';
+}
+
+module.exports = { request, filter, summary, topicIndex, reportGuide, refinement };

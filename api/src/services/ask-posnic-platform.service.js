@@ -177,6 +177,88 @@ function sourceVersion(doc) {
     .digest('hex');
 }
 
+// A saved local answer is only as current as all of its published sources.
+// Resolve each document once per history page. Keep the conversation itself
+// unchanged, and never substitute a new document for a previously cited one.
+async function refreshKnowledgeHistory(req, chats) {
+  const ids = new Set();
+  const answers = [];
+  for (const chat of chats) {
+    for (const message of chat.messages) {
+      const payload = message.payload;
+      if (message.role !== 'assistant' || !payload) continue;
+      const sources = Array.isArray(payload.citations)
+        ? payload.citations.filter((c) => c?.central !== true)
+        : [];
+      const dump = /^\s*Relevant passages from the approved sources:/i.test(payload.answer);
+      if (!sources.length && !dump) continue;
+      answers.push({ message, sources, dump });
+      for (const c of sources) {
+        if (typeof c?.document_id === 'string' && /^[a-f0-9]{24}$/.test(c.document_id))
+          ids.add(c.document_id);
+      }
+    }
+  }
+  if (!answers.length) return;
+  const published = new Map();
+  if (ids.size) {
+    const rows = (await collection('ask_posnic_documents')).find(
+      {
+        license: scope(req).license,
+        status: 'published',
+        visibility: 'customer',
+        _id: { $in: [...ids].map((id) => new ObjectId(id)) },
+      },
+      { projection: { title: 1, revision: 1, content: 1, page_map: 1, kind: 1 } }
+    );
+    for await (const doc of rows) {
+      published.set(String(doc._id), {
+        version: sourceVersion(doc),
+        title: doc.title,
+        revision: String(doc.revision || 1),
+        faq:
+          doc.kind === 'faq' && typeof doc.content === 'string'
+            ? require('./ai-assist-concise-source').approvedReply(doc.content)
+            : null,
+      });
+    }
+  }
+  for (const { message, sources, dump } of answers) {
+    const prior = message.payload;
+    const current =
+      sources.length &&
+      sources.every((c) => {
+        const doc = published.get(c?.document_id);
+        return (
+          doc &&
+          doc.title === c.title &&
+          doc.revision === String(c.revision) &&
+          doc.version === c.source_version
+        );
+      });
+    if (!current) {
+      message.payload = {
+        intent: 'help',
+        mode: 'direct',
+        verified: false,
+        metrics: [],
+        citations: [],
+        conversation_id: prior.conversation_id,
+        answer:
+          'This saved answer could not be verified against the current references. Ask again for updated guidance.',
+      };
+      continue;
+    }
+    const faq =
+      sources.length === 1 &&
+      prior.mode === 'exact_faq' &&
+      published.get(sources[0].document_id).faq;
+    if (faq) prior.answer = faq;
+    else if (dump)
+      prior.answer = 'Open the references for the complete instructions and conditions.';
+  }
+}
+
 async function getDocument(req, id, options = {}) {
   if (!ObjectId.isValid(String(id))) return null;
   const doc = await (
@@ -913,13 +995,23 @@ async function history(
     .limit(conversationId ? 1 : page ? 21 : 20)
     .toArray();
   const visible = rows
-    .map((row) => ({
-      ...row,
-      messages: (row.messages || [])
+    .map((row) => {
+      const retained = (row.messages || [])
         .slice(-100)
-        .filter((message) => retention.isCurrent(message, cutoff))
-        .slice(conversationId ? -100 : -20),
-    }))
+        .filter((message) => retention.isCurrent(message, cutoff));
+      // A long chat keeps its opening topic even after the preview rolls forward.
+      const title =
+        page && !conversationId && !directoryOnly && !reportIntents
+          ? retained.find(
+              (message) => message.role === 'user' && typeof message.payload?.question === 'string'
+            )?.payload.question
+          : undefined;
+      return {
+        ...row,
+        ...(title ? { title } : {}),
+        messages: conversationId ? retained : retained.slice(-20),
+      };
+    })
     .filter((row) => row.messages.length);
   if (directoryOnly || reportIntents) return visible;
   if (conversationId) {
@@ -957,6 +1049,8 @@ async function checkoutHistory(req, rows, detail) {
   for (const row of rows)
     for (const { payload } of row.messages || []) {
       if (payload?.pendingTender) delete payload.pendingTender;
+      if (payload?.pending_size) delete payload.pending_size;
+      if (payload?.reminderBranch) delete payload.reminderBranch;
       const key = payload?.checkoutKey;
       if (key === undefined) continue;
       delete payload.checkoutKey;
@@ -1179,6 +1273,30 @@ async function clarificationQuestion(req, conversationId, kind) {
     if (p.clarification !== 'retry') return null;
   }
   return null;
+}
+
+// Only the two adjacent completed turns can supply an implicit comparison.
+// Never skip a failed, interrupted, unrelated or expired turn.
+async function adjacentAnswers(req, conversationId) {
+  if (!/^[a-f0-9]{24}$/i.test(String(conversationId || ''))) return [];
+  const preferences = await getPreferences(req);
+  if (!preferences.store_conversations) return [];
+  const row = await (
+    await collection('ask_posnic_conversations')
+  ).findOne(
+    { _id: new ObjectId(conversationId), ...scope(req) },
+    { projection: { messages: { $slice: -4 } } }
+  );
+  const turns = row?.messages || [];
+  const cutoff = retention.cutoffFor(preferences);
+  if (
+    turns.length !== 4 ||
+    turns.some(
+      (m, i) => m.role !== (i % 2 ? 'assistant' : 'user') || !retention.isCurrent(m, cutoff)
+    )
+  )
+    return [];
+  return [turns[1].payload, turns[3].payload];
 }
 
 async function previousAnswer(
@@ -1966,6 +2084,7 @@ module.exports = {
   scope,
   saveDocument,
   getDocument,
+  refreshKnowledgeHistory,
   listDocuments,
   setDocumentStatus,
   importBundle,
@@ -1976,6 +2095,7 @@ module.exports = {
   liveOrderReport,
   history,
   clarificationQuestion,
+  adjacentAnswers,
   previousAnswer,
   deleteHistory,
   createDraft,

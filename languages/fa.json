@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "نقل‌قول {number} – بالا",
   "lang_rd_move_quote_number_down": "نقل‌قول {number} – پایین",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "در هر ردیف یک نقل قول وارد کنید یا ردیف های خالی را حذف کنید. هر نقل قول می تواند حداکثر 600 کاراکتر داشته باشد.",
-  "lang_rd_count_200_quotes": "نقل‌قول‌ها ({count} / 200)"
+  "lang_rd_count_200_quotes": "نقل‌قول‌ها ({count} / 200)",
+  "lang_assist_manual_invoice_items": "در بخش موجودی ← کالاها، هر SKU فاکتور را بررسی و کالاهای جاافتاده را اضافه کنید.\nدریافت کالا را جداگانه ثبت کنید. وارد کردن از روی عکس به Cloud نیاز دارد."
 }

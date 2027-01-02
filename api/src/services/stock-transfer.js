@@ -50,6 +50,26 @@ function resolveBranches(ctx, branches, order) {
   return { from, to };
 }
 
+// The advice report and the approval path must agree on eligible balances.
+function transferable(p, branchId) {
+  return !(
+    !p.itemid ||
+    !p.unit ||
+    !p.name ||
+    p.track_inventory !== true ||
+    p.branch_access?.length > 1 ||
+    (p.branch_id && String(p.branch_id) !== String(branchId)) ||
+    p.demo_pack !== undefined ||
+    p.batch_number ||
+    p.items_expiry_date ||
+    p.expiry_date ||
+    p.serial_number ||
+    p.pending_stock_journals?.length ||
+    !Number.isSafeInteger(p.available_quantity) ||
+    p.available_quantity < 0
+  );
+}
+
 async function resolve(db, ctx, branches, order, options) {
   const { quantity, field, product } = order;
   if (
@@ -93,6 +113,10 @@ async function resolve(db, ctx, branches, order, options) {
       const codes = await lookup(b, 'itemid', value);
       rows = rows.concat(codes.filter((code) => !rows.some((row) => row._id.equals(code._id))));
     }
+    // Never silently strip words that identify a different registered item.
+    // Recheck this at approval as well as when the preview is first shown.
+    if (key === 'name' && order.replyText && (await lookup(b, key, order.replyText)).length)
+      fail('The full reply also matches a product name. Specify the exact SKU instead.');
     // A leading unit can be part of a registered name. Keep both readings
     // in the review so a new competing name also invalidates approval.
     if (key === 'name' && order.fullName) {
@@ -115,23 +139,7 @@ async function resolve(db, ctx, branches, order, options) {
           '. Specify the exact SKU instead of the product name.'
       );
     const p = rows[0];
-    if (
-      rows.length !== 1 ||
-      !p.itemid ||
-      !p.unit ||
-      !p.name ||
-      p.track_inventory !== true ||
-      p.branch_access?.length > 1 ||
-      (p.branch_id && String(p.branch_id) !== String(b._id)) ||
-      p.demo_pack !== undefined ||
-      p.batch_number ||
-      p.items_expiry_date ||
-      p.expiry_date ||
-      p.serial_number ||
-      p.pending_stock_journals?.length ||
-      !Number.isSafeInteger(p.available_quantity) ||
-      p.available_quantity < 0
-    )
+    if (rows.length !== 1 || !transferable(p, b._id))
       fail(
         'Use one active, separately tracked product with a unique SKU and whole stock at each branch.'
       );
@@ -146,9 +154,23 @@ async function resolve(db, ctx, branches, order, options) {
     order.unit.toLowerCase().replace(/s$/, '') !== String(a.unit).toLowerCase().replace(/s$/, '')
   )
     fail('The requested unit differs from the stock unit.');
+  const choice = order.recommendation;
+  if (
+    choice &&
+    (String(a._id) !== choice.source ||
+      String(b._id) !== choice.destination ||
+      String(from._id) !== choice.fromBranch ||
+      String(to._id) !== choice.toBranch ||
+      a.itemid !== choice.sku ||
+      a.unit !== choice.unit ||
+      quantity !== choice.quantity)
+  )
+    fail('The suggested transfer changed. Request fresh recommendations.');
   if (a._id.equals(b._id) || a.unit !== b.unit || a.itemid !== b.itemid || a.name !== b.name)
     fail('Check the product name, SKU and unit at both branches.');
-  if (a.available_quantity < quantity || !Number.isSafeInteger(b.available_quantity + quantity))
+  if (a.available_quantity < quantity)
+    fail('The sending branch does not have enough stock. Check the quantity and try again.');
+  if (!Number.isSafeInteger(b.available_quantity + quantity))
     fail('Check available stock and transfer quantity.');
   const leg = (p, outlet, delta) => ({
     branch: String(outlet._id),
@@ -207,7 +229,7 @@ async function preview(ctx, order, verify) {
   return { id: String(insertedId), plan };
 }
 
-async function decide(ctx, id, cancel, snapshot, verify) {
+async function decide(ctx, id, cancel, snapshot, verify, verifyRecommendation) {
   if (!ObjectId.isValid(id)) fail('Invalid transfer.');
   const db = await Base.getDb();
   const drafts = db.collection('stock_transfer_reviews');
@@ -250,6 +272,15 @@ async function decide(ctx, id, cancel, snapshot, verify) {
       options
     );
     if (!claim.modifiedCount) fail('Transfer unavailable.');
+    // Claim first so a concurrent confirmation resolves to the original receipt.
+    // An incoming order can remove the shortage without changing either balance.
+    if (draft.order.recommendation) {
+      if (!verifyRecommendation || !(await verifyRecommendation(draft.order.recommendation)))
+        throw Object.assign(new Error('No stock moved. Ask for a new suggestion.'), {
+          statusCode: 409,
+          code: 'ASSIST_TRANSFER_CHANGED',
+        });
+    }
     await new ItemRepository().transferStock(db, plan, id, ctx, options);
     await db
       .collection('stock_transfers')
@@ -261,4 +292,4 @@ async function decide(ctx, id, cancel, snapshot, verify) {
     return { plan, replay: false };
   });
 }
-module.exports = { preview, decide, scope };
+module.exports = { preview, decide, scope, transferable };

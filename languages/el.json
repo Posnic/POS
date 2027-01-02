@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Ρητό {number} – Πάνω",
   "lang_rd_move_quote_number_down": "Ρητό {number} – Κάτω",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Εισαγάγετε μια ρητό σε κάθε σειρά ή αφαιρέστε τις κενές σειρές. Κάθε ρητό μπορεί να έχει έως και 600 χαρακτήρες.",
-  "lang_rd_count_200_quotes": "Ρητά ({count} / 200)"
+  "lang_rd_count_200_quotes": "Ρητά ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Στο Απόθεμα → Είδη, ελέγξτε κάθε SKU του τιμολογίου και προσθέστε όσα είδη λείπουν.\nΚαταχωρίστε την παραλαβή χωριστά. Η εισαγωγή από φωτογραφία απαιτεί Cloud."
 }

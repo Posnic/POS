@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Cytat {number} – W górę",
   "lang_rd_move_quote_number_down": "Cytat {number} – W dół",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Wprowadź cytat w każdym wierszu lub usuń puste wiersze. Każdy cytat może mieć maksymalnie 600 znaków.",
-  "lang_rd_count_200_quotes": "Cytaty ({count} / 200)"
+  "lang_rd_count_200_quotes": "Cytaty ({count} / 200)",
+  "lang_assist_manual_invoice_items": "W sekcji Magazyn → Produkty sprawdź każdy kod SKU na fakturze i dodaj brakujące produkty.\nPrzyjęcie towaru zarejestruj osobno. Import ze zdjęcia wymaga Cloud."
 }

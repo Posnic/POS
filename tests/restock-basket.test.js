@@ -109,3 +109,30 @@ test('reorder comparison travels through the watchlist and each CSV page, then c
     assert.equal(csv.params(2, 50).reorder, mode);
   }
 });
+
+test('Low Stock list and full export use the current outlet alert level after a branch switch', () => {
+  const t = setup();
+  let list, exported;
+  t.app.mountFilters = () => {};
+  t.PosnicPro.listFilter = {
+    legacyFilters: () => ({ supplier: 'Milk Co' }),
+    request(key, options) { list = options; }
+  };
+  t.PosnicPro.listExport = { all(options) { exported = options; } };
+  // setup() retains 12 in browser storage, including after switching branches.
+  for (const [branch, mode] of [['branch-a', undefined], ['branch-b', undefined], ['branch-b', 'positive']]) {
+    t.branch(branch);
+    t.app._reorder = mode;
+    t.app.loadList(2);
+    t.app.exportAllCsv();
+    assert.equal(list.url, 'items/itemLowStockTable');
+    assert.equal(exported.url, list.url);
+    for (const params of [list.data, exported.params(2, t.app.PAGE_SIZE)]) {
+      assert.equal(Object.hasOwn(params, 'notificationrange'), false);
+      assert.equal(params.reorder, mode);
+      assert.equal(params.page, 2);
+      assert.equal(params.limit, t.app.PAGE_SIZE);
+      assert.deepEqual(JSON.parse(params.filters), { supplier: 'Milk Co' });
+    }
+  }
+});

@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "引用文 {number} – 上へ",
   "lang_rd_move_quote_number_down": "引用文 {number} – 下へ",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "各行に引用文を入力するか、空の行を削除します。各引用には最大 600 文字を含めることができます。",
-  "lang_rd_count_200_quotes": "引用文 ({count} / 200)"
+  "lang_rd_count_200_quotes": "引用文 ({count} / 200)",
+  "lang_assist_manual_invoice_items": "在庫 → 商品で請求書の各SKUを確認し、未登録の商品を追加してください。\n入庫は別途登録してください。写真からの取り込みにはCloudが必要です。"
 }

@@ -26,6 +26,7 @@ function optionalAmount(raw) {
   return raw == null || (typeof raw === 'string' && raw.trim() === '') ? 0 : catalogNumber(raw);
 }
 class CatalogReviewError extends Error {}
+class InsufficientStockError extends CatalogReviewError {}
 
 function snapshot(item, qty) {
   const price = catalogNumber(item.selling_price),
@@ -107,10 +108,13 @@ async function searchChoices(model, items, text, channel) {
   return (await searchPage(model, items, text, channel)).choices;
 }
 
-async function searchPage(model, items, text, channel, after, supplierId) {
+async function searchPage(model, items, text, channel, after, supplierId, measuredUnits) {
   // Apply supplier scope before exact-code priority, pagination and cursor checks.
   // Older item records store their supplier reference as a string.
   const scope = supplierId ? { supplier_id: { $in: [supplierId, new ObjectId(supplierId)] } } : {};
+  // The aliases come from packageQuery's fixed selling-unit vocabulary.
+  // Restrict candidates before pagination so packaged variants cannot hide loose stock.
+  if (measuredUnits) scope.unit = new RegExp('^(?:' + measuredUnits.join('|') + ')$', 'i');
   const find = (filter, limit = 9) =>
     catalogMatches(
       items
@@ -425,6 +429,19 @@ async function resolveItems(model, linesText, channel, picker = false) {
       if (picker && error.itemChoices) {
         if (!error.itemChoices.length) {
           error.itemChoices = await searchChoices(model, items, row.query, channel);
+          const pack = channel === 'pos' && packageQuery(row.query);
+          if (!error.itemChoices.length && pack && ['kg', 'l'].includes(pack.units[0])) {
+            const page = await searchPage(
+              model,
+              items,
+              pack.label,
+              channel,
+              undefined,
+              undefined,
+              pack.units
+            );
+            error.itemChoices = page.choices;
+          }
           if (error.itemChoices.length)
             error.message =
               'No exact match for "' +
@@ -453,7 +470,7 @@ async function resolveItems(model, linesText, channel, picker = false) {
   return Array.from(selected.values());
 }
 
-function catalogLine(item, qty, checkout, requireStock, customerPricing, today) {
+function catalogLine(item, qty, checkout, requireStock, customerPricing, today, paymentReview) {
   const line = snapshot(item, qty);
   if (checkout) {
     if (String(item.open_price) === 'true' || line.unit_price === 0)
@@ -468,8 +485,15 @@ function catalogLine(item, qty, checkout, requireStock, customerPricing, today) 
         throw new CatalogReviewError(
           `Check the recorded stock for ${line.item_name} before checkout.`
         );
-      if (String(item.negative_stock) === 'false' && stock < qty)
-        throw new CatalogReviewError(`There is not enough stock for ${qty} × ${line.item_name}.`);
+      // The posting service permits negative inventory only with an explicit boolean true.
+      // Keep unpaid tickets and editable baskets on their existing stock policy.
+      const restrict = paymentReview
+        ? item.negative_stock !== true
+        : String(item.negative_stock) === 'false';
+      if (restrict && stock < qty)
+        throw new InsufficientStockError(
+          `There is not enough stock for ${qty} × ${line.item_name}.`
+        );
     }
     if (customerPricing?.priceList) {
       const price = require('./pricing-authority').resolve({ product: item, ...customerPricing });
@@ -520,13 +544,22 @@ async function prepare(
   input,
   checkout = false,
   channel,
-  { requireStock = true, customerPricing, branch = customerPricing?.branch } = {}
+  {
+    requireStock = true,
+    paymentReview = false,
+    customerPricing,
+    branch = customerPricing?.branch,
+    onResolved,
+  } = {}
 ) {
   const selected = await resolveItems(model, input.lines_text, channel, checkout);
+  onResolved?.(selected);
   const today = checkout && requireStock ? outletDay(branch) : null;
   const lines = [];
   for (const { item, qty } of selected) {
-    lines.push(catalogLine(item, qty, checkout, requireStock, customerPricing, today));
+    lines.push(
+      catalogLine(item, qty, checkout, requireStock, customerPricing, today, paymentReview)
+    );
   }
   const parsed = math.normalizeLines(lines, 'sales draft');
   if (parsed.error) throw new Error(parsed.error);
@@ -566,6 +599,7 @@ module.exports = {
   batchExact,
   sellingUnit,
   CatalogReviewError,
+  InsufficientStockError,
   eligibleAlternative,
   parse,
   resolveItems,

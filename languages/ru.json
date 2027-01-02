@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "Цитата {number} – Вверх",
   "lang_rd_move_quote_number_down": "Цитата {number} – Вниз",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Введите цитату в каждую строку или удалите пустые строки. Каждая цитата может содержать до 600 символов.",
-  "lang_rd_count_200_quotes": "Цитаты ({count} / 200)"
+  "lang_rd_count_200_quotes": "Цитаты ({count} / 200)",
+  "lang_assist_manual_invoice_items": "В разделе «Склад → Товары» проверьте каждый SKU в накладной и добавьте недостающие товары.\nПриёмку оформите отдельно. Для импорта с фотографии нужен Cloud."
 }

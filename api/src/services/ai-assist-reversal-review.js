@@ -205,16 +205,28 @@ async function read(req, model, range, period, intent, { interactive = false } =
     for (const key of [event.group, event.receipt].filter(Boolean))
       counts.set(key, (counts.get(key) || 0) + 1);
   }
+  // A cashier can cancel invoices on separate days. Keep staff comparisons
+  // out of scheduled digests and never infer the actor from the original seller.
+  const names = interactive ? await operators(req, events) : new Map();
+  const cancellations = new Map();
+  for (const event of events) {
+    const id = String(event.actor);
+    if (event.kind !== 'Cancellation' || !names.has(id)) continue;
+    if (!cancellations.has(id)) cancellations.set(id, new Set());
+    cancellations.get(id).add(event.ref);
+  }
   const flagged = [];
   for (const event of events.sort((a, b) => b.at - a.at || a.ref.localeCompare(b.ref))) {
     const reasons = [];
     if (counts.get(event.group) > 1) reasons.push(counts.get(event.group) + ' same day');
     if (counts.get(event.receipt) > 1) reasons.push(counts.get(event.receipt) + ' on receipt');
+    const bills = event.kind === 'Cancellation' && cancellations.get(String(event.actor));
+    if (bills && bills.size > 1) reasons.push(bills.size + ' invoices by this operator');
     if (reasons.length) flagged.push({ ...event, signal: reasons.join(' · ') });
   }
   if (flagged.length > 500)
     return { ...base, answer: 'More than 500 flagged events. Choose a shorter period.' };
-  const names = interactive ? await operators(req, flagged) : new Map();
+  const visible = new Set(flagged.map((e) => String(e.actor)).filter((id) => names.has(id)));
   const rows = flagged.map((e) => [
     e.local,
     e.kind,
@@ -224,7 +236,7 @@ async function read(req, model, range, period, intent, { interactive = false } =
   ]);
   return {
     ...base,
-    employee_ids: [...names.keys()],
+    employee_ids: [...visible],
     answer:
       rows.length +
       ' of ' +
@@ -247,6 +259,9 @@ async function read(req, model, range, period, intent, { interactive = false } =
       rows,
       note:
         'Flags two or more events of one type per outlet day or multiple returns on one receipt. Returns do not confirm cash payout. Pending reconciliation is excluded. These signals do not establish wrongdoing.' +
+        (cancellations.size && [...cancellations.values()].some((bills) => bills.size > 1)
+          ? ' Operator counts use distinct cancelled invoice references across this period.'
+          : '') +
         (interactive
           ? ' Values show the recorded return amount or cancelled draft total. A cancelled draft is not a loss.'
           : ''),

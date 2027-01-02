@@ -35,35 +35,42 @@ function budget(text, branch) {
   if (error) throw Error(error);
   return currency.currencyCode + ' ' + fromMinor(limit, currency).toFixed(currency.currencyDigits);
 }
-function applyBudget(plan, branch, cap) {
-  if (cap == null) return plan;
-  if (budget(cap, branch) !== cap)
+// A scheduled proposal and its signed review must agree with the two-decimal
+// purchase order, even when the owner has not set a spending limit.
+function proposalLine(item, currency) {
+  const unit = toMinor(item.unit_cost, currency);
+  const units = Math.round(item.qty_ordered * 1000);
+  if (
+    !Number.isSafeInteger(units) ||
+    !Number.isSafeInteger(unit) ||
+    fromMinor(unit, currency) !== item.unit_cost
+  )
+    throw Error('Check purchase costs and quantities before planning.');
+  const amount = Number((BigInt(unit) * BigInt(units) + 500n) / 1000n);
+  if (
+    !Number.isSafeInteger(amount) ||
+    require('../utils/purchase-order-amount').lineCents(item.qty_ordered, item.unit_cost) / 100 !==
+      fromMinor(amount, currency)
+  )
+    throw Error(
+      'Check order rounding against the purchase order currency before preparing proposals.'
+    );
+  return { unit, amount };
+}
+function applyBudget(plan, branch, cap, onDeferred) {
+  if (cap != null && budget(cap, branch) !== cap)
     throw Error('Review the purchase limit in the current outlet currency.');
   const currency = policy(branch);
+  const lines = [];
+  for (const order of plan.orders) {
+    for (const item of order.items) {
+      const { amount } = proposalLine(item, currency);
+      if (cap != null)
+        lines.push({ item, amount, urgent: item.current_quantity + item.incoming_quantity <= 0 });
+    }
+  }
+  if (cap == null) return plan;
   let remaining = toMinor(cap.split(' ')[1], currency);
-  const lines = plan.orders.flatMap((order) =>
-    order.items.map((item) => {
-      const unit = toMinor(item.unit_cost, currency);
-      const units = Math.round(item.qty_ordered * 1000);
-      if (
-        !Number.isSafeInteger(units) ||
-        !Number.isSafeInteger(unit) ||
-        fromMinor(unit, currency) !== item.unit_cost
-      )
-        throw Error('Check purchase costs and quantities before planning.');
-      const amount = Number((BigInt(unit) * BigInt(units) + 500n) / 1000n);
-      if (
-        !Number.isSafeInteger(amount) ||
-        require('../utils/purchase-order-amount').lineCents(item.qty_ordered, item.unit_cost) /
-          100 !==
-          fromMinor(amount, currency)
-      )
-        throw Error(
-          'Check order rounding against the purchase order currency before preparing proposals.'
-        );
-      return { item, amount, urgent: item.current_quantity + item.incoming_quantity <= 0 };
-    })
-  );
   lines.sort(
     (a, b) =>
       Number(b.urgent) - Number(a.urgent) ||
@@ -74,6 +81,7 @@ function applyBudget(plan, branch, cap) {
     accepted = new Set();
   for (const { item, amount } of lines) {
     if (amount <= 0 || amount > remaining) {
+      onDeferred?.(item.item_id, amount <= 0 ? 'cost' : 'limit');
       deferred.push([
         item.item_name,
         item.qty_ordered,
@@ -138,7 +146,16 @@ async function recheck(req, model, payload) {
 // Scheduled runs only produce private documents. Creating a PO draft
 // still requires a signed review and a fresh stock check.
 async function prepare(model, branch, at, cap) {
-  const plan = applyBudget(await inventory.lowStock(model, { allowEmpty: true }), branch, cap);
+  // Keep a shortage visible even when no order is ready. Track the reason
+  // separately so a newly affordable or assigned line gets a fresh review.
+  const exceptions = [];
+  const shortages = await inventory.lowStock(model, {
+    allowEmpty: true,
+    onMissingSupplier: (id) => exceptions.push('supplier:' + id),
+  });
+  const plan = applyBudget(shortages, branch, cap, (id, reason) =>
+    exceptions.push(reason + ':' + id)
+  );
   const currency = policy(branch),
     code = currency.currencyCode;
   if (!code) throw new Error('Set the outlet currency before preparing purchase orders.');
@@ -148,12 +165,7 @@ async function prepare(model, branch, at, cap) {
   const tables = plan.orders.map((order, index) => {
     let subtotal = 0;
     const rows = order.items.map((item) => {
-      const unit = toMinor(item.unit_cost, currency);
-      if (fromMinor(unit, currency) !== item.unit_cost)
-        throw new Error('Check purchase cost precision before ordering.');
-      const units = Math.round(item.qty_ordered * 1000);
-      if (!Number.isSafeInteger(units)) throw new Error('Check the order quantity.');
-      const amount = Number((BigInt(unit) * BigInt(units) + 500n) / 1000n);
+      const { unit, amount } = proposalLine(item, currency);
       subtotal += amount;
       return [
         item.item_name + (item.barcode_id ? ' · ' + item.barcode_id : ''),
@@ -165,6 +177,7 @@ async function prepare(model, branch, at, cap) {
       ];
     });
     total += subtotal;
+    if (!Number.isSafeInteger(total)) throw Error('Check the purchase proposal total.');
     return {
       title:
         'Draft ' + (index + 1) + ' · ' + order.supplier_name + ' · ' + code + ' ' + fmt(subtotal),
@@ -189,6 +202,10 @@ async function prepare(model, branch, at, cap) {
     range: { snapshot: true, starting_date: at, ending_date: at },
     monitorTitle: 'Low-stock purchase proposals',
     source: 'Current inventory and outstanding supplier orders',
+    proposalItems: plan.orders
+      .flatMap((order) => order.items.map((item) => item.item_id))
+      .concat(exceptions)
+      .sort(),
     quiet: !tables.length,
     tables,
     answer:
@@ -202,7 +219,12 @@ async function prepare(model, branch, at, cap) {
       missing.length +
       (missing.length === 1 ? ' item needs a supplier. ' : ' items need suppliers. ') +
       'Open orders reduce quantities. Existing drafts do not. ' +
-      'No purchase order was saved or sent. Open AI Assist settings → Schedules → Review current orders to check live stock and approve drafts.',
+      'No purchase order was saved or sent. ' +
+      (plan.orders.length
+        ? 'Open AI Assist settings → Schedules → Review current orders to check live stock and approve drafts.'
+        : exceptions.length
+          ? 'Check the listed issues before preparing orders.'
+          : 'No top-up is needed.'),
   };
 }
 module.exports = { prepare, allowed, budget, reviewSchedule, recheck };

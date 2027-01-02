@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Athfhriotal {number} – Suas",
   "lang_rd_move_quote_number_down": "Athfhriotal {number} – Síos",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Cuir isteach luachan i ngach ró, nó bain sraitheanna folmha. Féadfaidh suas le 600 carachtar a bheith ag gach luachan.",
-  "lang_rd_count_200_quotes": "Athfhriotail ({count} / 200)"
+  "lang_rd_count_200_quotes": "Athfhriotail ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Faoi Fhardal → Míreanna, seiceáil gach SKU ar an sonrasc agus cuir na míreanna atá in easnamh leis.\nTaifead fáil an stoic ar leithligh. Teastaíonn Cloud le hiompórtáil ó ghrianghraf."
 }

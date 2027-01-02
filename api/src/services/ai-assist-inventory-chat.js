@@ -47,9 +47,11 @@ function supplierOrder(text) {
     .trim()
     .replace(/[?!.।]+$/u, '')
     .replace(/\s*[\u2014,]\s*(?:uh|um|yeah|erm)\s*[\u2014,]\s*/gi, ' ')
+    .replace(/^so,\s+/i, '')
+    .replace(/,\s*please$/i, '')
     .replace(/^(?:can|could|would)\s+(?:we|you)\s+/i, '')
     .replace(
-      /^(?:please\s+)?(?:create|make|prepare|draft)\s+(?:(?:a|an)\s+)?(?:po\s+)?(?:purchase order|po)\s+/i,
+      /^(?:(?:i|we) (?:need|want) to )?(?:please\s+)?(?:create|make|prepare|draft)\s+(?:(?:a|an)\s+)?(?:po\s+)?(?:purchase order|po)\s+/i,
       'Prepare a purchase order '
     );
   // Resolve an unspecified vendor before the line parser treats "a" or "one"
@@ -60,6 +62,23 @@ function supplierOrder(text) {
     )
   )
     return { chooseSupplier: true, lines: null };
+  // A translated supplier name must still resolve to a real vendor in this outlet.
+  const requested =
+    /^(?:कृपया )?(.{1,100}?) से (.{1,180}?) (?:का|की) (?:एक )?(?:क्रय आदेश|खरीद आदेश|purchase order) (?:बनाना होगा|बनाएं|बनाएँ|बनाओ|तैयार करें)$/iu.exec(
+      request
+    ) ||
+    /^(.{1,100}?) (?:மூலம்|இடமிருந்து) (.{1,180}?) (?:வாங்கும் ஆர்டர்|கொள்முதல் ஆணை) (?:தயாரிக்க வேண்டும்|தயாரிக்கவும்|உருவாக்கவும்)$/u.exec(
+      request
+    );
+  if (requested) {
+    if (/(?:^| )(?:मत|नहीं|कल|अगर|क्या|कैसे|வேண்டாம்|நாளை|எப்படி|என்றால்)(?: |$)/u.test(request))
+      return null;
+    const lines = requested[2].replace(/^[०-९௦-௯]+(?= )/u, (digits) =>
+      digits.replace(/./gu, (d) => String(d.charCodeAt(0) - (d >= '௦' ? 0x0be6 : 0x0966)))
+    );
+    if (!startsWithQuantity(lines) || otherPurchaseTopics.test(lines)) return null;
+    return { name: requested[1].trim(), lines };
+  }
   const local =
     /^(.+?)\s+(?:ke liye|के लिए)\s+(.+?)\s+(?:ka|ki|का|की)\s+(?:purchase order|po|खरीद आदेश)\s+(?:(?:draft|prepare|तैयार)\s+)?(?:karo|banao|करें|करो|बनाओ)$/iu.exec(
       request

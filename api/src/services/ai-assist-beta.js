@@ -69,6 +69,7 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
     return null;
   if (require('./ask-posnic-retrieval').privateCredentialQuestion(question)) return null;
   try {
+    const { hostedReply } = require('./ai-assist-concise-source');
     const { faq, guide, documents } = await website('ai-assist/knowledge', {
       question,
       exact: true,
@@ -76,7 +77,7 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
     });
     if (typeof faq?.answer === 'string' && faq.answer.trim() && typeof faq.title === 'string')
       return {
-        answer: faq.answer,
+        ...hostedReply(faq.answer),
         mode: 'exact_faq',
         source: faq.title,
         citations: [{ title: faq.title, revision: faq.revision, central: true }],
@@ -88,7 +89,7 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
       typeof guide.title === 'string'
     )
       return {
-        answer: guide.answer,
+        ...hostedReply(guide.answer),
         mode: 'retrieval',
         source: guide.title,
         citations: [{ title: guide.title, revision: guide.revision, central: true }],
@@ -106,7 +107,7 @@ async function publishedKnowledge(question, preferences, { fallback = false } = 
         if (!brief) return null;
         const { title, revision } = brief.match;
         return {
-          answer: brief.answer,
+          ...hostedReply(brief.match.exact || brief.match.manual ? brief.match.text : brief.answer),
           mode: 'retrieval',
           source: title,
           citations: [{ title, revision, central: true }],

@@ -9,7 +9,8 @@ const moment = require('moment-timezone');
 const { branchTimezone } = require('../utils/date-preference');
 
 const periodPattern = '(today|yesterday|tomorrow|(?:this|last|next) (?:week|month|year))';
-const dueSuffix = new RegExp(' (?:due|expected|arriving) ' + periodPattern + '[?!.]*$', 'i');
+const dueSuffix = new RegExp(' (?:due|expected|arriving) ' + periodPattern + '$', 'i');
+const trailingPeriod = new RegExp(' ' + periodPattern + '$', 'i');
 const followupPattern = new RegExp(
   '^(?:(?:which|what) (?:ones? )?(?:are |is )?(?:due |expected )?|(?:what|how) about |(?:only |just )?(?:due )?)' +
     periodPattern +
@@ -18,9 +19,24 @@ const followupPattern = new RegExp(
 );
 
 function deliveryQuery(question) {
-  const text = question.trim();
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[?!.]+$/, '')
+    .replace(/,? (?:please|yes that's it)$/i, '');
   const suffix = dueSuffix.exec(text);
-  if (suffix && matches(text.slice(0, suffix.index))) return { period: suffix[1].toLowerCase() };
+  if (suffix) {
+    const subject = text.slice(0, suffix.index).replace(/ (?:that )?(?:are|is)(?: still)?$/i, '');
+    if (matches(subject, true)) return { period: suffix[1].toLowerCase() };
+  }
+  // A bare date can describe the order date. Infer the delivery date only when
+  // the question itself asks about goods still coming from suppliers.
+  const date = trailingPeriod.exec(text);
+  if (date) {
+    const subject = text.slice(0, date.index);
+    if (/\b(?:coming|expecting|still due|to arrive|to come)\b/i.test(subject) && matches(subject))
+      return { period: date[1].toLowerCase() };
+  }
   const followup = followupPattern.exec(text);
   if (followup) return { followup: true, period: followup[1].toLowerCase() };
   return matches(text) ? {} : null;
@@ -86,9 +102,31 @@ const columns = [
   'Received',
 ];
 
-function matches(question) {
-  return /^(?:(?:please )?(?:show|list|display)(?: me)? |which |what are )?(?:(?:all|the|our|my) )*(?:(?:outstanding|open|pending|partially received and open) (?:purchase orders?|pos)|(?:purchase orders?|pos) (?:are )?(?:still )?(?:outstanding|open|awaiting delivery))[\s?!.]*$/i.test(
-    question.trim()
+function matches(question, dated = false) {
+  // Only unfiltered supplier deliveries belong here. Customer balances, named
+  // suppliers and completed receipts must keep their own scope.
+  const text = question
+    .replace(
+      /^(?:(?:can|could|would) you )?(?:please )?(?:show|list|display|i need to see)(?: me)?,? (?:uh )?/i,
+      ''
+    )
+    .replace(/^(?:which |what are (?!we ))?(?:(?:all|the|our|my) )*/i, '');
+  if (dated && /^(?:what )?(?:purchase|supplier) orders?$/i.test(text)) return true;
+  if (
+    /^(?:(?:outstanding|open|pending|partially received and open) (?:purchase orders?|supplier orders?|pos)|(?:purchase orders?|supplier orders?|pos) (?:are )?(?:still )?(?:outstanding|open|awaiting delivery))$/i.test(
+      text
+    )
+  )
+    return true;
+  if (!/\b(?:suppliers?|purchase)\b/i.test(text)) return false;
+  return (
+    /^orders? (?:are )?still due from (?:our )?suppliers?$/i.test(text) ||
+    /^(?:(?:open|outstanding|pending) )?(?:purchase |supplier )?orders? (?:with |have |where )?(?:items|quantities|units|products) (?:are )?still (?:due|to arrive|to come)(?: from (?:our )?suppliers?)?$/i.test(
+      text
+    ) ||
+    /^(?:what (?:have (?:we|i) (?:still )?got|is|are we) (?:still )?(?:coming|expecting)|how many (?:items|units) are (?:still )?due) from (?:our )?suppliers?$/i.test(
+      text
+    )
   );
 }
 

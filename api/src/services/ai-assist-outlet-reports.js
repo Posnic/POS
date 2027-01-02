@@ -188,5 +188,9 @@ module.exports = Object.freeze({
   execute,
   resume,
   find: (intent) => byIntent.get(intent),
-  match: (question) => definitions.find((entry) => entry.matches(question)),
+  // Only registered predicates interpret the question. It is always plain text.
+  selectForQuestion(question) {
+    if (typeof question !== 'string' || !question.trim() || question.length > 1000) return;
+    return definitions.find((entry) => entry.matches(question));
+  },
 });

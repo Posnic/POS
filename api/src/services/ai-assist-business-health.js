@@ -6,6 +6,7 @@ const { activeCatalog } = require('./ask-posnic-catalog');
 const { moduleAccessAllowed } = require('../utils/access-resolver');
 
 function matches(text) {
+  text = performance.reportSubject(text);
   return (
     /\b(?:business|shop|store|company|outlet)\b/i.test(text) &&
     /\b(?:health(?:y|check)?|check[ -]?up|vital signs)\b/i.test(text)

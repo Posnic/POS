@@ -25,6 +25,15 @@ function permitted(req, prefs) {
     expense().checkPermission('expense', 'read', req.user)
   );
 }
+const cost =
+  '(?<category>(?:(?:shop|office) +)?(?:rent|fuel|petrol|diesel|electricity|internet|courier|cleaning|parking|transport|tea|(?:electricity|water|phone|internet) +bill))';
+const amount =
+  '(?:(?:(?<prefix>₹|inr|rs\\.?) *)?(?<number>\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?) *(?<suffix>rs\\.?|inr|rupees?)?)';
+const statements = [
+  new RegExp('^(?:i )?(?:paid|spent) ' + amount + ' (?:for|on) ' + cost + '$', 'i'),
+  new RegExp('^(?:i )?paid ' + cost + ' ' + amount + '$', 'i'),
+  new RegExp('^' + amount + ' ' + cost + ' expense$', 'i'),
+];
 // Keep the amount (including its currency) and the complete category intact.
 // Only collapse a dictated restart when the two amounts are identical.
 function expenseEntry(question) {
@@ -32,13 +41,54 @@ function expenseEntry(question) {
     .trim()
     .replace(/[.!।]$/, '')
     .replace(/^(?:please|could you|can you)\s+/i, '');
+  // A payment can also settle an invoice or buy inventory. Only infer a
+  // Cash Book entry for a standalone operating cost, with no extra details.
+  const statement = text.replace(/\s+/g, ' ');
+  // A speaker's trailing "yes" is part of the request, never an approval.
+  const dictated =
+    /^(?:ok(?:ay)?[,\s]+)?(?:(?:can|could|would) you )?(?:record|log|enter|add|book|post) (.{1,60}?) rupees? (?:to|in) (?:the )?expenses,? for (.{1,80}?)(?:, yes)?$/i.exec(
+      statement
+    );
+  const localRupees =
+    /^(?:कृपया )?(.{1,80}?) के लिए ([०-९\d]+(?:\.[०-९\d]{1,2})?) रुप(?:ये|ए|या) (?:खर्चों|खर्च)(?: की (?:पुस्त|पुस्तक|किताब))? में (?:दर्ज करें|जोड़ें|लिखें|डाल दो)$/u.exec(
+      statement
+    ) ||
+    /^(.{1,80}?)(?:-| )?க்காக ([௦-௯\d]+(?:\.[௦-௯\d]{1,2})?) ரூபாய் (?:செலவுகளில்|செலவில்|செலவாக) (?:சேர்க்கவும்|சேர்க்க|பதிவு செய்யவும்|பதிவு செய்)$/u.exec(
+      statement
+    );
+  if (localRupees) {
+    const [, category, raw] = localRupees;
+    if (
+      /(?:^| )(?:आज|नहीं|मत|कल|और|या|पिछले|हर|खरीद|वापसी|उधार|सप्लायर|இன்று|நேற்று|நாளை|மற்றும்|அல்லது|வேண்டாம்|கடன்|திரும்ப|கொள்முதல்|சப்ளையர்|ஒவ்வொரு)(?: |$)/u.test(
+        category
+      )
+    )
+      return 'Record expense';
+    const amount = raw.replace(/[०-९௦-௯]/gu, (d) =>
+      String(d.charCodeAt(0) - (d >= '௦' ? 0x0be6 : 0x0966))
+    );
+    return 'Record INR ' + amount + ' for ' + category + ' expense';
+  }
+  for (const pattern of statements) {
+    const match = pattern.exec(statement);
+    if (!match) continue;
+    const { category, number, prefix, suffix } = match.groups;
+    if (!(prefix && suffix))
+      return (
+        'Record ' + (prefix || suffix ? 'INR ' : '') + number + ' for ' + category + ' expense'
+      );
+  }
   // Only normalize a complete, positive rupee amount. The existing parser
   // still validates the outlet currency, category, precision and permissions.
   const rupees =
+    dictated ||
     /^(?:record|log|enter|add|book|post|create)\s+(.{1,60}?)\s+rupees?\s+(?:as|for|on)\s+(?:an? )?(.+?)\s+(cost|expense)$/i.exec(
       text
     );
-  if (rupees && !/\b(?:purchase|buying|supplier|unit|product|item|stock)\b/i.test(rupees[2])) {
+  if (
+    rupees &&
+    !/\b(?:not|no|except|purchase|buying|supplier|unit|product|item|stock)\b/i.test(rupees[2])
+  ) {
     const words = /^([a-z]+(?:[ -][a-z]+)??)(?: (hundred|thousand))?$/i.exec(rupees[1]);
     let amount = rupees[1];
     if (words) {
@@ -49,6 +99,7 @@ function expenseEntry(question) {
     if (!/^\d+(?:,\d{3})*(?:\.\d{1,2})?$/.test(amount)) return 'Record expense';
     return 'Record INR ' + amount + ' for ' + rupees[2] + ' expense';
   }
+  if (dictated) return 'Record expense';
   const entry =
     /^(?:record|log|enter|add|book|post|create)\s+(.+?)\s+as\s+(?:an?\s+)?expense\s+for\s+(.+?)(?:\s+in\s+(?:the\s+)?(?:ledger|cash book))?$/i.exec(
       text

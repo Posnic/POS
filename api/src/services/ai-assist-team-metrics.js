@@ -2,8 +2,49 @@
 
 const { policy, toMinor, fromMinor } = require('../utils/currency');
 
+function discountMetric(question) {
+  const text = String(question || '')
+    .trim()
+    .replace(/[?.!]+$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(
+      / (?:for |during )?(?:today|yesterday|(?:this|last|previous) (?:month|week|year))$/i,
+      ''
+    )
+    .replace(/^(?:please )?(?:(?:show|tell) me )?/i, '');
+  const match =
+    /^(?:who|which (?:cashier|employee|staff(?: member)?|salesperson)) (?:gave|gives?|has given|offered|applied) (?:the )?(.+)$/i.exec(
+      text
+    ) || /^(?:rank|compare|sort) (?:cashiers|employees|staff|salespeople) by (.+)$/i.exec(text);
+  if (
+    /^(?:who|which (?:cashier|employee|staff(?: member)?|salesperson)) discounted (?:the )?most (?:bills|invoices|receipts)$/i.test(
+      text
+    )
+  )
+    return 'discounted';
+  if (!match) return;
+  const metric = match[1];
+  if (
+    /^(?:(?:highest|largest|biggest) single discount|(?:highest|largest|biggest) discount (?:on|in) (?:one|a single) (?:bill|receipt|invoice))$/i.test(
+      metric
+    )
+  )
+    return 'largest';
+  if (
+    /^(?:(?:(?:highest|largest|biggest) )?(?:total discounts?(?: amount| value)?|discount (?:amount|value))|(?:away )?most money in discounts|away the most money in discounts)$/i.test(
+      metric
+    )
+  )
+    return 'saved';
+  if (/^(?:(?:most|more) discounts|discounts most often|discounted bills)$/i.test(metric))
+    return 'discounted';
+}
+
+const billLeader =
+  /^(?:who|which (?:cashier|employee|staff member|salesperson)) (?:did|made|handled|processed|issued|completed|rang up|had|has) (?:the )?(?:most|highest number of) (?:bills|receipts|transactions|checkouts)[?.!]*$/i;
+
 // Match a complete group request before the outlet-wide average resolver.
-// Named people, payment filters and rankings belong to different reports.
+// Named people, payment filters and revenue rankings belong to different reports.
 function cashierMetric(question) {
   const text = String(question || '')
     .trim()
@@ -23,6 +64,7 @@ function cashierMetric(question) {
     )
   )
     return 'average';
+  if (billLeader.test(text)) return 'billLeader';
   const count = /^(?:bills?|transactions?|receipts?|checkouts?) (.+)$/i.exec(text);
   if (!count) return;
   const direct =
@@ -168,6 +210,11 @@ async function read({
     names = new Map([[selection.id, name]]);
     scope.selected_employee = { id: selection.id, name: selection.name };
   }
+  const rank =
+    discounts &&
+    (discountMetric(question) ||
+      (['largest', 'saved', 'discounted'].includes(inheritedMetric) && inheritedMetric));
+  if (rank) scope.cashier_metric = rank;
   const metric = !discounts && (cashierMetric(question) || inheritedMetric);
   if (metric) scope.cashier_metric = metric;
   const filters = discounts
@@ -190,6 +237,50 @@ async function read({
     ...(range.start_date ? { $gte: new Date(range.start_date) } : {}),
     $lte: new Date(range.end_date),
   };
+  if (metric === 'billLeader') {
+    // Count posted receipts once across currencies. No exchange rate or timecard is needed.
+    const counts = await req.db
+      .collection('sales')
+      .aggregate(
+        [
+          ...model.employeeReceiptStages(dates, selection?.id),
+          { $match: { seller: { $in: [...names.keys()] } } },
+          { $group: { _id: '$seller', bills: { $sum: 1 } } },
+          { $sort: { bills: -1, _id: 1 } },
+        ],
+        { maxTimeMS: 15000 }
+      )
+      .toArray();
+    if (!counts.length) return clarify('No qualifying employee bills for this period.');
+    if (counts.length > 500)
+      return clarify('More than 500 cashiers. Select a shorter reporting period.');
+    const rows = counts.map(({ _id, bills }) => [names.get(_id), bills]);
+    const top = rows[0][1];
+    const leaders = rows.filter((row) => row[1] === top);
+    const label =
+      leaders.length > 3 ? leaders.length + ' cashiers' : leaders.map((row) => row[0]).join(', ');
+    return {
+      scope,
+      employee_ids: counts.map((row) => row._id),
+      metrics: [],
+      answer:
+        label +
+        (leaders.length > 1 ? ' tied for first with ' : ' handled ') +
+        top +
+        (top === 1 ? ' bill' : ' bills') +
+        (leaders.length > 1 ? ' each.' : '.'),
+      presentation: {
+        version: 1,
+        title: 'Bills by cashier · ' + String(period).replace(/_/g, ' '),
+        columns: ['Employee', 'Bills'],
+        rows,
+        paginate: true,
+        note:
+          'Each posted bill counts once across all currencies.' +
+          (req.user.access?.sales?.session_filter ? ' Limited to your open session.' : ''),
+      },
+    };
+  }
   const time =
     !discounts &&
     metric !== 'day' &&
@@ -276,6 +367,7 @@ async function read({
         amount: 0,
         discounted: 0,
         saved: 0,
+        largest: 0,
         days: new Set(),
       });
     const row = group.records.get(sale.seller);
@@ -292,6 +384,7 @@ async function read({
     if (discounts && line + bill > 0) {
       row.discounted++;
       row.saved += line + bill;
+      row.largest = Math.max(row.largest, line + bill);
     }
   }
   if (selection && !currencies.size) {
@@ -314,11 +407,23 @@ async function read({
       fromMinor(n, { currencyCode: code, currencyDigits: digits }).toFixed(digits);
     const ordered = [...records.values()].sort(
       (a, b) =>
-        (discounts ? b.discounted - a.discounted : b.bills - a.bills) ||
+        (discounts ? b[rank || 'discounted'] - a[rank || 'discounted'] : b.bills - a.bills) ||
         a.name.localeCompare(b.name) ||
         a.id.localeCompare(b.id)
     );
-    if (discounts && selection) {
+    if (rank === 'saved' || rank === 'largest') {
+      const top = ordered[0][rank];
+      const leaders = ordered
+        .filter((r) => r[rank] === top)
+        .map((r) => r.name)
+        .join(', ');
+      const label = rank === 'saved' ? 'Highest total discount' : 'Largest discount on one bill';
+      summary.push(
+        top
+          ? code + ' · ' + label + ' · ' + leaders + ' (' + money(top) + ').'
+          : code + ' · No line or bill discounts recorded.'
+      );
+    } else if (discounts && selection) {
       const r = ordered[0];
       summary.push(
         r.name +
@@ -380,7 +485,7 @@ async function read({
               r.bills,
               r.discounted,
               ((100 * r.discounted) / r.bills).toFixed(1) + '%',
-              money(r.saved),
+              money(rank === 'largest' ? r.largest : r.saved),
             ]
           : [
               r.name,
@@ -427,7 +532,14 @@ async function read({
       paginate: true,
       rows,
       columns: discounts
-        ? ['Employee', 'Currency', 'Bills', 'Discounted', 'Share', 'Discount value']
+        ? [
+            'Employee',
+            'Currency',
+            'Bills',
+            'Discounted',
+            'Share',
+            rank === 'largest' ? 'Largest bill discount' : 'Discount value',
+          ]
         : time.staff.size
           ? [
               'Employee',
@@ -466,4 +578,4 @@ function productivity(question) {
     )
   );
 }
-module.exports = { read, productivity, cashierMetric };
+module.exports = { read, productivity, cashierMetric, billLeader, discountMetric };

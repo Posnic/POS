@@ -53,7 +53,11 @@ async function run(){
     if(!grant)assert.equal(offered,false);
     selections.push({question,grant,period,offered,selected:result.tool?.intent||null});
   }
-  const entry=snapshots.match(q);
+  for(const unsupported of [null,{},[q],' ',q.padEnd(1001),'Show stock discrepancies yesterday',
+    'Inventory discrepancies at branch 2','Change counted stock to five']){
+    assert.equal(snapshots.selectForQuestion(unsupported),undefined);
+  }
+  const entry=snapshots.selectForQuestion(q);
   assert.equal(entry,snapshots.find('inventory_variance'));
   assert.ok(Object.isFrozen(entry));
   assert.equal(snapshots.find('toString'),undefined);

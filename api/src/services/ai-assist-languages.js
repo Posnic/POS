@@ -113,7 +113,7 @@ function salesLanguage(question) {
   });
 }
 const salesTips = {
-  en: 'Tip: You can ring up a sale on your paired Mobile POS app, too. In Cloud AI Assist, type “Sell 2 x Tea”, dictate it with voice enabled, or attach an order PDF to prepare a quotation for checkout.',
+  en: 'You can also use a paired Mobile POS. In Cloud AI Assist, type “Sell 2 x Tea”, dictate with voice enabled, or attach an order PDF to prepare a quotation for checkout.',
   ta: 'குறிப்பு: இணைக்கப்பட்ட Mobile POS செயலியிலும் விற்பனை செய்யலாம். Cloud AI Assist-ல் “Sell 2 x Tea” என்று தட்டச்சு செய்யுங்கள், குரல் வசதி இயக்கப்பட்டிருந்தால் சொல்லுங்கள், அல்லது ஆர்டர் PDF-ஐ இணைத்து விற்பனைக்கான விலைப்புள்ளியைத் தயாரியுங்கள்.',
   hi: 'सुझाव: जुड़े हुए Mobile POS ऐप से भी बिक्री कर सकते हैं। Cloud AI Assist में “Sell 2 x Tea” लिखें, वॉइस चालू हो तो बोलें, या ऑर्डर की PDF लगाकर चेकआउट के लिए कोटेशन तैयार करें।',
   te: 'చిట్కా: అనుసంధానించిన Mobile POS యాప్‌లోనూ అమ్మకం నమోదు చేయవచ్చు. Cloud AI Assistలో “Sell 2 x Tea” అని టైప్ చేయండి, వాయిస్ ఆన్‌లో ఉంటే చెప్పండి, లేదా ఆర్డర్ PDF జోడించి చెక్అవుట్ కోసం కొటేషన్ సిద్ధం చేయండి.',

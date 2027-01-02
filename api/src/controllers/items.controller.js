@@ -389,8 +389,9 @@ class ItemsController extends BaseController {
       // A cached browser preference must not change its fallback.
       const belowReorderPoint = req.query.reorder === 'below';
       const atReorderPoint = req.query.reorder === 'at';
+      const positiveStock = req.query.reorder === 'positive';
       const notificationRaw =
-        belowReorderPoint || atReorderPoint
+        belowReorderPoint || atReorderPoint || positiveStock
           ? null
           : (req.query.notificationrange ?? req.query.notificationRange);
       const notificationRange =
@@ -421,6 +422,7 @@ class ItemsController extends BaseController {
           licenseId,
           belowReorderPoint,
           atReorderPoint,
+          positiveStock,
         }
       );
 
