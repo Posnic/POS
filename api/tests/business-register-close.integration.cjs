@@ -1617,3 +1617,73 @@ test('only the current device can change the shift note and worksheet after hand
   assert.equal((await note(data)).status, true);
   assert.equal((await repository.deleteCashDenominationModel(data)).status, true);
 });
+
+for (const type of ['in', 'out']) {
+  test('mixed movement reverses only ' + type + ' and retains the other correction', async () => {
+    const f = await fixture();
+    const rows = db.collection('cashregister');
+    const load = () => rows.findOne({ _id: new ObjectId(f.sessionId) });
+    const report = () =>
+      require('../src/services/ai-assist-till-withdrawals').read(
+        { db, tenantContext: { licenseId: f.user.license, branchId: new ObjectId(f.branchId) } },
+        { start_date: new Date(0), end_date: new Date(Date.now() + 1000) },
+        { currencyCode: 'INR', currencyDigits: 2 }
+      );
+    const move = { lock_device_id: 'till-a', movement_id: 'mixed-entry-01' };
+    const posted = await f.repository.registerInOutDetail({
+      ...move,
+      cash_register_id: f.sessionId,
+      in_amount: '0.70',
+      out_amount: '0.80',
+    });
+    assert.equal(posted.status, true);
+    const original = (await load()).cashInOutDetail[0];
+    const reverse = (side) =>
+      f.repository.deleteCashInOut({
+        ...move,
+        register_id: f.sessionId,
+        index: 0,
+        type: side,
+        reason: 'Duplicate',
+      });
+    for (const invalid of [undefined, 'both', '']) {
+      assert.equal((await reverse(invalid)).statusCode, 409);
+    }
+    assert.equal((await load()).cashInOutDetail.length, 1);
+    const attempts = await Promise.all([reverse(type), reverse(type)]);
+    assert.equal(attempts.filter((a) => a.status).length, 1);
+    const after = await load();
+    assert.equal(f.repository._expectedCashAtClose(after), type === 'in' ? 99.2 : 100.7);
+    assert.deepEqual(after.cashInOutDetail[0], original);
+    assert.equal((await reverse(type)).statusCode, 409);
+    assert.match((await report()).answer, type === 'in' ? /INR 0\.80/ : /No recorded/);
+    assert.equal((await reverse(type === 'in' ? 'out' : 'in')).status, true);
+    assert.match((await report()).answer, /No recorded/);
+    const final = await load();
+    assert.equal(final.cashInOutDetail.length, 3);
+    assert.equal(f.repository._expectedCashAtClose(final), 100);
+  });
+}
+
+test('legacy full reversal of a mixed movement blocks either side', async () => {
+  const f = await fixture();
+  const rows = db.collection('cashregister');
+  const filter = { _id: new ObjectId(f.sessionId) };
+  const recorded_at = new Date();
+  const entries = [
+    { recorded_at, cashin_amount: 3, cashout_amount: 8 },
+    { recorded_at, cashin_amount: 8, cashout_amount: 3, reversal_of: 0, reason: 'Void' },
+  ];
+  await rows.updateOne(filter, { $set: { cashInOutDetail: entries } });
+  for (const type of ['in', 'out']) {
+    const result = await f.repository.deleteCashInOut({
+      register_id: f.sessionId,
+      lock_device_id: 'till-a',
+      index: 0,
+      type,
+      reason: 'Retry',
+    });
+    assert.equal(result.statusCode, 409);
+  }
+  assert.deepEqual((await rows.findOne(filter)).cashInOutDetail, entries);
+});
