@@ -4398,6 +4398,7 @@ class AskPosnicController {
               'In Marketing, open Coupons and choose New coupon.\nCheck the code, discount and start and end dates before saving. Nothing changed in chat.';
           else if (op?.kind === 'quantity_coupon' && (op.setup || op.manualOnly))
             answer =
+              op.quantityHelp ||
               'In Marketing, open Coupons and choose New coupon.\nCheck the quantity, discount and eligible products before saving. Nothing changed in chat.';
           else if (op?.kind === 'group_pricing' && !op.individual)
             answer =

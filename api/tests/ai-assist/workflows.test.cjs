@@ -77273,6 +77273,38 @@ test('quantity coupon edits replace only the current pending review and retain u
  assert.equal(await coupons.countDocuments({...scope,code:'NEWCODE'}),0);
 });
 
+test('spoken quantity offers separate activation, guidance and matching restatements',async()=>{
+  const coupons=db.collection('coupons'),before=await coupons.find(scope).toArray();
+  const guides=[
+    ['Can we activate the buy 3 get 1 free promotion?',/existing Buy 3 Get 1 Free/],
+    ['How do I create a buy two get one free deal?',/Buy 2 Get 1 Free/],
+    ["हम 'बाय ३ गेट १ फ्री' प्रोमोशन कैसे सेट अप करें?",/3 खरीदने पर 1/],
+    ['நாங்கள் buy 3 get 1 free ப்ரமோஷனை செட் அப் செய்ய முடியுமா?',/3 வாங்கினால் 1/],
+  ];
+  for(const [question,expected] of guides){
+    const reply=await ask(question);
+    assert.match(reply.answer,expected);
+    assert.ok(!reply.proposal&&!reply.action);
+  }
+  const spoken='Uh, I want to set up the buy three get one free deal, actually the buy 3 get 1 free promotion.';
+  await post('ask',{question:spoken},{bearer:staffToken,status:403});
+  const review=await ask(spoken);
+  assert.ok(review.proposal,review.answer);
+  assert.equal(review.catalog_kind,'quantity_coupon');
+  assert.match(JSON.stringify(review.presentation),/BUY3GET1/);
+  for(const question of [spoken.replace('3 get','4 get'),spoken.replace('deal,','deal on Tea,'),'Do not activate buy 3 get 1 free']){
+    const answer=await ask(question);
+    assert.ok(!answer.proposal&&!answer.action,question);
+  }
+  assert.deepEqual(await coupons.find(scope).toArray(),before);
+  cloud=false;
+  for(const [question,expected] of guides){
+    const reply=await ask(question);
+    assert.match(reply.answer,expected);
+    assert.ok(!reply.proposal&&!reply.action);
+  }
+});
+
 test('product quantity offers keep the exact item through approval and mixed-bill checkout',async t=>{
  await db.collection('users').updateOne({_id:owner},{$set:{'access.branch.write':true,'access.item.read':true}});
  await setMode('auto');

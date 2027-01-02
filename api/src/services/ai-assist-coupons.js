@@ -281,10 +281,81 @@ async function followQuantity(req, text) {
     return { kind: 'quantity_coupon', revision: last.proposal, edit };
 }
 
+// Activation refers to an existing offer. Never turn it into a new coupon.
+// Dictated restatements can reach review only when both complete rules agree.
+function spokenQuantity(input) {
+  if (input.length > 260) return;
+  const text = input
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[०-९௦-௯]/gu, (d) => String(d.charCodeAt(0) - (d >= '௦' ? 0x0be6 : 0x0966)))
+    .replace(/^(?:uh|um|hey)[, ]+/, '')
+    .replace(/\s+/g, ' ');
+  const read = (phrase) => {
+    const match =
+      /^['“"]?(?:buy|बाय) ([a-z]+|\d+) (?:get|गेट) ([a-z]+|\d+) (?:free|फ्री)['”"]?(?: (?:deal|offer|promotion|coupon|प्रोमोशन|ऑफर|ப்ரமோஷனை|சலுகையை))?$/u.exec(
+        phrase
+      );
+    if (!match) return;
+    const { count } = require('./ai-assist-quantity-schedule');
+    const buy = count(match[1]),
+      free = count(match[2]);
+    if (/^[1-9]\d{0,2}$/.test(buy) && /^[1-9]\d{0,2}$/.test(free)) return { buy, free };
+  };
+  const create = /^(?:i want to |can you )?(?:create|set up|launch) (?:a |the )?(.+)$/.exec(text);
+  if (create) {
+    const parts = create[1].split(/, actually (?:the )?/);
+    if (parts.length !== 2) return;
+    const first = read(parts[0]),
+      last = read(parts[1]);
+    if (!first || !last) return;
+    if (first.buy !== last.buy || first.free !== last.free)
+      return { kind: 'quantity_coupon', setup: true, unmatchedTerms: true };
+    return { command: 'create buy ' + last.buy + ' get ' + last.free + ' free' };
+  }
+  const activate =
+    /^(?:(?:can|could) (?:we|i|you) )?(?:activate|enable|turn on) (?:the )?(.+)$/.exec(text);
+  const en =
+    /^(?:how (?:do|can) (?:we|i)|how to|can (?:we|i)) (?:set up|create) (?:a |the )?(.+)$/.exec(
+      text
+    );
+  const hi = /^(?:हम |मैं )?(.+) कैसे (?:सेट अप करें|सेट करें|बनाएं)$/u.exec(text);
+  const ta = /^(?:நாங்கள் |நான் )?(.+) (?:செட் அப் செய்ய முடியுமா|எப்படி அமைப்பது)$/u.exec(text);
+  const rule = read((activate || en || hi || ta)?.[1] || '');
+  if (!rule) return;
+  const { buy, free } = rule;
+  const quantityHelp = activate
+    ? 'Open Marketing → Coupons and find the existing Buy ' +
+      buy +
+      ' Get ' +
+      free +
+      ' Free offer.\nCheck its code, dates and products before enabling it. Nothing changed in chat.'
+    : hi
+      ? 'Marketing → Coupons में New coupon चुनें।\n' +
+        buy +
+        ' खरीदने पर ' +
+        free +
+        ' मुफ़्त रखें। सेव करने से पहले आइटम और तारीखें जाँचें।'
+      : ta
+        ? 'Marketing → Coupons இல் New coupon தேர்ந்தெடுக்கவும்.\n' +
+          buy +
+          ' வாங்கினால் ' +
+          free +
+          ' இலவசம் என அமைக்கவும். சேமிக்கும் முன் பொருட்களையும் தேதிகளையும் சரிபார்க்கவும்.'
+        : 'In Marketing → Coupons, choose New coupon and set Buy ' +
+          buy +
+          ' Get ' +
+          free +
+          ' Free.\nCheck the products and dates before saving.';
+  return { kind: 'quantity_coupon', setup: true, quantityHelp };
+}
+
 function parse(text) {
   const input = text
     .replace(/^(?:(?:please|can you|could you|would you)\s+)+/i, '')
     .replace(/[.!?]$/, '');
+  const spoken = spokenQuantity(input);
+  if (spoken) return spoken.command ? parse(spoken.command) : spoken;
   const budget = require('./ai-assist-budget-coupon').parse(input);
   if (budget) return budget;
   const clearance = require('./ai-assist-clearance').parse(input);
