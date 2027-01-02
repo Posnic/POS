@@ -73671,6 +73671,22 @@ test('budgeted purchasing allocates full shortages before partial lines and rech
   const large=await ask('Calculate how much stock I should purchase with ₹50,000.');
   assert.equal(large.scope.budget.limit,5000000,JSON.stringify(large));
   assert.equal(large.presentation.stats[1][1],'760.00');
+  for(const phrase of ['got 500 rs what should i restock','i have 500rs to restock','stock up with 500 rupees',
+    'need stock within rs 500','budget 500 for reordering','what can i buy for my shop with 500 rs',
+    'what stock can i get for ₹500?','buy low stock max 500 rs']){
+    const plan=await ask(phrase);
+    assert.equal(plan.intent,'purchase_budget',phrase+' '+plan.answer);
+    assert.equal(plan.scope.budget.limit,50000,phrase);
+    assert.ok(Number(plan.presentation.stats[1][1])<=500,phrase);
+    assert.ok(!plan.action&&!plan.proposal,phrase);
+  }
+  const strict=await ask('stock up under 500 rupees');
+  assert.equal(strict.scope.budget.limit,49999);
+  for(const phrase of ['stock up with 500 units','need stock within USD 500','stock up with 500 rupees per item','stock up with 500 rupees for Tea']){
+    const reply=await ask(phrase);
+    assert.notEqual(reply.intent,'purchase_budget',phrase);
+    assert.ok(!reply.action&&!reply.proposal,phrase);
+  }
   const mismatch=await ask('Plan stock purchases with USD 200');
   assert.equal(mismatch.intent,'clarification');
   await post('ask',{question},{bearer:staffToken,status:403});

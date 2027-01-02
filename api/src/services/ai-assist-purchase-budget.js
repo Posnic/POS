@@ -463,13 +463,15 @@ function stockCap(text) {
     .conversationalBody(text)
     .replace(/^(?:can|could|would) you (?:please )?/, '');
   const order =
-    /^(?:(?:order|reorder|restock|replenish|buy)|(?:prepare|draft|make|create|raise) (?:a |the )?(?:purchase orders?|pos?|orders?) for) (.+?) ((?:under|below|less than|within|up to|no more than|with) .+)$/.exec(
+    /^(?:(?:order|reorder|restock|replenish|buy)|(?:prepare|draft|make|create|raise) (?:a |the )?(?:purchase orders?|pos?|orders?) for) (.+?) ((?:under|below|less than|within|up to|no more than|max(?:imum)?|with) .+)$/.exec(
       request
     );
   const spend = /^spend (up to .+?) on (.+)$/.exec(request);
   if (!order && !spend) return;
   const subject = order ? order[1] : spend[2];
-  const cap = (order ? order[2] : spend[1]).replace(/^with (?:a )?budget of /, 'within ');
+  const cap = (order ? order[2] : spend[1])
+    .replace(/^with (?:a )?budget of /, 'within ')
+    .replace(/^max(?:imum)? /, 'up to ');
   if (!followAmount(cap) || !moneyMention(cap)) return;
   if (/^(?:all )?(?:the )?low[ -]stock(?: items| products| skus)?$/.test(subject)) return { cap };
   if (
@@ -539,18 +541,25 @@ function spendingReply(text) {
 function spokenCap(text) {
   const request = sentence(text).replace(/\s+/g, ' ');
   const amount =
+    /^what (?:can|should) (?:i|we) (?:order|buy|purchase) for (?:my|our|the) (?:shop|store) ((?:within|under|up to|with) .+)$/i.exec(
+      request
+    )?.[1] ||
     /^(?:what|which (?:items|products|skus)) (?:can|should) (?:i|we) (?:reorder|restock|replenish|buy|purchase) (?:for|if (?:i|we) (?:only )?have) (.+)$/i.exec(
       request
     )?.[1] ||
-    /^(?:i|we) (?:only )?have (.+?)(?: to spend| for (?:restocking|replenishment|purchases))?[,?.!]? what (?:can|should) (?:i|we) (?:buy|order|purchase|reorder|restock)$/i.exec(
+    /^(?:(?:i|we) (?:only )?have|(?:(?:i|we) )?got) (.+?)(?: to spend| for (?:restocking|replenishment|purchases))?[,?.!]? what (?:can|should) (?:i|we) (?:buy|order|purchase|reorder|restock)$/i.exec(
       request
     )?.[1] ||
     /^(?:(?:i|we) (?:only )?have |only )?(.+?) (?:left for|to spend on) (?:stock|inventory|restocking|purchases)$/i.exec(
       request
     )?.[1] ||
-    /^what (?:can|should) (?:i|we) order for (?:my|our|the) (?:shop|store) ((?:within|under|up to|with) .+)$/i.exec(
+    /^(?:(?:i|we) (?:only )?have|(?:(?:i|we) )?got) (.+) to (?:restock|reorder|replenish)$/i.exec(
       request
     )?.[1] ||
+    /^(?:stock up|need (?:stock|inventory)) ((?:within|with|up to|under|below|max) .+)$/i
+      .exec(request)?.[1]
+      ?.replace(/^max /i, 'up to ') ||
+    /^what (?:stock|inventory) can (?:i|we) (?:get|buy|order) for (.+)$/i.exec(request)?.[1] ||
     /^(?:buy (?:stock|inventory)|reorder|restock|replenish) for (.+)$/i.exec(request)?.[1] ||
     /^(?:can (?:i|we) (?:replenish|restock) (?:stock|inventory)|(?:make|prepare|suggest) (?:a )?(?:restocking|replenishment|purchasing) plan) for (.+)$/i.exec(
       request
@@ -638,7 +647,7 @@ function parse(text, currency, previous) {
       ' for this outlet. Use digits and the outlet currency.',
   };
   if (
-    /\b(?:only|from|for)\s+(?!a budget|the next|next|this outlet|replenishment|restocking|inventory|stock|purchasing|purchase|all items|all products|₹|\d|inr\b|rs\b)/i.test(
+    /\b(?:only|from|for)\s+(?!a budget|the next|next|this outlet|replenishment|restocking|reordering$|inventory|stock|purchasing|purchase|all items|all products|₹|\d|inr\b|rs\b)/i.test(
       clean
     ) ||
     (/\b(?:except|excluding|only|just)\b/i.test(clean) && !followAmount(text.trim()))
