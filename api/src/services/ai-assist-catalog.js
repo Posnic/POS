@@ -1469,6 +1469,33 @@ async function lookup(db, req, op, allowChoice = false) {
     fail('Multiple items match. Open Items and choose the correct SKU.');
   if (op.kind === 'price' || op.kind === 'cost') {
     if (matches.length !== 1) {
+      // Never expand an unmatched single-item change to the whole category.
+      // Offer a separate category review only for an exact, unique outlet match.
+      if (
+        !matches.length &&
+        allowChoice &&
+        op.kind === 'price' &&
+        !op.sku &&
+        op.adjustment?.basis > 0 &&
+        op.adjustment.basis <= 10000 &&
+        /^[\p{L}\p{M}\p{N}_&() -]{1,100}$/u.test(op.name)
+      ) {
+        const groups = await db
+          .collection('categories')
+          .find(
+            {
+              ...outlet(req),
+              ...activeCatalog(),
+              ...(await require('./demo-data').filter(req.tenantContext)),
+              name: op.name,
+            },
+            { projection: { name: 1 } }
+          )
+          .collation({ locale: 'en', strength: 2 })
+          .limit(2)
+          .toArray();
+        if (groups.length === 1) return { categoryOption: groups[0].name };
+      }
       if (op.adjustment)
         fail('Choose one active product by its exact name or SKU before adjusting the price.');
       if (op.sku)
@@ -2609,6 +2636,19 @@ async function propose(req, question, op, replaces) {
     return data;
   }
   const result = await lookup(db, req, op, true);
+  if (result.categoryOption) {
+    return categoryPrices.clarify(
+      req,
+      db,
+      {
+        singleMissing: true,
+        rate: String(op.adjustment.basis / 100),
+        increase: op.adjustment.increase,
+      },
+      question,
+      [result.categoryOption]
+    );
+  }
   if (op.purchaseCost !== undefined && op.costCurrency && op.costCurrency !== result.currency)
     fail('Use the outlet currency for both prices.');
   if (result.choices) return clarifyAvailability(req, question, op, result.choices);

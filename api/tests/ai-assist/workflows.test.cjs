@@ -70228,6 +70228,45 @@ if(process.env.PRICE_SCOPE_DIR)for(const width of [320,390,768,1440])test('filte
   }
 });
 
+test('category price shorthand leaves quantities, purchase costs and ambiguous percentages alone',()=>{
+ const {parse}=require('../../src/services/ai-assist-category-prices');
+ for(const q of ['increase beverages by 5%','raise Tea price five percent','increase all beverage prices by -5%','cut purchase prices 5%','add 5% to beverage prices except Tea','increase stock by 5%','increase all prices by 5% and send']){
+  assert.equal(parse(q),null,q);
+ }
+ const cut=parse('lower all beverage prices two per cent');
+ assert.deepEqual([cut.name,cut.increase,cut.rate],['beverage',false,'2']);
+});
+test('category price shorthand requires a scoped review and never expands a matching product',async()=>{
+ const {insertedId:category_id}=await db.collection('categories').insertOne({...scope,name:'Beverages'});
+ const tea=await item('TEA-PRICE',{name:'Tea',category_id,selling_price:40});
+ const water=await item('WATER-PRICE',{name:'Water',category_id,selling_price:20,company_price:12});
+ const values=async()=>Promise.all([tea,water].map(async _id=>(await db.collection('items').findOne({_id})).selling_price));
+ await setMode('auto');
+ for(const question of ['raise all beverages prices 5%','pls increase all beverage prices by 5 %','increase all beverage prices by five percent','increase all beverage prices by 5 pct','add 5% to beverage prices']){
+  const r=await ask(question);
+  assert.equal(r.catalog_kind,'category_prices',question+' '+r.answer);
+  assert.deepEqual(r.presentation.rows.map(row=>row[3]).sort(),['21.00','42.00']);
+  assert.deepEqual(await values(),[40,20]);
+  await post('reviews/'+r.proposal+'/cancel');
+ }
+ const q='increase price of beverages by 5%';
+ const choice=await ask(q);
+ assert.equal(choice.intent,'price_category_choice');
+ assert.deepEqual(choice.suggestions,['Use category Beverages']);
+ assert.equal(choice.answer.split('\n').length,2);
+ assert.ok(!choice.proposal);
+ const review=await post('ask',{conversation_id:choice.conversation_id,question:choice.suggestions[0]});
+ assert.equal(review.catalog_kind,'category_prices');
+ assert.deepEqual(await values(),[40,20]);
+ const confirm='reviews/'+review.proposal+'/confirm';
+ await post(confirm);await post(confirm);
+ assert.deepEqual(await values(),[42,21]);
+ await item('BEV-EXACT',{name:'Beverages',selling_price:60});
+ const exact=await ask(q);
+ assert.notEqual(exact.intent,'price_category_choice');
+ assert.notEqual(exact.catalog_kind,'category_prices');
+ assert.deepEqual(await values(),[42,21]);
+});
 test('category price correction preserves the rate and requires exact scoped selection before approval',async()=>{
   const categories=db.collection('categories');
   const category_id=new ObjectId();

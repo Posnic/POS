@@ -6,9 +6,39 @@ const hold = require('../utils/selling-price-hold');
 const ItemRepository = require('../repositories/item.repository');
 
 function parse(text) {
+  // Only plural prices or an explicit batch marker can omit "by".
+  // A bare product and percentage could also be a discount or a quantity.
+  if (
+    !/\b(?:prices|all|category|items|products)\b/i.test(text) &&
+    !/\sby\s+\d{1,3}(?:\.\d{1,2})?\s*(?:%|percent)[.!?]?$/i.test(text)
+  )
+    return null;
+  const request = text
+    .trim()
+    .replace(/^(?:pls|plz)\s+/i, '')
+    .replace(/,?\s+(?:please|pls|plz)[.!?]?$/i, '');
+  const leading = /^add (\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent|pct) to (.+? prices)[.!?]?$/i.exec(
+    request
+  );
+  if (leading) return parse('raise ' + leading[2] + ' by ' + leading[1] + '%');
+  const suffix =
+    /\s+(\d{1,3}(?:\.\d{1,2})?|(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -])?[a-z]+)\s*(?:%|pct|per\s*cent)[.!?]?$/i.exec(
+      request
+    );
+  if (!suffix) return null;
+  const number = /^\d/.test(suffix[1])
+    ? suffix[1]
+    : require('./ai-assist-order-lines').spokenNumber(suffix[1]);
+  if (!number) return null;
+  let subject = request.slice(0, suffix.index);
+  if (!/\sby$/i.test(subject)) {
+    if (!/\b(?:prices|all|category)\b/i.test(subject)) return null;
+    subject += ' by';
+  }
+  const normalized = subject + ' ' + number + '%';
   const match =
     /^(?:please\s+)?(raise|increase|lower|decrease|reduce|cut)\s+(?:the\s+)?(?:all\s+)?(?:(?:selling\s+)?prices?\s+(?:for|in|of|on)\s+(?:all\s+)?(?:the\s+)?(?:category\s+)?(.+?)|(.+?)\s+(?:selling\s+)?prices?)\s+by\s+(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent)[.!?]?$/i.exec(
-      text
+      normalized
     );
   if (!match) return null;
   const name = (match[2] || match[3]).replace(/\s+(?:category|products|items)$/i, '').trim();
@@ -79,6 +109,16 @@ async function clarify(req, db, op, question, matches) {
             (available.length ? 'Choose below or type' : 'Type') +
             ' “Use category” followed by its exact name to review prices.'),
   };
+  if (op.singleMissing && available.length === 1)
+    data.answer =
+      'No product matched. No prices changed.' +
+      '\nReview a ' +
+      op.rate +
+      '% ' +
+      (op.increase ? 'increase' : 'reduction') +
+      ' for all products in “' +
+      available[0] +
+      '”?';
   if (names.length && (!matches.length || available.length)) {
     data.pendingPriceCategory = { rate: op.rate, increase: op.increase };
     data.suggestions = available.map((name) => 'Use category ' + name);
