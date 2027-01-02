@@ -625,6 +625,36 @@ test('repeated removal and restore retain state, effect receipts and other shops
   assert.equal((await readLifecycleAudit(db, f.scope, f.descriptor, f.actor)).filter(e => e.action === 'removed').length, 4);
 });
 
+test('payment starts during removal and finishes its command before the manager returns', async () => {
+  const f = fixture();
+  await setEnabled(db, f.scope, f.descriptor, f.actor, true);
+  const payment = {
+    license: f.scope.license, branch_id: f.scope.branchId,
+    extensionId: f.descriptor.id, status: 'pending',
+  };
+  const checkout = { async executeEffect() {
+    await db.collection('extension_payments').insertOne(payment);
+    return { applied: true };
+  } };
+  const manager = { ...f.actor, async beforeWrite() {
+    await executeNamespace(db, f.scope, f.descriptor, f.actor, f.input, checkout);
+  } };
+  await assert.rejects(setInstalled(db, f.scope, f.descriptor, manager, false),
+    { status: 409, code: 'extension_lifecycle_conflict' });
+  const current = await db.collection('extension_namespaces').findOne({ license: f.scope.license });
+  assert.equal(current.revision, 1);
+  assert.equal(current.pending, undefined);
+  assert.equal(current.lifecycle?.installed, undefined);
+  assert.equal(current.data.records.length, 1);
+  assert.equal(await db.collection('extension_payments').countDocuments(payment), 1);
+  assert.deepEqual(await readLifecycleAudit(db, f.scope, f.descriptor, f.actor), []);
+  await assert.rejects(setInstalled(db, f.scope, f.descriptor, f.actor, false),
+    { code: 'extension_payment_unresolved' });
+  await db.collection('extension_payments').updateOne(payment, { $set: { status: 'paid' } });
+  await setInstalled(db, f.scope, f.descriptor, f.actor, false);
+  assert.deepEqual((await readLifecycleAudit(db, f.scope, f.descriptor, f.actor)).map(e => e.action), ['removed']);
+});
+
 test('removal refuses unresolved payments and unauthorized callers', async () => {
   const f = fixture();
   await db.collection('extension_payments').insertOne({ license: f.scope.license, branch_id: f.scope.branchId,
@@ -675,6 +705,37 @@ test('lifecycle audit resumes after archive succeeds but outbox cleanup fails', 
   await assert.rejects(setEnabled(broken, f.scope, f.descriptor, f.actor, false), /cleanup interrupted/);
   await setEnabled(db, f.scope, f.descriptor, f.actor, true);
   assert.equal((await readLifecycleAudit(db, f.scope, f.descriptor, f.actor)).length, 2);
+});
+
+for (const [first, second] of [
+  ['disabled', 'removed'], ['removed', 'restored'], ['restored', 'removed'], ['enabled', 'disabled'],
+]) test('two managers overlap ' + first + ' and ' + second + ' without stale success', async () => {
+  const f = fixture();
+  const other = { ...f.actor, userId: String(new ObjectId()) };
+  const transition = (action, actor) => ['removed', 'restored'].includes(action)
+    ? setInstalled(db, f.scope, f.descriptor, actor, action === 'restored')
+    : setEnabled(db, f.scope, f.descriptor, actor, action === 'enabled');
+  await executeNamespace(db, f.scope, f.descriptor, f.actor, f.input, noEffect);
+  const states = db.collection('extension_namespaces');
+  const key = { license: f.scope.license, branch_id: f.scope.branchId };
+  await transition(first, f.actor);
+  const before = await states.findOne(key);
+  let winner;
+  await assert.rejects(transition(first, {
+    ...f.actor,
+    async beforeWrite() { winner = await transition(second, other); },
+  }), { code: 'extension_lifecycle_conflict', status: 409 });
+  const after = await states.findOne(key);
+  assert.deepEqual(after.data, before.data);
+  assert.equal(after.revision, before.revision);
+  assert.equal(after.lifecycle.generation, winner.generation);
+  assert.equal(after.lifecycle.actorId, other.userId);
+  assert.equal(after.lifecycle.installed, second !== 'removed');
+  assert.equal(after.lifecycle.enabled, false);
+  const audit = await readLifecycleAudit(db, f.scope, f.descriptor, f.actor);
+  assert.equal(audit.length, winner.generation);
+  assert.equal(audit[0].action, second);
+  assert.equal(audit[0].actorId, other.userId);
 });
 
 test('concurrent lifecycle requests cannot overwrite an unarchived event', async () => {

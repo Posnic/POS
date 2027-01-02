@@ -671,8 +671,20 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     await insertInitial({});
     return { enabled: true, installed: true, generation: 0 };
   }
-  if (action === 'restored' && row.lifecycle?.installed !== false) {
+  // A repeated request has no conditional update to detect a second
+  // manager's transition while the first manager's access is checked.
+  async function confirmUnchanged() {
     if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);
+    const latest = await collection.findOne(
+      { ...key, pending: { $exists: false } },
+      { projection: { lifecycle: 1, 'data.version': 1 }, readPreference: 'primary' }
+    );
+    if (!latest || !isDeepStrictEqual(latest.lifecycle, row.lifecycle))
+      fail('extension_lifecycle_conflict');
+    if (action === 'enabled' || action === 'restored') assertStateVersion(latest.data, descriptor);
+  }
+  if (action === 'restored' && row.lifecycle?.installed !== false) {
+    await confirmUnchanged();
     return {
       enabled: row.lifecycle?.enabled !== false,
       installed: true,
@@ -691,7 +703,7 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
     (row.lifecycle?.enabled !== false) === enabled &&
     (row.lifecycle?.installed !== false) === installed
   ) {
-    if (actor.beforeWrite) await actor.beforeWrite(descriptor, action);
+    await confirmUnchanged();
     if (!enabled) require('./extension-desktop-grants').revokeForScope(db, scope, descriptor.id);
     return { enabled, generation: row.lifecycle?.generation || 0 };
   }
@@ -726,6 +738,9 @@ async function changeLifecycle(db, scope, descriptor, actor, action) {
         ...key,
         pending: { $exists: false },
         lifecycleAuditPending: { $exists: false },
+        // A complete checkout command can leave a pending payment even
+        // after it releases the namespace. Require the revision we checked.
+        ...(action === 'removed' ? { revision: row.revision } : {}),
         ...(enabled || action === 'restored' ? versionFilter(row.data?.version) : {}),
         ...(enabled && row.data === undefined ? { data: { $exists: false } } : {}),
         'lifecycle.generation':
