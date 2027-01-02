@@ -167,6 +167,7 @@ async function prepareDestination(req) {
     fail('This transfer was cancelled.', 409);
   }
   if (current.stage !== 'reserved') fail('Reconcile this transfer before continuing.', 409);
+  await restructure.confirmPrepared(req.db, c, journal.requestId, journal.actor);
   return { ...prepared, claim };
 }
 // Read-only recovery: an unknown request is not permission to start a second
