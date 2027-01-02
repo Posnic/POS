@@ -5000,14 +5000,15 @@ class SalesRepository {
       if (saleDocument.refund_reconciliation_pending) {
         if (
           identity &&
-          (await recovery.resume(db, saleDocument, identity, payload.expected_return_count))
+          (await recovery
+            .resume(db, saleDocument, identity, payload.expected_return_count)
+            .catch(() => false))
         )
           return {
             status: false,
             statusCode: 409,
             data: null,
-            message:
-              'Refund already recorded. Stock restored. Reopen the receipt before another return.',
+            message: 'Return history changed. Reopen the receipt and review the remaining items.',
           };
         return { status: false, statusCode: 409, data: null, message: incompleteRefund };
       }
