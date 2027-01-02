@@ -182,7 +182,7 @@ const { prepareGst } = require('../../../src/services/tax-reporting/preparation'
 test('statement review is append-only, scoped and invalidated by book, outlet and file changes', async () => {
   const events = [];
   const history = {
-    insertOne: async (event) => events.push(event),
+    insertOne: jest.fn(async (event) => events.push(event)),
     find: ({ batch }) => ({
       sort: () => ({ toArray: async () => events.filter((e) => e.batch === batch) }),
     }),
@@ -204,6 +204,10 @@ test('statement review is append-only, scoped and invalidated by book, outlet an
     reason: 'Check evidence',
   };
   expect((await prepare()).gstr2b.rows[0].decision).toBe('deferred');
+  expect(history.insertOne).toHaveBeenCalledWith(
+    expect.objectContaining({ batch: gstr2b.batch }),
+    expect.objectContaining({ writeConcern: { j: true } })
+  );
   req.body.review.choice = 'blocked';
   expect((await prepare()).gstr2b.events).toHaveLength(2);
   req.body.statement += ' ';

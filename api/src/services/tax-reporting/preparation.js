@@ -76,14 +76,18 @@ async function prepareGst(req, read = require('./report').report) {
         fail('Check the review decision, evidence and reason.');
       }
       // Append only. Neither a portal match nor a review posts to the books.
-      await history.insertOne({
-        ...filter,
-        ...record,
-        scope: report.scope,
-        period: report.period,
-        fingerprint: report.fingerprint,
-        at: new Date(),
-      });
+      // A confirmed decision must survive an immediate offline restart.
+      await history.insertOne(
+        {
+          ...filter,
+          ...record,
+          scope: report.scope,
+          period: report.period,
+          fingerprint: report.fingerprint,
+          at: new Date(),
+        },
+        { writeConcern: { j: true } }
+      );
     }
     const events = await history.find(filter).sort({ at: 1, _id: 1 }).toArray();
     const byKey = new Map(matched.rows.map((row) => [row.key, row]));
