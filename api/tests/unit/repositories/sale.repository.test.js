@@ -820,6 +820,49 @@ describe('SalesRepository', () => {
       expect(data.sales_id).toBe('S-DEV1-000006'); // number was bumped for the retry
     });
 
+    test.each(['counter', 'order'])(
+      '%s rotates only for the number that wins the insert',
+      async (kind) => {
+        const quotePolicy = {
+          source: 'custom',
+          order: 'sequential',
+          quotes: ['Alpha', 'Beta', 'Gamma'],
+        };
+        const seen = [];
+        const insert = async (doc) => {
+          seen.push([doc.sales_id, doc.receipt_quote.text]);
+          if (seen.length < 3)
+            throw Object.assign(new Error('taken'), { code: 11000, keyPattern: { sales_id: 1 } });
+          return { insertedId: FAKE_ID };
+        };
+        const doc = { sales_id: 'S-000001', receipt_quote: { source: 'custom', text: 'Alpha' } };
+        const next = jest.fn().mockResolvedValueOnce('S-000002').mockResolvedValueOnce('S-000003');
+        if (kind === 'counter') {
+          jest.spyOn(salesRepository, 'create').mockImplementation(insert);
+          await salesRepository.createSaleUnique(doc, next, { quotePolicy });
+        } else {
+          const generate = jest
+            .spyOn(salesRepository, 'generateSalesIdForBranch')
+            .mockImplementation(next);
+          try {
+            await salesRepository.insertSaleWithFreshNumber(
+              { insertOne: insert },
+              doc,
+              FAKE_BRANCH,
+              { quotePolicy }
+            );
+          } finally {
+            generate.mockRestore();
+          }
+        }
+        expect(seen).toEqual([
+          ['S-000001', 'Alpha'],
+          ['S-000002', 'Beta'],
+          ['S-000003', 'Gamma'],
+        ]);
+      }
+    );
+
     test('createSaleUnique rethrows a non-duplicate error unchanged', async () => {
       jest.spyOn(salesRepository, 'create').mockRejectedValue(new Error('disk full'));
       await expect(salesRepository.createSaleUnique({}, jest.fn())).rejects.toThrow('disk full');
