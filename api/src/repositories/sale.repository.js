@@ -12815,6 +12815,19 @@ class SalesRepository {
           );
         for (const key of Object.keys(updateFields)) delete updateFields[key];
         Object.assign(updateFields, reconciled);
+        // An unpaid split has its own outstanding amounts. Refresh both in
+        // the same write, without replacing a tender from another terminal.
+        const { paidAmount, transferPaymentFilter } = require('../services/captain-sale-payment');
+        if (
+          orderDoc.payment_status === 'Unpaid' &&
+          paidAmount(orderDoc) === 0 &&
+          Number(orderDoc.partial_balance || 0) === 0 &&
+          !orderDoc.captain_payments?.length &&
+          !orderDoc.payment_correction_pending
+        ) {
+          Object.assign(editFilter, transferPaymentFilter(orderDoc));
+          updateFields.balance = updateFields.payment_pending = reconciled.sales_total;
+        }
       }
 
       if (preview) {
