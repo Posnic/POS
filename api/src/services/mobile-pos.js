@@ -1596,7 +1596,15 @@ async function receipts(req) {
           },
           {
             $project: {
-              _id: 0,
+              _id: 1,
+              billing_transaction_id: 1,
+              payment_description: 1,
+              'return_refund_transactions.mobile_review_id': 1,
+              'return_refund_transactions.created_by': 1,
+              'return_refund_transactions.item_count': 1,
+              'return_refund_transactions.cashregister_id': 1,
+              'items_return.returnArray.cashregister_id': 1,
+              'items_return.returnArray.returnValue.return_id': 1,
               sales_id: 1,
               payment_status: 1,
               payment_mode: 1,
@@ -1664,6 +1672,7 @@ async function receipts(req) {
       sale: 1,
       timeZone: 1,
       hasRefund: 1,
+      'ack.payment': 1,
       state: 1,
       policyReview: 1,
       drawer: 1,
@@ -1732,6 +1741,12 @@ async function receipts(req) {
       }
     }
   }
+  // Only show settled amounts when every posting agrees with the original tender.
+  // A restored bill may have lost all its postings. Check the handset reviews
+  // even when the bill itself no longer reports a return.
+  const digitalRows = page.filter(
+    (row) => req.query?.digital === '1' && ['upi', 'split'].includes(row.sale.payment.method)
+  );
   const refunds =
     req.query?.digital === '1'
       ? await req.db
@@ -1746,6 +1761,10 @@ async function receipts(req) {
               $or: [
                 { state: { $in: ['settling', 'exchanging'] } },
                 {
+                  journal: { $in: digitalRows.map((row) => row._id) },
+                  state: { $in: ['complete', 'processing'] },
+                },
+                {
                   state: 'processing',
                   _id: {
                     $in: page
@@ -1756,7 +1775,17 @@ async function receipts(req) {
                 },
               ],
             },
-            { projection: { state: 1, outcome: 1, journal: 1, recovery: 1 } }
+            {
+              projection: {
+                state: 1,
+                outcome: 1,
+                journal: 1,
+                recovery: 1,
+                amount: 1,
+                transfer: 1,
+                refundId: 1,
+              },
+            }
           )
           .toArray()
       : [];
@@ -1764,12 +1793,54 @@ async function receipts(req) {
   // until the recovery path has checked the receipt and the original review.
   const pending = new Map();
   for (const r of refunds) {
+    if (r.state === 'complete') continue;
     if (r.state === 'processing' && Object.hasOwn(r, 'outcome')) {
       unresolvedCash.add(r.journal);
       continue;
     }
     const plan = r.outcome || r.recovery;
-    if (plan) pending.set(r.journal, plan);
+    if (!plan) continue;
+    // Only expose the handset retry contract. Posting IDs belong to confirmed results.
+    const { review, amount, cash, digital, replacement, status, providerFailed } = plan;
+    pending.set(r.journal, {
+      review,
+      amount,
+      cash,
+      digital,
+      ...(replacement ? { replacement } : {}),
+      ...(status === 'pending' || status === 'review' ? { status } : {}),
+      ...(providerFailed === true ? { providerFailed } : {}),
+    });
+  }
+  if (digitalRows.length) {
+    const scope = { license: c.license, branchId: c.branchId, userId: c.userId };
+    for (const row of digitalRows) {
+      const related = refunds.filter((review) => review.journal === row._id);
+      if (!related.length && !row.hasRefund && !row.returnIds?.length && !pending.has(row._id))
+        continue;
+      const prior = related
+        .filter((review) => review.state === 'complete')
+        .map((review) => ({ ...review, ...scope }));
+      const active = related.filter((review) => review.state !== 'complete');
+      const history =
+        canReturn(row) &&
+        require('./mobile-returns').eligible(req.user, c.branch) &&
+        active.length <= 1 &&
+        (await require('./mobile-digital-refunds').receiptHistory(
+          req,
+          { ...row, ...scope },
+          prior,
+          active[0] && { ...active[0], ...scope }
+        ));
+      if (!history) {
+        pending.delete(row._id);
+        unresolvedCash.add(row._id);
+        row.refundReviewRequired = true;
+        continue;
+      }
+      if (history.processed.length) row.processedRefunds = history.processed;
+      if (history.allocations.length) row.cashReturnAllocations = history.allocations;
+    }
   }
   const historical = await pendingCashReviews(req, c, page);
   // Older clients cannot validate a processing result. Leave them read-only.
@@ -1840,6 +1911,8 @@ async function receipts(req) {
       ...(row.refundReviewRequired ? { refundReviewRequired: true } : {}),
       ...(row.recordedCash ? { recordedCash: row.recordedCash } : {}),
       ...(row.recordedExchanges ? { recordedExchanges: row.recordedExchanges } : {}),
+      ...(row.processedRefunds ? { processedRefunds: row.processedRefunds } : {}),
+      ...(row.cashReturnAllocations ? { cashReturnAllocations: row.cashReturnAllocations } : {}),
       ...(row.recordedIds ? { returnIds: row.recordedIds } : {}),
       ...(pending.has(row._id) ? { pendingRefund: pending.get(row._id) } : {}),
       ...(!pending.has(row._id) &&

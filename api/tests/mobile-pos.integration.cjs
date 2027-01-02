@@ -3728,6 +3728,17 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       assert.equal(requests.length, 1);
       assert.ok(pending.submittedAt instanceof Date);
       const settle = require('../src/services/mobile-digital-refunds').settle;
+      const reopened = await lookup();
+      assert.equal(reopened.pendingRefund.status, 'pending');
+      assert.equal(reopened.pendingRefund.digital, 50);
+      assert.equal(reopened.pendingRefund.reference, undefined);
+      assert.equal(reopened.pendingRefund.returnId, undefined);
+      assert.equal(reopened.returnJournal, undefined);
+      assert.equal(reopened.pendingRefund.refundKey, undefined);
+      assert.equal(reopened.cashReturnAllocations, undefined);
+      assert.deepEqual(reopened.processedRefunds, [
+        { returnId: settled.returnId, reference: settled.reference, digital: 1050 },
+      ]);
       const key = { _id: pending._id };
       const posted = accepted.get(pending.refundKey);
       const full = Array.from({ length: 100 }, (_, i) => ({
@@ -3735,21 +3746,21 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
         receipt: 'other_' + i,
         id: 'rfnd_Other' + i,
       }));
-      const lookup = (fetchMultipleRefund) =>
+      const checkProvider = (fetchMultipleRefund) =>
         settle(req, pending, { razorpay: { payments: { fetchMultipleRefund } } });
       const pages = [];
-      const duplicate = await lookup(async (id, { skip, count }) => {
+      const duplicate = await checkProvider(async (id, { skip, count }) => {
         pages.push([id, skip, count]);
         return { items: skip ? [{ ...posted, id: 'rfnd_Other' }] : [posted, ...full.slice(1)] };
       });
       assert.equal(duplicate.status, 'review');
       assert.deepEqual(pages, [[payment.id, 0, 100], [payment.id, 100, 100]]);
       assert.deepEqual(await reviews.findOne(key), pending);
-      const reused = await lookup(async () => ({ items: [{ ...posted, id: original.refundId }] }));
+      const reused = await checkProvider(async () => ({ items: [{ ...posted, id: original.refundId }] }));
       assert.equal(reused.status, 'pending');
       assert.deepEqual(await reviews.findOne(key), pending);
       const handoff = { leaseId: crypto.randomUUID(), lease: new Date(Date.now() + 60000) };
-      const delayed = await lookup(async () => {
+      const delayed = await checkProvider(async () => {
         await reviews.updateOne(key, { $set: handoff });
         return { items: [posted] };
       });
@@ -3795,6 +3806,36 @@ test('Razorpay binds one QR to the validated sale and books only a captured INR 
       assert.equal(recovered.reference, 'rfnd_Transport1');
       assert.equal(recovered.status, 'processed');
       assert.equal(recovered.cash, 1000);
+      const shown = await lookup();
+      assert.equal(shown.pendingRefund, undefined);
+      assert.deepEqual(shown.processedRefunds, [
+        { returnId: settled.returnId, reference: settled.reference, digital: 1050 },
+        { returnId: recovered.returnId, reference: recovered.reference, digital: 50 },
+      ]);
+      assert.deepEqual(shown.cashReturnAllocations, [{ returnId: recovered.returnId, cash: 1000 }]);
+      assert.deepEqual(await lookup(), shown);
+      const bills = db.collection('sales');
+      const billKey = { _id: row.serverId };
+      const finalBill = await bills.findOne(billKey);
+      try {
+        for (const change of [
+          { 'return_refund_transactions.0.amount': 0.01 },
+          { return_refund_transactions: [], items_return: [] },
+          { payment_correction_pending: true },
+          { refund_reconciliation_pending: { return_id: settled.returnId } },
+        ]) {
+          await bills.updateOne(billKey, { $set: change });
+          const suspect = await lookup();
+          assert.equal(suspect.processedRefunds, undefined);
+          assert.equal(suspect.cashReturnAllocations, undefined);
+          assert.equal(suspect.refundReviewRequired, true);
+          assert.equal(suspect.returnJournal, undefined);
+          await bills.replaceOne(billKey, finalBill);
+        }
+      } finally {
+        await bills.replaceOne(billKey, finalBill);
+      }
+      assert.deepEqual(await lookup(), shown);
       assert.equal(
         requests[0].url,
         'https://api.razorpay.com/v1/payments/' + payment.id + '/refund'

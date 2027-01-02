@@ -130,6 +130,8 @@ function reconcile(entry, sale, previous, ledger) {
     refuse();
   if (previous.length !== history.length) refuse();
   const byReview = new Map(previous.map((r) => [String(r._id), r]));
+  const processed = [],
+    allocations = [];
   const seenReturns = new Set(),
     seenRefunds = new Set();
   let remaining = upi,
@@ -185,12 +187,16 @@ function reconcile(entry, sale, previous, ledger) {
       refuse();
     byReview.delete(t.mobile_review_id);
     seenReturns.add(t.return_id);
-    if (o.digital) seenRefunds.add(r.refundId);
+    if (o.digital) {
+      seenRefunds.add(r.refundId);
+      processed.push({ returnId: o.returnId, reference: o.reference, digital: o.digital });
+    }
+    if (o.cash) allocations.push({ returnId: o.returnId, cash: o.cash });
     remaining -= o.digital;
     cashLeft -= o.cash;
   }
   if (byReview.size) refuse();
-  return { paid, upi, cashPaid, remaining, cashLeft };
+  return { paid, upi, cashPaid, remaining, cashLeft, processed, allocations };
 }
 
 // A later refund cannot proceed on the original sale while a linked
@@ -404,6 +410,68 @@ async function settle(req, row, deps = {}, initial) {
     await db.updateOne({ _id: row._id, leaseId }, { $unset: { lease: '', leaseId: '' } });
   }
 }
+async function receiptHistory(req, entry, previous, pending) {
+  const bill = entry.sourceBill && { ...entry.sourceBill };
+  const p = entry.sale.payment;
+  if (
+    !bill ||
+    entry.sale.currency !== 'INR' ||
+    !['upi', 'split'].includes(p.method) ||
+    !refundable(p) ||
+    !p.gatewayId ||
+    !require('node:util').isDeepStrictEqual(entry.ack?.payment, p) ||
+    (!previous.length && !pending)
+  )
+    return null;
+  const history = bill.return_refund_transactions;
+  const returns = bill.items_return;
+  if (!Array.isArray(history) || !Array.isArray(returns) || history.length !== returns.length)
+    return null;
+  // Verify the pending share against the same ledger as a new quote. A valid
+  // prefix alone does not prove the next split, review identity or allocation.
+  try {
+    await verifyLinkedBills(req, entry, previous);
+    if (!pending) return reconcile(entry, bill, previous, entry.sourceBill);
+    if (pending.state === 'settling') await verifyLinkedBills(req, entry, [pending]);
+    const last = history.at(-1);
+    const view = pending.outcome || pending.recovery;
+    if (
+      !last ||
+      !view ||
+      !pending.transfer ||
+      String(pending._id) !== view.review ||
+      last.mobile_review_id !== view.review ||
+      last.return_id !== returns.at(-1)?.returnArray?.returnId ||
+      (pending.outcome && view.returnId !== last.return_id) ||
+      pending.amount !== view.amount / 100 ||
+      !require('./mobile-cash-recovery').recordedRefund(
+        entry.sourceBill,
+        entry,
+        view.review,
+        view.amount,
+        null,
+        entry
+      )
+    )
+      return null;
+    bill.return_refund_transactions = history.slice(0, -1);
+    bill.items_return = returns.slice(0, -1);
+    const prefix = reconcile(entry, bill, previous, entry.sourceBill);
+    const expected = allocate(p, view.amount, prefix);
+    if (
+      !recordedTransfer(pending.transfer, expected) ||
+      view.cash !== expected.cash ||
+      view.digital !== expected.digital ||
+      prefix.processed.some((prior) => prior.reference === pending.refundId)
+    )
+      return null;
+    return prefix;
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    return null;
+  }
+}
+
 function paidBill(req, entry) {
   return req.db.collection('sales').findOne({
     _id: entry.serverId,
@@ -495,4 +563,5 @@ module.exports = {
   cashOnly,
   completedOutcome,
   verifyExchangeSource,
+  receiptHistory,
 };
