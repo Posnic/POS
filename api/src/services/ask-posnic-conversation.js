@@ -1680,6 +1680,20 @@ function fallback(question, reason) {
 
 // Clarify the business operation before a model can turn a status query
 // into an action or substitute a static reorder point for sales velocity.
+function readChoice(question) {
+  // Ask for the intended bill date before using a default or a prior period.
+  if (
+    /^(?:இன்றைய|இன்று) (?:நாளை|நாளைக்கு|நாளைய) (?:பில்|ரசீது)(?: வழியே| ஒன்றுக்கு)? (?:உரிமையான |சராசரி )?(?:செலவு|தொகை)(?: என்ன| எவ்வளவு)?[?.!]*$/u.test(
+      question.normalize('NFC').trim().replace(/\s+/gu, ' ')
+    )
+  )
+    return {
+      answer: 'இன்றைய பில் தொகையைக் கேட்கிறீர்களா, அல்லது நாளைக்கான மதிப்பீட்டையா?',
+      suggestions: ['இன்று சராசரி பில் தொகை என்ன?'],
+    };
+  return visitChoice(question);
+}
+
 function visitChoice(question) {
   const text = question.normalize('NFC').toLowerCase();
   // A customer can return to shop or return merchandise. A named item,
@@ -1708,7 +1722,7 @@ function visitChoice(question) {
 }
 
 function operationChoice(question) {
-  const choice = visitChoice(question);
+  const choice = readChoice(question);
   if (choice) return choice;
   const text = question.normalize('NFC').toLowerCase();
   const tamil =
@@ -1811,7 +1825,7 @@ module.exports = {
   resolveGrouping,
   fallbackReport: (label) => fallbackReports.get(label),
   operationChoice,
-  visitChoice,
+  readChoice,
   earningsQuestion,
   datedEarnings,
   explicitReportPeriod,

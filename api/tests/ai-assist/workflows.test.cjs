@@ -97640,6 +97640,28 @@ test('Sales trend replies give amounts and distinguish tied hours without losing
   assert.doesNotMatch(split.answer,/125\.00/);
 });
 
+test('Tamil bill requests clarify today versus tomorrow before selecting a report',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+  for(const state of ['cloud','community','unknown']){
+    cloud=state==='cloud';
+    if(!cloud)subscriptionState=state;
+    const r=await ask('இன்றைய நாளைக்கு பில் வழியே உரிமையான செலவு என்ன?');
+    assert.equal(r.mode,'clarification',r.answer);
+    assert.match(r.answer,/இன்றைய.*நாளை/);
+    assert.ok(!r.proposal&&!r.presentation&&!r.metrics);
+    if(!cloud){
+      const largest=await ask('இந்த வாரத்தின் பெரிய தனிப்பட்ட செக்அவுட் தொகையை எடுத்து கொடுங்க.');
+      assert.match(largest.answer,/Sales History.*\nHighest bill first/);
+      assert.ok(!largest.presentation&&!largest.proposal);
+    }
+    if(cloud){
+      const reply=await post('ask',{question:r.suggestions[0],conversation_id:r.conversation_id});
+      assert.equal(reply.intent,'receipt_average',reply.answer);
+      assert.equal(reply.period,'today');
+    }
+  }
+});
+
 test('Outlet sales dimensions retain the requested calendar window and grouping across languages',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
@@ -97654,7 +97676,7 @@ test('Outlet sales dimensions retain the requested calendar window and grouping 
     ['daily_sales','week',['इस सप्ताह दिन दर दिन बिक्री की प्रवृत्ति बताएं।','இந்த வாரம் நாளுக்கு நாள் விற்பனை பாதை கொடுங்க.']],
     ['monthly_sales',require('moment-timezone').tz('Asia/Kolkata').format('YYYY'),['इस साल महीने दर महीने की बिक्री प्रवृत्ति क्या है?','இந்த வருடத்தில் மாதத்திற்கு மாத விற்பனை போக்கு என்ன?']],
     ['peak_sales_day','month',['इस महीने किस दिन सबसे ज़्यादा कुल बिक्री हुई?','இந்த மாதத்தில் அதிக தொகை விற்பனை நாள் எது?']],
-    ['largest_bill','week',['इस हफ़्ते सबसे बड़ी सिंगल चेकआउट राशि क्या थी?','இந்த வாரத்தில் பெரிய தனிப்பட்ட செக்அவுட் தொகை என்ன?']],
+    ['largest_bill','week',['इस हफ़्ते सबसे बड़ी सिंगल चेकआउट राशि क्या थी?','இந்த வாரத்தில் பெரிய தனிப்பட்ட செக்அவுட் தொகை என்ன?','இந்த வாரத்தின் பெரிய தனிப்பட்ட செக்அவுட் தொகையை எடுத்து கொடுங்க.']],
   ]){
     for(const q of questions){
       const r=await ask(q);

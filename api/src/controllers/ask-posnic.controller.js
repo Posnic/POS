@@ -2002,7 +2002,7 @@ class AskPosnicController {
       if (amounts) return res.json({ type: 'success', data: amounts });
       const choice = req.assistAccess.cloud
         ? conversation.operationChoice(question)
-        : ['community', 'unknown'].includes(req.assistAccess.state) && conversation.visitChoice(question);
+        : ['community', 'unknown'].includes(req.assistAccess.state) && conversation.readChoice(question);
       if (choice?.lookup === 'return_status') {
         const data = await receipts.recordedReturnStatus(req, preferences, choice.tamil);
         data.conversation_id = await platform.saveMessage(req, req.body.conversation_id, 'user', {
@@ -4369,6 +4369,16 @@ class AskPosnicController {
           answer =
             'Open Home → Sales History, select Filter, choose the period and compare the totals of the saved bills. ' +
             answer;
+        if (
+          largestBill &&
+          ['community', 'unknown'].includes(state) &&
+          shorthand &&
+          (preferences.response_language === 'ta' ||
+            ((!preferences.response_language || preferences.response_language === 'auto') &&
+              /[\u0b80-\u0bff]/u.test(originalQuestion)))
+        )
+          answer =
+            'Sales History இல் Filter மூலம் காலத்தைத் தேர்ந்தெடுங்கள்.\nHighest bill first என்பதைத் தேர்ந்தெடுத்து முதல் பில்லின் தொகையைப் பாருங்கள்.';
         const manualTotal =
           state === 'community' &&
           recordedTotal &&
