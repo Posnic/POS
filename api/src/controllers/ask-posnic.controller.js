@@ -2147,9 +2147,9 @@ class AskPosnicController {
             req.user,
             req.assistFeatureValues
           ) ||
-          orderCheck.guidance(question, communityPurchases) ||
+          orderCheck.guidance(question, communityPurchases, unverifiedCloud) ||
           purchaseReturn.guidance(question, communityPurchases) ||
-          (communityPurchases &&
+          ((communityPurchases || (unverifiedCloud && supplierBalances.matches(question))) &&
             (manualSupplier = await supplierBalances.manualBalance(req, question))) ||
           supplierBalances.guidance(
             question,
@@ -3335,7 +3335,12 @@ class AskPosnicController {
           (unverifiedCloud || data.cloud_offer === 'signup')
         )
           data.answer = stockReceived.itemGuide(req, question);
-        else if (!funnel && !snapshot && !movement && data.cloud_offer === 'signup')
+        else if (
+          !funnel &&
+          !snapshot &&
+          !movement &&
+          (data.cloud_offer === 'signup' || (unverifiedCloud && stockReceived.matches(question)))
+        )
           data.answer = require('../services/ai-assist-receipt-guide').manualSteps(
             'received',
             question,
