@@ -223,7 +223,7 @@ module.exports = {
         const found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         if (!found.data.sale_id) return fail(res, 'This invoice has not been issued yet');
-        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id });
+        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id, context: ctx });
         return r.synced ? ok(res, r.data, r.message) : fail(res, r.message);
       }
       const r = await repository.transition(req.params.id, action, req.body || {}, ctx);
@@ -247,7 +247,10 @@ module.exports = {
       if (!found.status) return fail(res, found.message, 404);
       let inv = found.data;
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
-      if (inv.status === 'paid') return fail(res, 'This invoice is already paid');
+      if (req.body?.request_id !== undefined && !invoiceSync.validPaymentRequestId(req.body.request_id))
+        return fail(res, 'Invalid payment request ID');
+      if (inv.status === 'paid' && (!inv.sale_id || !req.body?.request_id))
+        return fail(res, 'This invoice is already paid');
       if (!inv.sale_id) {
         const issued = await invoiceBooking.issueInvoice(req.params.id, ctx);
         if (!issued.status) return fail(res, issued.message);

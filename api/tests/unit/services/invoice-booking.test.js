@@ -205,7 +205,7 @@ test('the payload is the one the till would have built', async () => {
   });
   expect(payload.sales_description).toMatch(/INV-000003 \/ PO-77/);
   /* and the mirror ran for the reply */
-  expect(mockSync).toHaveBeenCalledWith(expect.anything(), { invoiceId: INVOICE });
+  expect(mockSync).toHaveBeenCalledWith(expect.anything(), { invoiceId: INVOICE, context: ctx });
   expect(r.data).toMatchObject({ sale_id: SALE, sale_number: 'S000042', status: 'unpaid' });
 });
 

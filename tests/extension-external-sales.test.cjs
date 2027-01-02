@@ -140,7 +140,40 @@ test('configured marketplace credit stays outstanding and uses the original orde
         assert.equal(detail.data.paid_amount, 19 - due);
       }
       await check(19, 'Unpaid');
-      for (const [amount, due, request_id] of [[10, 9, 'first'], [9, 0, 'final']]) {
+      // A lost write acknowledgement must resume the original payment, including
+      // when the remaining balance is large enough to accept the same amount again.
+      const partial = {amount: 5, method: 'Bank transfer', request_id: 'first'};
+      assert.equal((await sync.recordPayment({...invoice,status:'paid'}, partial, context)).status, false);
+      await check(19, 'Unpaid');
+      const transactions = db.collection('transaction');
+      const originalDb = Base.database;
+      let interrupted = false;
+      try {
+        Base.database = {
+          collection(name) {
+            if (name !== 'transaction') return db.collection(name);
+            return {
+              find: transactions.find.bind(transactions),
+              async updateOne(filter, update, options) {
+                const result = await transactions.updateOne(filter, update, options);
+                if (update.$setOnInsert?.type === 'in') {
+                  interrupted = true;
+                  throw new Error('Lost payment acknowledgement');
+                }
+                return result;
+              },
+            };
+          },
+        };
+        await assert.rejects(sync.recordPayment(invoice, partial, context), /Lost payment acknowledgement/);
+      } finally {
+        Base.database = originalDb;
+      }
+      assert.equal(interrupted, true);
+      assert.equal(await transactions.countDocuments({type: 'in'}), 1);
+      assert.equal((await sync.recordPayment(invoice, {...partial, amount: 6}, context)).status, false);
+      assert.equal((await sync.recordPayment(invoice, partial, {...context, branchId: String(new ObjectId())})).status, false);
+      for (const [amount, due, request_id] of [[5, 14, 'first'], [14, 0, 'final']]) {
         for (let attempt = 0; attempt < 2; attempt++) {
           const result = await sync.recordPayment(invoice, {amount, method: 'Bank transfer', request_id}, context);
           assert.equal(result.status, true, result.message);

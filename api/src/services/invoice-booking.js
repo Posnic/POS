@@ -207,7 +207,7 @@ async function issueInvoice(invoiceId, context = {}) {
   if (!found.status) return { status: false, data: null, message: found.message };
   const invoice = found.data;
   if (invoice.sale_id) {
-    const again = await invoiceSync.syncSale(invoice.sale_id, { invoiceId: String(invoice._id) });
+    const again = await invoiceSync.syncSale(invoice.sale_id, { invoiceId: String(invoice._id), context });
     return {
       status: true,
       data: {
@@ -259,7 +259,7 @@ async function issueInvoice(invoiceId, context = {}) {
     };
   }
   const saleId = result.data && (result.data._id || result.data.sales_id);
-  const synced = await invoiceSync.syncSale(saleId, { invoiceId: String(invoice._id) });
+  const synced = await invoiceSync.syncSale(saleId, { invoiceId: String(invoice._id), context });
   if (!synced.synced) {
     /* the sale exists; the mirror will catch up on the next sync - say so */
     return {
