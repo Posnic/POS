@@ -6,6 +6,7 @@ const { project } = require('./captain-transfer-projection');
 const restructure = require('./captain-restructure-lock');
 const Money = require('../utils/currency');
 const seating = require('./seating-claims');
+const { paidAmount, transferPaymentFilter } = require('./captain-sale-payment');
 const { createHash } = require('node:crypto');
 const { BSON } = require('mongodb');
 const { isDeepStrictEqual } = require('node:util');
@@ -42,6 +43,16 @@ async function scope(req) {
     fail('Captain is disabled.', 403);
   return c;
 }
+function requireUnpaid(sale) {
+  if (
+    !sale ||
+    sale.payment_status !== 'Unpaid' ||
+    paidAmount(sale) !== 0 ||
+    sale.captain_payments?.length ||
+    sale.payment_correction_pending
+  )
+    fail('Order changed. Refresh before transferring items.', 409);
+}
 async function available(req, c) {
   const sale = await req.db.collection('sales').findOne({
     _id: new ObjectId(req.body.orderId),
@@ -54,7 +65,7 @@ async function available(req, c) {
     order_state: { $nin: ['pending', 'rejected', 'cancelled'] },
     $or: [{ captain_edit_until: { $exists: false } }, { captain_edit_until: { $lt: new Date() } }],
   });
-  if (!sale) fail('Order changed. Refresh before transferring items.', 409);
+  requireUnpaid(sale);
   return sale;
 }
 // A preview never reserves a table, updates stock, prints a ticket or writes a
@@ -128,6 +139,9 @@ async function reserve(req) {
       sales: [sale],
     });
   }
+  // Completed requests only return the original result. A later payment
+  // belongs to the new bill and must not invalidate a successful replay.
+  if (journal.stage !== 'completed') requireUnpaid(journal.sales[0]);
   if (journal.stage === 'reserving')
     journal = await restructure.reserve(req.db, c, {
       requestId: body.requestId,
@@ -135,6 +149,20 @@ async function reserve(req) {
       intent: journal.intent,
       sales: journal.sales,
     });
+  if (journal.stage === 'reserved' || journal.stage === 'applying') {
+    const source = journal.sales[0];
+    const owned = await req.db.collection('sales').findOne(
+      {
+        _id: source._id,
+        branch_id: c.branchId,
+        license: c.license,
+        captain_payment_plan: journal._id,
+        ...transferPaymentFilter(source),
+      },
+      { projection: { _id: 1 } }
+    );
+    if (!owned) fail('Order changed. Refresh before transferring items.', 409);
+  }
   return {
     journal,
     projection: project(
@@ -361,6 +389,7 @@ async function applySales(req, attempt = 0) {
       branch_id: c.branchId,
       license: c.license,
       captain_payment_plan: journal._id,
+      ...(side === 'source' ? transferPaymentFilter(original) : {}),
       captain_transfer_operations: { $elemMatch: event(side) },
     });
     if (!saved || Object.entries(expected).some(([key, value]) => !same(saved[key], value)))
@@ -380,6 +409,7 @@ async function applySales(req, attempt = 0) {
       branch_id: c.branchId,
       license: c.license,
       ...originalFields,
+      ...transferPaymentFilter(original),
       captain_payment_plan: journal._id,
       'captain_transfer_operations.id': { $ne: journal._id },
     },

@@ -114,6 +114,78 @@ async function confirmation() {
   input.body.requestId = 'transfer-confirmation-0001';
   return input;
 }
+test.each([
+  { paid_amount: 20 },
+  { partial_balance: 20, partial_check: true, payment_pending: 85 },
+  { captain_payments: [{ id: 'recorded', amount: 20 }] },
+  { payment_correction_pending: 'pending' },
+])('an unpaid status does not erase payment evidence %j', async (payment) => {
+  const input = await confirmation();
+  await db.collection('sales').updateOne({ _id: sale._id }, { $set: payment });
+  await expect(service.preview(input)).rejects.toMatchObject({ status: 409 });
+  await expect(service.complete(input)).rejects.toMatchObject({ status: 409 });
+  expect(await db.collection('sales').countDocuments()).toBe(1);
+  expect(await db.collection('captain_payment_plans').countDocuments()).toBe(0);
+});
+
+test('a legacy default tender is still eligible while the full amount is due', async () => {
+  await db.collection('sales').updateOne(
+    { _id: sale._id },
+    {
+      $set: { partial_balance: 105, partial_check: false, payment_pending: 105 },
+    }
+  );
+  const input = await confirmation();
+  const result = await service.complete(input);
+  expect(await service.complete(input)).toEqual(result);
+});
+
+test('a payment between preview validation and reservation wins without an updated timestamp', async () => {
+  const input = await confirmation();
+  const reserve = restructure.reserve;
+  const spy = jest.spyOn(restructure, 'reserve').mockImplementationOnce(async (...args) => {
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: { paid_amount: 20 } });
+    return reserve(...args);
+  });
+  try {
+    await expect(service.complete(input)).rejects.toMatchObject({ status: 409 });
+    expect(await db.collection('sales').countDocuments()).toBe(1);
+    const saved = await db.collection('sales').findOne({ _id: sale._id });
+    expect(saved.paid_amount).toBe(20);
+    expect(saved.captain_payment_plan).toBeUndefined();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test.each(['prepareDestination', 'beginCommit'])(
+  'a stale %s retry cannot split a paid source',
+  async (method) => {
+    const input = await confirmation();
+    await service[method](input);
+    await db.collection('sales').updateOne({ _id: sale._id }, { $set: { paid_amount: 20 } });
+    const before = await db.collection('sales').findOne({ _id: sale._id });
+    await expect(service.complete(input)).rejects.toMatchObject({ status: 409 });
+    expect(await db.collection('sales').countDocuments()).toBe(1);
+    expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual(before);
+  }
+);
+
+test('completed transfer replay leaves a subsequent terminal payment alone', async () => {
+  const input = await confirmation();
+  const result = await service.complete(input);
+  await db.collection('sales').updateOne(
+    { _id: sale._id },
+    {
+      $set: { payment_status: 'Paid', paid_amount: 52.5, captain_payment_plan: 'later-plan' },
+    }
+  );
+  const before = await db.collection('sales').findOne({ _id: sale._id });
+  expect(await service.complete(input)).toEqual(result);
+  expect(await db.collection('sales').countDocuments()).toBe(2);
+  expect(await db.collection('sales').findOne({ _id: sale._id })).toEqual(before);
+});
+
 test('ordinary order editor saves a transferred dish note without using current catalogue tax', async () => {
   const input = await confirmation(),
     completed = await service.complete(input);

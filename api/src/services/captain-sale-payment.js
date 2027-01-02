@@ -18,4 +18,24 @@ function paidAmount(sale) {
   return Number(sale.paid_amount || sale.partial_balance || 0);
 }
 
-module.exports = { paidAmount };
+// A legacy terminal can record a partial tender without changing either
+// payment_status or updated_date. Compare the original evidence on each
+// transfer write, including the distinction between absent and null fields.
+function transferPaymentFilter(sale) {
+  const filter = { payment_status: 'Unpaid' };
+  for (const field of [
+    'paid_amount',
+    'partial_balance',
+    'partial_check',
+    'payment_pending',
+    'captain_payments',
+    'captain_payment_version',
+    'payment_correction_pending',
+  ]) {
+    filter[field] =
+      sale[field] === undefined ? { $exists: false } : { $exists: true, $eq: sale[field] };
+  }
+  return filter;
+}
+
+module.exports = { paidAmount, transferPaymentFilter };
