@@ -238,7 +238,17 @@ function savedNameReview(payload, req, preferences, mode) {
 }
 
 const duplicateNotice = 'Check each SKU. Ask someone with merge access to review the stock.';
-function duplicateAnswer(count, canMerge) {
+function duplicateAnswer(count, canMerge, locale) {
+  if (locale === 'hi')
+    return count
+      ? count + ' आइटम के नाम इस दुकान में दोहराए गए हैं। हर आइटम का SKU जाँचें।'
+      : 'इस दुकान में कोई नाम दोहराया नहीं गया है।';
+  if (locale === 'ta')
+    return count
+      ? 'இந்தக் கிளையில் ' +
+          count +
+          ' பொருட்களின் பெயர்கள் மீண்டும் வருகின்றன. ஒவ்வொரு SKU குறியீட்டையும் சரிபார்க்கவும்.'
+      : 'இந்தக் கிளையில் ஒரே பெயரில் பல பொருட்கள் இல்லை.';
   if (!count) return 'No duplicate product names found at this outlet.';
   return (
     count +
@@ -247,7 +257,7 @@ function duplicateAnswer(count, canMerge) {
   );
 }
 
-async function reviewNames(items, match, canEdit, exportPage, duplicates, canMerge) {
+async function reviewNames(items, match, canEdit, exportPage, duplicates, canMerge, locale) {
   // Mongo's default PCRE whitespace classes miss non-ASCII separators.
   // Match the editor's JS trim and whitespace rules, including imported BOMs.
   const separator = String.raw`\p{Z}\x09-\x0d\x{feff}`;
@@ -310,7 +320,7 @@ async function reviewNames(items, match, canEdit, exportPage, duplicates, canMer
     link: '#/items',
     source: 'Outlet item catalog',
     answer: duplicates
-      ? duplicateAnswer(count, canMerge)
+      ? duplicateAnswer(count, canMerge, locale)
       : count
         ? count +
           (count === 1 ? ' product name needs' : ' product names need') +
@@ -513,6 +523,41 @@ async function refineGaps(req, question) {
   return { fields: [...new Set([...prior.fields, ...selection.fields])], match: prior.match };
 }
 
+function duplicateInquiry(question) {
+  const text = question
+    .normalize('NFC')
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!।]+$/u, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:hey|uh|um)[, ]+/, '')
+    .replace(/^please /, '')
+    .replace(/^(?:can|could|would) (?:we|you) /, '');
+  // Keep the catalogue subject when a dictated question restates it as “in it”.
+  const english = text
+    .replace(
+      /^(?:check for|find|list) duplicates in (?:the |our |my )?catalog(?:ue)?[?.!, ]+(?:sorry[, ]+)?i mean[, ]+/,
+      ''
+    )
+    .replace(
+      /^(?:please )?(?:(?:find|identify|list|show(?: me)?|check(?: for)?|merge|combine|consolidate)(?: and merge)?|are there|do (?:we|i) have|what are) /,
+      ''
+    )
+    .replace(/^(?:all|any|the) /, '');
+  return (
+    /^(?:duplicate (?:items|products|skus)(?: in (?:the |our |my |this )?(?:catalog(?:ue)?|item list|product list|outlet|shop))?|duplicates in (?:the |our |my |this )?(?:catalog(?:ue)?|item list|product list))$/.test(
+      english
+    ) ||
+    (text.includes('i mean') && english === 'duplicate items in it') ||
+    /^(?:क्या )?(?:(?:हमारे |मेरे )?(?:कैटालॉग|कैटलॉग|कैटेलॉग|दुकान) में )?(?:डुप्लीकेट|डुप्लिकेट|एक जैसे नाम वाले) (?:आइटम(?:्स)?|उत्पाद|प्रोडक्ट)(?: हैं(?: क्या)?| दिखाएं| दिखाएँ| खोजें| बताओ)?$/u.test(
+      text
+    ) ||
+    /^(?:(?:நமது |எங்கள் )?(?:பட்டியலில்|கடையில்) )?(?:நகல் ?பொருட்கள்|ஒரே பெயரில் உள்ள பொருட்கள்)(?: என்னவென்று| என்ன| எவை| உள்ளதா| உள்ளனவா)?(?: கண்டறிய முடியுமா| காட்டுங்கள்| காட்டவும்)?$/u.test(
+      text
+    )
+  );
+}
+
 async function fromChat(req, question, preferences, intent) {
   if (!intent && req.assistAccess.cloud) {
     const merge = await require('./ai-assist-merge').follow(req, question, preferences, readReport);
@@ -639,13 +684,7 @@ async function fromChat(req, question, preferences, intent) {
     intent = 'out_of_stock';
   if (!intent && (incompleteInquiry.test(question.trim()) || catalogInquiry.test(question.trim())))
     intent = 'incomplete_catalog';
-  if (
-    !intent &&
-    /^(?:please )?(?:(?:find|identify|list|show(?: me)?|check|merge|combine|consolidate)(?: and merge)? )?(?:all )?duplicate (?:items|products|skus)[?.!]?$/i.test(
-      question.trim()
-    )
-  )
-    intent = 'duplicate_products';
+  if (!intent && duplicateInquiry(question)) intent = 'duplicate_products';
   if (
     !intent &&
     /^(?:(?:please )?(?:find|identify|review|list|show(?: me)?|check) )?(?:(?:incorrect|inconsistent|duplicate|shared)(?: (?:or|and) (?:incorrect|inconsistent|duplicate|shared))? (?:item|product) names|(?:product|item) nam(?:es|ing)(?: inconsistencies| issues)?)[?.!]?$/i.test(
@@ -698,6 +737,15 @@ async function fromChat(req, question, preferences, intent) {
       !duplicateList
     )
       return null;
+    if (duplicateList && req.assistAccess.state === 'community') {
+      const step =
+        locale === 'hi'
+          ? 'Items में एक जैसे नाम वाले आइटम के SKU मिलाएँ।\nलाइव रिपोर्ट के लिए Posnic Cloud चाहिए।'
+          : locale === 'ta'
+            ? 'Items பக்கத்தில் ஒரே பெயரில் உள்ள பொருட்களின் SKU குறியீடுகளை ஒப்பிடுங்கள்.\nநேரடி அறிக்கைக்கு Posnic Cloud தேவை.'
+            : 'In Inventory → Items, compare SKUs for products with the same name.\nUse Posnic Cloud to run live shop reports in chat.';
+      return saveReply(req, question, { intent: 'help', cloud_offer: 'signup', answer: step });
+    }
     const manualField =
       locale === 'en' && (reportFields.has(intent) || intent === 'incomplete_catalog');
     if (
@@ -893,7 +941,8 @@ async function readReport(
         canEditNames,
         exportPage,
         intent === 'duplicate_products',
-        canEditNames && mayReviewMerge(req, preferences)
+        canEditNames && mayReviewMerge(req, preferences),
+        locale
       )
     : reviewFields(
         items,

@@ -48963,6 +48963,35 @@ test('catalog name review identifies evidence by SKU without renaming distinct p
   if(process.env.NAME_REVIEW_REPORT) fs.writeFileSync(process.env.NAME_REVIEW_REPORT,JSON.stringify({question,result},null,2));
 });
 
+test('catalog duplicate questions return scoped name matches without editing stock',async()=>{
+  await setMode('read');
+  await item('TEA1',{name:'Mint Tea'});
+  await item('TEA2',{name:'MINT  TEA'});
+  await item('TEA3',{name:'Mint Tea 100g'});
+  await item('REMOTE',{name:'Mint Tea',branch_id:otherBranch});
+  const records=()=>db.collection('items').find(scope).sort({_id:1}).toArray();
+  const before=await records();
+  for(const question of [
+    'Can you identify any duplicate items in our catalogue?',
+    'Hey, can we check for duplicates in the catalogue? Sorry, I mean, are there any duplicate items in it?',
+    'Do we have duplicate products in this outlet?',
+    'कैटालॉग में डुप्लीकेट आइटम्स हैं क्या?',
+    'நமது பட்டியலில் நகல்பொருட்கள் என்னவென்று கண்டறிய முடியுமா?',
+  ]){
+    const answer=await ask(question);
+    assert.equal(answer.intent,'duplicate_products',question);
+    if(question.includes('कैटालॉग'))assert.match(answer.answer,/2 .*नाम/);
+    if(question.includes('பட்டியலில்'))assert.match(answer.answer,/2 .*பெயர்/);
+    assert.deepEqual(answer.presentation.rows.map(row=>row[1]).sort(),['TEA1','TEA2']);
+    assert.ok(!answer.action&&!answer.proposal);
+  }
+  await post('ask',{question:'Find duplicate customers'},{status:403});
+  for(const question of ['Check duplicate items in my bill','List duplicate products in another outlet']){
+    assert.notEqual((await ask(question)).intent,'duplicate_products',question);
+  }
+  assert.deepEqual(await records(),before);
+});
+
 test('catalog spacing in imported labels agrees across review, duplicate detection and export',async()=>{
   await setMode('read');
   const labels=['Green Tea','Green\u00a0\u00a0Tea','\u3000green Tea','Green Tea\ufeff','\u202f\u00a0','Green Tea 500g','Tea\u2009Gold'];
