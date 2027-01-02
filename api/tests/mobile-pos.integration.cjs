@@ -1983,6 +1983,39 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.equal(legacy.data.receipts[0].returnJournal, undefined);
   const status = async () =>
     (await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1&cashRecovery=1')).data.receipts[0];
+  // A restore may retain the bill's unfinished refund while losing the
+  // handset review. Keep the warning without exposing a retry key or amount.
+  await reviews.updateOne(closedKey, { $set: { journal: 'missing' } });
+  const detached = await reviews.findOne(closedKey);
+  const pendingMarker = {
+    return_id: recorded.return_refund_transactions[0].return_id,
+    started_at: new Date(),
+  };
+  for (const marker of [pendingMarker, null, false]) {
+    await bills.updateOne(key, { $set: { refund_reconciliation_pending: marker } });
+    const unfinished = await bills.findOne(key);
+    const disputed = await status();
+    assert.equal(disputed.refundReviewRequired, true, 'unfinished cash refund without a review');
+    for (const field of ['returnJournal', 'pendingRefund', 'cashStatus', 'recordedCash', 'returnIds'])
+      assert.equal(disputed[field], undefined);
+    assert.deepEqual(await replacementPhone(restricted), originalReceipt);
+    assert.equal((await confirm()).status, 409);
+    assert.deepEqual(await reviews.findOne(closedKey), detached);
+    assert.deepEqual(await bills.findOne(key), unfinished);
+    assert.equal(await stock(), opening);
+    assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+    assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+  }
+  await reviews.replaceOne(closedKey, claim);
+  await bills.updateOne(key, { $set: { refund_reconciliation_pending: pendingMarker } });
+  const incomplete = await status();
+  assert.equal(incomplete.refundReviewRequired, true);
+  assert.equal(incomplete.pendingRefund, undefined);
+  assert.equal(incomplete.cashStatus, undefined);
+  assert.equal(incomplete.returnJournal, undefined);
+  await bills.updateOne(key, { $set: { branch_id: new ObjectId() } });
+  assert.equal((await status()).refundReviewRequired, undefined);
+  await bills.replaceOne(key, recorded);
   const recoverable = await status();
   const findBill = async () =>
     (await call('/mobile/v1/receipts?digital=1&cashRecovery=1&q=' +

@@ -960,6 +960,15 @@ async function pendingCashReviews(req, c, page) {
   const missingPosting = (row, claim) => !row.hasRefund && completedCashReview(row, claim);
   const result = new Map();
   if (req.query?.digital !== '1' || !allowed(req.user, 'pos', 'refund')) return result;
+  // The register clears this marker only after the refund effects settle.
+  // A restored shop may have the bill but no matching handset review.
+  if (req.query.cashRecovery === '1') {
+    page = page.filter((row) => {
+      if (row.sale.payment.method !== 'cash' || !row.unfinishedRefund) return true;
+      row.refundReviewRequired = true;
+      return false;
+    });
+  }
   const owned = page.filter(
     (row) =>
       row.sale.payment.method === 'cash' &&
@@ -1172,6 +1181,9 @@ async function receipts(req) {
               _id: 0,
               sales_id: 1,
               hasRefund: { $ne: [{ $ifNull: ['$return_refund_transactions', []] }, []] },
+              unfinishedRefund: {
+                $ne: [{ $type: '$refund_reconciliation_pending' }, 'missing'],
+              },
             },
           },
         ],
@@ -1182,6 +1194,7 @@ async function receipts(req) {
       $set: {
         billNumber: { $arrayElemAt: ['$bill.sales_id', 0] },
         hasRefund: { $arrayElemAt: ['$bill.hasRefund', 0] },
+        unfinishedRefund: { $arrayElemAt: ['$bill.unfinishedRefund', 0] },
       },
     },
   ];
@@ -1208,6 +1221,7 @@ async function receipts(req) {
       created: 1,
       billNumber: 1,
       hasRefund: 1,
+      unfinishedRefund: 1,
       serverId: 1,
       state: 1,
       policyReview: 1,
