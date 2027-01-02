@@ -582,6 +582,12 @@ test('full transfer releases a claimed source without marking an occupied shared
   expect(await service.complete(input)).toEqual(result);
 });
 test('two-sale projection conserves money and items and remains fenced for finalization', async () => {
+  await db
+    .collection('sales')
+    .updateOne(
+      { _id: sale._id },
+      { $set: { 'items.0.item_subtotal': 100, 'items.0.totalSubminor': 10500000000 } }
+    );
   const input = await confirmation();
   await db.collection('sales').updateOne(
     { _id: sale._id },
@@ -600,6 +606,8 @@ test('two-sale projection conserves money and items and remains fenced for final
   expect(result.destination.items[0].item_quantity).toBe(1);
   expect(repeated.source).toEqual(result.source);
   expect(repeated.destination).toEqual(result.destination);
+  for (const side of [result.source, result.destination])
+    expect(side.items[0]).toMatchObject({ item_subtotal: 50, totalSubminor: 5250000000 });
   expect(result.destination.transaction_id).toBeUndefined();
   expect(result.destination.idempotency_key).toBeUndefined();
   expect(result.destination.invoice_number).not.toBe('OLD');
@@ -2240,4 +2248,105 @@ test.each([
   await db.collection('sales').updateOne({ _id: sale._id }, { $set: fields });
   await expect(service.preview(req())).rejects.toMatchObject({ status: 409 });
   expect(await db.collection('sales').countDocuments()).toBe(1);
+});
+
+test('a split with a paid extra retains one printable unit after returning the other', async () => {
+  const actor = new ObjectId();
+  const line = {
+    ...sale.items[0],
+    item_price: 52.5,
+    unit_price: 52.5,
+    item_base_price: 52.5,
+    quantity: 2,
+    item_tax: 0,
+    tax: 0,
+    total: 105,
+    item_total: 105,
+    total_amount: 105,
+    item_subtotal: 105,
+    totalSubminor: 10500000000,
+    modifiers: [{ name: 'Cheese', price_delta: 20 }],
+  };
+  const bills = db.collection('sales');
+  await db
+    .collection('items')
+    .insertOne({ _id: line.item_id, license, branch_id: branch, track_inventory: false });
+  const shop = await db.collection('branches').findOne({ _id: branch });
+  const paid = {
+    ...sale,
+    items: [line],
+    sales_sub_total: 105,
+    items_total: 105,
+    tax: 0,
+    discount: 0,
+    payment_status: 'Paid',
+    multi_payment: { Cash: 105 },
+  };
+  require('../../../src/services/captain-transfer-projection').applyMoney(paid, paid, shop, {
+    lines: [
+      {
+        lineKey: String(line.item_id),
+        quantity: 2,
+        components: [{ key: 'base', minor: 10500 }],
+        amountMinor: 10500,
+      },
+    ],
+    components: { base: 10500 },
+    totalMinor: 10500,
+  });
+  await bills.replaceOne({ _id: sale._id }, paid);
+  jest.spyOn(BaseModel, 'getDb').mockResolvedValue(db);
+  jest.spyOn(BaseModel.prototype, 'initializeDB').mockResolvedValue(db);
+  const unit = { ...line, quantity: 1, item_quantity: 1 };
+  const submit = () =>
+    runWithRequestContext({ loggedUser: String(actor), license, currentBranch: branch }, () =>
+      sales.returnSalesOrder({
+        sales_id: String(sale._id),
+        items: [unit],
+        items_return: [unit],
+        expected_return_count: 0,
+      })
+    );
+  const client = mongoose.connection.getClient();
+  const writes = [];
+  const observe = ({ command }) => {
+    if (command.update === 'sales')
+      writes.push(
+        ...command.updates.map((update) => ({ ...update, journaled: command.writeConcern?.j }))
+      );
+  };
+  client.on('commandStarted', observe);
+  try {
+    expect(await submit()).toMatchObject({ status: true, data: { return_amount: 52.5 } });
+  } finally {
+    client.off('commandStarted', observe);
+  }
+  const settlement = writes.find(({ u }) => u.$unset?.refund_reconciliation_pending);
+  expect(settlement.q['return_refund_lock.token']).toBeTruthy();
+  expect(settlement.u.$unset.return_refund_lock).toBe(1);
+  expect(settlement.journaled).toBe(true);
+  const saved = await bills.findOne({ _id: sale._id });
+  const print = require('../../../src/helpers/bill-payload').buildBillPayload;
+  expect(print(saved, shop)).toMatchObject({ total: 52.5, items: [{ qty: '1', amount: 52.5 }] });
+  expect(() => print({ ...saved, items_total: 91 }, shop)).toThrow();
+  expect(() => print({ ...saved, return_refund_transactions: [{ amount: 0 }] }, shop)).toThrow();
+  expect(() => print({ ...saved, items: [{ ...saved.items[0], quantity: 2 }] }, shop)).toThrow();
+  expect(() =>
+    print({ ...saved, refund_reconciliation_pending: { return_id: 'unsettled' } }, shop)
+  ).toThrow();
+  expect(saved.sales_total).toBe(105);
+  expect(saved.items).toEqual([
+    {
+      ...line,
+      item_quantity: 1,
+      quantity: 1,
+      total: 52.5,
+      item_total: 52.5,
+      total_amount: 52.5,
+      item_subtotal: 52.5,
+      totalSubminor: 5250000000,
+    },
+  ]);
+  expect((await submit()).statusCode).toBe(409);
+  expect(await bills.findOne({ _id: sale._id })).toEqual(saved);
 });
