@@ -227,8 +227,12 @@ function averageMeasure(text) {
   // Require an explicit bill unit and a single day. Leave tender and buyer
   // qualifiers intact for the more specific reports.
   if (
-    /^(?:आज|बीते कल) (?:का |की )?औसत (?:बिल|रसीद|लेनदेन) (?:खर्च|राशि|मूल्य|भुगतान)(?: (?:क्या|कितना|कितनी) (?:है|था|थी))?।?$/u.test(text) ||
-    /^(?:இன்று|நேற்று) சராசரி (?:பில்|ரசீது|பரிவர்த்தனை) (?:தொகை|மதிப்பு)(?: (?:எவ்வளவு|என்ன))?$/u.test(text)
+    /^(?:आज|बीते कल) (?:का |की )?औसत (?:बिल|रसीद|लेनदेन) (?:खर्च|राशि|मूल्य|भुगतान)(?: (?:क्या|कितना|कितनी) (?:है|था|थी))?।?$/u.test(
+      text
+    ) ||
+    /^(?:இன்று|நேற்று) சராசரி (?:பில்|ரசீது|பரிவர்த்தனை) (?:தொகை|மதிப்பு)(?: (?:எவ்வளவு|என்ன))?$/u.test(
+      text
+    )
   )
     return 'receipt_average';
   // The denominator is the bill even when the speaker mentions a buyer.

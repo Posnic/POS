@@ -41,7 +41,7 @@ register(
   /(?:the )?(?:last|latest|most recent|newest) (?:completed (?:checkout|sale|transaction)|(?:checkout|sale|transaction) (?:completed|we completed))/,
   {
     view: /(?:(?:uh|um),? )?(?:(?:can|could|would) you )?(?:show(?: me)?|get(?: me)?|fetch|pull up|open|what was|which was) (?:the, (?:uh|um), )?@(?:[?.!] (?:yes,? )?|,? )with (?:every (?:line )?item|all (?:the )?(?:items|line items))(?: on it)?/,
-  },
+  }
 );
 register(/(?:सबसे हालिया|आखिरी|पिछला) (?:पूरा|पूरा हुआ) चेकआउट/, {
   view: /@ (?:क्या था|दिखाओ|दिखाएं) (?:सभी|सारे) (?:आइटम्स|आइटम|सामान) के साथ/,

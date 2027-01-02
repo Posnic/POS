@@ -597,6 +597,16 @@ function totalFollowup(language, previous, period, preference) {
 function receiptLanguage(question) {
   if (typeof question !== 'string' || question.length > 240) return null;
   const text = question.normalize('NFC').toLowerCase();
+  const locale = /^(?:आज|बीते कल) /u.test(text.trim())
+    ? 'hi'
+    : /^(?:இன்று|நேற்று) /u.test(text.trim())
+      ? 'ta'
+      : null;
+  if (
+    locale &&
+    require('./ai-assist-report-language').averageIntent(question) === 'receipt_average'
+  )
+    return { intent: 'receipt_average', locale };
   const spanish = /\b(?:hoy|ayer|hasta ahora)\b/u.test(text);
   const portuguese = /\b(?:hoje|ontem)\b/u.test(text);
   if (spanish === portuguese || !require('./ai-assist-report-language').receiptAverage(question))

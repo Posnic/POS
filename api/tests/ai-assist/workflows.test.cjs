@@ -89530,6 +89530,8 @@ test('Community average guides explain the denominator without claiming a live c
   for(const [question,unit] of [
     ["So, what's the average spend per customer so far today?",'distinct customers'],
     ["Well, what's the average bill size per customer so far today?",'number of bills'],
+    ['आज का औसत बिल खर्च क्या है?', 'बिलों की संख्या'],
+    ['இன்று சராசரி பில் தொகை எவ்வளவு?', 'பில்களின்'],
   ]){
     const r=await ask(question);
     assert.equal(r.intent,'help');
