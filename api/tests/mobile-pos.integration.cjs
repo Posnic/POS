@@ -2359,6 +2359,34 @@ test('authenticated handset only reconciles a committed cash refund once after a
   assert.deepEqual(await bills.findOne(key), recorded);
   assert.equal(reopened.cashStatus, undefined);
   assert.deepEqual((await findBill())[0].returnIds, reopened.returnIds);
+  // A paid journal may survive while the bill is being reconciled.
+  // Neither device can verify a payout against an unfinished bill.
+  const completedClaim = await reviews.findOne({ _id: claim._id });
+  for (const change of [
+    { return_refund_lock: { started_at: new Date() } },
+    { refund_reconciliation_pending: { return_id: reference, started_at: new Date() } },
+    { payment_correction_pending: { started_at: new Date() } },
+    { payment_mode: 'Card' },
+    { payment_status: 'Unpaid' },
+    { cashregister_id: 'different-session' },
+  ]) {
+    await bills.updateOne(key, { $set: change });
+    const heldBill = await bills.findOne(key);
+    for (const receipt of [await status(), await replacementPhone(actor)]) {
+      assert.equal(receipt.refundReviewRequired, true, JSON.stringify(change));
+      for (const field of ['returnJournal', 'pendingRefund', 'cashStatus', 'recordedCash', 'returnIds'])
+        assert.equal(receipt[field], undefined);
+    }
+    assert.equal((await confirm()).status, 409);
+    assert.equal((await check()).status, 409);
+    assert.deepEqual(await bills.findOne(key), heldBill);
+    assert.deepEqual(await reviews.findOne({ _id: claim._id }), completedClaim);
+    assert.equal(await db.collection('stocklogs').countDocuments(), logs);
+    assert.deepEqual(await db.collection('cashregister').find().toArray(), drawers);
+    assert.equal(await stock(), opening);
+    await bills.replaceOne(key, recorded);
+    assert.deepEqual(await status(), reopened);
+  }
   const oldClient = await call('/mobile/v1/receipts?q=QA-RETURN-052&digital=1');
   assert.equal(oldClient.data.receipts[0].returnIds, undefined);
   for (const drawer of [null, false, { sessionId: 'unverified' }]) {
