@@ -731,6 +731,8 @@ function lowStockDirections(question) {
 }
 
 function intentFrom(question) {
+  const datedRequest = require('./ai-assist-outlet-language').outletReport(question);
+  if (datedRequest) return datedRequest.intent;
   const ranking = require('./ask-posnic-outlet-insights.service').rankingRequest(question);
   if (ranking) return ranking.intent;
   if (productComparison(question)) return 'comparison';
