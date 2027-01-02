@@ -207,7 +207,10 @@ async function issueInvoice(invoiceId, context = {}) {
   if (!found.status) return { status: false, data: null, message: found.message };
   const invoice = found.data;
   if (invoice.sale_id) {
-    const again = await invoiceSync.syncSale(invoice.sale_id, { invoiceId: String(invoice._id), context });
+    const again = await invoiceSync.syncSale(invoice.sale_id, {
+      invoiceId: String(invoice._id),
+      context,
+    });
     return {
       status: true,
       data: {

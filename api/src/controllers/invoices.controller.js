@@ -223,7 +223,10 @@ module.exports = {
         const found = await repository.getInvoice(req.params.id, ctx);
         if (!found.status) return fail(res, found.message, 404);
         if (!found.data.sale_id) return fail(res, 'This invoice has not been issued yet');
-        const r = await invoiceSync.syncSale(found.data.sale_id, { invoiceId: req.params.id, context: ctx });
+        const r = await invoiceSync.syncSale(found.data.sale_id, {
+          invoiceId: req.params.id,
+          context: ctx,
+        });
         return r.synced ? ok(res, r.data, r.message) : fail(res, r.message);
       }
       const r = await repository.transition(req.params.id, action, req.body || {}, ctx);
@@ -247,7 +250,10 @@ module.exports = {
       if (!found.status) return fail(res, found.message, 404);
       let inv = found.data;
       if (inv.status === 'cancelled') return fail(res, 'This invoice was cancelled');
-      if (req.body?.request_id !== undefined && !invoiceSync.validPaymentRequestId(req.body.request_id))
+      if (
+        req.body?.request_id !== undefined &&
+        !invoiceSync.validPaymentRequestId(req.body.request_id)
+      )
         return fail(res, 'Invalid payment request ID');
       if (req.body?.reviewed_balance !== undefined) {
         if (!Number.isFinite(req.body.reviewed_balance) || req.body.reviewed_balance < 0)
