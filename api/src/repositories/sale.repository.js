@@ -12768,7 +12768,7 @@ class SalesRepository {
 
     if (!ids.length) return refuse(asked[0].name);
 
-    const collection = await this.getCollection('modifier_groups');
+    const collection = (await BaseModel.getDb()).collection('modifier_groups');
     const docs = await collection
       .find({
         _id: { $in: ids.map((id) => new ObjectId(id)) },

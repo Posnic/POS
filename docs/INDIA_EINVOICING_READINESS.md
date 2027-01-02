@@ -1,9 +1,13 @@
-# India GST e-invoicing: how ready the code is today
+# India GST e-invoice readiness inventory, September 2026
 
-An honest inventory of what Posnic already holds for an Indian e-invoice, what
-it does not, and where the current data would be rejected by an Invoice
-Registration Portal (IRP). Written from the code on `develop`, not from the
-feature list.
+For the current workflow, see [Offline B2B e-invoice working file](INDIA_OFFLINE_INVOICE_FIELDS.md).
+In **GST Readiness**, look up the exact bill number in the selected branch.
+Review the party details and resolve validation errors before downloading
+the draft. The download neither contacts the Invoice Registration Portal
+nor generates an invoice reference number.
+
+The field inventory below describes `develop` at `4fa0dfff8`, before the
+offline draft workflow was added.
 
 This is the first deliverable of
 [#42 GST e-invoice: document the offline field contract](https://github.com/Posnic/POS/issues/42),
