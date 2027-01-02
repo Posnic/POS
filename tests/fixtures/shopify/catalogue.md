@@ -32,6 +32,20 @@ Zero is valid. Never sum multiple locations or choose one by position.
 Resolving multi-location conflicts is a separate task. This exercise does
 not cover concurrency, stock writes, remote authentication or live sync.
 
+## Variant conflicts
+
+For [#343](https://github.com/Posnic/POS/issues/343), the Blue option maps to
+Pencil case / Blue, SKU PC-B, barcode 000124 and selling price 7.20.
+Compare trimmed SKUs without regard to case across this store. Hold all
+duplicate SKUs. Within each branch, hold every otherwise eligible row with
+a shared barcode. Compare barcode strings exactly, preserving leading zeros.
+A null barcode cannot cause a collision.
+
+The optional local input represents existing items visible in each branch
+of this shop. Hold any match by SKU, primary barcode or alternate barcode
+for review. A match does not prove ownership. Never update a local product
+based on one of these values. This example only returns a preview.
+
 ## Optional product images
 
 [Media examples](media.json) for [#412](https://github.com/Posnic/POS/issues/412)

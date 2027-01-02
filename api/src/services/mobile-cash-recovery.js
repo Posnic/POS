@@ -59,6 +59,13 @@ function cashPaymentMatches(entry, bill) {
     payment.change === payment.received - total &&
     bill?.paid_amount === total / 100 &&
     bill.sales_total === total / 100 &&
+    // Older phone invoices omitted both pairs. When present, verify
+    // the original tender even if a different pair nets to the same total.
+    ((!Object.hasOwn(bill, 'currencyCode') && !Object.hasOwn(bill, 'currencyDigits')) ||
+      (bill.currencyCode === entry.sale.currency && bill.currencyDigits === 2)) &&
+    ((!Object.hasOwn(bill, 'cash_received') && !Object.hasOwn(bill, 'change_due')) ||
+      (bill.cash_received === payment.received / 100 &&
+        bill.change_due === payment.change / 100)) &&
     (bill.multi_payment == null ||
       (Array.isArray(bill.multi_payment) && bill.multi_payment.length === 0))
   );
@@ -484,6 +491,10 @@ async function offerRecovery(req, c, page, pending) {
           billing_transaction_id: 1,
           paid_amount: 1,
           sales_total: 1,
+          currencyCode: 1,
+          currencyDigits: 1,
+          cash_received: 1,
+          change_due: 1,
           multi_payment: 1,
         },
       }
