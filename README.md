@@ -262,7 +262,7 @@ the free edition worse. This is written down in [GOVERNANCE.md](docs/GOVERNANCE.
 | [Contributor quickstart](docs/CONTRIBUTOR_QUICKSTART.md) | Local setup, test commands, issue map, PR flow and safety rules |
 | [Developer guide](docs/DEVELOPMENT.md) | Setup, tests, conventions, good first issues |
 | [Architecture](docs/ARCHITECTURE.md) | How it fits together, and the parts that bite |
-| [REST API](docs/API.md) | 1025 endpoints, generated from the routes |
+| [REST API](docs/API.md) | 1032 endpoints, generated from the routes |
 | [Hardware](docs/HARDWARE_MATRIX.md) | Printers, scanners, drawers, scales — and how far each claim is checked |
 | [Tax registers](docs/TAX_REGISTER_WORKFLOW.md) | Choose dates and outlets, check source coverage and reconcile PDF and workbook totals |
 | [India GST working papers](docs/GST_WORKING_PAPERS.md) | Compare a monthly GSTR-2B file with purchases and review exceptions before filing separately |

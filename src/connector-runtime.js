@@ -8,8 +8,8 @@
  *   1. A connector must never take the till down. Every spawn, exit and
  *      restart is contained here; a connector that keeps dying is parked
  *      ('crashloop') and the shop keeps selling.
- *   2. Nothing runs unless it came through the same Ed25519 trust chain the
- *      frontend assets and the sync agent already use. A connector manifest's
+ *   2. Nothing runs unless it is signed by the embedded connector key or the
+ *      legacy asset key. The connector key cannot authorize frontend or sync updates. A connector manifest's
  *      kind is 'connector:<name>' - the NAME sits inside the signed payload,
  *      so a genuine bundle for one connector cannot be replayed as another.
  *   3. Connectors speak to the local API only, with a scoped token the shop
@@ -45,14 +45,16 @@ class ConnectorSupervisor {
    * @param {object}   opts
    * @param {string}   opts.root        directory this owns (userData/connector-runtime)
    * @param {string}   opts.publicKey   PEM Ed25519 key, or null to refuse everything
+   * @param {string}   [opts.connectorPublicKey] dedicated embedded connector signer
    * @param {function} opts.apiPort     () => number - the local API's port right now
    * @param {string}   [opts.appVersion]
    * @param {function} [opts.spawnImpl] injected for tests
    * @param {function} [opts.log]
    */
-  constructor({ root, publicKey, apiPort, appVersion, spawnImpl, log } = {}) {
+  constructor({ root, publicKey, connectorPublicKey, apiPort, appVersion, spawnImpl, log } = {}) {
     this.root = root;
     this.publicKey = publicKey || null;
+    this.connectorPublicKey = connectorPublicKey || null;
     this.apiPort = apiPort || (() => 5555);
     this.appVersion = appVersion || '0.0.0';
     this.spawnImpl = spawnImpl || spawn;
@@ -79,6 +81,16 @@ class ConnectorSupervisor {
         log: (m) => this.log(`[connector:${name}] ${m}`),
       });
     }
+    // Additional trust is confined to connector engines, never frontend or agent assets.
+    const keys = [this.publicKey, this.connectorPublicKey].filter(Boolean);
+    entry.engine.verifyManifest = (manifest) => {
+      let verdict = { ok: false, reason: 'no-public-key' };
+      for (const publicKey of keys) {
+        verdict = AssetUpdater.prototype.verifyManifest.call({ publicKey }, manifest);
+        if (verdict.ok) return verdict;
+      }
+      return verdict;
+    };
     return entry.engine;
   }
 
@@ -144,7 +156,7 @@ class ConnectorSupervisor {
    */
   async applyIncoming({ extract, loadTree }) {
     const applied = [];
-    if (!this.publicKey) return { applied, reason: 'no-key' };
+    if (!this.publicKey && !this.connectorPublicKey) return { applied, reason: 'no-key' };
     if (!fs.existsSync(this.incomingDir)) return { applied };
 
     const names = fs

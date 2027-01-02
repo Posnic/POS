@@ -32,7 +32,7 @@ test('extension update UI checks published versions and queues one update withou
     assert.equal(await page.evaluate(()=>updates),0);
     await page.evaluate(()=>branch='shop-one');
     await page.getByRole('button',{name:'Update',exact:true}).click();
-    await page.getByText(/is queued. Finish pending transactions/).waitFor();
+    await page.getByText(/is ready to install. Finish any open sale/).waitFor();
     assert.equal(await page.evaluate(()=>updates),1);
     assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),0);
     await page.evaluate(()=>{pending=null;failUpdates=true;return PosnicPro.extensions.showDataTablePage();});

@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const runtimeCopies = [
+  { from: 'src/extension-desktop-connector.js', to: 'src/extension-desktop-connector.js' },
+  { from: 'src/extension-access-policy.js', to: 'src/extension-access-policy.js' },
   { from: 'src/asset-updater.js', to: 'src/asset-updater.js' },
   { from: 'src/extension-update-feed.js', to: 'src/extension-update-feed.js' },
   { from: 'src/extension-update-channel.json', to: 'src/extension-update-channel.json' },
