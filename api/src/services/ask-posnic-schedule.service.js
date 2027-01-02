@@ -1107,7 +1107,7 @@ function dailyReportRequest(question) {
     .replace(/^(?:please |can you |could you )/i, '')
     .replace(/^(?:show(?: me)?|tell me|i (?:want|need)|give me|check|review|prepare) /i, '');
   if (
-    /^(?:(?:my |our )?yesterday(?:['’]?s)? (?:sales(?: report| summary)?|business summary)|how much (?:i|we) sold yesterday|how business was yesterday)$/i.test(
+    /^(?:(?:my |our )?yesterday(?:['’]?s)? (?:sales(?: report| summary)?|business summary)|how much (?:i|we) sold yesterday|how business was yesterday|how yesterday went)$/i.test(
       subject
     )
   )
@@ -1467,8 +1467,61 @@ function normalizeWeeklyTiming(question) {
     );
 }
 
+function statementScopeIssue() {
+  return {
+    reviewScopeIssue: true,
+    clarification:
+      'Scheduled sales and profit reports cover the whole active outlet. Switch outlets or remove the filter before scheduling.',
+  };
+}
+
+// A scheduled statement runs for the active outlet. Preserve time and
+// cadence phrases, but never drop a named outlet or tender from a draft.
+function filteredStatement(question) {
+  const text = question
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '')
+    .replace(
+      /\b(?:for|from) (?:yesterday(?:['’]?s)?|(?:the )?(?:last|previous) (?:day|week|month))\b/gi,
+      ' '
+    )
+    .replace(
+      /\b(?:at|by) (?:(?:\d{1,2}(?::\d{1,2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) *(?:am|pm)?|noon|midnight)\b/gi,
+      ' '
+    )
+    .replace(/\bin the (?:morning|afternoon|evening)\b/gi, ' ');
+  return (
+    /\b(?:outlets?|branches|branch|stores?|locations?|shops?|only|excluding|except|cash|card|upi|cashier|department|category|sku|supplier|employee|product|customer|seller)\b/i.test(
+      text
+    ) || /\b(?:for|from|at|in|by) +[\p{L}\d]/iu.test(text)
+  );
+}
+
 function setupFromQuestion(question) {
-  question = normalizeWeeklyTiming(question);
+  question = normalizeWeeklyTiming(question)
+    .replace(
+      /\bevery\s*day\s+morning\s+(\d{1,2}(?::\d\d)?)\b(?!:|\s*(?:am|pm)\b)/i,
+      'every morning at $1'
+    )
+    .replace(/\bevery\s*day\s+morning\b/i, 'every morning');
+  if (
+    /\b(?:daily|weekly|monthly|schedule|every|each|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/i.test(
+      question
+    ) &&
+    /\b(?:sales|profit|business summary)\b/i.test(question) &&
+    /\b(?:send|email|schedule|deliver|forward)\b/i.test(question) &&
+    !/\b(?:compare|comparison|performance|branches|outlets|monitor|alerts?|stop|cancel|never|don.t|do not)\b/i.test(
+      question
+    )
+  ) {
+    question = question.replace(
+      /\b(?:for|at|in|from) (?:this|the current|the active) (?:branch|outlet|store|shop)(?=[.!?,]*$| +(?:daily|weekly|monthly|at|every|each|on)\b)/gi,
+      ''
+    );
+    if (/\b(?:for|from|in|at) +(?:\w+ +)?(?:branch|outlet|store|shop)\b/i.test(question))
+      return statementScopeIssue();
+  }
   const scopeIssue = scheduledReviewScope(question);
   if (scopeIssue) return { ...scopeIssue, reviewScopeIssue: true };
   const recurring = recurringTask(question);
@@ -1815,6 +1868,8 @@ function setupFromQuestion(question) {
   else if (dailyReport === 'sales' || /\b(sales|business summary)\b/i.test(question))
     report = 'sales';
   if (!report) return null;
+  if ((report === 'sales' || report === 'profit') && filteredStatement(question))
+    return statementScopeIssue();
   const draft = { report, frequency };
   if (monitors.get(report)?.exceptions && monitor) draft.exceptions_only = true;
   if (report === 'low_stock' && monitor) draft.stock_alert = true;

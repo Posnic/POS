@@ -57192,6 +57192,10 @@ test('Spoken daily reports require review and preserve outlet time without sched
   ['Every morning tell me how much I sold yesterday','sales',8],
   ['I want yesterday sales report daily at 8 am','sales',8],
   ['Each morning at 7 tell me how business was yesterday','sales',7],
+  ['Every morning tell me how yesterday went','sales',8],
+  ['Everyday morning 7 send sales report','sales',7],
+  ['Send sales for yesterday every morning at 9 am','sales',9],
+  ['Send yesterday sales for this outlet daily at 7 am','sales',7],
   ['Check my low stock every morning at 9','low_stock',9],
   ['Show yesterday sales every day at 9am','sales',9]
  ]){
@@ -57215,6 +57219,21 @@ test('Spoken daily reports require review and preserve outlet time without sched
  const restricted=await post('ask',{question:'every morning tell me how much I sold yesterday'},{bearer:staffToken});
  assert.ok(!restricted.schedule_setup);
  assert.equal(await col.countDocuments({}),before);
+});
+
+test('scheduled statements never replace a named outlet or tender with all active outlet receipts',async()=>{
+  const schedules=db.collection('ask_posnic_schedules'),before=await schedules.countDocuments({});
+  for(const state of ['cloud','community']){
+    cloud=state==='cloud';subscriptionState=state;
+    for(const question of ["Every morning send me yesterday's sales for Downtown",'Send weekly profit for Store B',
+      'Send me cash sales every morning','Send daily sales by cashier','Email my daily sales report at Downtown',
+      'Send yesterday sales from outlet 2 every morning at 9']){
+      const reply=await ask(question);
+      assert.ok(!reply.schedule_setup&&!reply.action&&!reply.presentation,question);
+      assert.match(reply.answer,/whole active outlet/i,question+' '+reply.answer);
+    }
+  }
+  assert.equal(await schedules.countDocuments({}),before);
 });
 
 test('recurring report requests prepare the native schedule editor and save only on submission',async()=>{
