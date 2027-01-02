@@ -35,6 +35,33 @@ function priceSubject(value) {
   );
 }
 
+// Normalize the position of the tax qualifier, leaving quantities and named
+// items for the same catalog and current-quote checks as a full question.
+function inclusivePriceRead(text) {
+  const phrase = text
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/ (?:pls|please)$/i, '');
+  const taxFirst =
+    /^(?:inc(?:l)?\.?|including|with|after) (gst|tax|vat)[, ]+how much( for .+)?$/i.exec(phrase);
+  const normalized = taxFirst
+    ? 'how much' + (taxFirst[2] || '') + ' including ' + taxFirst[1]
+    : phrase.replace(/ inc(?:l)?\.? (gst|tax|vat)$/i, ' including $1');
+  const qualifier = / (?:including|with|after) (gst|tax|vat)$/i.exec(normalized);
+  if (!qualifier) return text;
+  const subject = normalized.slice(0, qualifier.index);
+  // "Its price" refers to one unit even after quoting several units.
+  if (/^(?:what(?: is|['’]?s) )?its price$/i.test(subject))
+    return 'what is its price including ' + qualifier[1];
+  if (/^(?:how much|(?:what(?: is|['’]?s) )?(?:the )?(?:total |final )?price)$/i.test(subject))
+    return 'price including ' + qualifier[1];
+  const item = /^(?:what(?: is|['’]?s) )?(?:the )?price (?:of|for) (.+)$/i.exec(subject);
+  const target = item?.[1] || (normalized !== phrase && /^how much for (.+)$/i.exec(subject)?.[1]);
+  if (target) return 'How much including ' + qualifier[1] + ' for ' + target;
+  if (/ (?:price|rate)$/i.test(subject)) return normalized;
+  return text;
+}
+
 // Normalize tax-first and product-first counter questions into the same
 // price read. Do not turn a price change or a tax instruction into a quote.
 function taxPriceQuestion(text) {
@@ -51,7 +78,7 @@ function taxPriceQuestion(text) {
     const item = named[1] || named[2];
     if (countedItem(item.toLowerCase())) return 'How much for ' + item + ' including tax';
   }
-  const before = /^how much (?:including|with|after) (?:tax|gst) for (.+)$/i.exec(text);
+  const before = /^how much (?:including|with|after) (?:tax|gst|vat) for (.+)$/i.exec(text);
   const after =
     /^(?:please )?(?:check|show(?: me)?|tell me) (?:the )?(.+?) (?:selling )?price (?:including|with|after) (?:tax|gst)$/i.exec(
       text
@@ -4114,6 +4141,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
   const quotedCash =
     cashQuestion && changeQuestion('how much change from ' + cashQuestion[1].toLowerCase());
   if (quotedCash) text = 'How much for ' + cashQuestion[2] + ' including tax';
+  if (readPrice) text = inclusivePriceRead(text);
   const originalText = text;
   const currentPrice =
     readPrice &&
@@ -4152,7 +4180,7 @@ async function fromChat(req, question, prefs, selected, previousTurn, comparison
     readPrice &&
     !/^final rate$/i.test(text) &&
     (/^what (?:will|would|does) (.+?) cost me$/i.exec(text) ||
-      /^(.+?) (?:rate|selling rate)(?: pls| please)?$/i.exec(text));
+      /^(.+?) (?:rate|selling rate|total price)(?: pls| please)?$/i.exec(text));
   const quoted =
     readPrice &&
     ((quotedCash && text) ||

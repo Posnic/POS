@@ -99405,6 +99405,34 @@ test('catalog cost references keep manual price guidance scoped to the last topi
  assert.equal(await db.collection('sales').countDocuments(scope),0);
 });
 
+test('Counter tax shorthand keeps the quoted quantity unless a new item or count is specified',async()=>{
+ const {items,read}=await taxCorrectionFixture();
+ const created=await ask('add Coke to the items price 40rs plus tax');
+ assert.match(created.answer,/18% default tax/i);
+ const original=await read();
+ for(const [start,total] of [['we have Coke already ?',/47\.20/],['How much for three Coke including tax?',/141\.60/]]){
+   const first=await ask(start);
+   for(const [q,amount] of [
+     ['incl gst how much',total],['what is price inc tax',total],['with GST, how much?',total],
+     ['what is the total price including GST?',total],['how much inc gst',total],
+     ['what is its price inc tax',/47\.20/],['incl tax how much for 2 coke',/94\.40/],['Coke price inc. tax',/47\.20/],
+     ['Coke total price?',/47\.20/],['what is price of Coke inc tax',/47\.20/]
+   ]){
+     const r=await post('ask',{conversation_id:first.conversation_id,question:q});
+     assert.equal(r.intent,'price_estimate',q+' '+r.answer);
+     assert.match(r.answer,amount,q);
+     assert.ok(!r.action&&!r.proposal,q);
+   }
+ }
+ for(const question of ['incl gst how much','what is price inc tax']){
+   const fresh=await ask(question);
+   assert.doesNotMatch(fresh.answer,/47\.20|141\.60|94\.40/);
+ }
+ assert.deepEqual(await read(),original);
+ assert.equal(await items.countDocuments({...scope,name:/^coke$/i}),1);
+ assert.equal(await db.collection('sales').countDocuments(scope),0);
+});
+
 test('Counter creation keeps a trailing catalog instruction out of the item name and uses the outlet default',async()=>{
  const {items,reduced}=await taxCorrectionFixture();
  await db.collection('branches').updateOne({_id:branch,license},{$set:{default_tax:reduced}});
