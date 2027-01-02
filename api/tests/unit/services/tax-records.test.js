@@ -353,3 +353,53 @@ test.each(['sales', 'purchases'])(
     }
   }
 );
+
+test.each(['sales', 'purchases'])(
+  '%s rejects a different saved registration before applying later credits',
+  (source) => {
+    const original = { ...row, date: new Date('2026-01-01T12:00Z'), total_amount: row.sales_total };
+    const saved = originalTaxSnapshot(original);
+    const report = (snapshot, event = {}, fields = {}) =>
+      run({
+        [source]: [
+          {
+            ...original,
+            sale_process: 'PartialReturn',
+            receiving_status: 'PartialReturn',
+            original_tax_snapshot: { ...saved, ...snapshot },
+            items_return: [
+              {
+                returnArray: {
+                  returnId: 'later',
+                  returnDate: row.date,
+                  returnValue: [item],
+                  itemsTotalAmount: row.sales_total,
+                  ...event,
+                },
+              },
+            ],
+            ...fields,
+          },
+        ],
+      });
+    expect(report({}, { registrationId: 'r' }).observedTotals[source].gross).toBe('-118.01');
+    for (const conflict of [
+      { registrationId: 'other' },
+      { branch_gstin_number: 'other' },
+      { branch_id: 'other' },
+      { license: 'other' },
+      { _id: 'other' },
+      { date: row.date },
+    ]) {
+      const invalid = report(conflict);
+      expect(invalid.registers[source]).toHaveLength(0);
+      expect(invalid.exceptions).toContainEqual(
+        expect.objectContaining({ code: 'ORIGINAL_SCOPE_CONFLICT' })
+      );
+    }
+    for (const field of ['registrationId', 'branch_gstin_number']) {
+      expect(report({}, { [field]: 'other' }).registers[source]).toHaveLength(0);
+    }
+    expect(report({}, {}, { branch_gstin_number: 'other' }).registers[source]).toHaveLength(0);
+  }
+);

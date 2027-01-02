@@ -103,6 +103,10 @@ function prepare({ scope, period, sources, records }) {
     [record?.currencyCode, record?.tax_currency, record?.currency].some(
       (code) => code && code !== scope.currency
     );
+  const foreignRegistration = (record) =>
+    [record?.registrationId, record?.branch_gstin_number].some(
+      (id) => id && id !== scope.registrationId
+    );
   const inPeriod = (date) => new Date(date) >= start && new Date(date) < endExclusive;
   const seen = new Set();
   for (const source of ['sales', 'purchases', 'expenses']) {
@@ -148,7 +152,7 @@ function prepare({ scope, period, sources, records }) {
       if (
         foreignCurrency(row) ||
         (row.tax_timezone && row.tax_timezone !== period.timezone) ||
-        (registration && registration !== scope.registrationId)
+        foreignRegistration(row)
       ) {
         reject('HISTORICAL_SCOPE_CONFLICT');
         continue;
@@ -182,9 +186,24 @@ function prepare({ scope, period, sources, records }) {
       }
       // Check the frozen invoice before emitting any credits, even when
       // only the return falls within this period.
-      if (!expense && foreignCurrency(row.original_tax_snapshot)) {
-        reject('ORIGINAL_SCOPE_CONFLICT');
-        continue;
+      const snapshot = row.original_tax_snapshot;
+      if (!expense && snapshot) {
+        try {
+          if (
+            foreignCurrency(snapshot) ||
+            foreignRegistration(snapshot) ||
+            String(snapshot._id) !== sourceId ||
+            String(snapshot.branch_id) !== branchId ||
+            String(snapshot.license) !== scope.tenantId ||
+            iso(snapshot.date) !== iso(row.date)
+          ) {
+            reject('ORIGINAL_SCOPE_CONFLICT');
+            continue;
+          }
+        } catch {
+          reject('ORIGINAL_SCOPE_CONFLICT');
+          continue;
+        }
       }
       const base = {
         tenantId: scope.tenantId,
@@ -234,7 +253,7 @@ function prepare({ scope, period, sources, records }) {
               (note.branch_id && String(note.branch_id) !== branchId) ||
               (note.license && String(note.license) !== scope.tenantId) ||
               foreignCurrency(note) ||
-              (note.registrationId && note.registrationId !== scope.registrationId)
+              foreignRegistration(note)
             )
               throw new Error();
             postedNotes.add(id);
@@ -261,7 +280,7 @@ function prepare({ scope, period, sources, records }) {
             const event = block.returnArray;
             const documentDate = iso(event.returnDate);
             if (!inPeriod(documentDate)) continue;
-            if (foreignCurrency(event)) throw new Error();
+            if (foreignCurrency(event) || foreignRegistration(event)) throw new Error();
             const id = event.returnObjId ?? event.returnId;
             if (!id || !event.returnValue?.length || credits.has(String(id))) throw new Error();
             credits.add(String(id));
@@ -335,16 +354,6 @@ function prepare({ scope, period, sources, records }) {
           continue;
         }
         const original = changed ? row.original_tax_snapshot : row;
-        if (
-          changed &&
-          (String(original._id) !== sourceId ||
-            String(original.branch_id) !== branchId ||
-            String(original.license) !== scope.tenantId ||
-            iso(original.date) !== documentDate)
-        ) {
-          warn(source, sourceId, 'ORIGINAL_SCOPE_CONFLICT');
-          continue;
-        }
         if (!original.items?.length) throw new Error();
         const lines = linesOf(original.items);
         const gross = amount(
