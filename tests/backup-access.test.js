@@ -31,6 +31,8 @@ for (const replace of [false, true]) {
       collection(name) {
         assert.ok(!localAccess.includes(name));
         return {
+          async *find() { yield { _id: 1 }; },
+          drop: async () => {},
           insertMany: async docs => ({insertedCount: docs.length}),
           rename: async target => assert.ok(businessData.includes(target)),
           findOne: async () => null,

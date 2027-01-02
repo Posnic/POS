@@ -467,6 +467,40 @@ test('paper cards default to roll, filter sizes, and retain saved A4 layouts', a
  dom.window.close();
 });
 
+for (const paper of ['a4', 'roll']) {
+    test('typing barcode copies keeps focus and prints the edited quantities on ' + paper, async () => {
+        const { dom, w, $, next, getPrint } = setup();
+        try {
+            await w.PosnicShelfLabels.open(); await tick();
+            const rows = $('#sl-products .sl-product-row');
+            rows[0].click(); rows[1].click();
+            rows.eq(1).find('input[type=number]').val(4).trigger('change');
+            next(); $('#sl-paper').val(paper).trigger('change'); await tick(); next(); next();
+            const field = $('#sl-plan-products input')[0];
+            field.closest('details').open = true;
+            field.focus();
+            for (const value of ['', '1000', '1.5']) {
+                $(field).val(value).trigger('input');
+                assert.equal(w.document.activeElement, field);
+                assert.equal($('#sl-print').prop('disabled'), true);
+            }
+            for (const value of ['2', '23']) {
+                $(field).val(value).trigger('input');
+                assert.equal(w.document.activeElement, field);
+                assert.equal($('#sl-job-total').text(), String(Number(value) + 4));
+            }
+            $(field).trigger('change');
+            await w.PosnicShelfLabels.print(false);
+            const output = new w.DOMParser().parseFromString(getPrint().printable, 'text/html');
+            const labels = Array.from(output.querySelectorAll('.sl-label'));
+            assert.equal(labels.length, 27);
+            assert.equal(labels.filter(l => l.textContent.includes('Product 0')).length, 23);
+            assert.equal(labels.filter(l => l.textContent.includes('Product 1')).length, 4);
+            assert.ok(labels.every(l => l.querySelector('svg')));
+        } finally { dom.window.close(); }
+    });
+}
+
 test('print plan explains mixed quantities and batch limits without multiplying sheet copies', async () => {
  const {dom,w,$,next}=setup();w.PosnicShelfLabels.open();await tick();
  const rows=$('#sl-products .sl-product-row');rows[0].click();rows[1].click();
@@ -636,6 +670,8 @@ test('central product-label settings apply custom media and PDF output without r
     assert.equal(sent[0].options.pageSize.width,60000);
     assert.equal(sent[0].options.copies,2);
     assert.equal($('#sl-status').text(),'PDF saved.');
+    await w.PosnicShelfLabels.print(true);
+    assert.equal(sent[1].options.copies, 1);
     dom.window.close();
 });
 
