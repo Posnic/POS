@@ -25,6 +25,15 @@ function permitted(req, prefs) {
     expense().checkPermission('expense', 'read', req.user)
   );
 }
+const cost =
+  '(?<category>(?:(?:shop|office) +)?(?:rent|fuel|petrol|diesel|electricity|internet|courier|cleaning|parking|transport|tea|(?:electricity|water|phone|internet) +bill))';
+const amount =
+  '(?:(?:(?<prefix>₹|inr|rs\\.?) *)?(?<number>\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?) *(?<suffix>rs\\.?|inr|rupees?)?)';
+const statements = [
+  new RegExp('^(?:i )?(?:paid|spent) ' + amount + ' (?:for|on) ' + cost + '$', 'i'),
+  new RegExp('^(?:i )?paid ' + cost + ' ' + amount + '$', 'i'),
+  new RegExp('^' + amount + ' ' + cost + ' expense$', 'i'),
+];
 // Keep the amount (including its currency) and the complete category intact.
 // Only collapse a dictated restart when the two amounts are identical.
 function expenseEntry(question) {
@@ -32,6 +41,18 @@ function expenseEntry(question) {
     .trim()
     .replace(/[.!।]$/, '')
     .replace(/^(?:please|could you|can you)\s+/i, '');
+  // A payment can also settle an invoice or buy inventory. Only infer a
+  // Cash Book entry for a standalone operating cost, with no extra details.
+  const statement = text.replace(/\s+/g, ' ');
+  for (const pattern of statements) {
+    const match = pattern.exec(statement);
+    if (!match) continue;
+    const { category, number, prefix, suffix } = match.groups;
+    if (!(prefix && suffix))
+      return (
+        'Record ' + (prefix || suffix ? 'INR ' : '') + number + ' for ' + category + ' expense'
+      );
+  }
   // Only normalize a complete, positive rupee amount. The existing parser
   // still validates the outlet currency, category, precision and permissions.
   const rupees =

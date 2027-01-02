@@ -66044,6 +66044,19 @@ test('spoken rupee costs require one exact amount and a matching outlet currency
   await db.collection('users').updateOne({_id:owner},{$set:{'access.expense':{read:true,write:true},'access.report.read':true}});
   await db.collection('ask_posnic_preferences').updateOne({license:String(license)},{$set:{allowed_actions:['expense_create']}},{upsert:true});
   const ledger=db.collection('expenses'),before=await ledger.find(scope).toArray();
+  for(const [question,category,amount] of [
+    ['paid 500rs for petrol','petrol','500.00'],['spent 500 rs on fuel','fuel','500.00'],
+    ['I paid rs 5,000 for electricity','electricity','5000.00'],['500rs petrol expense','petrol','500.00'],
+    ['paid electricity bill 5000','electricity bill','5000.00'],['spent 45.50 on tea','tea','45.50']
+  ]){
+    const draft=await ask(question);
+    assert.deepEqual(draft.presentation?.stats,[['Expense',category],['Amount','INR '+amount]],question);
+    assert.equal((await post('expenses/decision',{review:draft.expense_review,decision:'cancel'})).cancelled,true);
+  }
+  for(const question of ['paid 500 for petrol yesterday','paid 500 for petrol by card','paid 500 for stock',
+    'spent 500 on fuel and tea','paid 500 for supplier','paid 500 for petrol?','paid 5k for rent','paid 500 USD for fuel']){
+    assert.equal((await ask(question)).expense_review,undefined,question);
+  }
   const q='Log five thousand rupees as an electricity cost.';
   for(const [question,expected] of [[q,'5000.00'],['Record 250 rupees as a courier expense','250.00'],
     ['Enter twenty-five rupees for a cleaning cost','25.00']]){
@@ -66061,6 +66074,7 @@ test('spoken rupee costs require one exact amount and a matching outlet currency
   const outlets=db.collection('branches'),original=await outlets.findOne({_id:branch});
   t.after(()=>outlets.updateOne({_id:branch},Object.hasOwn(original,'currency')?{$set:{currency:original.currency}}:{$unset:{currency:''}}));
   await outlets.updateOne({_id:branch},{$set:{currency:'USD'}});
+  assert.equal((await ask('paid 500rs for petrol')).expense_review,undefined);
   const foreign=await ask(q);
   assert.equal(foreign.intent,'expense_help');
   assert(!foreign.expense_review);
