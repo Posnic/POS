@@ -11,7 +11,7 @@ let server, db, scope, ids;
 jest.setTimeout(30000);
 beforeAll(async () => {
   server = await MongoMemoryServer.create();
-  await mongoose.connect(server.getUri('seating-claims'));
+  await mongoose.connect(server.getUri('seating-claims'), { monitorCommands: true });
   db = mongoose.connection.db;
   require('../../../src/models/base.model').database = db;
 }, 60000);
@@ -691,6 +691,54 @@ test('a check arriving during release preflight is not marked for cleaning', asy
   expect(
     (await db.collection('tableorder').findOne({ _id: new ObjectId(ids[0]) })).service_state
   ).toBeUndefined();
+});
+test('preparation and replay wait for a journal write after reserving seats', async () => {
+  const order = await movableOrder();
+  const input = request({
+    request_id: 'moving-durable-0001',
+    table_ids: ids.slice(1),
+    primary_id: ids[1],
+  });
+  const prepare = () => seating.prepareMove(db, scope, String(order._id), input);
+  const writes = [];
+  const observe = ({ command }) => {
+    if (command.update) writes.push([command.update, command.writeConcern?.j]);
+  };
+  const client = mongoose.connection.getClient();
+  client.on('commandStarted', observe);
+  try {
+    await prepare();
+    expect(writes.some(([name]) => name === 'table_seating')).toBe(true);
+    expect(writes.at(-1)).toEqual(['captain_payment_plans', true]);
+    writes.length = 0;
+    await prepare();
+    expect(writes.at(-1)).toEqual(['captain_payment_plans', true]);
+  } finally {
+    client.off('commandStarted', observe);
+  }
+});
+test('a visible move does not hide a failed journal acknowledgement', async () => {
+  const order = await movableOrder();
+  const input = request({
+    request_id: 'moving-durable-0002',
+    table_ids: ids.slice(1),
+    primary_id: ids[1],
+  });
+  const lock = require('../../../src/services/captain-restructure-lock');
+  const confirm = jest
+    .spyOn(lock, 'confirmPrepared')
+    .mockRejectedValueOnce(new Error('Journal unavailable'));
+  try {
+    await expect(seating.prepareMove(db, scope, String(order._id), input)).rejects.toThrow(
+      'Journal unavailable'
+    );
+    expect((await seating.find(db, scope, input.request_id)).state).toBe('reserved');
+    const retry = await seating.prepareMove(db, scope, String(order._id), input);
+    expect(retry.id).toBe(input.request_id);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
+  }
 });
 test('preparing an overlapping group move reserves both old and new seats atomically', async () => {
   const order = await movableOrder();

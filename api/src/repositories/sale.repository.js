@@ -10664,12 +10664,10 @@ class SalesRepository {
       }
       try {
         const insert = (session) =>
-          this.insertSaleWithFreshNumber(
-            salesCollection,
-            saleDocument,
-            branchObjectId,
-            session ? { session, attempts: 1 } : {}
-          );
+          this.insertSaleWithFreshNumber(salesCollection, saleDocument, branchObjectId, {
+            ...(session ? { session, attempts: 1 } : {}),
+            quotePolicy: branchDoc?.receipt_designs?.quoteFooter,
+          });
         insertResult = couponUsed
           ? await coupons.commitOrder(db, saleDocument, couponUsed, foodTotal, insert)
           : await insert();
@@ -16009,7 +16007,11 @@ class SalesRepository {
    * freshly allocated bill number. Only a bill-number clash is retried; every
    * other error is thrown straight through, unchanged.
    */
-  async createSaleUnique(data, nextId, { attempts = 6, beforeInsert, reservedSaleId } = {}) {
+  async createSaleUnique(
+    data,
+    nextId,
+    { attempts = 6, beforeInsert, reservedSaleId, quotePolicy } = {}
+  ) {
     // Cross this boundary once, even if assigning a unique bill number retries.
     if (beforeInsert) {
       const owned = await beforeInsert().catch(() => false);
@@ -16029,6 +16031,10 @@ class SalesRepository {
         data.sales_id = sid;
         data.invoice_number = sid;
         data.sale_no = sid;
+        // The rejected number never became a bill. Only the new insert may
+        // rotate the quote. Edits and reprints retain their saved snapshot.
+        if (quotePolicy)
+          data.receipt_quote = require('../helpers/receipt-quote').select(quotePolicy, sid);
       }
     }
   }
@@ -16056,7 +16062,7 @@ class SalesRepository {
     salesCollection,
     document,
     branchId,
-    { attempts = 5, session } = {}
+    { attempts = 5, session, quotePolicy } = {}
   ) {
     document.origin = require('../utils/sale-origin').stamp(document);
     if (document.license && branchId) {
@@ -16080,6 +16086,8 @@ class SalesRepository {
         document.sales_id = fresh;
         if (document.invoice_number) document.invoice_number = fresh;
         if (document.sale_no) document.sale_no = fresh;
+        if (quotePolicy)
+          document.receipt_quote = require('../helpers/receipt-quote').select(quotePolicy, fresh);
       }
     }
   }
