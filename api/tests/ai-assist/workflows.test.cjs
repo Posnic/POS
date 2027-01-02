@@ -88528,6 +88528,35 @@ test('clock ranges stay explicit and receipt detail requests keep their exact sc
   if(process.env.ASSIST_CLOCK_PROOF)fs.writeFileSync(process.env.ASSIST_CLOCK_PROOF,JSON.stringify({before,proof,after}));
 });
 
+test('local receipt averages keep bill value separate from customer and tender filters',async t=>{
+  await useReportTestZone(t,'Asia/Kolkata');
+  const {averageIntent}=require('../../src/services/ai-assist-report-language');
+  for(const q of ['आज का औसत बिल खर्च सिर्फ नकद में क्या है?', 'आज प्रति ग्राहक औसत खर्च कितना है?',
+    'இன்று சராசரி பில் தொகை கார்டு மட்டும் எவ்வளவு?', 'இன்று சராசரி வாடிக்கையாளர் செலவு எவ்வளவு?'])
+    assert.notEqual(averageIntent(q),'receipt_average',q);
+  const sales=db.collection('sales');
+  const row=(total,extra={})=>({...scope,sale_process:'Add',payment_status:'Paid',date:new Date(),
+    items_total:total,sales_total:total,...extra});
+  const yesterday=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').toDate();
+  await sales.insertMany([row(40),row(110),row(900,{branch_id:otherBranch}),row(700,{training:true}),
+    row(32,{date:yesterday})]);
+  const snapshot=()=>sales.find({}).sort({_id:1}).toArray();
+  const before=await snapshot();
+  for(const question of ['आज का औसत बिल खर्च क्या है?', 'आज औसत रसीद राशि कितनी है?',
+    'இன்று சராசரி பில் தொகை எவ்வளவு?', 'இன்று சராசரி ரசீது மதிப்பு என்ன?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'receipt_average',question+' '+r.answer);
+    assert.match(r.answer,/75\.00/,r.answer);
+    assert.ok(r.answer.trim().split('\n').length<=3,r.answer);
+  }
+  for(const question of ['बीते कल का औसत बिल मूल्य क्या था?', 'நேற்று சராசரி பில் தொகை எவ்வளவு?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'receipt_average',question+' '+r.answer);
+    assert.match(r.answer,/32\.00/,question+' '+r.answer);
+  }
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('receipt averages respect outlet hours and distinguish combined takings from tender splits',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   const language=require('../../src/services/ai-assist-report-language');
