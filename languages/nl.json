@@ -6660,5 +6660,6 @@
   "lang_rd_move_quote_number_down": "Citaat {number} – Omlaag",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Voer in elke rij een citaat in of verwijder lege rijen. Elk citaat mag maximaal 600 tekens bevatten.",
   "lang_rd_count_200_quotes": "Citaten ({count} / 200)",
-  "lang_rd_saved_with_each_new_sale_reprints_keep_the_same_": "Het citaat wordt bij elke verkoop opgeslagen en blijft bij een herdruk gelijk. Bij willekeurige keuze kan een citaat terugkomen. De volgorde op bonnummer kan nummers overslaan en geldt per offline kassa. Verwijder de begroeting als u alleen een citaat wilt."
+  "lang_rd_saved_with_each_new_sale_reprints_keep_the_same_": "Het citaat wordt bij elke verkoop opgeslagen en blijft bij een herdruk gelijk. Bij willekeurige keuze kan een citaat terugkomen. De volgorde op bonnummer kan nummers overslaan en geldt per offline kassa. Verwijder de begroeting als u alleen een citaat wilt.",
+  "lang_assist_manual_invoice_items": "Controleer bij Voorraad → Artikelen elke SKU op de factuur en voeg ontbrekende artikelen toe.\nBoek de ontvangst apart. Voor import uit een foto is Cloud nodig."
 }

@@ -6270,5 +6270,6 @@
   "lang_rd_remove": "Remove",
   "lang_rd_saved_with_each_new_sale_reprints_keep_the_same_": "Saved with each new sale. Reprints keep the same quote. Random may repeat a quote. Bill-number order can skip numbers and runs separately on offline tills. Remove your greeting text block if you want only a quote.",
   "lang_rd_use_a_specific_number": "Use a specific number",
-  "lang_rd_use_this_quote_on_every_new_bill_until_you_chang": "Use this quote on every new bill until you change it."
+  "lang_rd_use_this_quote_on_every_new_bill_until_you_chang": "Use this quote on every new bill until you change it.",
+  "lang_assist_manual_invoice_items": "In Inventory → Items, check each invoice SKU and add missing items.\nReceive stock separately. Photo import requires Cloud."
 }

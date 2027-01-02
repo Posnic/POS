@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "인용문 {number} – 위로",
   "lang_rd_move_quote_number_down": "인용문 {number} – 아래로",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "각 행에 인용문을 입력하거나 빈 행을 삭제하세요. 각 인용문은 최대 600자까지 가능합니다.",
-  "lang_rd_count_200_quotes": "인용문 ({count} / 200)"
+  "lang_rd_count_200_quotes": "인용문 ({count} / 200)",
+  "lang_assist_manual_invoice_items": "재고 → 품목에서 송장의 각 SKU를 확인하고 누락된 품목을 추가하세요.\n입고는 별도로 등록하세요. 사진에서 가져오려면 Cloud가 필요합니다."
 }

@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citat {number} – Op",
   "lang_rd_move_quote_number_down": "Citat {number} – Ned",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Indtast et citat i hver række, eller fjern tomme rækker. Hvert citat kan have op til 600 tegn.",
-  "lang_rd_count_200_quotes": "Citater ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citater ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Gå til Lager → Varer, tjek alle SKU-numre på fakturaen, og tilføj manglende varer.\nRegistrer varemodtagelsen separat. Import fra foto kræver Cloud."
 }

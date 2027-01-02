@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "引语 {number} – 上移",
   "lang_rd_move_quote_number_down": "引语 {number} – 下移",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "在每行中输入引语，或删除空行。每个引语最多可包含 600 个字符。",
-  "lang_rd_count_200_quotes": "引语 ({count} / 200)"
+  "lang_rd_count_200_quotes": "引语 ({count} / 200)",
+  "lang_assist_manual_invoice_items": "在库存 → 商品中核对发票上的每个 SKU，并添加缺少的商品。\n请单独登记入库。从照片导入需要 Cloud。"
 }

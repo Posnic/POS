@@ -6517,5 +6517,6 @@
   "lang_rd_move_quote_number_up": "उद्धरण {number} – माथि",
   "lang_rd_move_quote_number_down": "उद्धरण {number} – तल",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "प्रत्येक पङ्क्तिमा उद्धरण प्रविष्ट गर्नुहोस्, वा खाली पङ्क्तिहरू हटाउनुहोस्। प्रत्येक उद्धरणमा 600 वर्णहरू हुन सक्छन्।",
-  "lang_rd_count_200_quotes": "उद्धरणहरू ({count} / 200)"
+  "lang_rd_count_200_quotes": "उद्धरणहरू ({count} / 200)",
+  "lang_assist_manual_invoice_items": "इन्भेन्टरी → वस्तुहरूमा बीजकको प्रत्येक SKU जाँचेर छुटेका वस्तुहरू थप्नुहोस्।\nस्टक प्राप्ति छुट्टै दर्ता गर्नुहोस्। फोटोबाट आयात गर्न Cloud चाहिन्छ।"
 }

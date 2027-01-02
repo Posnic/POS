@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citāts {number} – Augšup",
   "lang_rd_move_quote_number_down": "Citāts {number} – Lejup",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Ievadiet citātu katrā rindā vai noņemiet tukšās rindas. Katrā citātā var būt līdz 600 rakstzīmēm.",
-  "lang_rd_count_200_quotes": "Citāti ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citāti ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Sadaļā Krājumi → Preces pārbaudiet katru rēķina SKU un pievienojiet trūkstošās preces.\nPreču saņemšanu reģistrējiet atsevišķi. Importēšanai no fotoattēla vajadzīgs Cloud."
 }

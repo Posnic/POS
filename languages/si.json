@@ -6551,5 +6551,6 @@
   "lang_rd_move_quote_number_up": "උපුටනය {number} – ඉහළට",
   "lang_rd_move_quote_number_down": "උපුටනය {number} – පහළට",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "එක් එක් පේළියේ උද්ධෘතයක් ඇතුළු කරන්න, නැතහොත් හිස් පේළි ඉවත් කරන්න. සෑම උපුටා දැක්වීමකටම අක්ෂර 600ක් දක්වා තිබිය හැක.",
-  "lang_rd_count_200_quotes": "උපුටන ({count} / 200)"
+  "lang_rd_count_200_quotes": "උපුටන ({count} / 200)",
+  "lang_assist_manual_invoice_items": "තොග → අයිතම යටතේ ඉන්වොයිසියේ සෑම SKU එකක්ම පරීක්ෂා කර අඩු අයිතම එක් කරන්න.\nතොග ලැබීම වෙනම සටහන් කරන්න. ඡායාරූපයකින් ආයාත කිරීමට Cloud අවශ්‍යයි."
 }

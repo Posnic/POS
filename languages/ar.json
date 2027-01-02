@@ -6553,5 +6553,6 @@
   "lang_rd_move_quote_number_up": "اقتباس {number} – لأعلى",
   "lang_rd_move_quote_number_down": "اقتباس {number} – لأسفل",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "أدخل اقتباسًا في كل صف، أو قم بإزالة الصفوف الفارغة. يمكن أن يحتوي كل اقتباس على ما يصل إلى 600 حرف.",
-  "lang_rd_count_200_quotes": "اقتباسات ({count} / 200)"
+  "lang_rd_count_200_quotes": "اقتباسات ({count} / 200)",
+  "lang_assist_manual_invoice_items": "في المخزون ← الأصناف، راجع رمز SKU لكل صنف في الفاتورة وأضف الأصناف الناقصة.\nسجّل استلام المخزون بشكل منفصل. يتطلب الاستيراد من صورة اشتراك Cloud."
 }

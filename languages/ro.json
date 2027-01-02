@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citat {number} – Sus",
   "lang_rd_move_quote_number_down": "Citat {number} – Jos",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Introduceți un citat în fiecare rând sau eliminați rândurile goale. Fiecare citat poate avea până la 600 de caractere.",
-  "lang_rd_count_200_quotes": "Citate ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citate ({count} / 200)",
+  "lang_assist_manual_invoice_items": "În Stocuri → Articole, verifică fiecare SKU din factură și adaugă articolele lipsă.\nÎnregistrează recepția separat. Importul din fotografie necesită Cloud."
 }

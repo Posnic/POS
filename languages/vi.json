@@ -6473,5 +6473,6 @@
   "lang_rd_move_quote_number_up": "Trích dẫn {number} – Lên",
   "lang_rd_move_quote_number_down": "Trích dẫn {number} – Xuống",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Nhập một trích dẫn vào mỗi hàng hoặc xóa các hàng trống. Mỗi trích dẫn có thể có tối đa 600 ký tự.",
-  "lang_rd_count_200_quotes": "Trích dẫn ({count} / 200)"
+  "lang_rd_count_200_quotes": "Trích dẫn ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Trong Kho → Mặt hàng, kiểm tra từng SKU trên hóa đơn và thêm các mặt hàng còn thiếu.\nGhi nhận nhập kho riêng. Nhập từ ảnh cần có Cloud."
 }

@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citim {number} – Lart",
   "lang_rd_move_quote_number_down": "Citim {number} – Poshtë",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Futni një citim në çdo rresht ose hiqni rreshtat bosh. Çdo citat mund të ketë deri në 600 karaktere.",
-  "lang_rd_count_200_quotes": "Citime ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citime ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Te Inventari → Artikujt, kontrolloni çdo SKU në faturë dhe shtoni artikujt që mungojnë.\nRegjistroni veçmas pranimin e mallit. Importi nga fotografia kërkon Cloud."
 }

@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Citat {number} – Gore",
   "lang_rd_move_quote_number_down": "Citat {number} – Dolje",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Unesite citat u svaki redak ili uklonite prazne retke. Svaki citat može imati do 600 znakova.",
-  "lang_rd_count_200_quotes": "Citati ({count} / 200)"
+  "lang_rd_count_200_quotes": "Citati ({count} / 200)",
+  "lang_assist_manual_invoice_items": "U odjeljku Zalihe → Artikli provjerite svaki SKU na računu i dodajte artikle koji nedostaju.\nPrimitak robe evidentirajte zasebno. Za uvoz s fotografije potreban je Cloud."
 }

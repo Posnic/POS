@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Цитат {number} – Нагоре",
   "lang_rd_move_quote_number_down": "Цитат {number} – Надолу",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Внесете цитат во секој ред или отстранете ги празните редови. Секој цитат може да има до 600 знаци.",
-  "lang_rd_count_200_quotes": "Цитати ({count} / 200)"
+  "lang_rd_count_200_quotes": "Цитати ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Во Залихи → Артикли проверете го секој SKU на фактурата и додајте ги артиклите што недостигаат.\nПриемот на стоката заведете го одделно. За увоз од фотографија е потребен Cloud."
 }

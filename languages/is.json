@@ -6470,5 +6470,6 @@
   "lang_rd_move_quote_number_up": "Tilvitnun {number} – Upp",
   "lang_rd_move_quote_number_down": "Tilvitnun {number} – Niður",
   "lang_rd_enter_a_quote_in_each_row_or_remove_empty_rows_e": "Sláðu inn tilvitnun í hverja línu eða fjarlægðu tómar línur. Hver tilvitnun getur verið allt að 600 stafir.",
-  "lang_rd_count_200_quotes": "Tilvitnanir ({count} / 200)"
+  "lang_rd_count_200_quotes": "Tilvitnanir ({count} / 200)",
+  "lang_assist_manual_invoice_items": "Í Birgðir → Vörur skaltu athuga hvert SKU á reikningnum og bæta við vörum sem vantar.\nSkráðu vörumóttöku sérstaklega. Innflutningur úr mynd krefst Cloud."
 }
