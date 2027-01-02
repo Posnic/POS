@@ -63,12 +63,42 @@ test('queue write, journal flush and publish failure retain neither partial requ
     queue.queue({ ...config, scope: other, id, version });
     link(from, to);
   });
-  assert.throws(request, { code: 'EEXIST' });
+  assert.throws(request, { code: 'extension_install_queue_changed', status: 409 });
   assert.equal(queue.read(config.root).branchId, other.branchId);
   queue.cancel({ root: config.root, scope: other });
   intact();
   request();
   assert.equal(queue.read(config.root).packageDigest, staged.packageDigest);
   queue.cancel({ root: config.root, scope });
+  intact();
+});
+
+test('a locked temporary file after publication leaves one successful, cancellable request', async t => {
+  const { config, intact, bytes } = await fixture(t);
+  const staged = await stageExtensionArchive(bytes, config);
+  const scope = { license: '1'.repeat(24), branchId: '2'.repeat(24) };
+  const request = () => queue.queue({ ...config, scope, id, version });
+  const unlink = fs.unlinkSync;
+  let locked;
+  const guard = t.mock.method(fs, 'unlinkSync', name => {
+    if (path.dirname(name) === config.root && name.endsWith('.tmp')) {
+      locked = name;
+      fault('EBUSY');
+    }
+    return unlink(name);
+  });
+  try {
+    const published = request();
+    assert.equal(published.packageDigest, staged.packageDigest);
+    assert.deepEqual(queue.read(config.root), published);
+    assert.deepEqual(request(), published);
+    assert.equal(fs.statSync(locked).nlink, 2);
+    queue.cancel({ root: config.root, scope });
+    assert.equal(queue.read(config.root), null);
+    assert.equal(fs.statSync(locked).nlink, 1);
+  } finally {
+    guard.mock.restore();
+  }
+  fs.unlinkSync(locked);
   intact();
 });

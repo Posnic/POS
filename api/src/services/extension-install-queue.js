@@ -175,7 +175,15 @@ function persist(root, request) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.linkSync(temporary, file(root));
+    try {
+      fs.linkSync(temporary, file(root));
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      throw Object.assign(new Error('extension_install_queue_changed'), {
+        code: 'extension_install_queue_changed',
+        status: 409,
+      });
+    }
     startupHolds.delete(root);
   } catch (error) {
     // A failed flush can leave the entire unpublished request on disk.
@@ -187,7 +195,13 @@ function persist(root, request) {
     }
     throw error;
   }
-  fs.unlinkSync(temporary);
+  // The queue link is already committed. A locked temporary name can be
+  // reclaimed by recoverQueueWrites after this process exits.
+  try {
+    fs.unlinkSync(temporary);
+  } catch {
+    // Never report a failed install for a request that will run on restart.
+  }
   return request;
 }
 function assertCancellable(root, request) {
