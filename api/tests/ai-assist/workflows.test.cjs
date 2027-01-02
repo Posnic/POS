@@ -45950,7 +45950,7 @@ test('Customer invoice shorthand keeps the named buyer, outlet and date across w
  const yesterdayLast=await ask("Vimal's latest bill yesterday");
  assert.equal(yesterdayLast.recent_sales.entries.length,1);
  assert.match(yesterdayLast.recent_sales.entries[0].receipt,/^VI-[12]$/);
- for(const q of ['yesterday cash bills','show paid invoices yesterday','last month cancelled receipts','delete vimal bill yesterday','vimal today bill yesterday']){
+ for(const q of ['yesterday invoice 123','yesterday invoice AB-12','yesterday invoice paid','receipt layout yesterday','today invoice by cashier','today invoice customer','yesterday cash bills','show paid invoices yesterday','last month cancelled receipts','delete vimal bill yesterday','vimal today bill yesterday']){
    assert.equal(require('../../src/services/ask-posnic-routing').customerInvoices(q,true),null,q);
  }
  await db.collection('customers').insertOne({...scope,_id:other,name:'Vimal'});
@@ -45978,6 +45978,12 @@ test('customer invoice lookup lists receipts for the named customer and period',
   assert.equal(today.customer_id,String(customer));
   assert.equal(today.sales_export,undefined);
   for(const question of [
+    "pls show kumar bills frm yesterday",
+    "Kumar inv yesterday",
+    "yesterday invoice kumar",
+    "show kumar's bills y'day",
+    "Kumar bill yesterday pls",
+    "yday Kumar receipts",
     "Show me Kumar’s invoices from yesterday",
     "Kumar's receipts yesterday",
     "pull up yesterday’s bills for customer Kumar",

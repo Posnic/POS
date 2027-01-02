@@ -4546,7 +4546,10 @@ class AskPosnicController {
         !byWeekday &&
         !correction &&
         !invoiceSelector &&
-        routing.customerInvoices(question, questionIntent === 'unknown' && !recent);
+        routing.customerInvoices(
+          question,
+          !recent && (questionIntent === 'unknown' || questionIntent === 'receipt_help')
+        );
       const invoiceCustomer = refinement?.name || correction?.name || invoiceRequest?.name;
       if (invoiceSelector)
         recent = {

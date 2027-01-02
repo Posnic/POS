@@ -544,7 +544,10 @@ function invoiceWording(question) {
 function customerInvoices(question, allowShorthand = false) {
   const text = invoiceWording(question)
     .replace(/[.!?]+$/, '')
-    .replace(/,? please$/i, '');
+    .replace(/,? (?:please|pls|plz)$/i, '')
+    .replace(/^(?:pls|plz) /i, '')
+    .replace(/^y['’]day /i, 'yesterday ')
+    .replace(/ y['’]day$/i, ' yesterday');
   const result = (name, period) =>
     name && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'-]{0,99}$/u.test(name) ? { name, period } : null;
   const romance =
@@ -589,7 +592,7 @@ function customerInvoices(question, allowShorthand = false) {
     .replace(/^(?:the|all(?: of)?(?: the)?) /i, '');
   const period = '(?:today|yesterday|yday|(?:this|last) (?:week|month|year))';
   const normalizeDay = (value) => (/^yday$/i.test(value) ? 'yesterday' : value);
-  const suffix = new RegExp(' (?:for |from )?(' + period + ')$', 'i').exec(body);
+  const suffix = new RegExp(' (?:for |from |frm )?(' + period + ')$', 'i').exec(body);
   const phrase = suffix ? body.slice(0, suffix.index) : body;
   const prefix = new RegExp('^(' + period + ")(?:['’]s)? ", 'i').exec(phrase);
   if (prefix && suffix) return null;
@@ -635,10 +638,14 @@ function customerInvoices(question, allowShorthand = false) {
   }
   const owner = new RegExp("^(?:customer )?(.+?)['’]s " + document + '$', 'iu').exec(rest);
   if (owner) return result(owner[1], day);
-  // A dated name can precede the receipt without a possessive. Keep report
+  // A dated name can sit on either side of the document label. Keep report
   // filters and actions out of the implicit customer slot.
   const short =
-    /^(?:customer )?([\p{L}\p{M}.’'-]+(?: [\p{L}\p{M}.’'-]+){0,2}?) (?:(today|yesterday|yday) )?(?:bills?|receipts?|invoices?)$/iu.exec(
+    (day &&
+      /^(?:bills?|invoices?|receipts?) (?:customer )?([\p{L}\p{M}.’'-]+(?: [\p{L}\p{M}.’'-]+){0,2})$/iu.exec(
+        rest
+      )) ||
+    /^(?:customer )?([\p{L}\p{M}.’'-]+(?: [\p{L}\p{M}.’'-]+){0,2}?) (?:(today|yesterday|yday) )?(?:bills?|receipts?|invoices?|inv)$/iu.exec(
       rest
     );
   if (
@@ -646,7 +653,7 @@ function customerInvoices(question, allowShorthand = false) {
     short &&
     (day || short[2]) &&
     !(day && short[2]) &&
-    !/\b(?:today|yesterday|yday|this|last|latest|previous|first|recent|most|all|new|any|my|our|your|a|an|the|to|in|is|was|has|did|are|anyone|which|what|where|who|when|from|for|of|and|or|by|with|customer|customers|employee|staff|sales?|total|how|many|count|number|highest|lowest|biggest|largest|smallest|top|average|cash|card|discount|tax|credit|debit|upi|paid|unpaid|pending|due|outstanding|open|cancelled|canceled|void|refunded|returned|refund|return|reprint|print|send|email|create|make|add|delete|edit|change|cancel|update|copy|show|find|get|list|check)\b/i.test(
+    !/\b(?:today|yesterday|yday|this|last|latest|previous|first|recent|most|all|new|any|my|our|your|a|an|the|to|in|is|was|has|did|are|anyone|which|what|where|who|when|from|for|of|and|or|by|with|customer|customers|employee|staff|supplier|vendor|products?|items?|cashier|branch|outlet|shop|summary|details|report|history|status|design(?:er)?|settings?|format(?:ting)?|layout|logo|headers?|footers?|templates?|paper|printer|fonts?|width|margins?|sales?|total|how|many|count|number|highest|lowest|biggest|largest|smallest|top|average|cash|card|discount|tax|credit|debit|upi|paid|unpaid|pending|due|outstanding|open|cancelled|canceled|void|refunded|returned|refund|return|reprint|print|send|email|create|make|add|delete|edit|change|cancel|update|copy|show|find|get|list|check)\b/i.test(
       short[1]
     )
   )
