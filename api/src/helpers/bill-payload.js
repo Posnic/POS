@@ -658,6 +658,7 @@ function receiptDiscount(sale, branch) {
  */
 function buildBillPayload(sale = {}, branch = {}, options = {}) {
   branch = receiptBranch(sale, branch);
+  sale = require('../utils/transfer-allocation').receipt(sale, branch);
   const allocation = require('../utils/transfer-allocation').read(sale, branch);
   const items = itemLines(
     sale,

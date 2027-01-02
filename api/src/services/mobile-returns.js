@@ -297,6 +297,21 @@ async function preview(req) {
     })),
   };
 }
+function cashBinding(row) {
+  return {
+    cashReview: Object.hasOwn(row, 'cashReview') ? { $eq: row.cashReview } : { $exists: false },
+    digest: Object.hasOwn(row, 'digest') ? { $eq: row.digest } : { $exists: false },
+  };
+}
+async function matchesCashJournal(req, row) {
+  const entry = await req.db
+    .collection('mobile_sales')
+    .findOne(
+      { _id: row.journal, license: row.license, branchId: row.branchId, userId: row.userId },
+      { projection: { digest: 1, cashDecision: 1 } }
+    );
+  return entry && require('./mobile-cash-recovery').cashPlanMatches(row, entry);
+}
 async function confirm(req, deps = {}) {
   const filter = await scope(req);
   const { review } = req.body || {};
@@ -318,7 +333,7 @@ async function confirm(req, deps = {}) {
     fail('Review the original payment before refunding.', 409);
   // The newer confirmation path must not finalize an incompatible recovery
   // plan as ordinary cash, even if the receipt contains a matching amount.
-  if (!row.transfer && !row.replacement && !require('./mobile-cash-recovery').cashPlanMatches(row))
+  if (!row.transfer && !row.replacement && !(await matchesCashJournal(req, row)))
     fail('Check refund history at the till before retrying.', 409);
   // A retired cash draft can be checked only against the original posting.
   // Never fall through to the new-claim path on a missing selection.
@@ -412,6 +427,7 @@ async function confirm(req, deps = {}) {
     fail('Stock permission required.', 403);
   // Match the original preview even if the replacement is repriced below.
   const exact = {
+    ...cashBinding(row),
     ...identity,
     journal: row.journal,
     amount: row.amount,
@@ -691,6 +707,7 @@ async function finalize(req, row, deps, outcome) {
   const saved = await db.updateOne(
     {
       ...identity,
+      ...cashBinding(row),
       license: row.license,
       branchId: row.branchId,
       userId: row.userId,
@@ -723,7 +740,7 @@ async function finalize(req, row, deps, outcome) {
     });
     if (
       !stored ||
-      !require('./mobile-cash-recovery').cashPlanMatches(stored) ||
+      !(await matchesCashJournal(req, stored)) ||
       !require('node:util').isDeepStrictEqual(stored.outcome, outcome)
     )
       fail('Check refund history at the till before retrying.', 409);

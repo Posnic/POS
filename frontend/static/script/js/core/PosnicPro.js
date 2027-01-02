@@ -7623,7 +7623,16 @@ PosnicPro.taxsummaryreport = {
         async function load(yearly, review) {
             clear();
             var request = self.gstToken, branch = PosnicPro.local.get('branch_id_set');
-            function current() { return request === self.gstToken && branch === PosnicPro.local.get('branch_id_set'); }
+            function current() {
+                if (request !== self.gstToken || branch !== PosnicPro.local.get('branch_id_set')) return false;
+                var report = PosnicPro.userACL?.report;
+                if (report?.read && (!review || report.write)) return true;
+                clear();
+                file.val('');
+                message.text(PosnicPro.i18n.t('lang_you_do_not_have_permission_for_that','You do not have permission for that.'));
+                return false;
+            }
+            if (!current()) return;
             var t = PosnicPro.i18n.t;
             function failed(xhr) {
                 if (!current()) return;
@@ -7657,7 +7666,8 @@ PosnicPro.taxsummaryreport = {
             }
             if (!current()) return;
             var all = outlets.prop('checked') && $('#header_branch_switcher').length && !$('#header_branch_switcher').prop('hidden');
-            PosnicPro.post({url:'sales/gstPreparation' + (all ? '?outlets=registration' : ''), quietStatuses:[403,409,422], data:JSON.stringify(body)},function (res) {
+            var endpoint = 'sales/gstPreparation' + (all ? '?outlets=registration' : '');
+            PosnicPro.post({url:endpoint, quietStatuses:[403,409,422], data:JSON.stringify(body)},function (res) {
                 if (!current()) return;
                 var result = res.data;
                 if (!result || result.filingReady !== false) return failed();
@@ -7683,12 +7693,37 @@ PosnicPro.taxsummaryreport = {
                         });
                     }
                 }
-                save.prop('hidden',false).on('click.gst',function () {
-                    if (!current()) return;
+                function download() {
                     var url = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
                     var link = document.createElement('a');
                     link.href = url; link.download = 'GST-review-' + body.month + '.json'; link.click();
                     setTimeout(function () { URL.revokeObjectURL(url); },1000);
+                }
+                save.prop('hidden',false).prop('disabled',false).on('click.gst',function () {
+                    if (!current() || save.prop('disabled')) return;
+                    if (body.statement == null) return download();
+                    // Recheck the original statement on the same outlets. Never replay a review write.
+                    save.prop('disabled',true);
+                    function rejectDownload(xhr) {
+                        if (!current()) return;
+                        failed(xhr);
+                        output.empty();
+                        save.prop('hidden',true).off('click.gst');
+                    }
+                    PosnicPro.post({
+                        url:endpoint, quietStatuses:[403,409,422],
+                        data:JSON.stringify({month:body.month, yearly:false, statement:body.statement})
+                    },function (response) {
+                        if (!current()) return;
+                        var fresh = response?.data?.gstr2b;
+                        if (response?.data?.filingReady !== false || !rec?.batch || fresh?.batch !== rec.batch ||
+                            !Array.isArray(rec.events) ||
+                            JSON.stringify(fresh.events) !== JSON.stringify(rec.events)) {
+                            return rejectDownload({status:409});
+                        }
+                        save.prop('disabled',false);
+                        download();
+                    },rejectDownload);
                 });
             },failed);
         }

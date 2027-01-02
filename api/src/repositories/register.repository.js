@@ -1348,7 +1348,9 @@ class RegisterRepository {
                 lock_device_id: String(data.lock_device_id || 'unknown'),
               }),
         },
-        { $max: { updated_date: closeRevision }, $set: registerCollectionData }
+        { $max: { updated_date: closeRevision }, $set: registerCollectionData },
+        // A till can shut down immediately after the cashier closes the shift.
+        { writeConcern: { j: true } }
       );
 
       if (!updateResult.matchedCount) {

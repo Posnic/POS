@@ -160,4 +160,81 @@ function read(sale, branch) {
     fail();
   return value;
 }
-module.exports = { seal, read };
+
+// Keep the historical payment on the sale. Only the printable remaining
+// balance uses the reduced allocation.
+const printable = [
+  'sale_extra_discount',
+  'sales_sub_total',
+  'discount',
+  'tax',
+  'round_off',
+  'sales_total',
+  'items_subtotal',
+  'items_total',
+  'subtotal',
+  'total',
+  'sales_tax',
+  'sales_round_off',
+  'charges',
+  'captain_transfer_allocation',
+];
+function balance(sale, policy) {
+  return (
+    Money.toMinor(sale.sales_total, policy) -
+    (sale.return_refund_transactions || []).reduce(
+      (sum, tx) => sum + Money.toMinor(tx.amount, policy),
+      0
+    )
+  );
+}
+function receipt(sale, branch) {
+  const saved = sale.captain_return_receipt;
+  if (!saved || sale.sale_process !== 'PartialReturn') return sale;
+  const policy = Money.policy(branch);
+  if (
+    !sale.captain_transfer_allocation ||
+    sale.refund_reconciliation_pending ||
+    saved.source !== fingerprint(sale, policy, sale.captain_transfer_allocation)
+  )
+    fail();
+  const view = { ...sale, ...fields(saved.amounts, printable) };
+  const reduced = read(view, branch);
+  if (!reduced || reduced.totalMinor !== balance(sale, policy)) fail();
+  return view;
+}
+function returnReceiptFields(sale, changes, branch, refund) {
+  if (!sale.captain_transfer_allocation || changes.sale_process !== 'PartialReturn') return;
+  try {
+    const prior = receipt(sale, branch);
+    const reduced = require('../services/captain-transfer-edit').reduce(
+      prior,
+      { items: changes.items },
+      branch
+    );
+    if (!reduced) return;
+    const policy = Money.policy(branch);
+    if (
+      balance(sale, policy) - Money.toMinor(refund, policy) !==
+      reduced.captain_transfer_allocation.totalMinor
+    )
+      return;
+    const amounts = Object.fromEntries(
+      Object.entries(reduced).filter(([k]) => printable.includes(k))
+    );
+    if (prior.sale_extra_discount !== undefined)
+      amounts.sale_extra_discount = prior.sale_extra_discount;
+    const current = { ...sale, ...changes };
+    read({ ...current, ...fields(amounts, printable) }, branch);
+    return {
+      captain_return_receipt: {
+        source: fingerprint(current, policy, sale.captain_transfer_allocation),
+        amounts,
+      },
+    };
+  } catch {
+    // An unavailable projection must not prevent settling a recorded refund.
+    // Ordinary receipt validation still rejects an inconsistent bill.
+  }
+}
+module.exports = { seal, read, receipt, returnReceiptFields };

@@ -158,3 +158,24 @@ test('Keep recovery skips an identical row and refuses to overwrite a changed on
   await manager._publishStage(db, stage, false, true);
   assert.deepEqual(writes, [rows[1]]);
 });
+
+test('an incomplete publication plan is removed after ENOSPC and retry can publish', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'posnic-plan-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const manager = new BackupManager({ userDataPath: root });
+  manager._checkPendingWork = async () => {};
+  const write = fs.writeFileSync;
+  const fault = t.mock.method(fs, 'writeFileSync', (file, data, options) => {
+    write(file, data.slice(0, 10), options);
+    throw Object.assign(new Error('Simulated disk full'), { code: 'ENOSPC' });
+  });
+  const save = () => manager._recordPublication({}, [], true, 'a'.repeat(64));
+  await assert.rejects(save(), { code: 'ENOSPC' });
+  fault.mock.restore();
+  assert.deepEqual(fs.readdirSync(root).filter(name => name.startsWith('restore-publication')), []);
+  await save();
+  const plan = fs.readFileSync(manager.restorePlan, 'utf8');
+  assert.equal(JSON.parse(plan).digest, 'a'.repeat(64));
+  await assert.rejects(save(), { code: 'EEXIST' });
+  assert.equal(fs.readFileSync(manager.restorePlan, 'utf8'), plan);
+});

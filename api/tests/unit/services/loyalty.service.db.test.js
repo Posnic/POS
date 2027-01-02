@@ -33,6 +33,7 @@ function matches(doc, query) {
     const qv = query[k];
     const dv = doc[k];
     if (qv && typeof qv === 'object' && !(qv instanceof ObjectId)) {
+      if ('$eq' in qv) return String(dv) === String(qv.$eq);
       if ('$in' in qv) return qv.$in.map(String).includes(String(dv));
       if ('$gt' in qv) return Number(dv) > Number(qv.$gt);
     }
@@ -217,6 +218,27 @@ describe('LoyaltyService.applyRedeemPoints (DB)', () => {
 
     expect(second.data.duplicate).toBe(true);
     expect(customers._docs[0].loyalty.points).toBe(20); // still 20, not -10
+  });
+});
+
+describe('LoyaltyService.reverse (DB)', () => {
+  let svc;
+  beforeEach(() => {
+    svc = new LoyaltyService();
+    BaseModel.license = 'lic-test';
+  });
+  afterEach(() => {
+    BaseModel.getDb = undefined;
+  });
+
+  // Wallet updates use MongoDB pipelines. See loyalty-replay.test.js for the real DB cases.
+  test('does nothing when the sale has no loyalty rows', async () => {
+    const customers = makeCollection([]);
+    const ledger = makeCollection([]);
+    BaseModel.getDb = jest.fn().mockResolvedValue(makeDb({ customers, loyalty_ledger: ledger }));
+    const r = await svc.reverse(SALE_ID);
+    expect(r.status).toBe(true);
+    expect(r.data.reversed).toBe(0);
   });
 });
 

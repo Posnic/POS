@@ -5233,9 +5233,6 @@ class SalesRepository {
         };
       }
 
-      if (saleDocument.refund_reconciliation_pending) {
-        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
-      }
       if (saleDocument.external_sale)
         return {
           status: false,
@@ -5243,6 +5240,35 @@ class SalesRepository {
           message:
             'Use the marketplace extension to record the refund and physical return separately.',
         };
+      const reviewed = [
+        mobileReviewId,
+        tillReturnRequestId,
+        recordRefundAudit,
+        expectedRefund,
+        expectedVersion,
+        reviewExpires,
+        beforeRefund,
+      ].some((value) => value !== undefined);
+      const recovery = require('../services/return-stock-recovery');
+      const identity =
+        !preview &&
+        !reviewed &&
+        recovery.scope(saleDocument, BaseModel.loggedUser, payload, deviceId, BaseModel);
+      if (saleDocument.refund_reconciliation_pending) {
+        if (
+          identity &&
+          (await recovery
+            .resume(db, saleDocument, identity, payload.expected_return_count)
+            .catch(() => false))
+        )
+          return {
+            status: false,
+            statusCode: 409,
+            data: null,
+            message: 'Return history changed. Reopen the receipt and review the remaining items.',
+          };
+        return { status: false, statusCode: 409, data: null, message: incompleteRefund };
+      }
 
       const branchId =
         saleDocument.branch_id || saleDocument.branch || BaseModel.currentBranch || null;
@@ -5630,11 +5656,32 @@ class SalesRepository {
         if (remainingQty <= 0) continue;
         const gross = recordedReturnLineTotal(line);
         const returnedGross = round((gross * returnedQty) / originalQty, currencyDigits);
+        const remainingAmount = round(gross - returnedGross, currencyDigits);
+        // A split table order has both kitchen and till fields. Receipt readers
+        // prefer quantity over item_quantity, even after a partial return.
+        const aliases = {};
+        if (saleDocument.captain_transfer_allocation) {
+          if ('quantity' in line) aliases.quantity = remainingQty;
+          if ('qty' in line) aliases.qty = remainingQty;
+          if ('total' in line) aliases.total = remainingAmount;
+          if ('item_total' in line) aliases.item_total = remainingAmount;
+          if ('totalSubminor' in line)
+            aliases.totalSubminor = Math.round(remainingAmount * 10 ** currencyDigits) * 1000000;
+          if (line.item_subtotal != null) {
+            const base = toNumberSafe(line.item_subtotal);
+            aliases.item_subtotal = round(
+              base - round((base * returnedQty) / originalQty, currencyDigits),
+              currencyDigits
+            );
+          }
+        }
         itemsSale.push({
           ...line,
+          ...aliases,
           item_quantity: remainingQty,
+
           ...allocatedTax(line, returnedQty, true),
-          total_amount: round(gross - returnedGross, currencyDigits),
+          total_amount: remainingAmount,
           ...(line.company_price_total != null
             ? {
                 company_price_total:
@@ -6132,6 +6179,35 @@ class SalesRepository {
       const originalTax = require('../services/tax-reporting/snapshot').originalTaxSnapshot(
         saleDocument
       );
+      const beforeReturn = saleDocument;
+      let record = null;
+      if (identity && !refundSession && !drawer && !returnRegisterId) {
+        const plan = [];
+        await restoreStock(plan);
+        if (plan.length) {
+          const updates = calculateTotals({
+            ...saleDocument,
+            items_return: [...(saleDocument.items_return || []), itemsReturnData],
+          });
+          const loyalty = saleDocument.customer_id
+            ? {
+                returnedShare: fullLoyaltyReturn
+                  ? 1
+                  : originalGross > 0
+                    ? (priorGross + itemsTotalAmount) / originalGross
+                    : 0,
+              }
+            : null;
+          record = await recovery.stage(
+            db,
+            identity,
+            itemsReturnData.returnArray,
+            updates,
+            plan,
+            loyalty
+          );
+        }
+      }
       const pushReturnResult = await salesCollection
         .updateOne(
           {
@@ -6193,6 +6269,7 @@ class SalesRepository {
         });
 
       if (!pushReturnResult.modifiedCount) {
+        await recovery.discard(db, record);
         if (drawer) await drawer.cancel();
         await releaseReturnLock();
         return {
@@ -6205,7 +6282,8 @@ class SalesRepository {
         };
       }
 
-      try {
+      async function restoreStock(plan) {
+        const staged = new Map();
         const stockLogsRepository = new StockLogsRepository();
 
         for (const item of returnItems) {
@@ -6244,19 +6322,25 @@ class SalesRepository {
           // Other receipts may restock the same SKU while this receipt is locked.
           // Take the movement's opening balance from the atomic update's pre-image.
           const openingQuantity = { $toDouble: balanceInput };
-          const itemDoc = await itemsCollection.findOneAndUpdate(
-            { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
-            [
-              {
-                $set: {
-                  available_quantity: stockBalanceExpression(openingQuantity, itemQty),
-                  // Sync reads the item independently of the refund and its stock log.
-                  updated_date: '$$NOW',
-                },
-              },
-            ],
-            { returnDocument: 'before', includeResultMetadata: false, ...refundOptions }
-          );
+          const itemDoc = plan
+            ? staged.get(String(itemObjectId)) ||
+              (await itemsCollection.findOne({
+                ...itemFilter,
+                track_inventory: { $in: [true, 'true'] },
+              }))
+            : await itemsCollection.findOneAndUpdate(
+                { ...itemFilter, track_inventory: { $in: [true, 'true'] } },
+                [
+                  {
+                    $set: {
+                      available_quantity: stockBalanceExpression(openingQuantity, itemQty),
+                      // Sync reads the item independently of the refund and its stock log.
+                      updated_date: '$$NOW',
+                    },
+                  },
+                ],
+                { returnDocument: 'before', includeResultMetadata: false, ...refundOptions }
+              );
           if (!itemDoc) continue;
           const openingBalance = Number(itemDoc.available_quantity || 0);
           const closingBalance = stockBalance(openingBalance, itemQty);
@@ -6278,6 +6362,20 @@ class SalesRepository {
             changed_by_userid: BaseModel.loggedUser,
             changed_by: BaseModel.loggedUserName || 'System',
           };
+          if (plan) {
+            const operationId = new MongooseObjectId();
+            plan.push({
+              previous: itemDoc.last_return_stock_id ?? null,
+              raw: itemDoc.available_quantity ?? null,
+              log: { ...stockLog, operationId },
+            });
+            staged.set(String(itemObjectId), {
+              ...itemDoc,
+              available_quantity: closingBalance,
+              last_return_stock_id: operationId,
+            });
+            continue;
+          }
           // An acknowledgement can be lost after the stock log is inserted.
           // Retry only the idempotent log upsert. The item balance already changed.
           const writeLog = () =>
@@ -6289,6 +6387,10 @@ class SalesRepository {
           if (!logged.status && (refundSession || !(await writeLog()).status))
             throw new Error('Refund stock movement could not be recorded');
         }
+      }
+      try {
+        if (record) await recovery.apply(db, record);
+        else await restoreStock();
       } catch (e) {
         // Retry only a server-aborted stock write. An ambiguous commit must
         // never restart the refund, even when the client loses its connection.
@@ -6322,11 +6424,7 @@ class SalesRepository {
         throw Object.assign(new Error(incompleteRefund), { status: 409 });
       }
 
-      try {
-        saleDocument =
-          (await salesCollection.findOne({ _id: saleObjectId, ...licenseFilter }, refundOptions)) ||
-          saleDocument;
-
+      function calculateTotals(saleDocument) {
         const extra_discount = Number(saleDocument.extra_discount || 0);
         let return_extra_discount = 0;
         let return_sale_amount = 0;
@@ -6364,7 +6462,7 @@ class SalesRepository {
             const itemDiscountPercentage = Number(documents.item_discount_percentage || 0);
             const taxTypeDoc = documents.tax_type === 'exclusive' ? 'exclusive' : 'inclusive';
 
-            let itemDiscountAmountMultiple = 0;
+            let itemDiscountAmountMultiple;
 
             if (itemDiscount > 0 && itemTax > 0) {
               itemDiscountAmountMultiple = itemDiscount * itemQuantity;
@@ -6423,7 +6521,6 @@ class SalesRepository {
                   subtotal_amount: taxQuantityMultiple + itemDiscountAmountMultiple,
                 });
               }
-              itemDiscountAmountMultiple = 0;
             } else if (itemTax > 0) {
               if (taxTypeDoc === 'exclusive') {
                 const itemSubTaxTotalCalculation = (itemAmount / 100) * itemTax;
@@ -6496,15 +6593,6 @@ class SalesRepository {
         );
         const base_sale_discount = Number(saleDocument.discount || 0);
         const base_sale_tax = Number(saleDocument.tax || 0);
-        let base_sale_company = Number(saleDocument.total_companyprice || 0);
-
-        if (!base_sale_company && Array.isArray(originalSaleItems)) {
-          base_sale_company = originalSaleItems.reduce(
-            (sum, line) =>
-              sum + Number(line && line.company_price_total ? line.company_price_total : 0),
-            0
-          );
-        }
 
         const sale_subtotal_amount = Math.max(
           base_sale_subtotal -
@@ -6644,20 +6732,39 @@ class SalesRepository {
           return_extra_discount: round(Math.abs(return_extra_discount), currencyDigits),
           total_companyprice: sale_company_amount,
         };
-
-        const updatedSale = await salesCollection.updateOne(
-          {
-            _id: saleObjectId,
-            ...licenseFilter,
-            'return_refund_lock.token': lockToken,
-          },
-          {
-            $set: updateData,
-          },
-          refundOptions
-        );
-        if (!updatedSale.matchedCount) throw new Error('Refund lock lost while updating totals');
-
+        return {
+          ...updateData,
+          ...require('../utils/transfer-allocation').returnReceiptFields(
+            beforeReturn,
+            updateData,
+            branchSettings || {},
+            itemsReturnData.returnArray.itemsTotalAmount
+          ),
+        };
+      }
+      try {
+        const updateData =
+          record?.updates ||
+          calculateTotals(
+            (await salesCollection.findOne(
+              { _id: saleObjectId, ...licenseFilter },
+              refundOptions
+            )) || saleDocument
+          );
+        if (!record) {
+          const updatedSale = await salesCollection.updateOne(
+            {
+              _id: saleObjectId,
+              ...licenseFilter,
+              'return_refund_lock.token': lockToken,
+            },
+            {
+              $set: updateData,
+            },
+            refundOptions
+          );
+          if (!updatedSale.matchedCount) throw new Error('Refund lock lost while updating totals');
+        }
         drawerTotals = updateData;
       } catch (aggErr) {
         console.error('Error updating sale aggregates for return:', aggErr);
@@ -6691,37 +6798,50 @@ class SalesRepository {
           await reconcile();
         }
       }
-      const settled = await salesCollection.updateOne(
-        {
-          _id: saleObjectId,
-          ...licenseFilter,
-          'return_refund_lock.token': lockToken,
-          'refund_reconciliation_pending.return_id': itemsReturnData.returnArray.returnId,
-          ...(drawer && !refundSession
-            ? {
-                return_refund_transactions: {
-                  $elemMatch: {
-                    return_id: returnId,
-                    cashregister_id: returnRegisterId,
-                    created_at: now,
+      const settled = await salesCollection
+        .updateOne(
+          {
+            _id: saleObjectId,
+            ...licenseFilter,
+            'return_refund_lock.token': lockToken,
+            'refund_reconciliation_pending.return_id': itemsReturnData.returnArray.returnId,
+            ...(drawer && !refundSession
+              ? {
+                  return_refund_transactions: {
+                    $elemMatch: {
+                      return_id: returnId,
+                      cashregister_id: returnRegisterId,
+                      created_at: now,
+                    },
                   },
-                },
-              }
-            : {}),
-        },
-        {
-          $unset: { refund_reconciliation_pending: '' },
-          ...(drawer && !refundSession
-            ? {
-                $set: {
-                  'return_refund_transactions.$.drawer_settlement': drawer.settlement(drawerTotals),
-                },
-              }
-            : {}),
-        },
-        refundOptions
-      );
+                }
+              : {}),
+          },
+          {
+            $unset: {
+              refund_reconciliation_pending: 1,
+              ...(!drawer && !reviewed && beforeReturn.captain_transfer_allocation
+                ? { return_refund_lock: 1 }
+                : {}),
+            },
+            ...(record ? { $set: drawerTotals } : {}),
+            ...(drawer && !refundSession
+              ? {
+                  $set: {
+                    'return_refund_transactions.$.drawer_settlement':
+                      drawer.settlement(drawerTotals),
+                  },
+                }
+              : {}),
+          },
+          refundSession ? refundOptions : { writeConcern: { j: true } }
+        )
+        .catch((error) => {
+          if (!record) throw error;
+          throw Object.assign(new Error(incompleteRefund, { cause: error }), { status: 409 });
+        });
       if (!settled.matchedCount) throw Object.assign(new Error(incompleteRefund), { status: 409 });
+      await recovery.discard(db, record);
       if (drawer) {
         try {
           await drawer.finish(drawerTotals);
@@ -12466,6 +12586,9 @@ class SalesRepository {
             /* From the request first: an amendment carries the note the person
                just typed, and the stored copy is the one before it. */
             item_description: String(item.item_note || item.item_description || ''),
+            // Legacy tickets without a line ID suppress catalogue descriptions.
+            // Keep the explicit kitchen instruction separate on the new round.
+            ...(typeof item.item_note === 'string' ? { item_note: item.item_note } : {}),
             /*
              * Same order for the spice level, and the stored line is read
              * through existingIndex rather than oldItemsData because that map
@@ -12695,6 +12818,19 @@ class SalesRepository {
           );
         for (const key of Object.keys(updateFields)) delete updateFields[key];
         Object.assign(updateFields, reconciled);
+        // An unpaid split has its own outstanding amounts. Refresh both in
+        // the same write, without replacing a tender from another terminal.
+        const { paidAmount, transferPaymentFilter } = require('../services/captain-sale-payment');
+        if (
+          orderDoc.payment_status === 'Unpaid' &&
+          paidAmount(orderDoc) === 0 &&
+          Number(orderDoc.partial_balance || 0) === 0 &&
+          !orderDoc.captain_payments?.length &&
+          !orderDoc.payment_correction_pending
+        ) {
+          Object.assign(editFilter, transferPaymentFilter(orderDoc));
+          updateFields.balance = updateFields.payment_pending = reconciled.sales_total;
+        }
       }
 
       if (preview) {
