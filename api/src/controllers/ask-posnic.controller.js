@@ -2147,9 +2147,9 @@ class AskPosnicController {
             req.user,
             req.assistFeatureValues
           ) ||
-          orderCheck.guidance(question, communityPurchases) ||
+          orderCheck.guidance(question, communityPurchases, unverifiedCloud) ||
           purchaseReturn.guidance(question, communityPurchases) ||
-          (communityPurchases &&
+          ((communityPurchases || (unverifiedCloud && supplierBalances.matches(question))) &&
             (manualSupplier = await supplierBalances.manualBalance(req, question))) ||
           supplierBalances.guidance(
             question,

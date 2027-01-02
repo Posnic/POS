@@ -250,6 +250,8 @@ async function manualBalance(req, question) {
   } else if (!target && !matches(question)) return;
   const name = target?.name;
   if (name && !/^[\p{L}\p{M}\d .&’'_-]+$/u.test(name)) return;
+  if (!name && /\p{Script=Devanagari}/u.test(question))
+    return 'Purchases में ऑर्डर खोलें और Supplier invoices and payments चुनें।\nकुल बकाया के लिए Supplier balance और हर बिल के लिए Outstanding देखें।';
   return balanceSteps(/\p{Script=Tamil}/u.test(question), name);
 }
 

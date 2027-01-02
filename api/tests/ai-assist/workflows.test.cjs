@@ -59199,6 +59199,26 @@ test('supplier price comparisons reconcile received costs, ties, historical chan
       lines:r.items.map(i=>({sku:i.item_sku,qty:i.item_quantity,received:i.qty_received,unit:i.item_unit,price:i.item_price}))}))},null,2));
 });
 
+test('Manual supplier reports explain balances and the last stock arrival without reading amounts',async()=>{
+ cloud=false;
+ for(const state of ['community','unknown']){
+  subscriptionState=state;
+  for(const [question,expected] of [
+   ['सभी सप्लायर को कितना देना है?',/Purchases.*खोलें.*\n.*Supplier balance/],
+   ['कौन से वेंडर लेट डिलीवरी करते हैं?',/Purchases.*\n.*तारीख/],
+   ['லேட் டெலிவரி செய்யும் வெண்டர்கள் யார்?',/Purchases.*\n.*தேதி/],
+   ['Which vendors deliver late?',/Purchases.*\n.*last.*arrived/],
+   ['Uh let me check which vendors... actually I need the outstanding balances we owe, yes please.',/Purchases.*\n.*Supplier balance/]
+  ]){
+   const r=await ask(question);
+   assert.match(r.answer,expected,question+' '+r.answer);
+   assert.equal(r.mode,'purchase_guide');
+   assert.ok(!r.presentations&&!r.metrics&&!r.proposal&&!r.action);
+   assert.ok(r.answer.split('\n').length<=3);
+  }
+ }
+});
+
 test('supplier debt wording keeps named, dated and payment history questions out of all-outlet totals',async()=>{
   const delivery=require('../../src/services/ai-assist-supplier-performance');
   for(const q of ['कल कौन से वेंडर लेट डिलीवरी करते हैं?','லேட் டெலிவரி செய்யும் வெண்டர்கள் யார் Chennai?'])assert.ok(!delivery.intent(q));
