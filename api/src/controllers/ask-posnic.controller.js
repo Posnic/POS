@@ -5454,6 +5454,19 @@ class AskPosnicController {
               data.report_guide === 'top_items' ? period : undefined
             ) || data.answer;
         if (
+          shorthand?.earningsLocale &&
+          (data.cloud_offer === 'signup' || unverifiedCloud) &&
+          data.answer === prompt.answer
+        ) {
+          const guide = require('../services/ai-assist-daily-report').earningsGuide(
+            shorthand.earningsLocale,
+            preferences.response_language,
+            period,
+            intent
+          );
+          if (guide) data.answer = guide;
+        }
+        if (
           intent === 'recent_sales' &&
           (data.cloud_offer === 'signup' || unverifiedCloud) &&
           recentLookup?.count &&
@@ -8261,7 +8274,8 @@ class AskPosnicController {
                 selectedReport?.label || question,
                 intent,
                 preferences.response_language,
-                period
+                period,
+                shorthand?.earningsLocale
               )
             : null,
           followup.includeSales

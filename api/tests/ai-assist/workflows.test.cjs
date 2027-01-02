@@ -54710,6 +54710,45 @@ test('report choices follow current module access in new and reopened chats',asy
   assert.deepEqual((await saved(options)).suggestions,options.suggestions);
 });
 
+test('Spoken profit questions preserve the requested week or month and expense basis',async t=>{
+  await useDailyReportClock(t);
+  const date=new Date();
+  await db.collection('sales').insertOne({...scope,date,sale_process:'Add',payment_mode:'Cash',payment_status:'Paid',items_total:125,sales_total:125,total_companyprice:60});
+  await db.collection('expenses').insertOne({...scope,date,amount:15});
+  for(const [q,intent,period,value] of [
+    ['இந்த மாதத்தில் பொருள் விலைக்கு பிறகு மற்றும் செலவுகளுக்குப் பிறகு எவ்வளவு வருமானம் கிடைத்தது?','profit','month','50.00'],
+    ['இந்த வாரம் பொருள் விலைக்கு பிறகு ஆனால் கடை செலவுகளுக்கு முன் வருமானம் எவ்வளவு?','gross_profit','week','65.00'],
+    ['इस हफ़्ते प्रोडक्ट की लागत के बाद लेकिन दुकान के खर्चों से पहले कितना पैसा कमाया गया?','gross_profit','week','65.00'],
+    ['Let’s see… the money earned after product cost but before shop expenses this week—how much is that? I mean, gross profit before overheads.','gross_profit','week','65.00'],
+    ['इस महीने सामान की लागत के बाद लेकिन खर्चों से पहले कितना मुनाफा हुआ?','gross_profit','month','65.00']
+  ]){
+    const r=await ask(q);
+    assert.deepEqual([r.intent,r.period,r.metrics?.[0]?.value],[intent,period,value],q+' '+r.answer);
+    if(q.startsWith('இந்த'))assert.match(r.answer,period==='month'?/இந்த மாதம்.*நிகர லாபம்/:/இந்த வாரம்.*மொத்த லாபம்/);
+    if(q.startsWith('इस'))assert.match(r.answer,/इस .*सकल लाभ/);
+  }
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    for(const [q,expected] of [
+      ['இந்த மாதத்தில் பொருள் விலைக்கு பிறகு மற்றும் செலவுகளுக்குப் பிறகு எவ்வளவு வருமானம் கிடைத்தது?',/இந்த மாதம்.*Sales History[\s\S]*நிகர லாபம்/],
+      ['इस हफ़्ते प्रोडक्ट की लागत के बाद लेकिन दुकान के खर्चों से पहले कितना पैसा कमाया गया?',/इस हफ़्ते.*Sales History[\s\S]*सकल लाभ/],
+      ['Earnings after product costs before overheads this week',/This week.*Sales History[\s\S]*excluding tax/]
+    ]){
+      const r=await ask(q);
+      assert.match(r.answer,expected);
+      assert.ok(!r.metrics&&!r.presentation&&r.answer.split('\n').length<=3);
+    }
+  }
+  const {counterReport}=require('../../src/services/ai-assist-daily-measure');
+  for(const q of ['इस हफ़्ते चाय की लागत के बाद लेकिन खर्चों से पहले कितना मुनाफा हुआ?',
+    'இந்த வாரம் பொருள் விலைக்கு பிறகு ஆனால் கடை செலவுகளுக்கு முன் வருமானம் எவ்வளவு சென்னை?',
+    'Money earned after product cost but before shop expenses this week in Mumbai',
+    'Money earned after product cost but before shop expenses this week. I mean, net profit after expenses.']){
+    assert.ok(!counterReport(q)?.question,q);
+  }
+});
+
 test('earnings clarification keeps the chosen period and distinguishes revenue, net profit and missing cost',async t=>{
   await useDailyReportClock(t);
   const previous=require('moment-timezone').tz('Asia/Kolkata').subtract(1,'day').hour(12).toDate();
