@@ -1617,7 +1617,10 @@ function fallback(question, reason) {
       answer: 'Tax on an item, shop default or tax collected? For an item, give its name or SKU.',
       suggestions: [reportLabels.default_tax, reportLabels.tax],
     };
-  if (/^(?:what (?:do (?:i|we) need to|should (?:i|we)) top up|what needs topping up)$/.test(topic))
+  if (
+    /^top[ -]?up$/.test(topic) ||
+    /^(?:what (?:do (?:i|we) need to|should (?:i|we)) top up|what needs topping up)$/.test(topic)
+  )
     return {
       answer: 'Are you checking stock to replenish or cash in the till?',
       suggestions: [reportLabels.low_stock, reportLabels.cash_balance],

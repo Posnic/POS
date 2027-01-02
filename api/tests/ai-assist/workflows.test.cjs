@@ -56050,10 +56050,14 @@ test('stock ambiguities offer relevant reports without claiming a movement or a 
   const users=db.collection('users');
   const original=await users.findOneAndUpdate({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
   t.after(()=>users.updateOne({_id:owner},{$set:{access:original.access}}));
-  const restricted=await post('ask',{question:'What needs topping up?'},{bearer:staffToken});
-  assert.ok(!restricted.suggestions?.includes("Show today's cash balance"));
+  const restricted=await post('ask',{question:'Top up?'},{bearer:staffToken});
+  assert.deepEqual(restricted.suggestions,['Show low stock']);
   await item('SHORT',{available_quantity:-2});
-  const top=await ask('What do I need to top up?');
+  const refill=await ask('What do I need to top up?');
+  assert.equal(refill.intent,'low_stock',refill.answer);
+  assert.match(refill.answer,/Drink SHORT · -2 on hand/);
+  assert.ok(!refill.action&&!refill.proposal);
+  const top=await ask('Top up?');
   assert.match(top.answer,/stock.*cash/i);
   assert.deepEqual(top.suggestions,['Show low stock',"Show today's cash balance"]);
   const trend=await ask('Which items have gone negative?');
