@@ -1032,6 +1032,11 @@ class RegisterRepository {
           : NaN;
       const entries = row?.cashInOutDetail;
       const original = entries?.[index];
+      const conflict = {
+        status: false,
+        statusCode: 409,
+        message: 'Check the entry and enter a reason for the reversal.',
+      };
       const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
       if (
         !Number.isSafeInteger(index) ||
@@ -1041,24 +1046,36 @@ class RegisterRepository {
         (data.movement_revision ?? 0) !== (row.cashMovementRevision ?? 0) ||
         original.legacy_summary ||
         original.reversal_of != null ||
-        entries.some((entry) => entry?.reversal_of === index) ||
         !reason ||
         reason.length > 500
       )
-        return {
-          status: false,
-          statusCode: 409,
-          message: 'Check the entry and enter a reason for the reversal.',
-        };
+        return conflict;
       const money = snapshot(row);
+      const incoming = toMinor(original.cashin_amount, money);
+      const outgoing = toMinor(original.cashout_amount, money);
+      if (incoming < 0 || outgoing < 0) return conflict;
+      const mixed = incoming > 0 && outgoing > 0;
+      // Older clients can omit the side only when the row is unambiguous.
+      // An older reversal without a side always cancelled the entire row.
+      const side = data.type ?? (mixed ? null : incoming > 0 ? 'in' : 'out');
+      if (side === 'in' ? incoming === 0 : side !== 'out' || outgoing === 0) return conflict;
+      const opposite = side === 'in' ? 'out' : 'in';
+      if (
+        entries.some(
+          (entry) =>
+            entry?.reversal_of === index && (!mixed || entry.reversal_type !== opposite)
+        )
+      )
+        return conflict;
       const reversal = {
         movement_id: String(new ObjectId()),
         actor_id: filter.current_user_id,
         recorded_at: new Date(),
         reversal_of: index,
         reason,
-        cashin_amount: fromMinor(toMinor(original.cashout_amount, money), money),
-        cashout_amount: fromMinor(toMinor(original.cashin_amount, money), money),
+        ...(mixed ? { reversal_type: side } : {}),
+        cashin_amount: side === 'out' ? fromMinor(outgoing, money) : 0,
+        cashout_amount: side === 'in' ? fromMinor(incoming, money) : 0,
       };
       const result = await collection.updateOne(
         { ...filter, cashInOutDetail: { $eq: entries } },

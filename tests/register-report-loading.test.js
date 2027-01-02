@@ -936,3 +936,25 @@ test('cash correction stays bound to the displayed shift and reloads after a los
   confirm();
   assert.equal(writes.length, 1);
 });
+
+test('mixed cash reversal leaves only the other side available for correction', t => {
+  const s = screen(true);
+  t.after(() => s.dom.window.close());
+  const { $, registers, writes } = s;
+  $('body').append(read('frontend/modules/register_write.html'));
+  $.fn.modal = function () { return this; };
+  registers.cashReportRegister('till');
+  respond(s, data({ cashInOutDetail: [
+    { cashin_amount: 0.7, cashout_amount: 0.8, movement_id: 'mixed-entry-01' },
+    { cashin_amount: 0, cashout_amount: 0.7, reversal_of: 0, reversal_type: 'in', reason: 'Duplicate' }
+  ] }));
+  loaded(s);
+  assert.equal($('.delete-cashinout-btn').length, 1);
+  $('.cash_Outtable .delete-cashinout-btn').trigger('click');
+  $('#cash_reversal_reason').val('Duplicate payout');
+  $('#confirm_delete_cashinout').trigger('click');
+  assert.equal(writes.length, 1);
+  const payload = JSON.parse(writes[0][0].data);
+  assert.equal(payload.index, 0);
+  assert.equal(payload.type, 'out');
+});

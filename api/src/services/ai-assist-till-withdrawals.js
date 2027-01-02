@@ -22,7 +22,8 @@ function matches(question) {
 function summarize(session, start, end, money) {
   const entries = movements(session);
   if (!Array.isArray(entries)) throw Error('Missing journal');
-  const reversed = new Set();
+  const reversedIn = new Set();
+  const reversedOut = new Set();
   const amounts = entries.map((entry) => {
     const amount = (value) => {
       if (value == null) return 0;
@@ -40,6 +41,9 @@ function summarize(session, start, end, money) {
   for (const [index, entry] of entries.entries()) {
     const ref = entry.reversal_of;
     if (ref == null) continue;
+    const side = entry.reversal_type;
+    const undoIn = side == null || side === 'in';
+    const undoOut = side == null || side === 'out';
     if (
       !Number.isInteger(ref) ||
       ref < 0 ||
@@ -49,17 +53,19 @@ function summarize(session, start, end, money) {
       !(entry.recorded_at instanceof Date) ||
       !(entries[ref].recorded_at instanceof Date) ||
       entry.recorded_at < entries[ref].recorded_at ||
-      reversed.has(ref) ||
-      amounts[ref].out !== amounts[index].incoming ||
-      amounts[ref].incoming !== amounts[index].out
+      (undoIn && reversedIn.has(ref)) ||
+      (undoOut && reversedOut.has(ref)) ||
+      (undoOut ? amounts[ref].out : 0) !== amounts[index].incoming ||
+      (undoIn ? amounts[ref].incoming : 0) !== amounts[index].out
     )
       throw Error('Unmatched reversal');
-    reversed.add(ref);
+    if (undoIn) reversedIn.add(ref);
+    if (undoOut) reversedOut.add(ref);
   }
   let count = 0,
     total = 0;
   for (const [index, entry] of entries.entries()) {
-    if (entry.reversal_of != null || reversed.has(index) || !amounts[index].out) continue;
+    if (entry.reversal_of != null || reversedOut.has(index) || !amounts[index].out) continue;
     const at = entry.recorded_at;
     if (!(at instanceof Date) || !Number.isFinite(at.valueOf()) || entry.legacy_summary)
       throw Error('Missing withdrawal date');
