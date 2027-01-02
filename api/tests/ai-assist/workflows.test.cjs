@@ -57942,6 +57942,18 @@ test('a late provider acknowledgement cannot clear interrupted delivery review',
     JSON.stringify({at,outcome,history:held.activity,enabled:held.enabled,attempts,transport:'isolated'},null,2));
 });
 
+test('schedule retries keep the original outlet and operator creation identity',async()=>{
+  const draft=(await ask("Every morning at 8:15 send me yesterday's sales summary")).schedule_setup;
+  const input={...draft,request_id:crypto.randomUUID(),destination:'schedule@example.invalid',channel:'email',timezone:'UTC'};
+  const first=await post('schedules',input,{status:201});
+  const again=await post('schedules',input,{status:201});
+  assert.equal(again._id,first._id);
+  const rows=await db.collection('ask_posnic_schedules').find({_id:new ObjectId(first._id)}).toArray();
+  assert.equal(rows.length,1);
+  assert.deepEqual([rows[0].license,rows[0].branch_id,rows[0].user_id],[license,branch,owner].map(String));
+  assert.ok(!rows[0].password&&!rows[0].api_key);
+});
+
 test('owner schedule controls prevent replay, preserve cadence and record worker outcomes',async()=>{
   const runner=require('../../src/services/ask-posnic-runner.service');
   const col=db.collection('ask_posnic_schedules');

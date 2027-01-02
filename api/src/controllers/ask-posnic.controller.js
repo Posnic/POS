@@ -356,11 +356,19 @@ function aiContext(req) {
 }
 
 function scheduleContext(req) {
-  const value = platform.scope(req);
+  // A schedule survives this session. Bind it to the validated outlet and
+  // operator IDs only, never to a fallback session branch or account record.
+  const { toObjectId, TenantContextError } = require('../utils/tenant-context');
+  const tenant = req.tenantContext;
+  const license = toObjectId(tenant?.licenseId);
+  const branch = toObjectId(tenant?.branchId);
+  const operator = toObjectId(req.user?._id || req.user?.id);
+  if (!tenant?.validated || !license || !branch || !operator)
+    throw new TenantContextError('A verified outlet and operator are required for schedules.');
   return {
-    licenseId: value.license,
-    branchId: value.branch_id,
-    userId: value.user_id,
+    licenseId: license.toHexString(),
+    branchId: branch.toHexString(),
+    userId: operator.toHexString(),
     timezone: req.user?.settings?.time_zone || 'UTC',
   };
 }
