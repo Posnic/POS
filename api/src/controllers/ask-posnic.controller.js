@@ -5314,6 +5314,15 @@ class AskPosnicController {
               ? 'In Sales History, check the item lines in each period.\nCompare amounts before tax after returns and discounts.'
               : assistant.salesComparisonGuide();
         }
+        if ((data.cloud_offer === 'signup' || unverifiedCloud) && explainProfit) {
+          const gross =
+            followup.comparison_metric === 'gross_profit' || /\bgross profit\b/i.test(question);
+          data.answer =
+            'Compare sales before tax and the cost of goods sold for both periods.\n' +
+            (gross
+              ? 'Check whether purchase costs or discounts changed your gross profit.'
+              : 'For net profit, also check expenses included in each period.');
+        }
         if (data.cloud_offer === 'signup' && intent === 'tax') {
           data.report_guide = 'tax';
           data.answer = conversation.taxGuide(question);

@@ -54618,6 +54618,17 @@ test('sales comparison gives manual steps without claiming live figures',async()
     assert.equal(product.intent,'help');
     assert.match(product.answer,/item lines.*before tax/is);
     assert.ok(!product.presentation&&!product.action);
+    for(const question of ['Explain why my revenue increased but profit decreased.','Why did gross profit fall?']){
+      const r=await ask(question);
+      assert.equal(r.intent,'help');
+      assert.match(r.answer,/sales before tax and the cost of goods sold/i,question);
+      assert.equal(r.answer.split('\n').length,2);
+      if(question.includes('gross')){
+        assert.match(r.answer,/purchase costs or discounts/);
+        assert.doesNotMatch(r.answer,/expenses/);
+      }else assert.match(r.answer,/net profit.*expenses/);
+      assert.ok(!r.metrics&&!r.presentation&&!r.action&&!r.proposal);
+    }
     for(const question of ['Why are my sales dropping?','Compare this month with last month.','Compare sales for 7 days']){
       const r=await ask(question);
       assert.equal(r.intent,'help');
