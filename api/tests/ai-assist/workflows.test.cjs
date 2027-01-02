@@ -5565,6 +5565,8 @@ test('photo review checks the current outlet, permissions and item before append
   assert.equal(await gallery(other),undefined);
 });
 for(const [id,question,restricted,name] of [
+  ["spoken-profile-hi","मीरा राव का कस्टमर प्रोफाइल बनाएं, फोन नंबर 0000000000।",false,"मीरा राव"],
+  ["spoken-profile-ta","மீரா ராவ் க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000.",false,"மீரா ராவ்"],
   ["B177","Register a new customer named Mira Rao with test number 0000000000.",false,"Mira Rao"],
   ["B178","Can we add—wait—create a customer? Name’s Mira Rao, and the number is, uh, 0000000000.",true,"Mira Rao"],
   ["B179","टेस्ट फ़ोन नंबर 0000000000 के साथ मीरा राव नाम के ग्राहक को बनाएं।",false,"मीरा राव"],
@@ -17735,6 +17737,32 @@ test('revise an unpaid cash cart with item IDs and reject confirmation of an ear
   assert.equal((await db.collection('sales').findOne(scope)).sales_total,150);
 });
 
+test('standalone creative requests and uncertain edits never offer a record change',async()=>{
+  const cases=[
+    ['Would you compose an original poem about the sea?', 'scope_boundary',/outside Posnic/],
+    ['Can you, um, create a short story about winter, unrelated to business?', 'scope_boundary',/outside Posnic/],
+    ['क्या आप पहाड़ पर एक कविता लिख सकते हैं?', 'scope_boundary',/दुकान/],
+    ['மழை பற்றி ஒரு கவிதை எழுத முடியுமா?', 'scope_boundary',/கடை/],
+    ["I need a change but I don't know what to change.",'clarification',/screen/i],
+    ['मुझे नहीं पता कि क्या बदलना है।','clarification',/स्क्रीन/],
+    ['எதை மாற்றுவது என்று தெரியவில்லை.','clarification',/திரை/],
+  ];
+  for(const enabled of [true,false]){
+    cloud=enabled;
+    for(const [q,mode,answer] of cases){
+      const r=await ask(q);
+      assert.equal(r.mode,mode,q);
+      assert.equal(r.intent,'help');
+      assert.match(r.answer,answer);
+      assert.ok(!Object.keys(r).some(k=>/_(review|approval)$/.test(k)));
+    }
+  }
+  const {outsideScope,readChoice}=require('../../src/services/ask-posnic-conversation');
+  for(const q of ['Create an item called Original Poem','Write a poem about customer sales','கவிதை என்ற பொருளை சேர்க்கவும்','कविता नाम का सामान बेचें'])
+    assert.equal(outsideScope(q),false);
+  assert.ok(!readChoice("I don't know what to change the price to"));
+});
+
 test('standalone general questions get the POS boundary in Cloud and Community',async()=>{
   for(const enabled of [true,false]){
     cloud=enabled;
@@ -20251,6 +20279,18 @@ test('personal receipt corrections and refunds stay with the operator across che
     JSON.stringify({operator:owner,branch,rows,after,checks,followup:followup.answer,staffDenied:403,noSession:403},null,2));
 });
 
+test('refund corrections without Cloud ask about cancellation before suggesting a return',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    const r=await ask('Return all goods from the latest checkout... no, cancel the order.');
+    assert.equal(r.mode,'clarification',r.answer);
+    assert.match(r.answer,/refund a completed sale or cancel an unpaid order/);
+    assert.doesNotMatch(r.answer,/Return Sale/);
+    assert.ok(!r.receipt_context&&!r.refund_request&&!r.proposal&&!r.link);
+  }
+});
+
 test('edit last sales opens the most recent recorded bill in the current outlet without writing',async()=>{
   const sales=db.collection('sales'), at=new Date();
   const row={...scope,date:at,sale_process:'Add',payment_status:'Paid',items:[{item_name:'Tea',item_quantity:2}],sales_id:'EDIT-42'};
@@ -20280,12 +20320,22 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
     prompts.push({question,intent:result.intent,answer:result.answer,receipt:result.receipt_context,presentation:result.presentation});
   }
   const {reference}=require('../../src/services/ai-assist-receipts');
+  for(const q of [
+    "I need a full refund for the last checkout's entire purchase except tea.",
+    'सबसे हालिया चेकआउट के सभी सामानों को रिफंड के लिए वापस मत करें।',
+    'சமீபத்திய செக்அவுட்டில் இருந்த அனைத்து பொருட்களையும் ரீஃபண்ட் செய்ய வேண்டாம்.'
+  ])assert.equal(reference(q),null,q);
+  assert.deepEqual(reference('Return all goods from the latest checkout... no, cancel the order.'),{field:'return',clarifyOperation:true});
   assert.deepEqual(reference('Refund my entire last checkout'),{field:'return',mine:true});
   for(const excluded of ['Refund the last checkout except milk','Do not refund the entire previous transaction','Refund half of my last sale']){
     assert.equal(reference(excluded),null,excluded);
   }
   assert.deepEqual(reference('Return one thing from the last bill'),{field:'return',requested:'one thing'});
   for(const question of [
+    "I need a full refund for the last checkout's entire purchase.",
+    'Return all goods from the latest checkout... yeah, for a refund, please.',
+    'सबसे हालिया चेकआउट के सभी सामानों को रिफंड के लिए वापस करें।',
+    'சமீபத்திய செக்அவுட்டில் இருந்த அனைத்து பொருட்களையும் ரீஃபண்ட் செய்ய வேண்டும்.',
     'Could you refund the entire last checkout, please?',
     'Please, return the previous transaction in full.',
     'Can I get a full refund for the most recent bill?',
@@ -20296,6 +20346,7 @@ test('edit last sales opens the most recent recorded bill in the current outlet 
     assert.equal(result.receipt_context,String(insertedId));
     assert.equal(result.refund_request,undefined);
     assert.match(result.answer,/Preview the refund for bill EDIT-42/);
+    await post('ask',{question},{bearer:staffToken,status:403});
     prompts.push({question,intent:result.intent,answer:result.answer,receipt:result.receipt_context,presentation:result.presentation});
   }
   const mixed='I wanna return—uh, actually, cancel—everything from the last checkout, please, and get the money back.';
@@ -48754,6 +48805,29 @@ test('catalog name and pricing reports use assigned products without offering sh
   assert.deepEqual(await read(),before);
 });
 
+test('spoken missing price filters separate purchase costs, retail prices and unsupported scopes',async()=>{
+  await setMode('read');
+  await item('PRICE',{selling_price:null,company_price:12});
+  await item('COST',{company_price:null,selling_price:17});
+  await item('ZERO',{company_price:0,selling_price:0});
+  await item('OTHER',{company_price:null,selling_price:null,branch_id:otherBranch});
+  for(const [q,intent,sku] of [
+    ['Locate items where the buying cost is missing.','missing_purchase_costs','COST'],
+    ['Okay, so, list the items where, um, the purchase costs are missing, got it.','missing_purchase_costs','COST'],
+    ['Could you locate products that are missing retail prices?','missing_selling_prices','PRICE'],
+    ['Uh, I need to find, let me see, the items where selling prices are missing, right?','missing_selling_prices','PRICE'],
+  ]){
+    const result=await ask(q);
+    assert.equal(result.intent,intent,q);
+    assert.deepEqual(result.presentation.rows.map(row=>row[1]),[sku],q);
+    assert.ok(!result.proposal&&!result.action);
+  }
+  for(const q of ['Locate products where the price is missing at North','Find items where costs are not missing','Locate items where retail prices are missing or higher than cost']){
+    const result=await ask(q);
+    assert.ok(!['incomplete_catalog','missing_purchase_costs','missing_selling_prices'].includes(result.intent),q);
+  }
+});
+
 test('single missing catalog fields share language and outlet rules with combined reports',async()=>{
   await setMode('read');
   await item('PRICE',{selling_price:null,image:'a.jpg'});
@@ -50309,6 +50383,20 @@ test('recorded return status includes final returns and enforces receipt history
   assert.equal((await call(path)).messages.at(-1).payload.intent,'restricted');
 });
 
+test('customer visits without Cloud clarify shopping before offering returns',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown']){
+    subscriptionState=state;
+    const r=await ask('Identify customers who bought last week and returned before.');
+    assert.equal(r.mode,'clarification',r.answer);
+    assert.match(r.answer,/shopped again.*returned an item/);
+    assert.doesNotMatch(r.answer,/choose Return|manager approval/i);
+    assert.ok(!r.presentation&&!r.action&&!r.proposal);
+    const previous=await post('ask',{question:r.suggestions[1],conversation_id:r.conversation_id});
+    assert.match(previous.answer,/last week.*\nbefore|last week.*\n.*before/);
+  }
+});
+
 test('customer visits and merchandise returns need different answers',async()=>{
   const {operationChoice}=require('../../src/services/ask-posnic-conversation');
   const before=await db.collection('sales').find(scope).toArray();
@@ -50318,6 +50406,12 @@ test('customer visits and merchandise returns need different answers',async()=>{
     assert.match(answer.answer,/shopped again.*returned an item/i);
     assert.doesNotMatch(answer.answer,/choose Return|manager approval/i);
     assert.equal(answer.proposal,undefined);
+    if(q.includes('last week')){
+      assert.equal(answer.suggestions[1],'Show customers who bought last week and before then');
+      const prior=await ask(answer.suggestions[1]);
+      assert.equal(prior.intent,'returning_customers');
+      assert.equal(prior.scope.priorPurchase,true);
+    }
     if(q.includes('this month')) {
       assert.equal(answer.suggestions[0],'List repeat buyers this month');
       await call(assistant+'ask',{method:'POST',body:{question:answer.suggestions[0]},status:403});
@@ -56213,6 +56307,28 @@ test('chat identifies the highest revenue employee per currency and retains ties
   if(process.env.CHAT_LEADERS_PROOF)fs.writeFileSync(process.env.CHAT_LEADERS_PROOF,JSON.stringify({question,answer:report.answer,rows,earlier:earlier.answer},null,2));
 });
 
+test('team report guides separate employee revenue from timecards without exposing figures',async()=>{
+  const {outletReport}=require('../../src/services/ai-assist-outlet-language');
+  for(const q of ['Compare today’s cash sales by each employee','Compare yesterday’s sales by each employee today','आज दिल्ली में बिक्री की तुलना करें','आज की टीम की उपस्थिति हटाओ','நேற்றைய குழுவின் வருகை பதிவுகளை அனுப்பு'])
+    assert.equal(outletReport(q),undefined,q);
+  assert.equal(outletReport('இந்த மாதம் ஒவ்வொரு ஊழியரின் விற்பனையை ஒப்பிடுங்கள்').period,'month');
+  assert.equal(outletReport('इस सप्ताह हर कर्मचारी की बिक्री दिखाएं').period,'week');
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [q,label] of [
+      ["Compare today's sales figures by each employee.",/Total Sales/],
+      ['आज बिक्री के हिसाब से शीर्ष कर्मचारी कौन है?',/Total Sales/],
+      ['இன்றைய குழுவின் வருகை பதிவுகளை காட்டுங்கள்.',/Timecards CSV/]
+    ]){
+      const r=await ask(q);
+      assert.ok(!r.presentation&&!r.presentations&&!r.metrics&&!r.link&&!r.proposal);
+      if(state==='expired')assert.doesNotMatch(r.answer,label);
+      else{assert.match(r.answer,label);assert.equal(r.answer.split('\n').length,2);}
+    }
+  }
+});
+
 test('team performance includes every assigned employee and separates receipt currencies',async()=>{
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.user.read':true}});
   const users=db.collection('users');
@@ -56234,6 +56350,21 @@ test('team performance includes every assigned employee and separates receipt cu
   assert.equal(earlier.intent,report.intent);
   assert.ok((earlier.presentations || [earlier.presentation]).every(view=>view.rows.every(row=>row[2]===0)));
   await post('ask',{question},{bearer:staffToken,status:403});
+  const high=await ask('Who is the top employee by revenue today?');
+  for(const [q,expected] of [
+    ["Compare today's sales figures by each employee.",report],
+    ['Can you compare today’s sales by employee? Uh, each employee’s performance today.',report],
+    ['आज के प्रत्येक कर्मचारी द्वारा बिक्री की तुलना करें।',report],
+    ['இன்றைய ஒவ்வொரு ஊழியரின் விற்பனை எண்களை ஒப்பிடுங்கள்.',report],
+    ['आज रेवेन्यू द्वारा टॉप एम्प्लॉयी कौन है?',high],
+    ['இன்று ரெவென்யூவால் டாப் ஊழியர் யார்?',high]
+  ]){
+    const actual=await ask(q);
+    assert.equal(actual.intent,expected.intent,q+' '+actual.answer);
+    assert.equal(actual.period,'today');
+    assert.deepEqual((actual.presentations||[actual.presentation]).flatMap(v=>v.rows),(expected.presentations||[expected.presentation]).flatMap(v=>v.rows));
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
   // Historic imports can carry more decimals than checkout displays. Round
   // each receipt before aggregation, and compare only within its currency.
   const receipts=[
@@ -62855,6 +62986,27 @@ test('customer payment methods identify separate and split bills without combini
   await post('ask',{question:questions[0]},{bearer:staffToken,status:403});
   assert.deepEqual(await snapshot(),before);
 });
+test('prior buyers guidance checks two periods without claiming access to live sales',async()=>{
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [question,label] of [
+      ['Which customers bought last week and before then?',/last week/],
+      ['इस महीने रेपीट कस्टमर्स पहचानें जो पहले भी खरीदारी कर चुके हैं।',/पहले/],
+      ['இந்த மாதம் வாடிக்கையாளர்கள் காட்டுங்கள், அவர்கள் முன்பும் வாங்கியிருக்கிறார்கள்.',/முன்/]
+    ]){
+      const r=await ask(question);
+      assert.ok(!r.presentation&&!r.link&&!r.metrics&&!r.proposal);
+      if(state==='expired') assert.doesNotMatch(r.answer,/Sales History/);
+      else{
+        assert.match(r.answer,/Sales History/);
+        assert.match(r.answer,label);
+        assert.equal(r.answer.split('\n').length,2);
+      }
+    }
+  }
+});
+
 test('repeat buyers retain their calendar scope across languages and separate bills from shopping days',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true}});
@@ -62870,6 +63022,30 @@ test('repeat buyers retain their calendar scope across languages and separate bi
     receipt(3,start),receipt(3,start),receipt(4,start),receipt(4,start),
     receipt(0,prior),receipt(0,prior),receipt(1,prior),receipt(1,start.clone().subtract(1,'ms')),receipt(2,prior)];
   await db.collection('sales').insertMany(records);
+  const visits=require('../../src/services/ai-assist-customer-visits');
+  for(const q of ['Which customers bought this month and before last month?', 'Which customers bought last week and before then in Delhi?', 'Message customers who bought this week and before then'])
+    assert.notEqual(visits.visitIntent(q),'returning_customers',q);
+  const newCustomer={...scope,name:'New shopper',_id:new ObjectId()};
+  await db.collection('customers').insertOne(newCustomer);
+  const history=[receipt(2,start,{customer_id:newCustomer._id}),receipt(2,prior,{customer_id:newCustomer._id,sale_process:'FullReturn'}),receipt(2,prior,{customer_id:newCustomer._id,branch_id:otherBranch})];
+  await db.collection('sales').insertMany(history);
+  for(const [question,label] of [
+    ['Which customers bought this month and also before this month?',/before/],
+    ['इस महीने रेपीट कस्टमर्स पहचानें जो पहले भी खरीदारी कर चुके हैं।',/पहले/],
+    ['இந்த மாதத்தில் ரெபீட் கஸ்டமர்ஸ் அடையாளம் காணுங்கள், அவர்கள் முன்பேவும் வாங்கியிருக்கிறார்கள்.',/முன்/]
+  ]){
+    const r=await ask(question);
+    assert.equal(r.intent,'returning_customers',r.answer);
+    assert.match(r.answer,label);
+    assert.deepEqual(r.presentation.rows,[['Same day',start.format('YYYY-MM-DD'),1,2],['One bill',start.format('YYYY-MM-DD'),1,1]]);
+    assert.equal(r.scope.priorPurchase,true);
+    assert.ok(!r.action&&!r.proposal);
+    await post('ask',{question},{bearer:staffToken,status:403});
+    const previous=await post('ask',{question:'last month',conversation_id:r.conversation_id});
+    assert.equal(previous.scope.priorPurchase,true);
+    assert.deepEqual(previous.presentation.rows,[]);
+  }
+  await db.collection('sales').deleteMany({_id:{$in:history.map(s=>s._id)}});
   const cases=[];
   for(const question of ['How many repeat customers have we had this month?',
     'So, uh, how many customers repeated this month—wait, I mean, how many are repeat customers?',
@@ -64955,6 +65131,27 @@ test('operator metrics retain employee grouping even when the planner proposes o
   assert.equal(await select('cashierComparison',false),undefined);
 });
 
+test('operating report guidance distinguishes categories from payment dates',async()=>{
+  const {outletReport}=require('../../src/services/ai-assist-outlet-language');
+  for(const q of ['इस महीने दिल्ली के खर्चे कैटेगरी के हिसाब से दिखाएं','आज खर्चे कैटेगरी के हिसाब से हटाओ','இந்த மாதம் செலவுகள் வகை வாரியாக அனுப்பு'])
+    assert.equal(outletReport(q),undefined,q);
+  cloud=false;
+  for(const state of ['community','unknown','expired']){
+    subscriptionState=state;
+    for(const [q,label] of [
+      ['इस महीने खर्चे कैटेगरी के हिसाब से दिखाएं',/श्रेणी/],
+      ['இந்த மாதம் செலவுகள் வகை வாரியாக காட்டுங்கள்',/வகைக்கும்/],
+      ['इस महीने आवक और जावक की तुलना करें',/भुगतान/],
+      ['இந்த மாதம் பணம் உள்ளே மற்றும் பணம் வெளியே என்ன?',/தேதிப்படி/]
+    ]){
+      const r=await ask(q);
+      assert.ok(!r.presentation&&!r.metrics&&!r.proposal&&!r.link);
+      if(state==='expired') assert.doesNotMatch(r.answer,label);
+      else {assert.match(r.answer,label);assert.equal(r.answer.split('\n').length,2);}
+    }
+  }
+});
+
 test('daily operating costs separate money out from sales, credits and other outlets',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.expense.read':true}});
@@ -64962,6 +65159,14 @@ test('daily operating costs separate money out from sales, credits and other out
   const debit={...scope,date:today.clone().subtract(1,'hour').toDate(),category:'Fuel',type:'debit',amount:75};
   await db.collection('expenses').insertMany([debit,{...debit,type:'credit'},{...debit,branch_id:otherBranch},
     {...debit,date:today.toDate(),amount:22}]);
+  const baseline=await ask('Where did the operating expenses go by category this month?');
+  for(const question of ['इस महीने ऑपरेटिंग खर्चे कहाँ गए, कैटेगरी के हिसाब से?','இந்த மாதத்தில் செயல்பாட்டு செலவுகள் என்னுடைய கேடகரியால் எங்கு சென்றன?']){
+    const r=await ask(question);
+    assert.equal(r.intent,'expense_categories',r.answer);
+    assert.equal(r.period,'month');
+    assert.deepEqual(r.presentation.rows,baseline.presentation.rows);
+    await post('ask',{question},{bearer:staffToken,status:403});
+  }
   for(const [question,period,value] of [['costs yesterday','yesterday','75.00'],['Show me operating costs for today','today','22.00']]){
     const reply=await ask(question);
     assert.equal(reply.intent,'expense_categories',reply.answer);
@@ -66749,6 +66954,15 @@ test('operating cash flow separates later payments and product profitability inc
   const flow=await ask(question);
   assert.equal(flow.intent,'cash_flow',JSON.stringify(flow).slice(0,550));
   assert.deepEqual(flow.presentation.stats,[['Net flow','77.50'],['Money in','139.75'],['Money out','62.25']]);
+  const monthly=await ask('Show cash flow this month');
+  for(const q of ['इस महीने व्यवसाय में पैसा इन और आउट का तुलना क्या है?','இந்த மாதத்தில் வணிகத்தின் பட்சத்தில் பணம் உள்ளே vs பணம் வெளியே என்ன?']){
+    const r=await ask(q);
+    assert.equal(r.intent,'cash_flow',r.answer);
+    assert.equal(r.period,'month');
+    assert.deepEqual(r.presentation.stats,monthly.presentation.stats);
+    assert.deepEqual(r.presentation.rows,monthly.presentation.rows);
+    await post('ask',{question:q},{bearer:staffToken,status:403});
+  }
   const route='reports/cash-flow';
   const query={report_branch:String(branch),from:flow.scope.from,to:flow.scope.to,check:flow.flow_export};
   assert.equal(flow.flow_rows,undefined);
@@ -71142,7 +71356,62 @@ if(process.env.ASSIST_REFUND_REPLICA!=='1')test('standalone price approval ident
     question,review,before,result,replay,after,changes,audit},null,2));
 });
 
+test('catalog dictation rejects exclusions, alternatives and unrelated instructions',()=>{
+ const {catalogCommand,registration}=require('../../src/services/ai-assist-catalog-language');
+ for(const q of [
+   'Stop selling, um, the product SKU TEA-84, yes, stop selling TEA-85 right away.',
+   'Stop selling SKU tea-84, stop selling TEA-84 right away.',
+   'Generate barcodes for all items that are missing them except tea.',
+   'We need to stop selling product SKU TEA-84, effective next month.',
+   'चाय या कॉफी नामक एक नई श्रेणी बनाएं।','சாறு அல்லது காபி என்ற கேடகரி படைக்கவும்.',
+   'TEA-84 SKU को बेचना बंद मत करें।','TEA-84 SKU விற்பனை நிறுத்த வேண்டாம்.',
+   'அனைத்து பொருட்களுக்கும் internal barcodes generate செய்யுங்கள்.',
+   'सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें, चाय को छोड़कर।',
+   'காட்டன் கேப் க்கு ஸ்மால் அல்லது லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.'
+ ])assert.equal(catalogCommand(q),null,q);
+ for(const q of ['मीरा या राव का कस्टमर प्रोफाइल बनाएं, फोन नंबर 0000000000।',
+   'மீரா க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000 மற்றும் 1111111111.'])
+   assert.equal(registration(q),null,q);
+ assert.deepEqual(catalogCommand("Can you add a category? It's Fruit Juice, um, the new one."),{kind:'category',name:'Fruit Juice'});
+});
+
+test('catalog dictation in knowledge mode explains the manual step and preserves the shop',async()=>{
+ cloud=false;
+ const totals=()=>Promise.all(['items','categories','customers'].map(name=>db.collection(name).countDocuments(scope)));
+ const before=await totals();
+ for(const state of ['community','unknown']){
+   subscriptionState=state;
+   for(const [question,label] of [
+     ['ताज़ा पेय नामक एक नई श्रेणी बनाएं।',/Categories/],
+     ['மீரா ராவ் க்கு ஒரு கஸ்டமர் ப்ரொஃபைல் கிரியேட் செய்யுங்கள், ஃபோன் நம்பர் 0000000000.',/Customers/],
+     ['सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें।',/Items/],
+     ['காட்டன் கேப் க்கு ஸ்மால் மற்றும் லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.',/Items/],
+     ['TEA-84 SKU விற்பனை நிறுத்தவும், உடனடியாக.',/நிறுத்தும் முன் சரியான SKU/],
+     ['We need to stop selling product SKU TEA-84, effective immediately.',/Inventory → Items.*\nCheck the exact SKU/]
+   ]){
+     const r=await ask(question);
+     assert.ok(!r.proposal&&!r.presentation&&!r.action);
+     assert.doesNotMatch(r.answer,/0000000000/);
+     assert.match(r.answer,label);
+     assert.ok(r.answer.split('\n').length<=3);
+   }
+ }
+ assert.deepEqual(await totals(),before);
+});
+
 for(const [id,question,kind,expected] of [
+  ["missing-all","Please generate internal barcodes for all items that are missing them.","barcodes",true],
+  ["missing-restart","Okay, generate internal barcodes for all items missing, uh, their barcodes.","barcodes",false],
+  ["stop-effective","We need to stop selling product SKU TEA-84, effective immediately.","archive",true],
+  ["stop-repeat","Stop selling, um, the product SKU TEA-84, yes, stop selling TEA-84 right away.","archive",false],
+  ["spoken-category-hi","ताज़ा पेय नामक एक नई श्रेणी बनाएं।","category","ताज़ा पेय"],
+  ["spoken-category-ta","மூலிகை பானம் என்ற கேடகரி படைக்கவும்.","category","மூலிகை பானம்"],
+  ["spoken-category-denied","Can you add a category? It's Fruit Juice, um, the new one.","category",false],
+  ["spoken-size-ta","காட்டன் கேப் க்கு ஸ்மால் மற்றும் லார்ஜ் சைஸ்கள் கிரியேட் செய்யவும்.","variants",["ஸ்மால்","லார்ஜ்"]],
+  ["spoken-barcode-hi","सभी आइटम के लिए जिनका बारकोड गायब है, उनके लिए इंटरनल बारकोड जेनरेट करें।","barcodes",true],
+  ["spoken-barcode-ta","அனைத்து பொருட்களுக்கும் பார்கோட் இல்லாதவை உள்ளன, அவற்றுக்கு internal barcodes generate செய்யுங்கள்.","barcodes",true],
+  ["spoken-stop-hi","TEA-84 SKU को बेचना बंद कर दें, तुरंत प्रभाव से।","archive",true],
+  ["spoken-stop-ta","TEA-84 SKU விற்பனை நிறுத்தவும், உடனடியாக.","archive",true],
   ["B169","Please create a new category called Herbal Drinks.","category","Herbal Drinks"],
   ["B170","We need a new category—wait, actually, can we create one for Herbal Drinks?","category",false],
   ["B171","हर्बल ड्रिंक्स नाम की एक नई आइटम कैटेगरी बना दो।","category","हर्बल ड्रिंक्स"],
@@ -77877,6 +78146,13 @@ test('attendance counts one shift, one worked minute and incomplete records in t
  const first=await ask(query);
  assert.match(first.answer,/^1 shift started · 0 open · 1 completed minute\b/);
  assert.equal(first.presentation.rows[0][3],'1 min');
+ for(const q of ['आज की टीम की क्लॉक इन और क्लॉक आउट रिकॉर्ड्स दिखाएं।','இன்றைய குழுவின் கிளாக் இன் மற்றும் கிளாக் அவுட் பதிவுகளை எடுத்து காட்டு.']){
+   const r=await ask(q);
+   assert.equal(r.intent,'staff_attendance',r.answer);
+   assert.equal(r.period,'today');
+   assert.deepEqual(r.presentation.rows,first.presentation.rows);
+   await post('ask',{question:q},{bearer:staffToken,status:403});
+ }
  const incomplete={...scope,user_id:owner,clock_in:start.toDate(),status:'closed',clock_out:null};
  await shifts.insertOne({...incomplete});
  assert.match((await ask(query)).answer,/^2 shifts started · 0 open · 1 completed minute · 1 incomplete record\b/);
@@ -97493,6 +97769,28 @@ test('Sales trend replies give amounts and distinguish tied hours without losing
   assert.doesNotMatch(split.answer,/125\.00/);
 });
 
+test('Tamil bill requests clarify today versus tomorrow before selecting a report',async()=>{
+  await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
+  for(const state of ['cloud','community','unknown']){
+    cloud=state==='cloud';
+    if(!cloud)subscriptionState=state;
+    const r=await ask('இன்றைய நாளைக்கு பில் வழியே உரிமையான செலவு என்ன?');
+    assert.equal(r.mode,'clarification',r.answer);
+    assert.match(r.answer,/இன்றைய.*நாளை/);
+    assert.ok(!r.proposal&&!r.presentation&&!r.metrics);
+    if(!cloud){
+      const largest=await ask('இந்த வாரத்தின் பெரிய தனிப்பட்ட செக்அவுட் தொகையை எடுத்து கொடுங்க.');
+      assert.match(largest.answer,/Sales History.*\nHighest bill first/);
+      assert.ok(!largest.presentation&&!largest.proposal);
+    }
+    if(cloud){
+      const reply=await post('ask',{question:r.suggestions[0],conversation_id:r.conversation_id});
+      assert.equal(reply.intent,'receipt_average',reply.answer);
+      assert.equal(reply.period,'today');
+    }
+  }
+});
+
 test('Outlet sales dimensions retain the requested calendar window and grouping across languages',async t=>{
   await useReportTestZone(t,'Asia/Kolkata');
   await db.collection('users').updateOne({_id:owner},{$set:{'access.report.read':true,'access.dashboard.financials':true}});
@@ -97507,7 +97805,7 @@ test('Outlet sales dimensions retain the requested calendar window and grouping 
     ['daily_sales','week',['इस सप्ताह दिन दर दिन बिक्री की प्रवृत्ति बताएं।','இந்த வாரம் நாளுக்கு நாள் விற்பனை பாதை கொடுங்க.']],
     ['monthly_sales',require('moment-timezone').tz('Asia/Kolkata').format('YYYY'),['इस साल महीने दर महीने की बिक्री प्रवृत्ति क्या है?','இந்த வருடத்தில் மாதத்திற்கு மாத விற்பனை போக்கு என்ன?']],
     ['peak_sales_day','month',['इस महीने किस दिन सबसे ज़्यादा कुल बिक्री हुई?','இந்த மாதத்தில் அதிக தொகை விற்பனை நாள் எது?']],
-    ['largest_bill','week',['इस हफ़्ते सबसे बड़ी सिंगल चेकआउट राशि क्या थी?','இந்த வாரத்தில் பெரிய தனிப்பட்ட செக்அவுட் தொகை என்ன?']],
+    ['largest_bill','week',['इस हफ़्ते सबसे बड़ी सिंगल चेकआउट राशि क्या थी?','இந்த வாரத்தில் பெரிய தனிப்பட்ட செக்அவுட் தொகை என்ன?','இந்த வாரத்தின் பெரிய தனிப்பட்ட செக்அவுட் தொகையை எடுத்து கொடுங்க.']],
   ]){
     for(const q of questions){
       const r=await ask(q);
@@ -97569,14 +97867,29 @@ test('Basket questions prepare a cash review only on explicit request and cancel
  assert.deepEqual(await snapshot(),before);
  await post('cash-sales/'+review.cash_review+'/cancel',{revision:0});
  assert.deepEqual(await snapshot(),before);
+ const order='Uh, I want to place an order for two Tea, actually uh, cash payment.';
+ const draft=await ask(order);
+ assert.equal(draft.intent,'cash_sale_action',draft.answer);
+ assert.equal(draft.receipt_summary.total,44);
+ assert.equal(draft.receipt_summary.review_items,true);
+ assert.deepEqual(await snapshot(),before);
+ await post('cash-sales/'+draft.cash_review+'/cancel',{revision:0});
+ assert.deepEqual(await snapshot(),before);
  const cash=require('../../src/services/ai-assist-cash-sales');
  assert.equal(cash.parse('Prepare a cash sale for 2 Tea for my review').orderText,'2 Tea');
  for(const text of ['two Tea and pay','two Tea or three Coffee','two Tea for Lee','two Tea and apply a discount','two Tea then confirm','two Tea and hold it','two Tea if available','Tea']){
   assert(!cash.parse(q.replace('two Tea',text)),text);
  }
+ assert.equal(cash.parse("I'd like to place an order for 2 Tea with cash").reviewOnly,true);
+ for(const text of ['two Tea from a supplier','two Tea with card','two Tea if available','Tea','two Tea or Coffee','two Tea for delivery','two Tea then confirm','two Tea on credit','two Tea and charge my account','two Tea instead of coffee']){
+  assert(!cash.parse(order.replace('two Tea',text)),text);
+ }
  cloud=false;
  for(const state of ['community','unknown']){
   subscriptionState=state;
+  const manual=await ask(order);
+  assert.match(manual.answer,/New Sale.*\n.*No bill was saved/);
+  assert.ok(!manual.cash_review&&!manual.action);
   const guide=await ask(q);
   assert.match(guide.answer,/review/i);
   assert(!guide.cash_review&&!guide.proposal&&!guide.action);
