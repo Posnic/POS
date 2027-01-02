@@ -239,7 +239,11 @@ Review the result alongside the installed Windows, deployed develop and applicab
 
 Run `node --test tests/extension-startup-safety.test.cjs api/tests/extension-safe-sale.integration.cjs` from the POS root with API dependencies and an isolated MongoDB test binary. The test checks a paused loader, an unchanged interrupted request, a signed-in cashier, one paid sale after a duplicate submission and a single stock deduction. Repeat on an installed Windows till before rollout.
 
-Set `POSNIC_TEST_RECOVERY_CHECKOUT=1` to add keyboard checkout in a fresh test process. Supply `PLAYWRIGHT_MODULE` for local Chromium and optionally `POSNIC_TEST_EXTENSION_ELECTRON` for the isolated offscreen renderer. After the non-demo API check, the test enables demo mode for the keyboard sales page only in that process. It drops a successful cash response, checks the pending order and focused retry button, resubmits the same transaction, and reloads the till. Expect one additional paid bill, one stock movement and no pending order after reload. This test uses a synthetic cashier session and does not run a packaged Windows installation.
+The cash sale test also submits a sale before the offline kit records a mandatory release as quarantined. After restarting the loader, it retries the same transaction. Check for one paid bill, one stock log, unchanged installation records and an empty activation queue.
+
+Set `POSNIC_TEST_RECOVERY_CHECKOUT=journal` and supply `PLAYWRIGHT_MODULE` to exercise the desktop pending-order dialog in a local browser harness. The test drops the first response after the sales API saves the bill, reloads the journal from browser storage and retries the stored order through the dialog. It uses a synthetic cashier and a test transport adapter.
+
+On branches containing `frontend/modern/keyboard-sale.html`, set `POSNIC_TEST_RECOVERY_CHECKOUT=1` to add keyboard checkout in a fresh test process. Supply `PLAYWRIGHT_MODULE` for local Chromium and optionally `POSNIC_TEST_EXTENSION_ELECTRON` for the isolated offscreen renderer. After the non-demo API check, the test enables demo mode for the keyboard sales page only in that process. It drops a successful cash response, checks the pending order and focused retry button, resubmits the same transaction, and reloads the till. Expect one additional paid bill, one stock movement and no pending order after reload. This test uses a synthetic cashier session and does not run a packaged Windows installation.
 
 ## Local checkout endurance check
 

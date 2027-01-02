@@ -102,9 +102,12 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
   app.use(express.json(), require('../src/db/request-db').attachDb);
   app.use('/api/extensions/v1', require('../src/routes/extensions.routes'));
   app.use('/api/sales', require('../src/routes/sales.routes'));
-  const checkout = process.env.POSNIC_TEST_RECOVERY_CHECKOUT === '1';
+  const journalOnly = process.env.POSNIC_TEST_RECOVERY_CHECKOUT === 'journal';
+  const checkout = journalOnly || process.env.POSNIC_TEST_RECOVERY_CHECKOUT === '1';
   if (checkout) {
     const frontend = path.resolve(__dirname, '../../frontend');
+    if (journalOnly) app.get('/journal', (_, res) =>
+      res.send('<div id="sales_new"><h4 class="page-title">Sale</h4></div>'));
     app.use('/sales', require('../src/routes/sales.routes'));
     app.use('/setting', require('../src/routes/settings.routes'));
     app.use('/static', express.static(path.join(frontend, 'static')));
@@ -194,7 +197,7 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
       },
     );
     await db.collection('payment_method').insertOne({ ...scope, payment_field: 'Cash', enabled: true });
-    await keyboardRetry(t, { origin, headers, branch, user, db, scope, item });
+    await keyboardRetry(t, { origin, headers, branch, user, db, scope, item, journalOnly, body });
     assert.equal(fs.readFileSync(pending, 'utf8'), fragment);
   }
   // Restart without safe mode on an offline host with an expired review list.
@@ -261,10 +264,115 @@ test('a cashier can retry an ordinary cash sale during interrupted extension rec
     }
   }
   assert.equal(fs.readFileSync(pending, 'utf8'), fragment);
+  // A signed mandatory kit can arrive again after a rollback. Submit a cash
+  // sale while its assignment is being reconciled, then retry after restart.
+  const kit = path.join(profile, 'kit');
+  const restored = path.join(profile, 'restored');
+  fs.mkdirSync(kit);
+  const keys = crypto.generateKeyPairSync('ed25519');
+  const pem = key => key.export({ type: 'spki', format: 'pem' });
+  const sign = (value, key) => {
+    const payload = JSON.stringify(value);
+    return { payload, signature: crypto.sign(null, Buffer.from(payload), key).toString('base64') };
+  };
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 60000;
+  const target = { license: String(license), branchId: String(branch) };
+  const catalogue = sign({
+    schemaVersion: 1, expiresAt: new Date(expiresAt), appReleases: [],
+    extensions: [{ id, version, sha256: staged.sha256, posnicVersions: '*',
+      allowOfflineKit: true, url: 'https://example.test/bundle' }],
+  }, privateKey);
+  const manifest = sign({
+    kind: 'posnic.extension-kit.v1', issuedAt, expiresAt, ...target,
+    assignments: [{ ...target, extensionId: id, mode: 'required', revision: 1,
+      releaseId: staged.sha256, catalogue }],
+  }, keys.privateKey);
+  fs.writeFileSync(path.join(kit, 'kit.json'), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(kit, staged.sha256 + '.zip'), bytes);
+  const policyKey = path.join(profile, 'policy.pem');
+  fs.writeFileSync(policyKey, pem(keys.publicKey));
+  Object.assign(process.env, {
+    POSNIC_EXTENSION_KIT_DIR: kit, POSNIC_EXTENSION_POLICY_PUBLIC_KEY_FILE: policyKey,
+    POSNIC_EXTENSIONS_ROOT: restored, POSNIC_EXTENSIONS_PUBLIC_KEY: pem(publicKey),
+  });
+  const queue = require('../src/services/extension-install-queue');
+  const restoredConfig = queue.configuration();
+  delete process.env.POSNIC_EXTENSION_REVIEWS_FILE;
+  const originalBytes = await zip('1.0.0');
+  const original = await stageExtensionArchive(originalBytes, restoredConfig);
+  fs.writeFileSync(path.join(restored, id, 'current'), original.version);
+  review.approvals.mock.restore();
+  const approval = await require('../../scripts/sign-extension-reviews.cjs').signReviews({
+    publicKey, privateKey, loadArchive: hash => hash === staged.sha256 ? bytes : originalBytes,
+    document: {
+      kind: 'posnic-extension-reviews-v2', expiresAt: new Date(expiresAt).toISOString(),
+      releases: [original, staged].map(pkg => ({
+        id, version: pkg.version, sha256: pkg.sha256,
+        source: 'archive', status: 'approved', execution: 'trusted-node-v1',
+      })),
+    },
+  });
+  t.mock.method(review, 'approvals', () =>
+    review.verifyReview(approval, publicKey, Date.now(), { root: restored }));
+  const key = { ...scope, extensionId: id };
+  const installs = db.collection('extension_installations');
+  await installs.insertOne({ ...key, enabled: true, version: original.version,
+    packageDigest: original.packageDigest, quarantinedDigests: [staged.packageDigest] });
+  const saved = await installs.findOne(key);
+  const stock = async () => (await db.collection('items').findOne({ ...scope, _id: item })).available_quantity;
+  const initial = await stock();
+  const logs = await db.collection('stocklogs').countDocuments();
+  const transaction = 'mandatory-kit-sale';
+  const sale = async () => {
+    const response = await localFetch(origin + '/api/sales', {
+      method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ ...JSON.parse(body), billing_transaction_id: transaction }),
+    });
+    assert.equal(response.status, 200, (await response.json()).message);
+  };
+  // Hold only the assignment write, after the real kit and quarantine checks.
+  const assignments = db.collection('extension_device_assignments');
+  const collection = db.collection.bind(db);
+  t.mock.method(db, 'collection', (name, ...args) =>
+    name === assignments.collectionName ? assignments : collection(name, ...args));
+  const replace = assignments.replaceOne.bind(assignments);
+  const during = t.mock.method(assignments, 'replaceOne', async (filter, value, options) => {
+    assert.equal(value.mode, 'required');
+    assert.equal(value.state, 'quarantined');
+    assert.equal(value.packageDigest, staged.packageDigest);
+    await sale();
+    assert.equal(await stock(), initial - 2);
+    return replace(filter, value, options);
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const host = await loader.initializeInstalledExtensions({ ...restoredConfig, db, desktopPolicy: 'kit' });
+    try {
+      assert.deepEqual(host.failures, []);
+      assert.deepEqual(host.loaded, [id]);
+      if (!attempt) {
+        const { provision } = require('../src/services/extension-offline-kit');
+        assert.deepEqual(await provision(db, target), [{ id, state: 'quarantined' }]);
+        assert.equal(during.mock.callCount(), 1);
+      } else await sale();
+      assert.equal((await assignments.findOne(key)).state, 'quarantined');
+      assert.equal(require('../src/services/extension-runtime').get(id).packageDigest, original.packageDigest);
+      const bills = await db.collection('sales').find({ ...scope, billing_transaction_id: transaction }).toArray();
+      assert.equal(bills.length, 1);
+      assert.equal(bills[0].payment_status, 'Paid');
+      assert.equal(bills[0].sales_total, 90);
+      assert.equal(await stock(), initial - 2);
+      assert.equal(await db.collection('stocklogs').countDocuments(), logs + 1);
+      assert.deepEqual(await installs.findOne(key), saved);
+      assert.equal(queue.read(restored), null);
+    } finally {
+      await host.release();
+    }
+  }
   assert.deepEqual(outbound, []);
 });
 
-async function keyboardRetry(t, { origin, headers, branch, user, db, scope, item }) {
+async function keyboardRetry(t, { origin, headers, branch, user, db, scope, item, journalOnly, body }) {
   const { renderer } = require('../../tests/helpers/extension-renderer.cjs');
   const page = await renderer(t, { width: 1366, height: 850 }, async (app) => {
     // Offscreen test windows have no native title bar to recolour.
@@ -318,6 +426,49 @@ async function keyboardRetry(t, { origin, headers, branch, user, db, scope, item
     { branch: String(branch), user: String(user) },
   );
   try {
+    if (journalOnly) {
+      // Exercise the desktop pending-order dialog on branches without the
+      // separate keyboard checkout page. Use real storage and the sales API.
+      const loadJournal = async () => {
+        await page.goto(origin + '/journal');
+        await page.addScriptTag({ url: '/static/script/js/modules/js/order-journal.js' });
+        await page.evaluate(() => {
+          const journal = window.PosnicOrderJournal.create(localStorage, () => ({
+            server: location.origin + '/', branch: localStorage.branch_id_set, user: localStorage.userid,
+          }));
+          window.$ = ready => ready();
+          window.PosnicPro = {
+            sales: { submissionJournal: () => journal, guardDiscountApproval: (_, proceed) => proceed() },
+            alert: () => {},
+            post: (params, done, fail) => fetch('/' + params.url, {
+              method: 'POST', body: params.data,
+              headers: { 'content-type': 'application/json', 'x-branch-id': localStorage.branch_id_set },
+            }).then(r => r.json()).then(done, fail),
+          };
+        });
+        await page.addScriptTag({ url: '/static/script/js/modules/js/order-recovery.js' });
+      };
+      await loadJournal();
+      const payload = { ...JSON.parse(body), billing_transaction_id: 'journal-sale', idempotencyKey: 'journal-sale' };
+      await page.evaluate(async sale => {
+        window.PosnicPro.sales.submissionJournal().save(sale);
+        await new Promise((resolve, reject) => window.PosnicPro.post(
+          { url: 'sales', data: JSON.stringify(sale) }, () => reject(Error('Expected lost reply')), resolve));
+      }, payload);
+      assert.deepEqual(requests, [['saved', 200]]);
+      await loadJournal();
+      assert.deepEqual(await pendingIds(), [payload.idempotencyKey]);
+      await page.locator('#desktop-pending-orders').click();
+      await page.getByRole('button', { name: 'Retry', exact: true }).click();
+      await page.locator('#desktop-pending-orders').waitFor({ state: 'hidden' });
+      assert.deepEqual(attempts, [payload, payload]);
+      assert.deepEqual(await pendingIds(), []);
+      assert.equal(await db.collection('sales').countDocuments(scope), 2);
+      assert.equal((await db.collection('items').findOne({ _id: item })).available_quantity, 6);
+      assert.equal(await db.collection('stocklogs').countDocuments(), 2);
+      assert.deepEqual(errors, []);
+      return;
+    }
     await page.goto(origin + '/public/keyboard-sale.html');
     await page.locator('#product-query').waitFor();
     await page.keyboard.press('F2');
