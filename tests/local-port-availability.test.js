@@ -128,3 +128,37 @@ test("explicit profiles choose separate startup ranges and leave primary discove
   assert.equal(restart.mongoPort, a.mongoPort);
   assert.equal(restart.apiPort, a.apiPort);
 });
+
+test("Windows can reserve the whole preferred sync block without preventing startup", async t => {
+  const { resolveSyncStatusPort } = require("../src/local-ports");
+  const { EventEmitter } = require("node:events");
+  const attempts = [];
+  t.mock.method(net, "createServer", () => {
+    const server = new EventEmitter();
+    server.listen = ({ port, host }) => {
+      attempts.push([port, host]);
+      if (port >= 50924 && port <= 51123) server.emit("error", new Error("EACCES"));
+      else server.emit("listening");
+    };
+    server.close = done => done();
+    return server;
+  });
+
+  for (const mongoPort of [47030, 47074]) {
+    const port = await resolveSyncStatusPort({ mongoPort, apiPort: 42074 });
+    assert.ok(port > 51123 && port < 52000);
+    assert.deepEqual(attempts.slice(-2), [[port, undefined], [port, "127.0.0.1"]]);
+  }
+});
+
+test("sync status allocation still stops when all candidates are unavailable", async t => {
+  const { resolveSyncStatusPort } = require("../src/local-ports");
+  let attempts = 0;
+  t.mock.method(net.Server.prototype, "listen", function () {
+    attempts++;
+    this.emit("error", new Error("EADDRINUSE"));
+    return this;
+  });
+  await assert.rejects(resolveSyncStatusPort({ mongoPort: 47899, apiPort: 42899 }), { code: "NO_FREE_PORT" });
+  assert.ok(attempts > 0 && attempts <= 80);
+});
