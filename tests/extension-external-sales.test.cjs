@@ -39,7 +39,10 @@ test('real database posting is atomic and scoped; retries preserve cost and neve
     await db.collection('items').insertOne({ _id: new ObjectId(productId), license, branch_id: branchId,
       name: 'Test item', unit: 'unit', company_price: 4, available_quantity: 10, item_status: 'active' });
     const args = { db, scope: { license, branchId }, descriptor, actor: { userId }, approval, input: event(), now: new Date('2026-10-20T02:00:00Z') };
+    const notified = [];
+    args.notify = async sale => { notified.push(String(sale._id)); };
     const results = await Promise.all(Array.from({ length: 12 }, () => postExternalSale(args)));
+    assert.deepEqual(notified, [results[0].saleId]);
     assert.equal(new Set(results.map(r => r.saleId)).size, 1);
     assert.equal(await db.collection('sales').countDocuments(), 1);
     const sale = await db.collection('sales').findOne({});
@@ -64,6 +67,7 @@ test('real database posting is atomic and scoped; retries preserve cost and neve
     assert.equal((await db.collection('items').findOne({})).available_quantity, 10);
     await db.collection('items').updateOne({}, { $set: { company_price: 8 } });
     assert.deepEqual(await postExternalSale(args), results[0]);
+    assert.deepEqual(notified, [results[0].saleId]);
     assert.equal((await db.collection('sales').findOne({})).total_companyprice, 8);
     await db.collection('extension_installations').insertOne({ ...approval, enabled: true });
     const express = api('express');
